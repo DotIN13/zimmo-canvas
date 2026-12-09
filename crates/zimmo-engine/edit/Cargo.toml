@@ -1,0 +1,13 @@
+[package]
+name = "engine-edit"
+description = "The editor of the canvas engine: what a press, a drag, a key and a command do to a canvas, in browse and in edit mode. Pure logic over the document and the scene; it draws nothing itself and knows nothing of the page."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+engine-doc = { path = "../doc" }
+engine-scene = { path = "../scene" }
+engine-paint = { path = "../paint" }
+zimmo-history = { path = "../../zimmo-history" }
+serde_json.workspace = true

@@ -1,0 +1,229 @@
+//! The core's own database, `.zc/core.sqlite` (spec 5.2): events, the log of calls, and the link
+//! index. Lookups live here, never in JSON files. It can be deleted: everything in it is either a
+//! log or rebuilt from the deck.
+
+use crate::api::{ApiError, ApiResult};
+use parking_lot::Mutex;
+use rusqlite::{Connection, params};
+use std::path::Path;
+
+pub struct Db {
+	connection: Mutex<Connection>,
+}
+
+/// One link as the index holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkRow {
+	/// The item the link leaves: "#item/<canvas>/<id>".
+	pub source: String,
+	pub href: String,
+	pub label: String,
+	/// "arrow", "chip", "none", "text" for linked words, or "placed" for a card or app put on a canvas.
+	pub show: String,
+	/// The source item's title, to list links in without opening its canvas.
+	pub title: String,
+}
+
+/// One item's words as the search index holds them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRow {
+	/// "#item/<canvas>/<id>".
+	pub url: String,
+	/// The item's type: text, note, frame, card.
+	pub kind: String,
+	/// Its words, or its name.
+	pub title: String,
+	/// Its canvas's title, to say where it is.
+	pub place: String,
+}
+
+/// Text as a LIKE pattern matches it letter for letter: `!` escapes what LIKE reads as wildcards.
+fn like(text: &str) -> String {
+	text.replace('!', "!!").replace('%', "!%").replace('_', "!_")
+}
+
+fn failed(e: rusqlite::Error) -> ApiError {
+	ApiError::failed(format!("the core's database: {e}"))
+}
+
+impl Db {
+	pub fn open(path: &Path) -> ApiResult<Db> {
+		let connection = Connection::open(path).map_err(failed)?;
+		connection
+			.execute_batch(
+				"PRAGMA journal_mode = WAL;
+				PRAGMA synchronous = NORMAL;
+				CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, time INTEGER NOT NULL, name TEXT NOT NULL, about TEXT, data TEXT NOT NULL);
+				CREATE TABLE IF NOT EXISTS calls (seq INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER NOT NULL, caller TEXT NOT NULL, name TEXT NOT NULL, ok INTEGER NOT NULL, took INTEGER NOT NULL, error TEXT);
+				CREATE TABLE IF NOT EXISTS links (source TEXT NOT NULL, href TEXT NOT NULL, label TEXT NOT NULL, show TEXT NOT NULL, title TEXT NOT NULL, canvas TEXT NOT NULL);
+				CREATE INDEX IF NOT EXISTS links_by_href ON links (href);
+				CREATE INDEX IF NOT EXISTS links_by_canvas ON links (canvas);
+				CREATE TABLE IF NOT EXISTS texts (url TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, place TEXT NOT NULL, canvas TEXT NOT NULL);
+				CREATE INDEX IF NOT EXISTS texts_by_canvas ON texts (canvas);
+				CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+			)
+			.map_err(failed)?;
+		Ok(Db { connection: Mutex::new(connection) })
+	}
+
+	// ---- events and calls: logs
+
+	pub fn log_event(&self, seq: u64, time: u64, name: &str, about: Option<&str>, data: &str) {
+		let _ = self.connection.lock().execute(
+			"INSERT OR REPLACE INTO events (seq, time, name, about, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+			params![seq as i64, time as i64, name, about, data],
+		);
+	}
+
+	/// The newest event's sequence number, so a new run of the core goes on from it.
+	pub fn last_seq(&self) -> u64 {
+		self.connection.lock().query_row("SELECT COALESCE(MAX(seq), 0) FROM events", [], |row| row.get::<_, i64>(0)).unwrap_or(0) as u64
+	}
+
+	pub fn log_call(&self, time: u64, caller: &str, name: &str, ok: bool, took: u64, error: Option<&str>) {
+		let _ = self.connection.lock().execute(
+			"INSERT INTO calls (time, caller, name, ok, took, error) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+			params![time as i64, caller, name, ok, took as i64, error],
+		);
+	}
+
+	/// Logs older than a week go.
+	pub fn thin(&self, now: u64) {
+		let before = now.saturating_sub(7 * 24 * 60 * 60 * 1000) as i64;
+		let connection = self.connection.lock();
+		let _ = connection.execute("DELETE FROM events WHERE time < ?1", params![before]);
+		let _ = connection.execute("DELETE FROM calls WHERE time < ?1", params![before]);
+	}
+
+	// ---- the link index
+
+	/// Replaces everything the index holds for one canvas.
+	pub fn set_links(&self, canvas: &str, rows: &[LinkRow]) -> ApiResult<()> {
+		let mut connection = self.connection.lock();
+		let transaction = connection.transaction().map_err(failed)?;
+		transaction.execute("DELETE FROM links WHERE canvas = ?1", params![canvas]).map_err(failed)?;
+		for row in rows {
+			transaction
+				.execute(
+					"INSERT INTO links (source, href, label, show, title, canvas) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+					params![row.source, row.href, row.label, row.show, row.title, canvas],
+				)
+				.map_err(failed)?;
+		}
+		transaction.commit().map_err(failed)
+	}
+
+	/// What points at a URL: one lookup.
+	pub fn links_to(&self, href: &str) -> Vec<LinkRow> {
+		self.rows("SELECT source, href, label, show, title FROM links WHERE href = ?1 ORDER BY source", href)
+	}
+
+	/// What points at a URL or at anything under it (a card's state values with the card).
+	pub fn links_under(&self, href: &str) -> Vec<LinkRow> {
+		let connection = self.connection.lock();
+		let Ok(mut statement) =
+			connection.prepare("SELECT source, href, label, show, title FROM links WHERE href = ?1 OR href LIKE ?2 ESCAPE '!' ORDER BY source")
+		else {
+			return vec![];
+		};
+		let found = statement.query_map(params![href, format!("{}/%", like(href))], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default();
+		found
+	}
+
+	/// The links that leave an item.
+	pub fn links_from(&self, source: &str) -> Vec<LinkRow> {
+		self.rows("SELECT source, href, label, show, title FROM links WHERE source = ?1", source)
+	}
+
+	/// Every distinct URL any link points at.
+	pub fn link_targets(&self) -> Vec<String> {
+		let connection = self.connection.lock();
+		let Ok(mut statement) = connection.prepare("SELECT DISTINCT href FROM links") else { return vec![] };
+		let found = statement.query_map([], |row| row.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
+		found
+	}
+
+	fn rows(&self, query: &str, key: &str) -> Vec<LinkRow> {
+		let connection = self.connection.lock();
+		let Ok(mut statement) = connection.prepare(query) else { return vec![] };
+		let found = statement.query_map(params![key], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default();
+		found
+	}
+
+	// ---- the search index: the words on each canvas
+
+	/// Replaces the words the index holds for one canvas.
+	pub fn set_texts(&self, canvas: &str, rows: &[TextRow]) -> ApiResult<()> {
+		let mut connection = self.connection.lock();
+		let transaction = connection.transaction().map_err(failed)?;
+		transaction.execute("DELETE FROM texts WHERE canvas = ?1", params![canvas]).map_err(failed)?;
+		for row in rows {
+			transaction
+				.execute(
+					"INSERT INTO texts (url, kind, title, place, canvas) VALUES (?1, ?2, ?3, ?4, ?5)",
+					params![row.url, row.kind, row.title, row.place, canvas],
+				)
+				.map_err(failed)?;
+		}
+		transaction.commit().map_err(failed)
+	}
+
+	/// The items whose words hold a piece of text, whatever its case.
+	pub fn find_texts(&self, piece: &str, limit: usize) -> Vec<TextRow> {
+		let connection = self.connection.lock();
+		let Ok(mut statement) = connection.prepare("SELECT url, kind, title, place FROM texts WHERE title LIKE ?1 ESCAPE '!' LIMIT ?2") else { return vec![] };
+		let found = statement
+			.query_map(params![format!("%{}%", like(piece)), limit as i64], |row| {
+				Ok(TextRow { url: row.get(0)?, kind: row.get(1)?, title: row.get(2)?, place: row.get(3)? })
+			})
+			.map(|rows| rows.flatten().collect())
+			.unwrap_or_default();
+		found
+	}
+
+	// ---- small things kept between runs
+
+	pub fn keep(&self, key: &str, value: &str) {
+		let _ = self.connection.lock().execute("INSERT OR REPLACE INTO kept (key, value) VALUES (?1, ?2)", params![key, value]);
+	}
+
+	pub fn kept(&self, key: &str) -> Option<String> {
+		self.connection.lock().query_row("SELECT value FROM kept WHERE key = ?1", params![key], |row| row.get(0)).ok()
+	}
+}
+
+fn row_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<LinkRow> {
+	Ok(LinkRow { source: row.get(0)?, href: row.get(1)?, label: row.get(2)?, show: row.get(3)?, title: row.get(4)? })
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn link(source: &str, href: &str) -> LinkRow {
+		LinkRow { source: source.into(), href: href.into(), label: "depends on".into(), show: "arrow".into(), title: "A note".into() }
+	}
+
+	#[test]
+	fn who_points_here_is_one_lookup() {
+		let db = Db::open(Path::new(":memory:")).unwrap();
+		db.set_links("plan", &[link("#item/plan/note", "#item/plan/card"), link("#item/plan/note", "#card/pricing/state/seats")]).unwrap();
+		db.set_links("research", &[link("#item/research/a", "#item/plan/card")]).unwrap();
+		assert_eq!(db.links_to("#item/plan/card").len(), 2);
+		assert_eq!(db.links_under("#card/pricing").len(), 1);
+		assert_eq!(db.links_from("#item/plan/note").len(), 2);
+		// a canvas's links are replaced whole
+		db.set_links("plan", &[]).unwrap();
+		assert_eq!(db.links_to("#item/plan/card").len(), 1);
+	}
+
+	#[test]
+	fn the_sequence_goes_on_from_the_last_run() {
+		let db = Db::open(Path::new(":memory:")).unwrap();
+		assert_eq!(db.last_seq(), 0);
+		db.log_event(41, 1_000, "deck.changed", None, "{}");
+		assert_eq!(db.last_seq(), 41);
+		db.keep("home.camera", "{}");
+		assert_eq!(db.kept("home.camera").as_deref(), Some("{}"));
+	}
+}

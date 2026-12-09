@@ -1,0 +1,10 @@
+{
+	"title": "History",
+	"kind": "static",
+	"icon": "history",
+	"color": "#e59a0c",
+	"window": {
+		"width": 900,
+		"height": 640
+	}
+}

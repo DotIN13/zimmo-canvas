@@ -1,0 +1,10 @@
+{
+	"title": "Inspector",
+	"kind": "static",
+	"icon": "sliders-horizontal",
+	"color": "#7c5cf5",
+	"window": {
+		"width": 380,
+		"height": 560
+	}
+}

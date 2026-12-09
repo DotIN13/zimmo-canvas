@@ -1,0 +1,20 @@
+/* Settings: its sections in a list, the chosen one beside it as rows of a label and a control.
+   In a narrow window every section follows the last, and there is no list. */
+
+.s-rows { display: flex; flex-direction: column; gap: 4px; }
+.s-section { display: none; flex-direction: column; gap: 8px; min-width: 0; }
+.s-section > .a-title { margin-bottom: 4px; }
+.s-section[data-on="true"] { display: flex; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.s-section > p { max-width: 520px; }
+.s-path { min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
+.s-group { margin-top: 8px; }
+.s-keys { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+:root .s-shortcut { min-height: 40px; }
+:root .s-shortcut .a-field-name { width: auto; flex: 1; }
+:root .s-shortcut .a-field-value { flex: none; max-width: 55%; }
+@media (max-width: 599px) {
+	.s-side { display: none; }
+	.s-section { display: flex; animation: none; }
+	.s-section + .s-section { margin-top: 16px; }
+	:root .s-shortcut .a-field-name { width: auto; font-size: 14px; font-weight: 400; }
+}

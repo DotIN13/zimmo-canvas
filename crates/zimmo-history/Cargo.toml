@@ -1,0 +1,10 @@
+[package]
+name = "zimmo-history"
+description = "Histories on Loro: a canvas as a tree of items and a card as its files and state, each change with who made it, versions to go back to, and the undo of one agent's turn. Shared by the core and, built to wasm, by the engine in the page."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+loro.workspace = true
+serde_json.workspace = true

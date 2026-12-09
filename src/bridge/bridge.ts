@@ -1,0 +1,300 @@
+// Makes the bridge: the one object a card's module or an app's page gets (face.ts, spec D.1), and
+// the page's own hold on it. The same function serves both; only the host differs, a shadow root
+// for a card and nothing for an app.
+//
+// A bridge costs nothing while it is idle: no timer, no frame and no listener of its own runs
+// until the card or app asks for one, and all of them go when it is taken down.
+
+import type { Answer, Args, CallName, Caller, Json, Url } from "../api/gen/api.ts";
+import type { Bridge, BridgeControl, BridgeDeps, Control, ControlArg, Exposed, Exposure, MakeBridge, State, View } from "./face.ts";
+import { browserOutbox } from "./outbox.ts";
+import { makeStores, type StateMember, type Stores } from "./state.ts";
+
+/** A failure as every call gives it: a code to act on and words to read. */
+export class BridgeError extends Error {
+	readonly code: string;
+	constructor(code: string, message: string) {
+		super(message);
+		this.name = "BridgeError";
+		this.code = code;
+	}
+}
+
+/**
+ * What a bridge is made in. Beyond the face's root and size, a host may ask to be told two things
+ * the bridge alone knows, which the card host needs for spec D.9 and for reporting what is exposed.
+ */
+export interface BridgeHost {
+	root?: ShadowRoot;
+	width: number;
+	height: number;
+	/** What it exposes may have changed: its state, a computed value, its title or its controls. */
+	exposureChanged?(): void;
+	/** Someone else changed its state and it has no "state" listener to hear it. */
+	stateUnheard?(keys: string[], caller: Caller): void;
+}
+
+/** What makeBridge needs of the page besides its deps: where state waits, and the browser's frame clock. */
+export interface BridgeParts {
+	stores: Stores;
+	requestFrame(draw: (time: number) => void): number;
+	cancelFrame(id: number): void;
+}
+
+type ControlDescription = { label: string; args: Record<string, ControlArg>; progress: boolean };
+
+export function makeBridgeWith(parts: BridgeParts) {
+	return (self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>): { bridge: Bridge; control: BridgeControl } => {
+		const caller = { kind: self.startsWith("#app/") ? ("app" as const) : ("card" as const), url: self };
+		const abort = new AbortController();
+		let disposed = false;
+
+		const view: View = { theme: deps.theme(), width: host.width, height: host.height, active: false, awake: true };
+		const viewListeners = new Set<(view: View, changed: (keyof View)[]) => void>();
+		const stateListeners = new Set<(keys: string[], caller: Caller) => void>();
+		let listened = false;
+
+		let exposed: Exposed = {};
+		let controls: Record<string, ControlDescription> = {};
+		const exposureChanged = () => {
+			if (!disposed) host.exposureChanged?.();
+		};
+
+		// ---- state
+		const member: StateMember = {
+			changed(keys, changer) {
+				if (disposed) return;
+				// One that listened once is told and never refreshed, even after it stops listening: it chose to hear.
+				if (listened) for (const listener of [...stateListeners]) guarded(() => listener(keys, changer));
+				else host.stateUnheard?.(keys, changer);
+				exposureChanged();
+			},
+		};
+		const store = parts.stores.join(self, member, (name, args) => deps.call(name, args, caller), state);
+		const stateFace: State = {
+			get: <T extends Json = Json>(key: string) => store.get(key) as T | undefined,
+			set(key, value) {
+				let plain: Json;
+				try {
+					plain = plainJson(key, value);
+				} catch (error) {
+					return Promise.reject(error);
+				}
+				const saved = store.set(member, key, plain);
+				exposureChanged();
+				return saved;
+			},
+			delete(key) {
+				const saved = store.remove(member, key);
+				exposureChanged();
+				return saved;
+			},
+			keys: () => store.keys(),
+			all: () => store.all(),
+		};
+
+		// ---- drawing loops: one frame request for all of them, and none while asleep
+		const draws = new Set<(time: number) => void>();
+		let frameId: number | undefined;
+		const tick = (time: number) => {
+			frameId = undefined;
+			for (const draw of [...draws]) {
+				if (!draws.has(draw)) continue;
+				try {
+					draw(time);
+				} catch (error) {
+					// A loop that throws would throw again every frame: it is stopped and said once.
+					draws.delete(draw);
+					console.error(`${self}: a frame loop failed and was stopped.`, error);
+				}
+			}
+			runFrames();
+		};
+		const runFrames = () => {
+			if (frameId === undefined && view.awake && draws.size && !disposed) frameId = parts.requestFrame(tick);
+		};
+		const restFrames = () => {
+			if (frameId !== undefined) parts.cancelFrame(frameId);
+			frameId = undefined;
+		};
+
+		const on = (event: "view" | "state", fn: unknown): (() => void) => {
+			if (event !== "view" && event !== "state") throw new TypeError(`There is no "${String(event)}" event: listen for "view" or "state".`);
+			if (typeof fn !== "function") throw new TypeError("A listener must be a function.");
+			if (disposed) return () => undefined;
+			const listeners = (event === "view" ? viewListeners : stateListeners) as Set<unknown>;
+			if (event === "state") listened = true;
+			listeners.add(fn);
+			return () => void listeners.delete(fn);
+		};
+
+		const bridge: Bridge = {
+			self,
+			view,
+			signal: abort.signal,
+			...(host.root ? { root: host.root } : {}),
+			call: <N extends CallName>(name: N, args: Args<N>) =>
+				deps.call(name, args, caller).then((answer) => {
+					// The core answered: whatever state waits for it can go now.
+					if (parts.stores.waiting()) parts.stores.retry();
+					return answer as Answer<N>;
+				}),
+			expose(what: Exposed): Exposure {
+				exposed = what;
+				controls = Object.fromEntries(Object.entries(what.controls ?? {}).map(([name, control]) => [name, describeControl(control)]));
+				exposureChanged();
+				return { changed: () => exposureChanged() };
+			},
+			on: on as Bridge["on"],
+			frame(draw) {
+				if (disposed) return () => undefined;
+				// Wrapped, so the same function given twice makes two loops that stop separately.
+				const loop = (time: number) => draw(time);
+				draws.add(loop);
+				runFrames();
+				return () => {
+					draws.delete(loop);
+					if (!draws.size) restFrames();
+				};
+			},
+			file: (name) => deps.fileUrl(self, name),
+			state: stateFace,
+		};
+
+		const control: BridgeControl = {
+			setView(patch) {
+				if (disposed) return;
+				const changed: (keyof View)[] = [];
+				for (const key of Object.keys(patch) as (keyof View)[]) {
+					const value = patch[key];
+					if (value === undefined || view[key] === value) continue;
+					(view as unknown as Record<string, unknown>)[key] = value;
+					changed.push(key);
+				}
+				if (!changed.length) return;
+				if (changed.includes("awake")) view.awake ? runFrames() : restFrames();
+				for (const listener of [...viewListeners]) guarded(() => listener(view, changed));
+			},
+			stateChanged(keys, after, changer) {
+				if (!disposed) store.taken(keys, after, changer);
+			},
+			listensForState: () => listened,
+			async runControl(name, args, report) {
+				const run = disposed ? undefined : exposed.controls?.[name];
+				const description = controls[name];
+				if (!run || !description) throw new BridgeError("not-found", `It has no control named "${name}".`);
+				const filled = checkArgs(description.args, args);
+				let value: Json | void;
+				try {
+					value = await run.run(filled, report);
+				} catch (error) {
+					throw new BridgeError("control-failed", messageOf(error));
+				}
+				// A control usually moves something a computed value is worked out from.
+				exposureChanged();
+				return value ?? null;
+			},
+			exposure() {
+				let computed: Record<string, Json> = {};
+				try {
+					computed = exposed.computed?.() ?? {};
+				} catch (error) {
+					console.error(`${self}: its computed values could not be worked out.`, error);
+				}
+				return { ...(exposed.title === undefined ? {} : { title: exposed.title }), state: store.all(), computed, controls };
+			},
+			dispose() {
+				if (disposed) return;
+				disposed = true;
+				restFrames();
+				draws.clear();
+				viewListeners.clear();
+				stateListeners.clear();
+				store.leave(member);
+				abort.abort();
+			},
+		};
+
+		return { bridge, control };
+	};
+}
+
+/** The bridges of this page: their state waits in IndexedDB, and they draw on the browser's frames. */
+let page: { make: ReturnType<typeof makeBridgeWith>; stores: Stores } | undefined;
+function ofPage() {
+	if (!page) {
+		const stores = makeStores(browserOutbox());
+		page = { stores, make: makeBridgeWith({ stores, requestFrame: (draw) => requestAnimationFrame(draw), cancelFrame: (id) => cancelAnimationFrame(id) }) };
+	}
+	return page;
+}
+
+export const makeBridge = ((self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>) => ofPage().make(self, host, deps, state)) satisfies MakeBridge;
+
+/** Resolves once state changes left waiting by an earlier visit are read: a host waits for it before a card's or app's code runs. */
+export function waitingStateRead(): Promise<void> {
+	return ofPage().stores.ready;
+}
+
+/** The page calls this when its WebSocket is back, so waiting state changes go at once; without it they are tried again on a timer. */
+export function retryWaitingState(): void {
+	ofPage().stores.retry();
+}
+
+/** A control as the inspector and the core read it: an argument given as a list of words is a choice among them. */
+export function describeControl(control: Control): ControlDescription {
+	const args: Record<string, ControlArg> = {};
+	for (const [name, arg] of Object.entries(control.args ?? {})) args[name] = Array.isArray(arg) ? { type: "choice", values: [...arg] } : arg;
+	return { label: control.label, args, progress: control.progress === true };
+}
+
+/** The arguments a control runs with: defaults filled in, and each checked against what the control says it takes. */
+export function checkArgs(described: Record<string, ControlArg>, given: Record<string, Json>): Record<string, Json> {
+	const filled: Record<string, Json> = { ...given };
+	for (const [name, arg] of Object.entries(described)) {
+		const value = filled[name] ?? arg.default;
+		const label = arg.label ?? name;
+		if (value === undefined || value === null) {
+			if (arg.required !== false) throw new BridgeError("bad-args", `"${label}" is needed.`);
+			continue;
+		}
+		filled[name] = value;
+		if (arg.type === "choice" && !arg.values.includes(value as string)) throw new BridgeError("bad-args", `"${label}" must be one of: ${arg.values.join(", ")}.`);
+		if (arg.type === "number") {
+			if (typeof value !== "number" || !Number.isFinite(value)) throw new BridgeError("bad-args", `"${label}" must be a number.`);
+			if (arg.min !== undefined && value < arg.min) throw new BridgeError("bad-args", `"${label}" must be at least ${arg.min}.`);
+			if (arg.max !== undefined && value > arg.max) throw new BridgeError("bad-args", `"${label}" must be at most ${arg.max}.`);
+		}
+		if ((arg.type === "text" || arg.type === "file") && typeof value !== "string") throw new BridgeError("bad-args", `"${label}" must be text.`);
+		if (arg.type === "switch" && typeof value !== "boolean") throw new BridgeError("bad-args", `"${label}" must be true or false.`);
+	}
+	return filled;
+}
+
+/** A value as plain JSON of its own, so a later change to the object given cannot change what was saved. */
+function plainJson(key: string, value: Json): Json {
+	if (typeof key !== "string" || !key) throw new BridgeError("bad-args", "A state key must be a word.");
+	let text: string | undefined;
+	try {
+		text = JSON.stringify(value);
+	} catch {
+		text = undefined;
+	}
+	if (text === undefined) throw new BridgeError("bad-args", `The value for "${key}" is not JSON. To remove a key, use state.delete.`);
+	return JSON.parse(text) as Json;
+}
+
+export function messageOf(error: unknown): string {
+	if (error instanceof Error) return error.message || error.name;
+	if (typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string") return (error as { message: string }).message;
+	return String(error);
+}
+
+/** One listener failing must not stop the others hearing. */
+function guarded(run: () => void): void {
+	try {
+		run();
+	} catch (error) {
+		console.error(error);
+	}
+}

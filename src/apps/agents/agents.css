@@ -1,0 +1,63 @@
+/* The Agents app: the agents in a list, one agent's page, the New agent form, and Accounts. */
+
+.g-count { font-size: 13px; color: var(--z-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-rows { display: flex; flex-direction: column; gap: 4px; }
+.g-new { margin: 4px 0 0; align-self: flex-start; }
+
+/* an agent's page: its face, its name and what it is doing, and Talk */
+.g-head { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.g-head h1 { font-size: 22px; }
+.g-head-buttons { display: flex; align-items: center; gap: 8px; flex: none; }
+@media (max-width: 480px) {
+	.g-head { flex-wrap: wrap; gap: 12px; }
+	.g-head .z-face-wrap { order: 1; }
+	.g-head .a-title { order: 2; flex-basis: 120px; }
+	.g-head-buttons { order: 3; }
+}
+
+/* the face: how it looks, its colours, an emoji, a drawing or a photo */
+:root .g-face-row, :root .g-permission-row { align-items: flex-start; }
+:root .g-face-row .a-field-name, :root .g-permission-row .a-field-name { line-height: 36px; }
+.g-face { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.g-face-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 36px; }
+.g-preview { display: grid; place-items: center; flex: none; }
+.g-swatches { display: flex; gap: 4px; flex-wrap: wrap; }
+.g-swatch { position: relative; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.g-swatch::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--swatch); transition: transform var(--z-fast) var(--z-ease); }
+.g-swatch:hover::before { transform: scale(1.15); }
+.g-swatch[aria-checked="true"]::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--swatch); }
+:root .g-face .g-emoji { width: 56px; flex: none; padding: 0; text-align: center; border-color: var(--z-line); margin: 0; }
+.g-pad-holder:empty { display: none; }
+.g-pad-panel { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; padding: 12px; border: 1px solid var(--z-line); border-radius: var(--z-r-card); background: var(--z-raised); transform-origin: top left; }
+.g-pad { width: 144px; height: 144px; border-radius: 50%; touch-action: none; cursor: crosshair; flex: none; }
+.g-pad-buttons { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.g-permission { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+/* its conversations: a line each, opened in place */
+.g-talks { display: flex; flex-direction: column; margin: 0 -8px; }
+.g-talk-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--a-hit); padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; transition: background var(--z-fast); }
+.g-talk-row:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
+.g-talk-row > .z-icon { color: var(--z-muted); }
+.g-talk-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-talk-when { font-size: 13px; color: var(--z-muted); flex: none; font-variant-numeric: tabular-nums; }
+.g-talk-turn { display: grid; color: var(--z-faint); transition: transform var(--z-quick) var(--z-ease); }
+.g-talk-turn.g-open { transform: rotate(90deg); }
+.g-talk { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 16px 36px; }
+.g-said { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: var(--z-raised); max-width: 88%; align-self: flex-start; min-width: 0; }
+.g-said small { font-size: 12px; color: var(--z-muted); }
+.g-said span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.g-said.g-person { align-self: flex-end; background: var(--a-soft); }
+.g-said.g-tool { background: none; padding: 0 12px; font-size: 13px; color: var(--z-muted); flex-direction: row; gap: 8px; }
+.g-said.g-tool span { font-family: var(--z-mono); font-size: 12px; }
+.g-said.g-ask { border: 1px solid color-mix(in srgb, var(--z-amber) 50%, transparent); background: none; }
+
+/* accounts */
+.g-accounts-page { max-width: 640px; width: 100%; margin: 0 auto; flex: 1; }
+.g-accounts { display: flex; flex-direction: column; }
+.g-account { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; min-width: 0; }
+.g-account + .g-account { border-top: 1px solid var(--z-line); }
+.g-key { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--z-raised); color: var(--z-muted); flex: none; }
+.g-users { display: flex; flex: none; }
+.g-users .z-face-wrap + .z-face-wrap { margin-left: -6px; }
+.g-users .z-face { box-shadow: 0 0 0 2px var(--z-paper); }
+:root .g-accounts-page .a-form .z-input { border-color: var(--z-line); }

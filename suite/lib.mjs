@@ -1,0 +1,151 @@
+// What the checks share: a core started on a deck of its own in a temporary folder, a client
+// over its WebSocket, and a browser page on it. Every check runs against the real program
+// (target/debug/zimmod) and the built page (shell/), never against a stand-in.
+
+import { spawn } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+export const ROOT = resolve(import.meta.dirname, "..");
+const PROGRAM = join(ROOT, "target", "debug", "zimmod");
+
+/** Starts a core on a new, empty deck. `stop()` ends it and removes the deck. */
+export async function startCore() {
+	if (!existsSync(PROGRAM)) throw new Error("Build the core first: cargo build -p zimmod");
+	const deck = realpathSync(mkdtempSync(join(tmpdir(), "zc-suite-")));
+	const child = spawn(PROGRAM, ["--deck", deck, "--port", "0", "--install", ROOT, "--person", "tester", "--no-narrator"], { stdio: ["ignore", "pipe", "pipe"] });
+	let said = "";
+	const port = await new Promise((resolvePort, reject) => {
+		const timer = setTimeout(() => reject(new Error(`The core did not start: ${said}`)), 20_000);
+		const hear = (chunk) => {
+			said += chunk;
+			const found = /127\.0\.0\.1:(\d+)/.exec(said);
+			if (found) {
+				clearTimeout(timer);
+				resolvePort(Number(found[1]));
+			}
+		};
+		child.stdout.on("data", hear);
+		child.stderr.on("data", hear);
+		child.on("exit", (code) => reject(new Error(`The core ended as it started (${code}): ${said}`)));
+	});
+	return {
+		port,
+		deck,
+		address: `http://127.0.0.1:${port}`,
+		log: () => said,
+		async stop() {
+			child.kill("SIGTERM");
+			await new Promise((done) => child.once("exit", done));
+			rmSync(deck, { recursive: true, force: true });
+		},
+	};
+}
+
+/** A client on the core's one WebSocket: calls by id, events by name, canvases as binary frames. */
+export async function connect(port, { key } = {}) {
+	const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${key ? `?key=${key}` : ""}`);
+	ws.binaryType = "arraybuffer";
+	const waiting = new Map();
+	const events = [];
+	const frames = [];
+	const hearers = new Set();
+	let n = 0;
+	let welcome;
+	const welcomed = new Promise((done) => (welcome = done));
+	ws.onmessage = (message) => {
+		if (typeof message.data !== "string") return void frames.push(new Uint8Array(message.data));
+		const said = JSON.parse(message.data);
+		if (said.type === "welcome") welcome(said);
+		else if (said.type === "answer") {
+			// a call sent twice under one id is answered twice, with the one answer
+			const asked = waiting.get(said.id)?.shift();
+			if (!asked) return;
+			said.ok ? asked.resolve(said.value) : asked.reject(Object.assign(new Error(said.error.message), { code: said.error.code }));
+		} else if (said.type === "event") {
+			events.push(said);
+			for (const hear of hearers) hear(said);
+		}
+	};
+	await new Promise((open, fail) => {
+		ws.onopen = open;
+		ws.onerror = () => fail(new Error("The WebSocket did not open"));
+	});
+	const session = `suite-${Math.random().toString(36).slice(2)}`;
+	ws.send(JSON.stringify({ type: "hello", version: 1, session }));
+	const hello = await welcomed;
+	return {
+		hello,
+		events,
+		frames,
+		call(name, args = {}, caller) {
+			const id = `c${++n}`;
+			return new Promise((resolveCall, reject) => {
+				waiting.set(id, [...(waiting.get(id) ?? []), { resolve: resolveCall, reject }]);
+				ws.send(JSON.stringify({ type: "call", id, name, args, ...(caller ? { caller } : {}) }));
+			});
+		},
+		/** Sends a call under an id of the caller's choosing: the id is its idempotency key (A.4). */
+		callWithId(id, name, args = {}) {
+			return new Promise((resolveCall, reject) => {
+				waiting.set(id, [...(waiting.get(id) ?? []), { resolve: resolveCall, reject }]);
+				ws.send(JSON.stringify({ type: "call", id, name, args }));
+			});
+		},
+		watch(url, version = "") {
+			const id = `w${++n}`;
+			return new Promise((resolveCall, reject) => {
+				waiting.set(id, [...(waiting.get(id) ?? []), { resolve: resolveCall, reject }]);
+				ws.send(JSON.stringify({ type: "watch", id, url, version }));
+			});
+		},
+		sendBinary: (bytes) => ws.send(bytes),
+		/** Waits for an event that fits, among those already heard or still to come. */
+		event(name, fits = () => true, within = 10_000) {
+			const known = events.find((event) => event.name === name && fits(event.data));
+			if (known) return Promise.resolve(known.data);
+			return new Promise((found, reject) => {
+				const timer = setTimeout(() => { hearers.delete(hear); reject(new Error(`No ${name} event within ${within} ms`)); }, within);
+				const hear = (event) => {
+					if (event.name !== name || !fits(event.data)) return;
+					clearTimeout(timer);
+					hearers.delete(hear);
+					found(event.data);
+				};
+				hearers.add(hear);
+			});
+		},
+		close: () => ws.close(),
+	};
+}
+
+/** Waits until something is true, asking again every 50 ms. */
+export async function until(check, within = 10_000, what = "what was waited for") {
+	const started = Date.now();
+	for (;;) {
+		const found = await check();
+		if (found) return found;
+		if (Date.now() - started > within) throw new Error(`${what} did not happen within ${within} ms`);
+		await new Promise((again) => setTimeout(again, 50));
+	}
+}
+
+/** The canvas and the Loro update a binary frame carries. */
+export function unframe(bytes) {
+	const length = (bytes[1] << 8) | bytes[2];
+	return { kind: bytes[0], canvas: new TextDecoder().decode(bytes.subarray(3, 3 + length)), update: bytes.subarray(3 + length) };
+}
+
+/** A page of this machine's Chrome on the core, with what its console said. Needs the page built (npm run build:page). */
+export async function openPage(address, { width = 1280, height = 800, dark = false } = {}) {
+	if (!existsSync(join(ROOT, "shell", "index.html"))) throw new Error("Build the page first: npm run build:page");
+	const { chromium } = await import("playwright");
+	const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal"] });
+	const page = await browser.newPage({ viewport: { width, height }, colorScheme: dark ? "dark" : "light" });
+	const errors = [];
+	page.on("pageerror", (error) => errors.push(String(error)));
+	page.on("console", (message) => { if (message.type() === "error" && !/favicon|404/.test(message.text())) errors.push(message.text()); });
+	await page.goto(address);
+	return { page, errors, close: () => browser.close() };
+}

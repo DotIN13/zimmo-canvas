@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+		<meta name="color-scheme" content="light dark" />
+		<title>ZimmoCanvas</title>
+		<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M9 10h14L9 22h14' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+		<!-- what cards import by bare name (docs/HOSTS.md) -->
+		<script type="importmap">
+			{
+				"imports": {
+					"d3": "/shell/lib/d3.mjs",
+					"three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+					"three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+					"gsap": "https://cdn.jsdelivr.net/npm/gsap@3.15.0/+esm",
+					"chart.js": "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/+esm",
+					"zimmo/jsx": "/shell/lib/jsx.mjs"
+				}
+			}
+		</script>
+		<script>
+			// the theme before the first paint, so a dark screen never flashes light
+			try {
+				const kept = localStorage.getItem("zimmo.theme");
+				const dark = kept === "dark" || (kept !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+				document.documentElement.dataset.theme = dark ? "dark" : "light";
+			} catch {}
+		</script>
+	</head>
+	<body>
+		<div id="root"></div>
+		<script type="module" src="./canvas/main.tsx"></script>
+	</body>
+</html>

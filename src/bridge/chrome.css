@@ -1,0 +1,121 @@
+/* What a host shows over a card or app when it has something to say: a failure with what can be
+   done about it, an app that is starting, and the small mark that offers a waiting refresh. It
+   sits in a shadow root of its own, beside the card's, and uses the shared tokens. */
+:host {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	display: block;
+	pointer-events: none;
+	font: 13px/1.45 var(--z-font);
+	color: var(--z-ink);
+}
+.veil {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	box-sizing: border-box;
+	background: color-mix(in srgb, var(--z-paper) 78%, transparent);
+	pointer-events: auto;
+	overflow: auto;
+}
+.panel {
+	max-width: min(420px, 100%);
+	padding: 16px 18px;
+	box-sizing: border-box;
+	border: 1px solid var(--z-line);
+	border-radius: var(--z-r-panel);
+	background: var(--z-paper);
+	box-shadow: var(--z-shadow-panel);
+}
+.panel h2 {
+	margin: 0 0 6px;
+	font-size: 14px;
+	font-weight: 600;
+}
+.panel p {
+	margin: 0;
+	color: var(--z-muted);
+}
+.panel pre {
+	max-height: 120px;
+	margin: 8px 0 0;
+	padding: 8px 10px;
+	overflow: auto;
+	border-radius: var(--z-r-control);
+	background: var(--z-raised);
+	color: var(--z-red);
+	font: 12px/1.45 var(--z-mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 12px;
+}
+button {
+	padding: 5px 12px;
+	border: 1px solid var(--z-line-strong);
+	border-radius: var(--z-r-control);
+	background: var(--z-paper);
+	color: var(--z-ink);
+	font: inherit;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background var(--z-fast) var(--z-ease);
+}
+button:hover {
+	background: var(--z-raised);
+}
+button:focus-visible {
+	outline: 2px solid var(--z-accent);
+	outline-offset: 1px;
+}
+button.main {
+	border-color: var(--z-accent);
+	background: var(--z-accent);
+	color: var(--z-on-accent);
+}
+.mark {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	padding: 3px 10px;
+	border-color: var(--z-accent);
+	border-radius: 999px;
+	background: var(--z-accent-soft);
+	color: var(--z-ink);
+	font-size: 12px;
+	box-shadow: var(--z-shadow);
+	pointer-events: auto;
+}
+.starting {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	color: var(--z-muted);
+}
+.starting::before {
+	width: 14px;
+	height: 14px;
+	border: 2px solid var(--z-line-strong);
+	border-top-color: var(--z-accent);
+	border-radius: 50%;
+	content: "";
+	animation: turn 0.9s linear infinite;
+}
+@keyframes turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.starting::before {
+		animation: none;
+	}
+}

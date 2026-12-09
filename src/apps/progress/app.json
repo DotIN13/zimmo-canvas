@@ -1,0 +1,10 @@
+{
+	"title": "Progress",
+	"kind": "static",
+	"icon": "activity",
+	"color": "#17a673",
+	"window": {
+		"width": 740,
+		"height": 640
+	}
+}

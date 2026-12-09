@@ -1,0 +1,35 @@
+{
+	"name": "zimmo-canvas",
+	"version": "0.1.0",
+	"license": "Apache-2.0",
+	"private": true,
+	"type": "module",
+	"description": "ZimmoCanvas: a canvas-centric workspace for one person and their agents. This package is everything that runs in the page: the shell, the bridge, the hosts for cards and apps, and the built-in apps.",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"gen": "node tools/gen-api.mjs",
+		"wasm": "node tools/build-engine.mjs",
+		"build": "node tools/gen-api.mjs --check && tsc --noEmit && vite build && vite build --config vite.zimmo.config.ts",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"check": "node --test --test-timeout=60000 suite/",
+		"build:page": "vite build && vite build --config vite.zimmo.config.ts"
+	},
+	"dependencies": {
+		"@anthropic-ai/claude-agent-sdk": "0.3.335",
+		"@solidjs/web": "^2.0.4",
+		"lucide": "^1.89.0",
+		"solid-js": "^2.0.4"
+	},
+	"devDependencies": {
+		"@solidjs/vite-plugin": "^3.0.1",
+		"@types/node": "^24.19.4",
+		"happy-dom": "^21.0.4",
+		"playwright": "^1.62.1",
+		"typescript": "^7.0.2",
+		"vite": "^8.4.1",
+		"vitest": "^5.1.2"
+	}
+}

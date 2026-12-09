@@ -1,0 +1,10 @@
+{
+	"title": "Agents",
+	"kind": "static",
+	"icon": "users",
+	"color": "#2563eb",
+	"window": {
+		"width": 860,
+		"height": 640
+	}
+}

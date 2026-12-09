@@ -1,0 +1,229 @@
+//! What a canvas's history must do, case by case.
+
+use super::*;
+use serde_json::json;
+
+fn by(who: &str, turn: Option<&str>, time: u64) -> Meta {
+	Meta {
+		caller: json!({ "kind": if who == "you" { "person" } else { "agent" }, "id": who }),
+		turn: turn.map(str::to_string),
+		time,
+		kind: "canvas".into(),
+		summary: String::new(),
+		details: None,
+	}
+}
+
+fn canvas() -> CanvasHistory {
+	let pen = json!({ "version": "2.26", "children": [
+		{ "type": "text", "id": "title", "content": "Launch plan", "x": 0, "y": 0 },
+		{ "type": "frame", "id": "pricing", "x": 0, "y": 100, "children": [{ "type": "card", "id": "pricing-card", "url": "#card/pricing", "x": 20, "y": 20, "width": 470, "height": 310 }] }
+	] });
+	CanvasHistory::create(&pen, &by("you", None, 1_000)).unwrap()
+}
+
+fn add(id: &str, parent: Option<&str>) -> Edit {
+	Edit::Insert {
+		id: id.into(),
+		parent: parent.map(str::to_string),
+		index: 99,
+		fields: json!({ "type": "rectangle", "x": 10.0, "y": 10 }).as_object().unwrap().clone(),
+	}
+}
+
+fn ids(pen: &Value) -> Vec<&str> {
+	pen["children"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn it_holds_the_pen_document_it_was_made_from() {
+	let history = canvas();
+	assert_eq!(history.pen()["version"], "2.26");
+	assert_eq!(ids(history.pen()), vec!["title", "pricing"]);
+	assert_eq!(history.pen()["children"][1]["children"][0]["url"], "#card/pricing");
+	assert_eq!(history.file(), *history.pen());
+	assert_eq!(
+		history.file()["children"][0].as_object().unwrap().keys().take(3).collect::<Vec<_>>(),
+		vec!["type", "id", "x"],
+		"the file's fields come in one fixed order"
+	);
+}
+
+#[test]
+fn each_change_is_a_revision_with_who_and_when() {
+	let mut history = canvas();
+	history.edit(&[add("box", None)], &by("ada", Some("u1"), 5_000)).unwrap();
+	history.edit(&[Edit::Set { id: "box".into(), key: "x".into(), value: Some(json!(40)) }], &by("you", None, 6_000)).unwrap();
+	let revisions = history.revisions(10);
+	assert_eq!(revisions.len(), 3, "made, then two changes: {revisions:#?}");
+	assert_eq!((revisions[1].rev, revisions[1].time, revisions[1].turn.as_deref()), (2, 5_000, Some("u1")));
+	assert_eq!(revisions[1].caller["id"], "ada");
+	assert_eq!(revisions[1].summary, "1 item added");
+	assert_eq!(revisions[0].summary, "1 item changed");
+	assert_eq!(history.pen()["children"][2]["x"], 40, "a whole number is one value however it was written");
+}
+
+#[test]
+fn a_refused_edit_changes_nothing() {
+	let mut history = canvas();
+	let before = history.pen().clone();
+	let refused = history.edit(&[add("box", None), Edit::Remove { id: "nobody".into() }], &by("you", None, 2_000));
+	assert!(refused.is_err());
+	assert_eq!(*history.pen(), before);
+	assert_eq!(history.revisions(10).len(), 1);
+}
+
+#[test]
+fn a_replica_follows_by_updates_and_gets_the_edits_to_mirror() {
+	let mut core = canvas();
+	let mut page = CanvasHistory::replica(&core.export_all()).unwrap();
+	assert_eq!(page.pen(), core.pen());
+
+	// the page draws a box: its own change goes out once, and the core's mirror learns what changed
+	page.edit(&[add("box", Some("pricing"))], &by("you", None, 2_000)).unwrap();
+	let out = page.take_outgoing().unwrap();
+	assert!(page.take_outgoing().is_none());
+	let edits = core.import(&out).unwrap();
+	assert!(matches!(&edits[..], [Edit::Insert { id, .. }] if id == "box"), "{edits:?}");
+	assert_eq!(core.revisions(1)[0].caller["id"], "you", "who made it travels with the change");
+
+	// an agent changes the canvas through the core: the page hears it, and does not send it back
+	core.edit(&[Edit::Set { id: "title".into(), key: "content".into(), value: Some(json!("Plan B")) }], &by("ada", Some("u1"), 3_000)).unwrap();
+	let to_page = core.updates_since(Some(&page.have())).unwrap();
+	let edits = page.import(&to_page).unwrap();
+	assert_eq!(edits, vec![Edit::Set { id: "title".into(), key: "content".into(), value: Some(json!("Plan B")) }]);
+	assert!(page.take_outgoing().is_none(), "what arrived is not handed back");
+	assert_eq!(page.pen(), core.pen());
+}
+
+#[test]
+fn two_people_moving_one_item_leave_one_item() {
+	let mut here = canvas();
+	let mut there = CanvasHistory::replica(&here.export_all()).unwrap();
+	here.edit(&[Edit::Place { id: "pricing-card".into(), parent: None, index: 0 }], &by("you", None, 2_000)).unwrap();
+	there.edit(&[add("new-frame", None)], &by("ada", Some("u1"), 2_000)).unwrap();
+	there.edit(&[Edit::Place { id: "pricing-card".into(), parent: Some("new-frame".into()), index: 0 }], &by("ada", Some("u1"), 2_500)).unwrap();
+	let (to_there, to_here) = (here.updates_since(Some(&there.have())).unwrap(), there.updates_since(Some(&here.have())).unwrap());
+	there.import(&to_there).unwrap();
+	here.import(&to_here).unwrap();
+	assert_eq!(here.pen(), there.pen());
+	let text = here.pen().to_string();
+	assert_eq!(text.matches("\"pricing-card\"").count(), 1, "one card, wherever it ended up: {text}");
+}
+
+#[test]
+fn the_persons_own_changes_can_be_taken_back_and_brought_again() {
+	let mut page = CanvasHistory::replica(&canvas().export_all()).unwrap();
+	page.track_undo();
+	page.edit(&[add("box", None)], &by("you", None, 2_000)).unwrap();
+	page.edit(&[Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(300)) }], &by("you", None, 3_000)).unwrap();
+
+	let edits = page.undo(&by("you", None, 4_000)).unwrap();
+	assert_eq!(edits, vec![Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(0)) }]);
+	let edits = page.undo(&by("you", None, 5_000)).unwrap();
+	assert_eq!(edits, vec![Edit::Remove { id: "box".into() }]);
+	assert!(page.undo(&by("you", None, 6_000)).unwrap().is_empty(), "what the canvas was made with is not the person's to take back");
+	let edits = page.redo(&by("you", None, 7_000)).unwrap();
+	assert!(matches!(&edits[..], [Edit::Insert { id, .. }] if id == "box"));
+	assert_eq!(ids(page.pen()), vec!["title", "pricing", "box"]);
+}
+
+#[test]
+fn it_reads_back_from_its_file_and_a_torn_write_loses_only_itself() {
+	let mut history = canvas();
+	let mut file = history.snapshot();
+	history.edit(&[add("box", None)], &by("ada", Some("u1"), 5_000)).unwrap();
+	let more = history.save().unwrap();
+	assert!(history.save().is_none(), "nothing new to save");
+
+	let torn = [file.clone(), more[..more.len() / 2].to_vec()].concat();
+	assert_eq!(ids(CanvasHistory::load(&torn).unwrap().pen()), vec!["title", "pricing"]);
+
+	file.extend(more);
+	let mut again = CanvasHistory::load(&file).unwrap();
+	assert_eq!(ids(again.pen()), vec!["title", "pricing", "box"]);
+	assert_eq!(again.revisions(1)[0].caller["id"], "ada");
+	again.edit(&[add("more", None)], &by("you", None, 6_000)).unwrap();
+	assert_eq!(again.revisions(10).len(), 3);
+}
+
+#[test]
+fn a_file_edited_by_hand_is_taken_in_as_the_edits_that_differ() {
+	let mut history = canvas();
+	let mut found = history.file();
+	found["children"][0]["x"] = json!(120.0);
+	found["children"].as_array_mut().unwrap().push(json!({ "type": "note", "name": "By hand", "content": "hello" }));
+	let edits = history.take_in(&found, &Meta { caller: json!({ "kind": "file", "path": "canvases/plan/canvas.pen" }), ..by("you", None, 4_000) }).unwrap();
+	assert_eq!(edits.len(), 2, "{edits:?}");
+	assert_eq!(history.pen()["children"][2]["id"], "by-hand", "an item written without an id is given one");
+	assert!(history.take_in(&history.file(), &by("you", None, 5_000)).unwrap().is_empty(), "the same file again changes nothing");
+	assert_eq!(history.revisions(10).len(), 2);
+}
+
+#[test]
+fn going_back_is_a_new_change_and_can_be_undone() {
+	let mut history = canvas();
+	let first = history.version();
+	history.edit(&[add("box", None)], &by("ada", Some("u1"), 5_000)).unwrap();
+	let with_box = history.version();
+	assert_ne!(first, with_box);
+	history.restore(&first, &by("you", None, 6_000)).unwrap();
+	assert_eq!(ids(history.pen()), vec!["title", "pricing"]);
+	assert_eq!(history.revisions(10).len(), 3, "nothing was erased");
+	history.restore(&with_box, &by("you", None, 7_000)).unwrap();
+	assert_eq!(ids(history.pen()), vec!["title", "pricing", "box"]);
+	assert_eq!(ids(&history.state_at(&first).unwrap()), vec!["title", "pricing"]);
+}
+
+#[test]
+fn undoing_a_turn_takes_back_only_that_turn_and_names_what_it_kept() {
+	let mut history = canvas();
+	history.edit(&[add("ada-1", None)], &by("ada", Some("u1"), 2_000)).unwrap();
+	history.edit(&[add("mine", None)], &by("you", None, 3_000)).unwrap();
+	history
+		.edit(
+			&[
+				Edit::Set { id: "title".into(), key: "content".into(), value: Some(json!("Plan B")) },
+				Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(50)) },
+			],
+			&by("ada", Some("u1"), 4_000),
+		)
+		.unwrap();
+	history.edit(&[add("ada-next-turn", None)], &by("ada", Some("u2"), 5_000)).unwrap();
+	history.edit(&[Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(80)) }], &by("you", None, 6_000)).unwrap();
+
+	let (edits, clashes) = history.undo_turn("ada", "u1", &by("you", None, 7_000)).unwrap();
+	assert!(!edits.is_empty());
+	assert_eq!(ids(history.pen()), vec!["title", "pricing", "mine", "ada-next-turn"]);
+	assert_eq!(history.pen()["children"][0]["content"], "Launch plan");
+	assert_eq!(history.pen()["children"][0]["x"], 80, "moved by hand since: kept");
+	assert_eq!(clashes.len(), 1, "{clashes:?}");
+	assert_eq!(history.revisions(1)[0].caller["id"], "you");
+}
+
+#[test]
+fn a_named_version_keeps_its_name_and_a_name_is_not_a_change() {
+	let mut history = canvas();
+	let first = history.version();
+	history.label(&first, "Before the redesign", 2_000).unwrap();
+	let again = CanvasHistory::load(&history.snapshot()).unwrap();
+	let revisions = again.revisions(10);
+	assert_eq!(revisions.len(), 1);
+	assert_eq!(revisions[0].label.as_deref(), Some("Before the redesign"));
+	assert!(history.label("nonsense", "x", 3_000).is_err());
+}
+
+#[test]
+fn a_drag_is_many_edits_and_one_change() {
+	let mut page = CanvasHistory::replica(&canvas().export_all()).unwrap();
+	page.track_undo();
+	for x in [10, 20, 30] {
+		page.apply(&[Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(x)) }]).unwrap();
+		assert_eq!(page.pen()["children"][0]["x"], x, "each step shows at once");
+	}
+	page.commit(&by("you", None, 2_000));
+	page.commit(&by("you", None, 2_001));
+	assert_eq!(page.revisions(10).len(), 2, "made, then the drag");
+	let edits = page.undo(&by("you", None, 3_000)).unwrap();
+	assert_eq!(edits, vec![Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(0)) }], "one undo takes the whole drag back");
+}

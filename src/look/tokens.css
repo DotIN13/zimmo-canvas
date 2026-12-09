@@ -1,0 +1,68 @@
+/* The colours and sizes everything shares: the shell, cards and apps. One set of names, a light
+   and a dark value each. A card or an app may override any of them on its own root. */
+:root, :host {
+	color-scheme: light;
+	--z-desk: #f3f4f6;
+	--z-paper: #ffffff;
+	--z-raised: #f6f7f9;
+	--z-ink: #16181d;
+	--z-muted: #666c76;
+	--z-faint: #9da3ad;
+	--z-line: #e2e4e9;
+	--z-line-strong: #c9ccd3;
+	--z-glass: rgb(255 255 255 / 0.82);
+	--z-glass-edge: rgb(255 255 255 / 0.7);
+	--z-accent: #2563eb;
+	--z-accent-soft: #e3ecff;
+	--z-on-accent: #ffffff;
+	--z-note: #fff2a6;
+	--z-note-ink: #3d3606;
+	--z-green: #17a673;
+	--z-violet: #7c5cf5;
+	--z-amber: #e59a0c;
+	--z-red: #e5484d;
+	--z-veil: rgb(22 24 29 / 0.18);
+	--z-shadow: 0 8px 24px rgb(0 0 0 / 0.09);
+	--z-shadow-window: 0 22px 60px rgb(0 0 0 / 0.19);
+	--z-shadow-panel: 0 16px 44px rgb(0 0 0 / 0.15);
+	--z-r-window: 16px;
+	--z-r-panel: 14px;
+	--z-r-control: 9px;
+	--z-r-card: 12px;
+	--z-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+	--z-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+	/* motion: quick for what the person did, slower for what arrives */
+	--z-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--z-fast: 120ms;
+	--z-quick: 180ms;
+	--z-calm: 260ms;
+}
+:root[data-theme="dark"], :host([data-theme="dark"]) {
+	color-scheme: dark;
+	--z-desk: #15161a;
+	--z-paper: #222329;
+	--z-raised: #2a2b32;
+	--z-ink: #ececf0;
+	--z-muted: #a0a4ad;
+	--z-faint: #6d717a;
+	--z-line: #383a42;
+	--z-line-strong: #4a4d57;
+	--z-glass: rgb(43 44 51 / 0.82);
+	--z-glass-edge: rgb(255 255 255 / 0.08);
+	--z-accent: #6d9bff;
+	--z-accent-soft: #22325a;
+	--z-on-accent: #0b1220;
+	--z-note: #6b5d17;
+	--z-note-ink: #fff6c9;
+	--z-green: #3fcf9a;
+	--z-violet: #a08cff;
+	--z-amber: #f5b53d;
+	--z-red: #ff6b70;
+	--z-veil: rgb(0 0 0 / 0.4);
+	--z-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+	--z-shadow-window: 0 22px 60px rgb(0 0 0 / 0.55);
+	--z-shadow-panel: 0 16px 44px rgb(0 0 0 / 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+	:root, :host { --z-fast: 0ms; --z-quick: 0ms; --z-calm: 0ms; }
+}

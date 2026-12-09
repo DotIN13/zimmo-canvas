@@ -1,0 +1,59 @@
+// Hosts: the page elements that hold cards and apps. A card is HTML in a shadow root of its own;
+// an app is a same-origin iframe. The same two functions mount them on a canvas and in a window,
+// so a window is simply another mounting. The shell uses only what is here; `card.ts` and
+// `app-host.ts` beside this file make them, and src/canvas/stage/world.ts places the ones on a
+// canvas.
+
+import type { Caller, Json, Url } from "../api/gen/api.ts";
+import type { BridgeDeps, View } from "./face.ts";
+
+/** What a host needs from the page, beyond what its bridge needs. */
+export interface HostDeps extends BridgeDeps {
+	/** A card's manifest (card.json), its parts' hashes and its saved state, from the core. */
+	card(url: Url): Promise<{ manifest: CardManifest; state: Record<string, Json>; version: string }>;
+	/** An app as the core lists it. */
+	app(url: Url): Promise<{ name: string; title: string; kind: "static" | "server"; status?: string; error?: string }>;
+	/** Opens a link pressed inside a card or app: a deck URL, another card, or a web page. */
+	open(href: string, from: Url): void;
+	/** Says what a card or app exposes, whenever it changes. */
+	exposed(url: Url, exposure: unknown): void;
+	/** Says whether a card started with its newest code. */
+	started(url: Url, version: string, ok: boolean, error?: string): void;
+	/** The person asked to go back one version, from a card that failed to start. */
+	goBack(url: Url): void;
+	/** The person asked to tell the agent that last edited a card why it failed. */
+	tellAgent(url: Url, error: string): void;
+}
+
+export interface CardManifest {
+	version: number;
+	title: string;
+	size: { width: number; height: number };
+	grow: boolean;
+	files: string[];
+	notify?: string;
+}
+
+/** A card or app mounted in an element. */
+export interface Mounted {
+	readonly url: Url;
+	readonly element: HTMLElement;
+	/** Resolves once its code has run, or failed to. */
+	readonly started: Promise<{ ok: boolean; error?: string }>;
+	setView(patch: Partial<View>): void;
+	/** Its code changed: starts again, with its state as it was. Waits while the person is typing in it. */
+	refresh(version: string): void;
+	/** Only a style part changed: restyles in place. */
+	restyle(version: string): void;
+	stateChanged(keys: string[], state: Record<string, Json>, caller: Caller): void;
+	/** Runs a control it exposes. */
+	runControl(name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void): Promise<Json>;
+	/** True while the person is typing in it. */
+	holdsFocus(): boolean;
+	/** Its content's own height, for a card that grows. */
+	contentHeight(): number;
+	dispose(): void;
+}
+
+export type MountCard = (element: HTMLElement, url: Url, deps: HostDeps) => Mounted;
+export type MountApp = (element: HTMLElement, url: Url, deps: HostDeps) => Mounted;

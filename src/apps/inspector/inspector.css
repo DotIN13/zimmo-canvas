@@ -1,0 +1,30 @@
+/* The Inspector: a card's or app's state as rows of a name and a value, its controls as rows with
+   what runs them at the right, the last change, and what can be done with the state. */
+
+.i-page { padding: 16px; gap: 12px; }
+.i-head { display: flex; align-items: center; gap: 8px; min-height: 24px; min-width: 0; }
+.i-head h1 { font-size: 14px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.i-head .z-icon { color: var(--z-muted); }
+.i-rows { display: flex; flex-direction: column; margin-top: -4px; }
+
+/* a value: its name in the code's face, its value in bold at the right, its link to copy */
+.i-value { display: flex; align-items: center; gap: 8px; min-height: var(--a-hit-small); min-width: 0; }
+.i-key { font: 500 13.5px/20px var(--z-mono); flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.i-tag { font-size: 12px; color: var(--z-faint); flex: none; }
+.i-now { flex: 1; min-width: 0; text-align: right; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:root .i-value .z-icon-button { margin-right: -8px; color: var(--z-faint); }
+:root .i-value .z-icon-button:hover { color: var(--a-ink); }
+@media (max-width: 480px) { :root .i-value .z-icon-button { margin-right: -12px; } }
+
+/* a control: its label, and what runs it */
+.i-control { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.i-control-row { display: flex; align-items: center; gap: 8px; min-height: var(--a-hit-small); min-width: 0; }
+.i-control-row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.i-fields { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--z-r-control); background: var(--z-raised); }
+.i-result { font-size: 13px; overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; }
+.i-result:empty { display: none; }
+.i-change { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 20px; }
+.i-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+/* three in a row, as wide as the narrowest window the inspector opens in */
+:root .i-actions .z-button { padding: 0 10px; }
+select.i-pick { width: 100%; max-width: 280px; }

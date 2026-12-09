@@ -1,0 +1,55 @@
+/* Documents: the deck's markdown files on one side, one of them open on the other with its
+   preview beside it. */
+
+.d-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0; padding: 0 0 4px; font-size: 13px; min-height: 36px; }
+.d-crumbs button { min-height: 28px; border: 0; background: none; padding: 0 8px; border-radius: 8px; color: var(--z-muted); cursor: pointer; transition: background var(--z-fast), color var(--z-fast); }
+.d-crumbs button:hover { background: color-mix(in srgb, var(--z-ink) 7%, transparent); color: var(--z-ink); }
+.d-crumbs button:last-of-type { color: var(--z-ink); font-weight: 600; }
+.d-rows { display: flex; flex-direction: column; gap: 4px; }
+.d-other { opacity: 0.55; }
+.d-new { display: flex; gap: 8px; padding-top: 8px; }
+.d-new .z-input { min-width: 0; background: var(--z-paper); }
+:root .d-new .z-input, :root .d-new .z-button { min-height: var(--a-hit-small); }
+.d-says { padding: 8px 8px 4px; font-size: 12px; line-height: 16px; color: var(--z-faint); }
+
+.d-top h1 { flex: 0 1 auto; }
+.d-path { font-size: 12px; color: var(--z-muted); min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-dirty { width: 8px; height: 8px; border-radius: 50%; background: var(--z-amber); flex: none; }
+@media (max-width: 599px) {
+	.d-top { flex-wrap: wrap; row-gap: 0; padding: 4px 12px 8px 16px; }
+	.d-top h1 { flex: 1; }
+	.d-path { display: none; }
+	.d-top .z-choice { order: 5; }
+	.d-top .z-space { order: 6; flex: 1; }
+	.d-top .z-button { order: 7; }
+}
+
+.d-work { flex: 1; min-height: 0; display: flex; }
+.d-write, .d-read { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.d-write { display: flex; }
+.d-write textarea { flex: 1; width: 100%; border: 0; outline: none; resize: none; padding: 20px 24px; background: var(--z-paper); font: 13.5px/1.6 var(--z-mono); tab-size: 4; }
+.d-read { padding: 20px 24px; border-left: 1px solid var(--z-line); overflow-wrap: anywhere; }
+.d-work[data-show="write"] .d-read, .d-work[data-show="read"] .d-write { display: none; }
+.d-work[data-show="read"] .d-read { border-left: 0; }
+
+/* an agent's edit, to accept or reject */
+.d-changed { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--z-line); background: var(--a-soft); flex: none; }
+.d-changed .a-diff { max-height: 180px; }
+
+/* the preview: a document's own type, in the shared tokens */
+.d-read > :first-child { margin-top: 0; }
+.d-read h1, .d-read h2, .d-read h3, .d-read h4, .d-read h5, .d-read h6 { margin: 1.2em 0 0.4em; line-height: 1.25; font-weight: 700; }
+.d-read h1 { font-size: 24px; letter-spacing: -0.01em; }
+.d-read h2 { font-size: 19px; }
+.d-read h3 { font-size: 16px; }
+.d-read h4, .d-read h5, .d-read h6 { font-size: 14px; }
+.d-read p, .d-read ul, .d-read ol, .d-read blockquote, .d-read pre { margin: 0.7em 0 0; }
+.d-read ul, .d-read ol { padding-left: 24px; }
+.d-read li { margin: 0.2em 0; }
+.d-read blockquote { padding-left: 12px; border-left: 3px solid var(--z-line-strong); color: var(--z-muted); }
+.d-read blockquote > :first-child { margin-top: 0; }
+.d-read pre { padding: 12px; border-radius: var(--z-r-control); background: var(--z-raised); overflow: auto; }
+.d-read pre code { background: none; padding: 0; overflow-wrap: normal; }
+.d-read a { color: var(--a-ink); text-decoration-color: color-mix(in srgb, var(--a-ink) 40%, transparent); text-underline-offset: 2px; }
+.d-read a:hover { text-decoration-color: var(--a-ink); }
+.d-read hr { border: 0; border-top: 1px solid var(--z-line); margin: 1.2em 0; }

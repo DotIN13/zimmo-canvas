@@ -1,0 +1,40 @@
+/* History: a subject's changes in a list, newest first; beside it the subject as it was before
+   the chosen change, what that change did, and the ways back. */
+
+.y-top-chip { max-width: 60%; }
+:root .y-top-chip { background: var(--z-raised); gap: 6px; font-weight: 500; }
+:root .y-top-chip .z-icon { color: var(--z-muted); }
+:root .y-side { width: 360px; background: var(--z-paper); }
+.y-rows { display: flex; flex-direction: column; gap: 4px; }
+.y-row { align-items: flex-start; }
+.y-row .z-face-wrap, .y-row .y-who { margin-top: 1px; }
+.y-who { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--z-raised); color: var(--z-muted); flex: none; }
+:root .y-row .a-item-words b { font-size: 14px; font-weight: 500; line-height: 20px; }
+.y-detail { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.y-detail .z-icon { flex: none; }
+:root .y-detail .y-named { color: var(--a-ink); font-weight: 600; }
+:root .y-detail .y-bad { color: var(--z-red); }
+@media (max-width: 899px) and (min-width: 600px) { :root .y-side { width: 300px; } }
+@media (max-width: 599px) { :root .y-side { width: 100%; } }
+
+/* the version pane sits on the raised ground, as something set apart to look at */
+.y-version { background: var(--z-raised); }
+.y-version .a-page { gap: 12px; padding: 16px; }
+.y-looking { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 12px; border-radius: 10px; background: var(--z-paper); border: 1px solid var(--z-line); font-size: 13px; font-weight: 500; }
+.y-looking .z-icon { color: var(--a-ink); flex: none; }
+.y-looking span { min-width: 0; flex: 1; }
+.y-preview { position: relative; border-radius: var(--z-r-card); border: 1px solid var(--z-line); background: var(--z-paper); overflow: hidden; flex: none; }
+.y-stage { position: relative; transform-origin: 0 0; margin: 0 auto; }
+.y-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.y-added { font-size: 13px; font-weight: 600; color: var(--z-green); }
+.y-removed { font-size: 13px; font-weight: 600; color: var(--z-red); }
+:root .y-file[aria-expanded="true"] { border-color: var(--a-ink); }
+.y-keys { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.y-keys dt { font: 500 13px/20px var(--z-mono); }
+.y-keys dd { margin: 0; color: var(--z-muted); overflow-wrap: anywhere; min-width: 0; line-height: 20px; }
+.y-name { display: flex; gap: 8px; }
+.y-name .z-input { flex: 1; min-width: 0; background: var(--z-paper); }
+.y-undone { padding: 12px; border-radius: var(--z-r-control); background: var(--z-paper); border: 1px solid var(--z-line); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.y-version .a-foot { padding: 12px 16px 16px; justify-content: flex-end; }
+.y-side-foot { padding: 8px 0 0; }
+.y-picture { display: block; width: 100%; border-radius: var(--z-r-card); border: 1px solid var(--z-line); background: var(--z-paper); }

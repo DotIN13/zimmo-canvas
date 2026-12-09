@@ -1,0 +1,3967 @@
+{
+  "version": 1,
+  "description": "Every call and event of ZimmoCanvas. Plain JSON Schema: the core checks each call against it; the TypeScript client, the tools agents get and the reference are generated from it. A call's who lists who may make it (for attribution and sense, not a fence); changes says what it changes.",
+  "types": {
+    "Url": {
+      "type": "string",
+      "description": "Points at anything: a deck URL (#canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>, with /state/<key> or /control/<name> under a card or app), a path relative to the file it is written in, or a web URL."
+    },
+    "Json": {
+      "description": "Any JSON value."
+    },
+    "Item": {
+      "type": "object",
+      "description": "A canvas item: type, id, name, x, y, width, height, and the fields of its type; a frame has children. Every type and field is in the canvas-items skill (.zc/skills/canvas-items/SKILL.md).",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "frame, text, rectangle, ellipse, path, note, icon, card, link, browser, ref and pen's other types."
+        },
+        "id": {
+          "type": "string",
+          "description": "Unique on its canvas; made from the name when left out."
+        }
+      }
+    },
+    "Caller": {
+      "type": "object",
+      "description": "Who made a call or a change.",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "person",
+            "agent",
+            "card",
+            "app",
+            "file",
+            "core"
+          ],
+          "description": "What kind of caller."
+        },
+        "id": {
+          "type": "string",
+          "description": "The person's or agent's id."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The agent's turn."
+        },
+        "url": {
+          "$ref": "#/types/Url",
+          "description": "The card or app."
+        },
+        "path": {
+          "type": "string",
+          "description": "The file edited by hand."
+        }
+      }
+    },
+    "Camera": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "The canvas point at the screen's left edge."
+        },
+        "y": {
+          "type": "number",
+          "description": "The canvas point at the screen's top edge."
+        },
+        "zoom": {
+          "type": "number",
+          "description": "Screen pixels per canvas unit."
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "zoom"
+      ],
+      "description": "Where a canvas is looked at from."
+    },
+    "Box": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "Left."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height."
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "description": "A box in canvas units."
+    },
+    "Canvas": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its folder's name; never changes."
+        },
+        "title": {
+          "type": "string",
+          "description": "What the person sees."
+        },
+        "group": {
+          "type": "string",
+          "description": "The Home group it sits in."
+        },
+        "changed": {
+          "type": "number",
+          "description": "When it last changed, in epoch milliseconds."
+        },
+        "changedBy": {
+          "$ref": "#/types/Caller"
+        },
+        "items": {
+          "type": "integer",
+          "description": "How many items it holds."
+        }
+      },
+      "required": [
+        "name",
+        "title"
+      ],
+      "description": "A canvas in the deck."
+    },
+    "Window": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "The window's id."
+        },
+        "url": {
+          "$ref": "#/types/Url",
+          "description": "The app or card it shows."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title."
+        },
+        "desktop": {
+          "type": "string",
+          "description": "The canvas whose desktop it is on, or \"everywhere\"."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left, in screen pixels."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height."
+        },
+        "z": {
+          "type": "integer",
+          "description": "Its place in the pile; the highest is in front."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "open",
+            "minimized",
+            "full"
+          ],
+          "description": "Open, minimized or filling the screen."
+        },
+        "broken": {
+          "type": "boolean",
+          "description": "True when its URL no longer resolves."
+        }
+      },
+      "required": [
+        "window",
+        "url",
+        "desktop",
+        "x",
+        "y",
+        "width",
+        "height",
+        "z",
+        "mode"
+      ],
+      "description": "A window on a desktop."
+    },
+    "Agent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Never changes."
+        },
+        "name": {
+          "type": "string",
+          "description": "What it is called."
+        },
+        "face": {
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "string",
+              "description": "Its colour."
+            },
+            "emoji": {
+              "type": "string",
+              "description": "An emoji face."
+            },
+            "svg": {
+              "type": "string",
+              "description": "A drawn face."
+            }
+          },
+          "required": [],
+          "description": "How it looks."
+        },
+        "runtime": {
+          "type": "string",
+          "description": "The runtime that runs it: claude, echo."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model it uses."
+        },
+        "account": {
+          "type": "string",
+          "description": "The account that pays."
+        },
+        "brief": {
+          "type": "string",
+          "description": "What it is for."
+        },
+        "permission": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "edit",
+            "auto"
+          ],
+          "description": "What it may do without asking."
+        },
+        "role": {
+          "description": "null, or { narrates: \"deck\" } for the narrator."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "working",
+            "asking",
+            "stopped",
+            "failed"
+          ],
+          "description": "What it is doing."
+        },
+        "line": {
+          "type": "string",
+          "description": "One line on what it is doing now."
+        },
+        "created": {
+          "type": "number",
+          "description": "When it was made."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "runtime",
+        "status"
+      ],
+      "description": "An agent."
+    },
+    "AgentEvent": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "description": "Its place in the conversation."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The turn it belongs to."
+        },
+        "time": {
+          "type": "number",
+          "description": "When."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message",
+            "tool.call",
+            "tool.result",
+            "ask",
+            "answer",
+            "file.changed",
+            "usage",
+            "status"
+          ],
+          "description": "What happened."
+        },
+        "author": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "person"
+          ],
+          "description": "Who said it."
+        },
+        "data": {
+          "description": "The event's own fields."
+        }
+      },
+      "required": [
+        "seq",
+        "turn",
+        "time",
+        "kind"
+      ],
+      "description": "One event of an agent's conversation."
+    },
+    "Step": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "Kept when the story changes."
+        },
+        "title": {
+          "type": "string",
+          "description": "What the step does."
+        },
+        "goal": {
+          "type": "string",
+          "description": "Why."
+        },
+        "method": {
+          "type": "string",
+          "description": "How."
+        },
+        "expect": {
+          "type": "string",
+          "description": "What was expected."
+        },
+        "result": {
+          "type": "string",
+          "description": "What came of it."
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "held",
+            "failed"
+          ],
+          "description": "Whether it held."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "active",
+            "done"
+          ],
+          "description": "Where it stands."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "description": "One step of a progress story."
+    },
+    "Story": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "$ref": "#/types/Url"
+        },
+        "task": {
+          "type": "string",
+          "description": "The task's title."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "working",
+            "done",
+            "stuck"
+          ],
+          "description": "Where the work stands."
+        },
+        "current": {
+          "type": "integer",
+          "description": "The id of the step in hand."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Step"
+          },
+          "description": "The steps."
+        },
+        "made": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "$ref": "#/types/Url"
+              },
+              "title": {
+                "type": "string",
+                "description": "Its title."
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "description": "What the work made."
+        },
+        "question": {
+          "description": "null, or { text, ask } when the agent waits on an answer."
+        },
+        "relations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "agent": {
+                "$ref": "#/types/Url"
+              },
+              "relation": {
+                "type": "string",
+                "description": "waits on, same canvas, …"
+              }
+            },
+            "required": [
+              "agent",
+              "relation"
+            ]
+          },
+          "description": "How this work connects to other agents'."
+        },
+        "inferred": {
+          "type": "boolean",
+          "description": "True when the agent stated no plan and the narrator worked the steps out."
+        },
+        "updated": {
+          "type": "number",
+          "description": "When the story last changed."
+        },
+        "by": {
+          "type": "string",
+          "enum": [
+            "core",
+            "agent",
+            "narrator",
+            "person"
+          ],
+          "description": "Who told the story last: the core from what it saw (inferred), the agent's own plan, the narrator, or the person."
+        }
+      },
+      "required": [
+        "agent",
+        "task",
+        "status",
+        "steps"
+      ],
+      "description": "The progress story of one agent's task."
+    },
+    "Revision": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "The version after this change."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "canvas",
+            "code",
+            "state",
+            "created"
+          ],
+          "description": "canvas, code or state; created for the first change of a history."
+        },
+        "caller": {
+          "$ref": "#/types/Caller"
+        },
+        "turn": {
+          "type": "string",
+          "description": "The agent's turn, if any."
+        },
+        "time": {
+          "type": "number",
+          "description": "When."
+        },
+        "label": {
+          "type": "string",
+          "description": "A name the person gave it."
+        },
+        "summary": {
+          "type": "string",
+          "description": "What changed, in words."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "The file."
+              },
+              "added": {
+                "type": "integer",
+                "description": "Lines added."
+              },
+              "removed": {
+                "type": "integer",
+                "description": "Lines removed."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "description": "For code: the files changed."
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "For state: the keys changed."
+        },
+        "started": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "failed"
+          ],
+          "description": "For code: whether the card started with it."
+        }
+      },
+      "required": [
+        "version",
+        "kind",
+        "caller",
+        "time"
+      ],
+      "description": "One entry in a history."
+    },
+    "Link": {
+      "type": "object",
+      "properties": {
+        "href": {
+          "$ref": "#/types/Url"
+        },
+        "label": {
+          "type": "string",
+          "description": "Its label."
+        },
+        "show": {
+          "type": "string",
+          "enum": [
+            "arrow",
+            "chip",
+            "none"
+          ],
+          "description": "How it is drawn."
+        }
+      },
+      "required": [
+        "href"
+      ],
+      "description": "A link from an item."
+    },
+    "Resolved": {
+      "type": "object",
+      "properties": {
+        "exists": {
+          "type": "boolean",
+          "description": "False for a broken URL."
+        },
+        "kind": {
+          "type": "string",
+          "description": "canvas, item, card, app, asset, agent, state, control, web."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title, or its last known one."
+        },
+        "canvas": {
+          "type": "string",
+          "description": "The canvas it is on."
+        },
+        "box": {
+          "$ref": "#/types/Box"
+        },
+        "value": {
+          "$ref": "#/types/Json",
+          "description": "For a state URL, its value."
+        },
+        "lastTitle": {
+          "type": "string",
+          "description": "For a broken URL, the title its target last had."
+        },
+        "reason": {
+          "type": "string",
+          "description": "For a broken URL, why: missing, or missing-key for a state value or control that is not there."
+        },
+        "movedTo": {
+          "type": "string",
+          "description": "Where it now is, when it moved."
+        },
+        "type": {
+          "type": "string",
+          "description": "For an item, its pen type."
+        }
+      },
+      "required": [
+        "exists"
+      ],
+      "description": "What a URL points at."
+    },
+    "Found": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "$ref": "#/types/Url"
+        },
+        "kind": {
+          "type": "string",
+          "description": "canvas, card, item, app, agent, asset, command."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title."
+        },
+        "where": {
+          "type": "string",
+          "description": "Where it lives, in words."
+        }
+      },
+      "required": [
+        "url",
+        "kind",
+        "title"
+      ],
+      "description": "One result of open anything."
+    },
+    "Exposure": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The card's or app's own title."
+        },
+        "state": {
+          "$ref": "#/types/Json",
+          "description": "Its saved state."
+        },
+        "computed": {
+          "$ref": "#/types/Json",
+          "description": "Values worked out from its state."
+        },
+        "controls": {
+          "type": "object",
+          "description": "Its controls by name: { label, args, progress }.",
+          "additionalProperties": true
+        }
+      },
+      "required": [],
+      "description": "What a card or app exposes."
+    },
+    "App": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its folder's name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "static",
+            "server"
+          ],
+          "description": "A folder of pages, or a server the core starts."
+        },
+        "builtin": {
+          "type": "boolean",
+          "description": "True for ZimmoCanvas's own apps."
+        },
+        "icon": {
+          "type": "string",
+          "description": "A lucide icon's name, or a file in the app's folder."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "stopped",
+            "starting",
+            "running",
+            "failed"
+          ],
+          "description": "A server app's state."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it failed."
+        },
+        "window": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "description": "Width."
+            },
+            "height": {
+              "type": "number",
+              "description": "Height."
+            }
+          },
+          "required": [],
+          "description": "Its window's first size."
+        },
+        "color": {
+          "type": "string",
+          "description": "The colour its icon is shown on, as a hex."
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "kind"
+      ],
+      "description": "An app."
+    },
+    "Card": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "$ref": "#/types/Url"
+        },
+        "name": {
+          "type": "string",
+          "description": "Its folder's name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its title."
+        },
+        "size": {
+          "type": "object",
+          "properties": {
+            "width": {
+              "type": "number",
+              "description": "Width."
+            },
+            "height": {
+              "type": "number",
+              "description": "Height."
+            }
+          },
+          "required": [],
+          "description": "Where a new placement starts."
+        },
+        "placements": {
+          "type": "integer",
+          "description": "How many times it is placed on canvases."
+        }
+      },
+      "required": [
+        "url",
+        "name",
+        "title"
+      ],
+      "description": "A card in the deck."
+    }
+  },
+  "calls": {
+    "deck.read": {
+      "description": "The deck: its name, its folder and what it holds.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The deck's id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Where it is on disk."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The deck format's version."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "canvas.list": {
+      "description": "Every canvas in the deck, with its Home group and when it last changed.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Canvas"
+        },
+        "description": "The canvases."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "canvas.create": {
+      "description": "Make a canvas.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the person sees."
+          },
+          "group": {
+            "type": "string",
+            "description": "The Home group to put it in; \"New\" when left out."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Canvas"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "canvas.rename": {
+      "description": "Change a canvas's title; its name and every URL stay.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "title": {
+            "type": "string",
+            "description": "The new title."
+          }
+        },
+        "required": [
+          "canvas",
+          "title"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Canvas"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "canvas.remove": {
+      "description": "Move a whole canvas to the trash, where it waits 30 days. To take an item off a canvas, use canvas.delete.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "canvas.read": {
+      "description": "A canvas's items as a pen tree, or one item of it.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "item": {
+            "type": "string",
+            "description": "An item's id; the whole canvas when left out."
+          },
+          "depth": {
+            "type": "integer",
+            "description": "How many levels of children to answer; all when left out."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Item"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "canvas.insert": {
+      "description": "Add an item to a canvas.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "item": {
+            "$ref": "#/types/Item"
+          },
+          "parent": {
+            "type": "string",
+            "description": "A frame to put it in."
+          },
+          "index": {
+            "type": "integer",
+            "description": "Its place among the frame's children."
+          }
+        },
+        "required": [
+          "canvas",
+          "item"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Item"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "canvas.update": {
+      "description": "Change fields of an item.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "item": {
+            "type": "string",
+            "description": "The item's id."
+          },
+          "set": {
+            "type": "object",
+            "description": "The fields to set; a field set to null is removed."
+          }
+        },
+        "required": [
+          "canvas",
+          "item",
+          "set"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Item"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "canvas.delete": {
+      "description": "Take an item, and what is in it, off a canvas. To trash the whole canvas, use canvas.remove.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "item": {
+            "type": "string",
+            "description": "The item's id."
+          }
+        },
+        "required": [
+          "canvas",
+          "item"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "canvas.move": {
+      "description": "Move an item to another frame, or to another place among its siblings.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "item": {
+            "type": "string",
+            "description": "The item's id."
+          },
+          "parent": {
+            "type": "string",
+            "description": "The frame to move it into; the canvas itself when left out."
+          },
+          "index": {
+            "type": "integer",
+            "description": "Its place among the children."
+          }
+        },
+        "required": [
+          "canvas",
+          "item"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "canvas.history": {
+      "description": "A canvas's changes, newest first.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many; 50 when left out."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Revision"
+        },
+        "description": "The changes."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "canvas.restore": {
+      "description": "Bring a canvas back to an earlier version, as a new change on top.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version to go back to."
+          }
+        },
+        "required": [
+          "canvas",
+          "version"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "turn.undo": {
+      "description": "Take back one agent's turn everywhere it reached: canvases, cards' code and state.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "turn": {
+            "type": "string",
+            "description": "The turn."
+          }
+        },
+        "required": [
+          "agent",
+          "turn"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "canvases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Canvases changed back."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cards changed back."
+          },
+          "clashes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Later work that was kept instead."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "home.read": {
+      "description": "Home's layout: the groups, and where each canvas's tile sits.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/Item"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "home.update": {
+      "description": "Move or regroup tiles on Home.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "A tile's or group's id."
+          },
+          "set": {
+            "type": "object",
+            "description": "The fields to set."
+          }
+        },
+        "required": [
+          "item",
+          "set"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "card.list": {
+      "description": "Every card in the deck.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Card"
+        },
+        "description": "The cards."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "card.create": {
+      "description": "Make a card: its folder, its manifest and a first index.html.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The card's title, said as a finding."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its folder's name; made from the title when left out."
+          },
+          "html": {
+            "type": "string",
+            "description": "Its index.html; a starting page when left out."
+          },
+          "size": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "number",
+                "description": "Width."
+              },
+              "height": {
+                "type": "number",
+                "description": "Height."
+              }
+            },
+            "required": [],
+            "description": "Where a new placement starts."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Card"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "card.read": {
+      "description": "A card's manifest, parts and state, now or at an earlier version.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "version": {
+            "type": "string",
+            "description": "An earlier version; the current one when left out."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "$ref": "#/types/Json"
+          },
+          "files": {
+            "type": "object",
+            "description": "Each part's text by path.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "$ref": "#/types/Json"
+          },
+          "version": {
+            "type": "string",
+            "description": "The version read."
+          },
+          "codeVersion": {
+            "type": "string",
+            "description": "The version of its newest change to code: what a page asks its parts by."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "card.history": {
+      "description": "A card's changes to its code and its state, newest first.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "code",
+              "state"
+            ],
+            "description": "Only one kind; both when left out."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many; 50 when left out."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Revision"
+        },
+        "description": "The changes."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "card.diff": {
+      "description": "What differs between two versions of a card.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "version": {
+            "type": "string",
+            "description": "The later version."
+          },
+          "base": {
+            "type": "string",
+            "description": "The earlier one; the version before when left out."
+          }
+        },
+        "required": [
+          "url",
+          "version"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file."
+                },
+                "added": {
+                  "type": "integer",
+                  "description": "Lines added."
+                },
+                "removed": {
+                  "type": "integer",
+                  "description": "Lines removed."
+                },
+                "lines": {
+                  "type": "string",
+                  "description": "The changed lines, as a unified diff."
+                }
+              },
+              "required": [
+                "path"
+              ]
+            },
+            "description": "Per file."
+          },
+          "state": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "The key."
+                },
+                "before": {
+                  "$ref": "#/types/Json"
+                },
+                "after": {
+                  "$ref": "#/types/Json"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            },
+            "description": "Per key."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "card.restore": {
+      "description": "Bring a card's code, its state or both back to an earlier version, as a new change on top.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version to go back to."
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "code",
+                "state"
+              ],
+              "description": "Code or state."
+            },
+            "description": "What to bring back."
+          }
+        },
+        "required": [
+          "url",
+          "version",
+          "include"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version after."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "card.label": {
+      "description": "Name a version, so it is kept for good.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name."
+          }
+        },
+        "required": [
+          "url",
+          "version",
+          "label"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "card.duplicate": {
+      "description": "A separate copy of a card, with a history of its own.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "title": {
+            "type": "string",
+            "description": "The copy's title."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Card"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "card.remove": {
+      "description": "Move a card to the trash.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "card.started": {
+      "description": "The page says whether a card started with its newest code.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card."
+          },
+          "version": {
+            "type": "string",
+            "description": "The code version it ran."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether it started."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why not."
+          }
+        },
+        "required": [
+          "url",
+          "ok"
+        ]
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "state.read": {
+      "description": "A card's or app's state, with its computed values.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app."
+          },
+          "pointer": {
+            "type": "string",
+            "description": "A JSON pointer to one value."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Json"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "state.set": {
+      "description": "Set one key of a card's or app's state.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key."
+          },
+          "value": {
+            "$ref": "#/types/Json",
+            "description": "Its new value."
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "value"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version after."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "state.delete": {
+      "description": "Remove one key of a card's or app's state.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key."
+          }
+        },
+        "required": [
+          "url",
+          "key"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The version after."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "exposure.read": {
+      "description": "What a card or app exposes: its title, state, computed values and controls.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Exposure"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "exposure.report": {
+      "description": "A card or app tells the core what it exposes; sent by its bridge.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app."
+          },
+          "exposure": {
+            "$ref": "#/types/Exposure"
+          }
+        },
+        "required": [
+          "url",
+          "exposure"
+        ]
+      },
+      "who": [
+        "person",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "control.run": {
+      "description": "Run a control a card or app exposes. It must be open in a page.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app."
+          },
+          "control": {
+            "type": "string",
+            "description": "The control's name."
+          },
+          "args": {
+            "type": "object",
+            "description": "Its arguments."
+          }
+        },
+        "required": [
+          "url",
+          "control"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether it ran."
+          },
+          "value": {
+            "$ref": "#/types/Json",
+            "description": "What it answered."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "control.done": {
+      "description": "The page answers a control the core asked it to run.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "The request's id."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether it ran."
+          },
+          "value": {
+            "$ref": "#/types/Json"
+          },
+          "error": {
+            "type": "string",
+            "description": "Why not."
+          }
+        },
+        "required": [
+          "request",
+          "ok"
+        ]
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "control.report": {
+      "description": "The page says how far a running control has got; everyone watching hears control.progress.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "The request being run."
+          },
+          "fraction": {
+            "type": "number",
+            "description": "From 0 to 1."
+          },
+          "message": {
+            "type": "string",
+            "description": "What it is doing."
+          }
+        },
+        "required": [
+          "request",
+          "fraction"
+        ]
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "link.resolve": {
+      "description": "What a URL points at, and whether it still exists.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Resolved"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "link.outgoing": {
+      "description": "The links that leave an item.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "$ref": "#/types/Url",
+            "description": "The item."
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Link"
+        },
+        "description": "Its links."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "link.incoming": {
+      "description": "What points at a URL.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "$ref": "#/types/Url"
+            },
+            "title": {
+              "type": "string",
+              "description": "The item's title."
+            },
+            "label": {
+              "type": "string",
+              "description": "The link's label."
+            },
+            "show": {
+              "type": "string",
+              "description": "How it is drawn."
+            }
+          },
+          "required": [
+            "item"
+          ]
+        },
+        "description": "The links in."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "link.repair": {
+      "description": "Point a broken link somewhere else.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "$ref": "#/types/Url",
+            "description": "The item that holds the link."
+          },
+          "href": {
+            "$ref": "#/types/Url",
+            "description": "Where it points now."
+          },
+          "newHref": {
+            "$ref": "#/types/Url",
+            "description": "Where it should point."
+          }
+        },
+        "required": [
+          "item",
+          "href",
+          "newHref"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "search.find": {
+      "description": "Open anything: canvases, cards, items, apps, agents, assets and commands that match.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What was typed; recent things when empty."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these kinds."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many; 24 when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Found"
+        },
+        "description": "The results, best first."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "workspace.read": {
+      "description": "The person's workspace: the desktop in front, each canvas's camera and windows, the composer, the agents' bubbles.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/Json"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "workspace.update": {
+      "description": "Change part of the workspace: a camera, the composer, whether agents are tucked.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "object",
+            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { open, agent } }, { agents: { tucked } }."
+          }
+        },
+        "required": [
+          "set"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "desktop.show": {
+      "description": "Switch to a canvas's desktop, or to Home.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name; \"home\" for Home."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "window.open": {
+      "description": "Open an app or a card in a window; one already open on that desktop comes forward instead.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The app or card."
+          },
+          "x": {
+            "type": "number",
+            "description": "Left."
+          },
+          "y": {
+            "type": "number",
+            "description": "Top."
+          },
+          "width": {
+            "type": "number",
+            "description": "Width."
+          },
+          "height": {
+            "type": "number",
+            "description": "Height."
+          },
+          "desktop": {
+            "type": "string",
+            "description": "A canvas's name, or \"everywhere\"; the desktop in front when left out."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Window"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "window.close": {
+      "description": "Close a window.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "The window's id."
+          }
+        },
+        "required": [
+          "window"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "window.move": {
+      "description": "Move or resize a window, or move it to another desktop.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "The window's id."
+          },
+          "x": {
+            "type": "number",
+            "description": "Left."
+          },
+          "y": {
+            "type": "number",
+            "description": "Top."
+          },
+          "width": {
+            "type": "number",
+            "description": "Width."
+          },
+          "height": {
+            "type": "number",
+            "description": "Height."
+          },
+          "desktop": {
+            "type": "string",
+            "description": "A canvas's name, or \"everywhere\"."
+          },
+          "everywhere": {
+            "type": "boolean",
+            "description": "True shows it on every desktop; false brings it back to the desktop in front."
+          }
+        },
+        "required": [
+          "window"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Window"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "window.focus": {
+      "description": "Bring a window to the front.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "The window's id."
+          }
+        },
+        "required": [
+          "window"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "window.mode": {
+      "description": "Open, minimize or fill the screen.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "The window's id."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "open",
+              "minimized",
+              "full"
+            ],
+            "description": "The mode."
+          }
+        },
+        "required": [
+          "window",
+          "mode"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Window"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "window.list": {
+      "description": "The windows of a desktop.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "desktop": {
+            "type": "string",
+            "description": "A canvas's name; the desktop in front when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Window"
+        },
+        "description": "The windows."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "runtime.list": {
+      "description": "The agent runtimes this core can run, with their models and accounts.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "runtime": {
+              "type": "string",
+              "description": "Its name."
+            },
+            "title": {
+              "type": "string",
+              "description": "Its title."
+            },
+            "ready": {
+              "type": "boolean",
+              "description": "Whether it can run now."
+            },
+            "why": {
+              "type": "string",
+              "description": "Why not."
+            },
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The model."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Its title."
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              },
+              "description": "Its models."
+            },
+            "accounts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The account."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Its title."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "How it pays: Max, Enterprise, API."
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              },
+              "description": "Its accounts."
+            }
+          },
+          "required": [
+            "runtime",
+            "ready"
+          ]
+        },
+        "description": "The runtimes."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.list": {
+      "description": "Every agent.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Agent"
+        },
+        "description": "The agents."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.create": {
+      "description": "Make an agent.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "runtime": {
+            "type": "string",
+            "description": "The runtime; claude when left out."
+          },
+          "model": {
+            "type": "string",
+            "description": "The model; the runtime's own default when left out."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account that pays."
+          },
+          "brief": {
+            "type": "string",
+            "description": "What it is for."
+          },
+          "face": {
+            "type": "object",
+            "description": "{ color, emoji, svg }."
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "edit",
+              "auto"
+            ],
+            "description": "What it may do without asking; ask when left out."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Agent"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "agent.update": {
+      "description": "Change an agent's name, face, model, account, brief or permission.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "set": {
+            "type": "object",
+            "description": "The fields to set."
+          }
+        },
+        "required": [
+          "agent",
+          "set"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Agent"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "agent.reset": {
+      "description": "Forget an agent's conversations and its runtime's session; keep the agent.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "agent.remove": {
+      "description": "Delete an agent.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "agent.send": {
+      "description": "Send an agent a message; it starts a turn, or queues behind the one running.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "message": {
+            "type": "string",
+            "description": "The words."
+          },
+          "subject": {
+            "$ref": "#/types/Url",
+            "description": "What the message is about: the window in front, or the canvas."
+          },
+          "selection": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items selected on it."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/types/Url"
+            },
+            "description": "Files and items sent along."
+          }
+        },
+        "required": [
+          "agent",
+          "message"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "turn": {
+            "type": "string",
+            "description": "The turn it started or queued."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.stop": {
+      "description": "Stop an agent's turn.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.answer": {
+      "description": "Answer a question an agent's runtime asked.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "ask": {
+            "type": "string",
+            "description": "The ask's id."
+          },
+          "value": {
+            "$ref": "#/types/Json",
+            "description": "The answer."
+          }
+        },
+        "required": [
+          "agent",
+          "ask",
+          "value"
+        ]
+      },
+      "who": [
+        "person",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.events": {
+      "description": "The events of an agent's conversation, in a range.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "range": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "[first, last] by seq; the last 200 when left out."
+          },
+          "brief": {
+            "type": "boolean",
+            "description": "True cuts each event to one line."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/AgentEvent"
+        },
+        "description": "The events."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "progress.read": {
+      "description": "One agent's progress story, or every agent's.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id; all when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Story"
+        },
+        "description": "The stories."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "progress.plan": {
+      "description": "An agent says what it is about to do, before it starts: the task and its steps with goal and expectation.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's title."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "What the step does."
+                },
+                "goal": {
+                  "type": "string",
+                  "description": "Why."
+                },
+                "method": {
+                  "type": "string",
+                  "description": "How."
+                },
+                "expect": {
+                  "type": "string",
+                  "description": "What is expected."
+                }
+              },
+              "required": [
+                "title"
+              ]
+            },
+            "description": "The steps."
+          }
+        },
+        "required": [
+          "task",
+          "steps"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Story"
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "progress.update": {
+      "description": "Change a progress story step by step; the narrator's call.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent whose story it is."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "{ addStep }, { setStep: { id, … } }, { setCurrent: id }, { addMade: { url, title } }, { setQuestion }, { setStatus }, { setTask }, { relate: { agent, relation } }."
+            },
+            "description": "The changes, applied in order."
+          }
+        },
+        "required": [
+          "agent",
+          "changes"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Story"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "presence.set": {
+      "description": "An agent says where it is working on a canvas.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items it is changing."
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "x"
+              },
+              "y": {
+                "type": "number",
+                "description": "y"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "Where its cursor is."
+          },
+          "status": {
+            "type": "string",
+            "description": "One line on what it is doing."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "file.read": {
+      "description": "Read a text file of the deck.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL or a path inside the deck."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "Its text."
+          },
+          "hash": {
+            "type": "string",
+            "description": "A hash of it."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "file.write": {
+      "description": "Write a text file of the deck. A card's part written this way is taken into its history.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL or a path inside the deck."
+          },
+          "content": {
+            "type": "string",
+            "description": "Its text."
+          }
+        },
+        "required": [
+          "url",
+          "content"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string",
+            "description": "A hash of it."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "file.list": {
+      "description": "The files in a folder of the deck.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A path inside the deck."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name."
+            },
+            "folder": {
+              "type": "boolean",
+              "description": "Whether it is a folder."
+            },
+            "size": {
+              "type": "integer",
+              "description": "Its size in bytes."
+            },
+            "changed": {
+              "type": "integer",
+              "description": "When it last changed, in epoch milliseconds."
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "description": "The entries."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "file.move": {
+      "description": "Move or rename a file of the deck. A moved asset leaves a line in .zc/moves.json, so URLs written before still resolve.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The file, as file.read names it."
+          },
+          "to": {
+            "type": "string",
+            "description": "Where it goes, the same way."
+          }
+        },
+        "required": [
+          "url",
+          "to"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where it now is."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "file.remove": {
+      "description": "Move a file of the deck to the trash, where it waits 30 days.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The file, as file.read names it."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "asset.put": {
+      "description": "Save a picture or another file into assets/, under a project.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project's folder; shared when left out."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name."
+          },
+          "base64": {
+            "type": "string",
+            "description": "Its bytes, base64."
+          }
+        },
+        "required": [
+          "name",
+          "base64"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "picture.get": {
+      "description": "A picture of a canvas, an item of one or a card at a size, kept current. Until a newer one is drawn the last is answered with stale true, and picture.changed says when it is ready; with wait, the answer waits for it. An agent is given the picture itself, to look at what it made.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "width": {
+            "type": "integer",
+            "description": "Width in pixels."
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Wait up to 20 seconds for the picture of what is there now, instead of answering the last one. True for an agent unless it says false."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Height; from its shape when left out."
+          },
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "Light or dark."
+          }
+        },
+        "required": [
+          "url",
+          "width"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Where the picture is served."
+          },
+          "version": {
+            "type": "string",
+            "description": "The content version it shows."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True when a newer one is being made."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "app.list": {
+      "description": "Every app, built in and the person's own.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/App"
+        },
+        "description": "The apps."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "app.restart": {
+      "description": "Stop and start a server app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "app.logs": {
+      "description": "The last lines a server app wrote.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          },
+          "lines": {
+            "type": "integer",
+            "description": "How many; 200 when left out."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The lines."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "settings.read": {
+      "description": "The person's settings: theme, language, shortcuts, sync, screen reader support.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/Json"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "settings.update": {
+      "description": "Change settings.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "object",
+            "description": "The settings to set."
+          }
+        },
+        "required": [
+          "set"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "account.list": {
+      "description": "The accounts agents can be paid by, per runtime.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The account."
+            },
+            "runtime": {
+              "type": "string",
+              "description": "Its runtime."
+            },
+            "title": {
+              "type": "string",
+              "description": "Its title."
+            },
+            "kind": {
+              "type": "string",
+              "description": "machine (this Mac's own login), api (an API key) or folder (another Claude Code login)."
+            },
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The agents that use it."
+            }
+          },
+          "required": [
+            "id",
+            "runtime"
+          ]
+        },
+        "description": "The accounts."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "account.add": {
+      "description": "Add an account for agents to be paid by: an API key, or the folder of another Claude Code login.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "A name to tell it from the others."
+          },
+          "runtime": {
+            "type": "string",
+            "description": "Its runtime; claude when left out."
+          },
+          "key": {
+            "type": "string",
+            "description": "An API key. Kept on this machine and never answered by any call."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder of a Claude Code login (its CLAUDE_CONFIG_DIR)."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The account."
+          },
+          "runtime": {
+            "type": "string",
+            "description": "Its runtime."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "kind": {
+            "type": "string",
+            "description": "api or folder."
+          }
+        },
+        "required": [
+          "id",
+          "runtime"
+        ],
+        "description": "The account."
+      },
+      "who": [
+        "person",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "account.remove": {
+      "description": "Remove an account. Agents it paid for go back to this Mac's own login.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account's id."
+          }
+        },
+        "required": [
+          "account"
+        ]
+      },
+      "who": [
+        "person",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    }
+  },
+  "events": {
+    "deck.changed": {
+      "description": "The list of canvases, cards or apps changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "canvases",
+              "cards",
+              "apps",
+              "home"
+            ],
+            "description": "Which list."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "canvas.changed": {
+      "description": "A canvas changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version after."
+          },
+          "caller": {
+            "$ref": "#/types/Caller"
+          },
+          "summary": {
+            "type": "string",
+            "description": "What changed, in words."
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The page the change came from, when a page made it."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "card.changed": {
+      "description": "A card's code changed; the page refreshes or restyles it.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parts that changed."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version after."
+          },
+          "caller": {
+            "$ref": "#/types/Caller"
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "state.changed": {
+      "description": "A card's or app's state changed; the card hears it.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The keys that changed."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version after."
+          },
+          "caller": {
+            "$ref": "#/types/Caller"
+          },
+          "state": {
+            "$ref": "#/types/Json",
+            "description": "The state after."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "exposure.changed": {
+      "description": "What a card or app exposes changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "exposure": {
+            "$ref": "#/types/Exposure"
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "control.request": {
+      "description": "The core asks the page to run a control on a card or app it has open.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "The request's id."
+          },
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "control": {
+            "type": "string",
+            "description": "The control."
+          },
+          "args": {
+            "$ref": "#/types/Json"
+          },
+          "page": {
+            "type": "integer",
+            "description": "The page asked to run it: the one that has the card or app running. Other pages leave it."
+          }
+        },
+        "required": []
+      },
+      "audience": "the person"
+    },
+    "control.progress": {
+      "description": "A running control says how far it has got.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "control": {
+            "type": "string",
+            "description": "The control."
+          },
+          "fraction": {
+            "type": "number",
+            "description": "0 to 1."
+          },
+          "message": {
+            "type": "string",
+            "description": "In words."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "window.changed": {
+      "description": "A window opened, closed, moved, came forward or changed mode.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "$ref": "#/types/Window"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "opened",
+              "closed",
+              "moved",
+              "focused",
+              "mode"
+            ],
+            "description": "What happened."
+          },
+          "caller": {
+            "$ref": "#/types/Caller"
+          }
+        },
+        "required": []
+      },
+      "audience": "the person"
+    },
+    "desktop.changed": {
+      "description": "The desktop in front changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name, or \"home\"."
+          },
+          "caller": {
+            "$ref": "#/types/Caller"
+          }
+        },
+        "required": []
+      },
+      "audience": "the person"
+    },
+    "workspace.changed": {
+      "description": "The workspace changed on another device.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "$ref": "#/types/Json"
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The page that made the change, which already shows it."
+          },
+          "caller": {
+            "$ref": "#/types/Caller",
+            "description": "Who made the change: a camera an agent, a card or an app sets is followed by the page showing that canvas."
+          }
+        },
+        "required": []
+      },
+      "audience": "the person"
+    },
+    "agent.changed": {
+      "description": "An agent was made, changed or removed, or its status changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "$ref": "#/types/Agent"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "True when it was removed."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "agent.event": {
+      "description": "One more event of an agent's conversation.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "event": {
+            "$ref": "#/types/AgentEvent"
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
+    "agent.presence": {
+      "description": "Where an agent is working on a canvas.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items it is changing."
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "x"
+              },
+              "y": {
+                "type": "number",
+                "description": "y"
+              }
+            },
+            "required": []
+          },
+          "status": {
+            "type": "string",
+            "description": "One line."
+          },
+          "expires": {
+            "type": "number",
+            "description": "When the mark goes."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "progress.changed": {
+      "description": "A progress story changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "story": {
+            "$ref": "#/types/Story"
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "link.broken": {
+      "description": "A link's target is gone.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "$ref": "#/types/Url"
+          },
+          "href": {
+            "$ref": "#/types/Url"
+          },
+          "lastTitle": {
+            "type": "string",
+            "description": "The target's last known title."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "app.changed": {
+      "description": "A server app's state changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "$ref": "#/types/App"
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "settings.changed": {
+      "description": "Settings changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/types/Json"
+          }
+        },
+        "required": []
+      },
+      "audience": "the person"
+    },
+    "picture.changed": {
+      "description": "A newer picture of a canvas, a card or a frame is ready.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          },
+          "theme": {
+            "type": "string",
+            "description": "Light or dark."
+          },
+          "width": {
+            "type": "integer",
+            "description": "The size it was made at."
+          },
+          "picture": {
+            "type": "string",
+            "description": "Where it is served."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+	"about": "What differs by device and by browser engine. Every figure the shell and the hosts use for this is here, and tests read it. The host figures are the spec's (C.2): mount within one screen of the view, unmount beyond three, at most 40 cards and 6 apps mounted, least recently seen first out. The layer choices are what Decks measured.",
+	"hosts": { "mountWithinScreens": 1, "unmountBeyondScreens": 3, "mostCards": 40, "mostApps": 6 },
+	"layers": {
+		"chromium": { "whileZooming": true, "whilePanning": true },
+		"webkit": { "whileZooming": false, "whilePanning": false },
+		"other": { "whileZooming": true, "whilePanning": true }
+	},
+	"camera": { "minZoom": 0.02, "maxZoom": 8, "wheelTravel": 80, "pinchTravel": 64, "maxStep": 1.3, "coastTau": 325, "coastStop": 0.01, "restAfter": 150 },
+	"press": { "slop": { "mouse": 3, "touch": 10 }, "doublePress": 350, "longPress": 480 },
+	"windows": { "phone": "one-full", "tablet": "free", "computer": "free", "snap": 24, "minWidth": 280, "minHeight": 180 },
+	"refresh": { "settle": 150, "typingHold": true },
+	"text": { "hoverWait": 60, "keep": 2000, "maxLines": 400, "minPixels": 6 }
+}

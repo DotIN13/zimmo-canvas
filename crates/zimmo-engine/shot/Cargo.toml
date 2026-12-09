@@ -1,0 +1,18 @@
+[package]
+name = "engine-shot"
+description = "The engine's face inside the core (spec C.3): a picture of a whole canvas or of one item of it, drawn natively by the same crates that draw it in the page, as PNG or WebP bytes."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+engine-doc = { path = "../doc" }
+engine-scene = { path = "../scene" }
+engine-paint = { path = "../paint" }
+engine-gpu = { path = "../gpu" }
+engine-text = { path = "../text" }
+serde_json.workspace = true
+pollster = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+# SVG pictures, which `image` does not read
+resvg = "0.49"

@@ -1,0 +1,171 @@
+use crate::api::Caller;
+use crate::testing::{call, core};
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn a_canvas_is_made_listed_and_gets_its_tile_on_home() {
+	let scratch = core();
+	let core = &scratch.core;
+	let made = call(core, "canvas.create", json!({ "title": "Launch plan" })).await;
+	assert_eq!(made["name"], "launch-plan");
+	assert_eq!(made["title"], "Launch plan");
+	assert_eq!(made["group"], "New");
+	let listed = call(core, "canvas.list", json!({})).await;
+	assert_eq!(listed.as_array().map(Vec::len), Some(1));
+	let home = call(core, "home.read", json!({})).await;
+	let tiles = home["children"][0]["children"].as_array().expect("the group New");
+	assert_eq!(tiles[0]["url"], "#canvas/launch-plan");
+}
+
+#[tokio::test]
+async fn items_go_in_change_move_and_go_out() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let frame = call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "frame", "name": "Risks", "x": 0, "y": 0, "width": 400, "height": 300, "children": [{ "type": "text", "name": "Title", "content": "Risks" }] } })).await;
+	assert_eq!(frame["id"], "risks");
+	assert_eq!(frame["children"][0]["id"], "title");
+	let note = call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "Risks", "content": "one" } })).await;
+	assert_eq!(note["id"], "risks-2", "a taken id gets a number");
+	let changed = call(core, "canvas.update", json!({ "canvas": "plan", "item": "risks-2", "set": { "content": "two", "x": 40 } })).await;
+	assert_eq!(changed["content"], "two");
+	call(core, "canvas.move", json!({ "canvas": "plan", "item": "risks-2", "parent": "risks", "index": 0 })).await;
+	let read = call(core, "canvas.read", json!({ "canvas": "plan", "item": "risks" })).await;
+	assert_eq!(read["children"][0]["id"], "risks-2");
+	let shallow = call(core, "canvas.read", json!({ "canvas": "plan", "depth": 1 })).await;
+	assert_eq!(shallow["children"][0]["childCount"], 2);
+	call(core, "canvas.delete", json!({ "canvas": "plan", "item": "risks-2" })).await;
+	let read = call(core, "canvas.read", json!({ "canvas": "plan", "item": "risks" })).await;
+	assert_eq!(read["children"].as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn what_does_not_fit_is_refused_in_words() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let error = core.call("canvas.insert", json!({ "canvas": "plan", "item": { "type": "widget" } }), core.person()).await.expect_err("no such type");
+	assert_eq!(error.code, "bad-arguments");
+	let error = core.call("canvas.read", json!({ "canvas": "nowhere" }), core.person()).await.expect_err("no such canvas");
+	assert_eq!(error.code, "not-found");
+	let error = core.call("canvas.insert", json!({ "canvas": "plan" }), core.person()).await.expect_err("no item");
+	assert_eq!(error.code, "bad-arguments");
+}
+
+#[tokio::test]
+async fn history_says_who_and_restores() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let agent = Caller::agent("ada", Some("t1".into()));
+	core.call("canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } }), agent.clone())
+		.await
+		.expect("insert");
+	let before = call(core, "canvas.history", json!({ "canvas": "plan" })).await;
+	assert_eq!(before[0]["caller"]["kind"], "agent");
+	assert_eq!(before[0]["turn"], "t1");
+	call(core, "canvas.update", json!({ "canvas": "plan", "item": "first", "set": { "content": "two" } })).await;
+	call(core, "canvas.restore", json!({ "canvas": "plan", "version": before[0]["version"] })).await;
+	let read = call(core, "canvas.read", json!({ "canvas": "plan", "item": "first" })).await;
+	assert_eq!(read["content"], "one");
+}
+
+#[tokio::test]
+async fn the_pen_file_is_written_out_and_a_hand_edit_is_taken_in() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
+	core.canvases.write_out(core, true);
+	let file = scratch.root.join("canvases/plan/canvas.pen");
+	let mut pen: Value = serde_json::from_slice(&std::fs::read(&file).expect("canvas.pen")).expect("JSON");
+	assert_eq!(pen["children"][0]["content"], "one");
+	assert!(scratch.root.join("canvases/plan/canvas.loro").exists());
+	// the core's own write is not taken for a hand edit
+	core.canvases.file_changed(core, "plan", &Caller::file("canvases/plan/canvas.pen")).expect("echo");
+	let revisions = call(core, "canvas.history", json!({ "canvas": "plan" })).await.as_array().map(Vec::len);
+	pen["children"][0]["content"] = json!("by hand");
+	pen["children"].as_array_mut().expect("children").push(json!({ "type": "text", "content": "added" }));
+	std::fs::write(&file, serde_json::to_vec_pretty(&pen).expect("JSON")).expect("write");
+	core.canvases.file_changed(core, "plan", &Caller::file("canvases/plan/canvas.pen")).expect("taken in");
+	let read = call(core, "canvas.read", json!({ "canvas": "plan" })).await;
+	assert_eq!(read["children"][0]["content"], "by hand");
+	assert_eq!(read["children"].as_array().map(Vec::len), Some(2));
+	let after = call(core, "canvas.history", json!({ "canvas": "plan" })).await;
+	assert_eq!(after.as_array().map(Vec::len), revisions.map(|n| n + 1));
+	assert_eq!(after[0]["caller"]["kind"], "file");
+}
+
+#[tokio::test]
+async fn a_page_gets_what_it_is_missing_and_its_own_changes_reach_the_core() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let (page, mut inbox, _) = core.sockets.add();
+	let all = core.canvases.watch(core, "plan", page, None).expect("watch");
+	let mut replica = zimmo_history::CanvasHistory::replica(&all).expect("a replica");
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
+	let crate::sockets::Outgoing::Binary(bytes) = inbox.try_recv().expect("an update for the page") else { panic!("binary") };
+	let (kind, name, update) = crate::sockets::unframe(&bytes).expect("a frame");
+	assert_eq!((kind, name), (crate::sockets::UPDATE, "plan"));
+	replica.import(update).expect("import");
+	assert_eq!(replica.pen()["children"][0]["content"], "one");
+	// the page's own change
+	let me = zimmo_history::Meta { caller: core.person().to_json(), turn: None, time: 5, kind: "canvas".into(), summary: String::new(), details: None };
+	replica.edit(&[zimmo_history::Edit::Set { id: "first".into(), key: "content".into(), value: Some(json!("mine")) }], &me).expect("edit");
+	let out = replica.take_outgoing().expect("something to send");
+	core.canvases.import(core, "plan", &out, page).expect("the core takes it");
+	assert!(inbox.try_recv().is_err(), "a page never gets its own update back");
+	let read = call(core, "canvas.read", json!({ "canvas": "plan", "item": "first" })).await;
+	assert_eq!(read["content"], "mine");
+}
+
+#[tokio::test]
+async fn a_frame_inserted_with_placed_children_keeps_their_places() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let placed = json!({ "type": "frame", "id": "diagram", "width": 400, "height": 300, "children": [{ "type": "text", "id": "title", "x": 20, "y": 20, "content": "Layers" }, { "type": "frame", "id": "row", "layout": "horizontal", "x": 20, "y": 80, "children": [{ "type": "text", "content": "a" }] }] });
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": placed })).await;
+	let read = call(core, "canvas.read", json!({ "canvas": "plan", "item": "diagram" })).await;
+	assert_eq!(read["layout"], "none", "children that say where they go stay there");
+	assert_eq!(read["children"][1]["layout"], "horizontal", "a frame that names its layout keeps it");
+	// a frame of children with no places is pen's row, as before
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "frame", "id": "flow", "children": [{ "type": "text", "content": "b" }] } })).await;
+	assert_eq!(call(core, "canvas.read", json!({ "canvas": "plan", "item": "flow" })).await.get("layout"), None);
+}
+
+#[tokio::test]
+async fn a_camera_is_set_as_the_schema_says() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "workspace.update", json!({ "set": { "camera": { "canvas": "plan", "x": 100, "y": -50, "zoom": 0.6 } } })).await;
+	let workspace = call(core, "workspace.read", json!({})).await;
+	assert_eq!(workspace["desktops"]["#canvas/plan"]["camera"], json!({ "x": 100.0, "y": -50.0, "zoom": 0.6 }));
+	let refused = core.call("workspace.update", json!({ "set": { "camera": { "canvas": "plan", "x": 1 } } }), core.person()).await.expect_err("a camera needs x, y and zoom");
+	assert!(refused.message.contains("{ canvas, x, y, zoom }"), "{}", refused.message);
+}
+
+#[tokio::test]
+async fn words_under_another_name_are_refused_with_the_name_pen_reads() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let said = |item: Value| async move { core.call("canvas.insert", json!({ "canvas": "plan", "item": item }), core.person()).await.expect_err("refused").message };
+	assert!(said(json!({ "type": "text", "text": "Hello" })).await.contains("content"));
+	assert!(said(json!({ "type": "frame", "children": [{ "type": "rectangle", "text": "Box" }] })).await.contains("draws no words"));
+	assert!(said(json!({ "type": "rectangle", "radius": 8 })).await.contains("cornerRadius"));
+	// a link item's label is its words
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "link", "href": "#canvas/plan", "label": "Back" } })).await;
+}
+
+#[tokio::test]
+async fn removing_a_canvas_while_naming_an_item_is_refused() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	let refused = core.call("canvas.remove", json!({ "canvas": "plan", "item": "diagram" }), core.person()).await.expect_err("an item is canvas.delete's");
+	assert!(refused.message.contains("canvas.delete"), "{}", refused.message);
+	assert_eq!(call(core, "canvas.list", json!({})).await.as_array().map(Vec::len), Some(1), "the canvas is still there");
+}

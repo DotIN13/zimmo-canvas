@@ -1,0 +1,318 @@
+// The engine in the page: `createEngine` (face.ts) for one open canvas.
+//
+// The engine is Rust (crates/zimmo-engine), built to wasm by `npm run wasm`. It runs as two
+// halves of one module: `Engine` on the page, which owns the canvas's document, takes every
+// gesture and draws every frame; and `TilePainter` in a worker (tiles.worker.ts), which paints the
+// canvas as tiles off the page's thread. This file loads the wasm once for the page (backend.ts
+// chooses WebGPU or WebGL 2), starts the worker, and joins the two into the one `Engine` the shell
+// uses: every call goes straight to the wasm class, and what the two halves have to tell each
+// other is carried across after it.
+//
+// The shell calls `frame(now)` once per animation frame, with the time `requestAnimationFrame`
+// gives. When something to draw arrives while the shell is at rest (a tile from the worker), the
+// engine asks for one frame of its own.
+
+import { loadEngine } from "./backend.ts";
+import { loadScriptFont } from "./fonts.ts";
+import type { Camera, CreateEngine, Engine, EngineEvent, FrameOut, HostInfo, InputEvent, Match, Mode, Point, Presence, ReadingNode, TextLines, Tool } from "./face.ts";
+import type { FromWorker, ToWorker } from "./notes.ts";
+import { drawSvg } from "./svg.ts";
+
+export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot, parts) => {
+	const { module, name, compiled, lowMemory } = await loadEngine();
+
+	/** Sizes both canvas elements in device pixels; true when that changed them. */
+	const sizeCanvases = (width: number, height: number, pixelRatio: number): boolean => {
+		const pixels = { width: Math.max(1, Math.round(width * pixelRatio)), height: Math.max(1, Math.round(height * pixelRatio)) };
+		let changed = false;
+		for (const element of [parts.drawing, parts.overlays]) {
+			if (element.width === pixels.width && element.height === pixels.height) continue;
+			element.width = pixels.width;
+			element.height = pixels.height;
+			changed = true;
+		}
+		return changed;
+	};
+	const first = { width: parts.drawing.clientWidth || 1, height: parts.drawing.clientHeight || 1, pixelRatio: globalThis.devicePixelRatio || 1 };
+	sizeCanvases(first.width, first.height, first.pixelRatio);
+
+	const inner = new module.Engine(canvas, fonts, theme, snapshot);
+	try {
+		inner.setDevices(await module.openPage(parts.drawing, parts.overlays, parts.drawing.width, parts.drawing.height, name, lowMemory));
+	} catch (error) {
+		inner.free();
+		throw error;
+	}
+	inner.resize(first.width, first.height, first.pixelRatio);
+
+	const worker = new Worker(new URL("./tiles.worker.ts", import.meta.url), { type: "module", name: `tiles ${canvas}` });
+	const post = (message: ToWorker) => worker.postMessage(message);
+	post({ type: "start", canvas, dark: theme === "dark", backend: name, module: compiled, fonts, lowMemory });
+
+	let freed = false;
+	/** A reason the engine cannot go on, said to the shell with the next events. */
+	let lost: string | undefined;
+	/** Pictures asked of the worker and not yet answered. */
+	const pictures = new Map<number, { resolve: (bitmap: ImageBitmap) => void; reject: (error: Error) => void }>();
+	let nextPicture = 1;
+
+	/** The scripts whose font file is being fetched, or could not be: none is fetched twice. */
+	const fetchingFonts = new Set<string>();
+	/** Fetches the font file for each script the canvas's words call for and the engine has no font for, and hands it to both halves. */
+	const fetchFonts = () => {
+		for (const script of inner.wantedFonts()) {
+			if (fetchingFonts.has(script)) continue;
+			fetchingFonts.add(script);
+			loadScriptFont(script).then(
+				(bytes) => {
+					if (freed) return;
+					// the worker's copy first: handing bytes to the wasm copies them, posting them does too
+					post({ type: "font", script, bytes });
+					inner.addFont(script, bytes);
+					fetchingFonts.delete(script);
+					wake();
+				},
+				(error: unknown) => console.warn(`engine: ${String((error as Error)?.message ?? error)}`),
+			);
+		}
+	};
+
+	/** Hands the worker the engine's notes since the last time, and sees to the fonts new words call for. */
+	const tell = () => {
+		const notes = inner.takeNotes();
+		if (notes) post({ type: "notes", notes });
+		fetchFonts();
+	};
+	/** After a call that may have changed something: the worker is told once the call has returned. */
+	let telling = false;
+	const tellSoon = () => {
+		if (telling) return;
+		telling = true;
+		queueMicrotask(() => {
+			telling = false;
+			if (!freed) tell();
+		});
+	};
+
+	/** One frame of the engine's own, for what arrived while the shell was at rest. */
+	let waking = 0;
+	const wake = () => {
+		if (waking || freed) return;
+		waking = requestAnimationFrame((now) => {
+			waking = 0;
+			if (freed) return;
+			inner.frame(now);
+			tell();
+		});
+	};
+
+	worker.onmessage = (event: MessageEvent<FromWorker>) => {
+		if (freed) return;
+		const message = event.data;
+		switch (message.type) {
+			case "tiles":
+				for (const tile of message.tiles) inner.putTile(tile.scale, tile.x, tile.y, tile.bitmap);
+				wake();
+				break;
+			case "said":
+				inner.painterSaid(message.notes);
+				wake();
+				break;
+			case "resend":
+				inner.painterSaid('[{"type":"resend"}]');
+				tell();
+				break;
+			case "image":
+				inner.putImage(message.url, message.bitmap);
+				wake();
+				break;
+			case "icon":
+				inner.putIcon(message.key, message.paths);
+				wake();
+				break;
+			case "svg":
+				// drawn here and sent back; the worker then hands it to both halves as any picture
+				void drawSvg(message.text).then(
+					(bitmap) => (freed ? bitmap.close() : worker.postMessage({ type: "svg", url: message.url, bitmap } satisfies ToWorker, [bitmap])),
+					() => !freed && post({ type: "svg", url: message.url, bitmap: null }),
+				);
+				break;
+			case "picture": {
+				const asked = pictures.get(message.id);
+				pictures.delete(message.id);
+				if (message.bitmap) asked?.resolve(message.bitmap);
+				else asked?.reject(new Error("The engine has nothing to picture for that URL on this canvas"));
+				break;
+			}
+			case "lost":
+				lost = message.reason;
+				break;
+		}
+	};
+	worker.onerror = (event) => {
+		lost = event.message || "The worker that paints the canvas stopped";
+	};
+
+	// In idle time before the first gesture: what a zoom or a drag would otherwise make when it needs it.
+	const idle = globalThis.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
+	idle(() => !freed && inner.warm());
+
+	// The space bar makes the pointer a hand while it is held. A window that loses focus never hears
+	// the key let go, so the engine is told it was: otherwise the pointer stays a hand.
+	let spaceHeld = false;
+	const onBlur = () => {
+		if (!spaceHeld || freed) return;
+		spaceHeld = false;
+		inner.input({ type: "keyup", key: " ", code: "Space", shift: false, alt: false, meta: false, ctrl: false });
+		tellSoon();
+	};
+	globalThis.addEventListener("blur", onBlur);
+
+	const live: Engine = {
+		apply(update) {
+			inner.apply(update);
+			tellSoon();
+		},
+		takeChanges: () => inner.takeChanges() ?? null,
+		input(event: InputEvent) {
+			if (event.type === "keydown" && event.code === "Space") spaceHeld = true;
+			if (event.type === "keyup" && event.code === "Space") spaceHeld = false;
+			const taken = inner.input(event);
+			tellSoon();
+			return taken;
+		},
+		frame(now) {
+			const out = inner.frame(now) as FrameOut;
+			tell();
+			return out;
+		},
+		events() {
+			const events = inner.events() as EngineEvent[];
+			if (lost !== undefined) {
+				events.push({ lost });
+				lost = undefined;
+			}
+			return events;
+		},
+		hosts: () => inner.hosts(),
+		setCamera(camera: Camera) {
+			inner.setCamera(camera);
+		},
+		camera: () => inner.camera() as Camera,
+		setMode(mode: Mode) {
+			inner.setMode(mode);
+			tellSoon();
+		},
+		setText(id, text) {
+			inner.setText(id, text);
+			tellSoon();
+		},
+		textAt: (x, y) => inner.textAt(x, y) ?? null,
+		textLines: (item) => inner.textLines(item) as TextLines,
+		textBetween: (startPoint: Point, endPoint: Point) => inner.textBetween(startPoint, endPoint),
+		textRange: (item, offset, length) => inner.textRange(item, offset, length),
+		find: (query) => inner.find(query) as Match[],
+		readingCopy: () => inner.readingCopy() as ReadingNode[],
+		picture(url, width, height) {
+			if (freed) return Promise.reject(new Error("The engine was freed"));
+			// the worker pictures the canvas as it is now: it hears of every change first
+			tell();
+			const id = nextPicture++;
+			return new Promise<ImageBitmap>((resolve, reject) => {
+				pictures.set(id, { resolve, reject });
+				post({ type: "picture", id, url, width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) });
+			});
+		},
+		resize(width, height, pixelRatio) {
+			sizeCanvases(width, height, pixelRatio);
+			inner.resize(width, height, pixelRatio);
+		},
+		setTheme(next) {
+			inner.setTheme(next);
+			tellSoon();
+		},
+		setTool(tool: Tool) {
+			inner.setTool(tool);
+			tellSoon();
+		},
+		command(commandName, args) {
+			try {
+				return inner.command(commandName, args);
+			} finally {
+				tellSoon();
+			}
+		},
+		hostInfo: () => inner.hostInfo() as HostInfo[],
+		setPicture(url, picture) {
+			inner.setPicture(url, picture ?? undefined);
+		},
+		setCaption(url, caption) {
+			inner.setCaption(url, caption);
+			tellSoon();
+		},
+		setPresence(presence: Presence[]) {
+			inner.setPresence(presence);
+			// an agent's name may be in a script the engine has no font for yet
+			tellSoon();
+		},
+		setBroken(hrefs) {
+			inner.setBroken(hrefs);
+			tellSoon();
+		},
+		showMatch(index) {
+			inner.showMatch(index);
+		},
+		setCaller(caller) {
+			inner.setCaller(caller);
+		},
+		free() {
+			if (freed) return;
+			freed = true;
+			if (waking) cancelAnimationFrame(waking);
+			globalThis.removeEventListener("blur", onBlur);
+			worker.terminate();
+			for (const asked of pictures.values()) asked.reject(new Error("The engine was freed"));
+			pictures.clear();
+			inner.free();
+		},
+	};
+	// A page taking a canvas down may still have a call on its way (a picture that just arrived, a
+	// frame already asked for). A freed engine answers such a call with nothing and does nothing,
+	// where the wasm would throw.
+	const still: Engine = {
+		apply() {},
+		takeChanges: () => null,
+		input: () => false,
+		frame: () => ({ drew: false, moving: false, hosts: 0 }),
+		events: () => [],
+		hosts: () => new Float32Array(0),
+		setCamera() {},
+		camera: () => ({ x: 0, y: 0, zoom: 1 }),
+		setMode() {},
+		setText() {},
+		textAt: () => null,
+		textLines: () => ({ matrix: [1, 0, 0, 1, 0, 0], font: "", lines: [] }),
+		textBetween: () => [],
+		textRange: () => "",
+		find: () => [],
+		readingCopy: () => [],
+		picture: () => Promise.reject(new Error("The engine was freed")),
+		resize() {},
+		setTheme() {},
+		setTool() {},
+		command: () => "null",
+		hostInfo: () => [],
+		setPicture() {},
+		setCaption() {},
+		setPresence() {},
+		setBroken() {},
+		showMatch() {},
+		setCaller() {},
+		free() {},
+	};
+	const engine = {} as Record<string, unknown>;
+	for (const name of Object.keys(live) as (keyof Engine)[]) {
+		engine[name] = (...args: unknown[]) => ((freed ? still[name] : live[name]) as (...args: unknown[]) => unknown)(...args);
+	}
+	return engine as unknown as Engine;
+};

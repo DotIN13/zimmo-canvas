@@ -1,0 +1,201 @@
+// What the person can do from anywhere in the shell, each as one function: open a URL, switch
+// desktops, make a canvas, open a window on something, change the theme. Menus, keys, links in
+// cards and the launcher all end here, so one press means one thing wherever it is made.
+
+import { createSignal } from "solid-js";
+import type { Url } from "../../api/gen/api.ts";
+import type { HostDeps } from "../../bridge/host-face.ts";
+import { fileAddress } from "../../bridge/addresses.ts";
+import { HOME, attempt, call, canvasName, canvasUrl, deck, desktopName, notice, said, setDeck, socket } from "./deck.ts";
+
+/** Something the shell should show next that is not the core's to keep: where to fly on a canvas, which overlay is open. */
+export interface Flight {
+	canvas: string;
+	item: string;
+}
+export const [flight, setFlight] = createSignal<Flight | null>(null);
+
+/** How a link is drawn: an arrow to an item on the same canvas, a chip, or nothing (the item itself follows it). */
+export type LinkShow = "arrow" | "chip" | "none";
+
+/**
+ * The launcher, opened to open something or to choose something. With `pick` it answers what was
+ * chosen instead of opening it; `kinds` keeps the list to those kinds; `link` adds a link's label
+ * and how it shows (spec 3.9), handed to `pick` beside the URL.
+ */
+export interface LauncherRequest {
+	kind: "launcher";
+	pick?: (url: string, link?: { label?: string; show?: LinkShow }) => void;
+	hint?: string;
+	kinds?: string[];
+	link?: { label?: string; show?: LinkShow };
+}
+
+/** Which overlay is open over the desktop, if any. */
+export type Overlay = null | LauncherRequest | { kind: "find" } | { kind: "menu" };
+export const [overlay, setOverlay] = createSignal<Overlay>(null);
+
+// ---- what was opened lately, for the launcher's empty field (3.4). Kept in this browser: the
+// core's search answers by name, and the workspace keeps no order of visits.
+
+const RECENT = "zimmo.recent";
+/** The URLs opened lately, newest first. */
+export function recentUrls(): string[] {
+	try {
+		const kept: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
+		return Array.isArray(kept) ? kept.filter((url): url is string => typeof url === "string") : [];
+	} catch {
+		return [];
+	}
+}
+function noteOpened(url: string) {
+	try {
+		localStorage.setItem(RECENT, JSON.stringify([url, ...recentUrls().filter((known) => known !== url)].slice(0, 12)));
+	} catch {
+		// no storage in this browser: the launcher lists by name
+	}
+}
+
+/** The canvas Home should show the way into: its camera flies to that canvas's tile, then goes in (3.16 "Finding"). */
+export const [homeVisit, setHomeVisit] = createSignal<string | null>(null);
+
+/** Where the desktop being entered grows from: a tile's box on screen, when it was entered from Home. */
+export const [enteredFrom, setEnteredFrom] = createSignal<{ x: number; y: number; width: number; height: number } | null>(null);
+
+/** Switches to a canvas's desktop, or to Home. Shown at once; the core is told. */
+export function showDesktop(name: string, from?: { x: number; y: number; width: number; height: number }) {
+	if (name === desktopName()) return;
+	if (name !== HOME) noteOpened(canvasUrl(name));
+	setEnteredFrom(from ?? null);
+	setDeck((d) => void (d.workspace.desktop = canvasUrl(name)));
+	void attempt(call("desktop.show", { canvas: name }));
+}
+
+/** Opens a card or an app in a window on the desktop in front. */
+export function openWindow(url: Url, place?: { x?: number; y?: number; width?: number; height?: number }) {
+	noteOpened(url);
+	return attempt(call("window.open", { url, ...place }));
+}
+
+/**
+ * Opens a built-in app on a subject: the inspector on a card, History on a canvas, Progress on an
+ * agent. `place` says where its window goes when it should open beside what was pressed.
+ */
+export async function openApp(name: string, subject?: Record<string, unknown>, place?: { x: number; y: number; width?: number; height?: number }) {
+	const url = `#app/${name}`;
+	try {
+		for (const [key, value] of Object.entries(subject ?? {})) await call("state.set", { url, key, value: value as never });
+		await call("window.open", { url, ...place });
+	} catch (error) {
+		notice(said(error));
+	}
+}
+
+/**
+ * Opens whatever a URL points at (spec 4): something on this canvas is flown to, a card or app
+ * opens its window here or comes forward, another canvas becomes the desktop, an agent gets the
+ * composer, and a web address opens in the browser.
+ */
+export async function openUrl(href: string, from?: Url) {
+	const url = href.trim();
+	if (!url) return;
+	if (/^(https?:|mailto:)/i.test(url)) return void window.open(url, "_blank", "noopener");
+	if (url.startsWith("#canvas/")) {
+		// from Home, the camera first flies to the canvas's tile, so the person sees where it lives
+		if (desktopName() === HOME && canvasName(url) !== HOME) return void setHomeVisit(canvasName(url));
+		return showDesktop(canvasName(url));
+	}
+	if (url.startsWith("#item/")) {
+		const [, canvas = "", item = ""] = /^#item\/([^/]+)\/(.+)$/.exec(url) ?? [];
+		noteOpened(url);
+		showDesktop(decodeURIComponent(canvas));
+		setFlight({ canvas: decodeURIComponent(canvas), item: decodeURIComponent(item) });
+		return;
+	}
+	if (url.startsWith("#agent/")) return talkTo(decodeURIComponent(url.slice("#agent/".length)));
+	if (url.startsWith("#asset/") || /^file:\/\//i.test(url)) return void window.open(fileAddress(from ?? "#card/none", url), "_blank", "noopener");
+	if (url.startsWith("#card/") || url.startsWith("#app/")) {
+		// a value or a control under a card or app opens the inspector on it
+		const whole = /^#(card|app)\/[^/]+/.exec(url)?.[0] ?? url;
+		if (whole !== url) return void openApp("inspector", { subject: whole });
+		return void openWindow(whole);
+	}
+	notice(`${url} does not point at anything this deck can open`);
+}
+
+/** Points the composer at an agent and opens it. */
+export function talkTo(agent: string) {
+	setDeck((d) => {
+		d.workspace.composer.agent = `#agent/${agent}`;
+		d.workspace.composer.open = true;
+	});
+	void attempt(call("workspace.update", { set: { composer: { agent: `#agent/${agent}`, open: true } } }));
+}
+
+export function setComposerOpen(open: boolean) {
+	setDeck((d) => void (d.workspace.composer.open = open));
+	void attempt(call("workspace.update", { set: { composer: { open } } }));
+}
+
+/** Makes a canvas and goes into it. `group` is the Home group its tile goes in; left out, the core puts it in "New". */
+export async function newCanvas(title = "Untitled canvas", group?: string) {
+	const made = await attempt(call("canvas.create", { title, ...(group ? { group } : {}) }));
+	if (made) showDesktop(made.name);
+	return made;
+}
+
+export async function newCard(title = "Untitled card") {
+	const made = await attempt(call("card.create", { title }));
+	if (made) void openWindow(made.url);
+	return made;
+}
+
+export function toggleTheme() {
+	const next = deck.theme === "dark" ? "light" : "dark";
+	void attempt(call("settings.update", { set: { theme: next } }));
+}
+
+export const goHome = () => showDesktop(HOME);
+
+/** What cards and apps mounted by this page need from it (docs/HOSTS.md, "What the shell must provide"). */
+export const hostDeps: HostDeps = {
+	call: (name, args, caller) => socket.call(name, args, caller),
+	fileUrl: fileAddress,
+	theme: () => deck.theme,
+	async card(url) {
+		const read = await call("card.read", { url });
+		return { manifest: read.manifest as never, state: (read.state ?? {}) as never, version: (read as { codeVersion?: string }).codeVersion ?? read.version ?? "" };
+	},
+	async app(url) {
+		const name = decodeURIComponent(url.replace(/^#app\//, ""));
+		const found = (await call("app.list", {})).find((app) => app.name === name);
+		if (!found) throw new Error(`There is no app called ${name}`);
+		return found;
+	},
+	open: (href, from) => void openUrl(href, from),
+	exposed: (url, exposure) => void socket.call("exposure.report", { url, exposure }).catch(() => undefined),
+	started: (url, version, ok, error) => void socket.call("card.started", { url, version, ok, ...(error ? { error } : {}) }).catch(() => undefined),
+	goBack: (url) =>
+		void (async () => {
+			try {
+				const history = await call("card.history", { url, kind: "code", limit: 2 });
+				const before = history[1];
+				if (!before) return notice("This is the card's first version: there is none to go back to");
+				await call("card.restore", { url, version: before.version, include: ["code"] });
+			} catch (error) {
+				notice(said(error));
+			}
+		})(),
+	tellAgent: (url, error) =>
+		void (async () => {
+			try {
+				const history = await call("card.history", { url, kind: "code", limit: 5 });
+				const agent = history.map((revision) => revision.caller).find((caller) => caller.kind === "agent")?.id ?? deck.agents.find((a) => a.id !== "narrator")?.id;
+				if (!agent) return notice("No agent has worked on this card. Make one, then tell it.");
+				await call("agent.send", { agent, message: `The card ${url} failed to start with this error:\n\n${error}\n\nPlease fix it.`, subject: url });
+				talkTo(agent);
+			} catch (failed) {
+				notice(said(failed));
+			}
+		})(),
+};

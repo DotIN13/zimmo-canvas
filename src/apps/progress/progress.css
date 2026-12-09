@@ -1,0 +1,59 @@
+/* The Progress app: every agent's work in a list and the chosen story beside it. In a narrow
+   window the list is a rail of faces. */
+
+.p-side { gap: 0; }
+.p-rows { display: flex; flex-direction: column; gap: 4px; }
+/* the agent and where its work stands: said in the list in a wide window, here in a narrow one */
+.p-who { display: none; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.p-tone { font-size: 12px; font-weight: 500; }
+.p-tone-work { color: var(--z-accent); }
+.p-tone-done { color: var(--z-green); }
+.p-tone-stuck { color: var(--z-red); }
+.p-tone-ask { color: var(--z-amber); }
+@media (max-width: 639px) {
+	.p-side { width: 56px; padding: 8px 4px; }
+	.p-side .a-side-head, .p-side .a-item-words { display: none; }
+	.p-side .a-item { justify-content: center; padding: 8px 0; }
+	.p-who { display: flex; }
+}
+
+/* one piece of the bar for each step */
+.p-progress { display: flex; flex-direction: column; gap: 8px; }
+.p-bar { display: flex; gap: 4px; height: 4px; }
+.p-bar:empty { background: var(--z-line); border-radius: 2px; }
+.p-bar i { flex: 1; border-radius: 2px; background: var(--z-line); transition: background var(--z-calm); }
+.p-bar .p-held { background: var(--z-green); }
+.p-bar .p-failed { background: var(--z-red); }
+.p-bar .p-now { background: var(--z-accent); }
+
+/* a step: its mark, its title, and under the one that is open its goal, how and result */
+.p-steps { margin: 0 -8px; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.p-step { min-width: 0; }
+.p-step-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--a-hit-small); padding: 4px 8px; border: 0; border-radius: 8px; background: none; text-align: left; color: inherit; cursor: pointer; transition: background var(--z-fast); }
+.p-step-head:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
+.p-step-head:disabled { cursor: default; background: none; }
+.p-step-icon { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--z-faint); }
+.p-held .p-step-icon { color: var(--z-green); }
+.p-failed .p-step-icon { color: var(--z-red); }
+.p-now .p-step-icon { color: var(--z-accent); }
+.p-step-title { font-weight: 500; flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 20px; }
+.p-now .p-step-title { font-weight: 600; }
+.p-todo .p-step-title { color: var(--z-muted); }
+.p-step-lines { margin: 0; padding: 0 8px 8px 36px; display: grid; grid-template-columns: 48px 1fr; gap: 4px 8px; font-size: 13px; line-height: 18px; animation: z-rise var(--z-quick) var(--z-ease) both; }
+.p-step-lines dt { color: var(--z-muted); font-weight: 500; }
+.p-step-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* the step in hand turns slowly while its agent is at work */
+.p-turning { animation: p-turn 2.4s linear infinite; }
+@keyframes p-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .p-turning { animation: none; } }
+
+:root .p-made { background: var(--z-paper); gap: 4px; font-weight: 500; }
+:root .p-made .z-icon { color: var(--a-ink); }
+
+.p-ask { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--z-r-card); background: var(--a-soft); }
+.p-ask-row { display: flex; align-items: flex-start; gap: 8px; }
+.p-ask-row b { font-size: 13px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.p-ask-icon { display: grid; place-items: center; height: 20px; color: var(--a-ink); flex: none; }
+.p-ask-form { display: flex; gap: 8px; }
+.p-ask-form .z-input { min-width: 0; flex: 1; }
+:root .p-ask .z-input { min-height: var(--a-hit-small); }

@@ -1,0 +1,33 @@
+[package]
+name = "engine-web"
+description = "The engine's face in the page (spec C.1): one canvas's document, camera, hosts, text and drawing as a plain Rust struct, with thin wasm bindings over it for the page and for the worker that paints its tiles."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+engine-doc = { path = "../doc" }
+engine-scene = { path = "../scene" }
+engine-text = { path = "../text" }
+engine-paint = { path = "../paint" }
+engine-render = { path = "../render" }
+engine-gpu = { path = "../gpu" }
+engine-edit = { path = "../edit" }
+zimmo-history = { path = "../../zimmo-history" }
+serde_json.workspace = true
+
+# The page's tools are pinned to the wasm-bindgen CLI this repository builds with (0.2.129).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["wgsl", "webgpu", "std"] }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "OffscreenCanvas", "ImageBitmap", "console"] }
+console_error_panic_hook = "0.1"
+
+# The build that draws on WebGL 2 too, where a browser has no WebGPU (`pkg-gl/`).
+[features]
+webgl = ["engine-gpu/webgl", "wgpu/webgl"]

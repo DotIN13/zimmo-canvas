@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+# Each crate is added here as it is written.
+members = [
+	"crates/zimmo-history",
+	"crates/zimmo-engine/doc",
+	"crates/zimmo-engine/scene",
+	"crates/zimmo-engine/text",
+	"crates/zimmo-engine/paint",
+	"crates/zimmo-engine/render",
+	"crates/zimmo-engine/gpu",
+	"crates/zimmo-engine/edit",
+	"crates/zimmo-engine/web",
+	"crates/zimmo-engine/shot",
+	"crates/zimmo-core",
+	"crates/zimmod",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+rust-version = "1.90"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+indexmap = { version = "2", features = ["serde"] }
+thiserror = "2"
+loro = "1.19"
+
+# Small build folders: this Mac's disk is nearly full, and debug info is most of a Rust target.
+[profile.dev]
+debug = 0
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# The engine in the page: small and fast.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

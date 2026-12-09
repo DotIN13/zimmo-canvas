@@ -1,0 +1,484 @@
+/* The shell's own layout: one desktop edge to edge, and what floats over it. Nothing here is a
+   sidebar or a permanent panel (spec 3): every control floats and gets out of the way.
+
+   Sizes come from the kit's one scale: a bar (--z-bar) holds controls (--z-control), so every
+   part of a row is the same height and its icons sit on one line. Motion is transform and
+   opacity only, in the tokens' three lengths: what opens rises or grows from where it came,
+   what closes plays the same way back (the class z-leaving), and what moves glides. */
+
+html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+#root { position: relative; user-select: none; -webkit-user-select: none; }
+/* what floats over a canvas is read over drawings and words: nearly solid, as the mockups draw it,
+   so a menu's lines never mix with the text under them where the blur is not drawn */
+#root { --z-glass: rgb(255 255 255 / 0.94); }
+:root[data-theme="dark"] #root { --z-glass: rgb(43 44 51 / 0.94); }
+
+.z-splash { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--z-muted); }
+
+/* ---- what the shell's parts share */
+.z-bar { display: inline-flex; align-items: center; gap: 2px; flex: none; height: var(--z-bar); padding: 0 3px; border-radius: 999px; color: var(--z-ink); }
+button.z-bar { cursor: pointer; transition: transform var(--z-fast), background var(--z-fast), box-shadow var(--z-quick); }
+button.z-bar:hover { background: var(--z-paper); box-shadow: var(--z-shadow-panel), inset 0 1px 0 var(--z-glass-edge); }
+button.z-bar:active { transform: scale(0.97); }
+.z-on-soft, .z-icon-button.z-on-soft { background: var(--z-accent-soft); color: var(--z-accent); }
+.z-fade-in { animation: z-fade var(--z-quick) both; }
+@keyframes z-fade { from { opacity: 0; } }
+@keyframes z-leave { to { opacity: 0; transform: scale(0.97); } }
+@keyframes z-leave-down { to { opacity: 0; transform: translateY(8px); } }
+@keyframes z-leave-up { to { opacity: 0; transform: translateY(-6px); } }
+.z-menu.z-leaving { animation: z-leave var(--z-fast) ease-in both; pointer-events: none; }
+.z-menu-label { padding: 6px 10px 2px; }
+.z-menu-words { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.z-menu-words span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-menu-where { font-size: 12px; white-space: nowrap; }
+.z-menu-item.z-on { background: var(--z-accent-soft); }
+.z-menu-item .z-kbd-plain { font-size: 12px; }
+/* the kit's sheet is loaded after this one, so a rule that changes a kit class names both classes */
+.z-seg.z-seg-small button { padding: 4px 10px; }
+
+/* ---- the desktop and its canvas */
+/* the way in fills nothing once it has played: a desktop that kept a transform would hold the
+   composer under the windows */
+.z-desktop { position: absolute; inset: 0; animation: z-desktop-in var(--z-calm) var(--z-ease); }
+.z-desktop-grow { animation: z-desktop-grow var(--z-calm) var(--z-ease); }
+@keyframes z-desktop-in { from { opacity: 0; transform: scale(0.985); } }
+@keyframes z-desktop-grow { from { opacity: 0.2; transform: scale(var(--z-from-scale, 0.4)); } }
+/* The stage's layers, bottom to top, as the spec has them (C.2): the engine's drawing, the cards and apps
+   over it, then the engine's own overlays (outlines, handles, guides), then the field a text is typed in.
+   The stage is a stacking context of its own, so a card's z-index (its place among the canvas's cards and
+   apps, from the engine) orders it among the others and never lifts it over the overlays or the shell's
+   controls and windows. */
+.z-stage { position: absolute; inset: 0; overflow: hidden; background: var(--z-desk); touch-action: none; isolation: isolate; }
+.z-stage-drawing, .z-stage-overlays { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.z-stage-overlays { pointer-events: none; z-index: 2; }
+.z-stage-hosts { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.z-stage-hosts > .zimmo-host { border-radius: var(--z-r-card); overflow: hidden; }
+.z-stage-field { position: absolute; z-index: 3; transform-origin: 0 0; margin: 0; padding: 0; border: 0; field-sizing: content; min-width: 1ch; font: 16px/1.4 var(--z-font); outline: 1.5px solid var(--z-accent); background: var(--z-paper); color: var(--z-ink); resize: none; overflow: hidden; user-select: text; -webkit-user-select: text; }
+.z-stage-note, .z-stage-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: min(400px, 86vw); text-align: center; color: var(--z-muted); pointer-events: none; }
+.z-stage-note { flex-direction: row; }
+/* a canvas that opens at once shows no spinner: it comes in only when the wait is worth saying */
+.z-stage-loading { animation: z-fade var(--z-calm) 300ms both; }
+.z-stage-failed { flex-direction: column; pointer-events: auto; }
+.z-stage-hint strong, .z-stage-failed strong { color: var(--z-ink); font-size: 16px; font-weight: 600; }
+.z-stage-hint .z-button { pointer-events: auto; margin-top: 6px; }
+/* an empty canvas says so low on the screen, clear of where the first thing will be drawn (3.14) */
+.z-stage-empty { top: auto; bottom: 96px; transform: translateX(-50%); gap: 6px; }
+.z-stage-empty strong { color: var(--z-muted); }
+.z-stage-empty span { color: var(--z-faint); }
+/* there for a screen reader, and for the first Tab: not drawn */
+.z-reading { position: absolute; left: 0; top: 0; }
+.z-reading > * { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.z-reading > button:focus { position: fixed; left: 16px; top: 70px; width: auto; height: auto; clip-path: none; padding: 8px 14px; border-radius: 9px; border: 1px solid var(--z-line); background: var(--z-paper); z-index: 70; }
+.z-menu.z-item-menu { position: fixed; z-index: 55; min-width: 230px; }
+::highlight(zimmo-find) { background: color-mix(in srgb, var(--z-amber) 55%, transparent); color: inherit; }
+
+/* ---- the top row: the desktop's name, browse or edit, open anything, theme and the person */
+.z-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 14px 16px; pointer-events: none; z-index: 3; }
+.z-top > * { pointer-events: auto; }
+.z-desktop-name { gap: 8px; padding: 0 13px; min-width: 0; max-width: min(46vw, 420px); flex: 0 1 auto; font-weight: 600; }
+.z-pill-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-desktop-name input { width: 220px; max-width: 40vw; border: 0; outline: 0; background: none; font-weight: 600; user-select: text; -webkit-user-select: text; }
+.z-desktop-name.z-renaming { box-shadow: var(--z-shadow), 0 0 0 2px var(--z-accent); }
+.z-dot-live { animation: z-live 1.6s ease-in-out infinite; }
+@keyframes z-live { 50% { opacity: 0.45; transform: scale(0.8); } }
+.z-changed-by { gap: 7px; padding: 0 13px 0 9px; font-size: 13px; font-weight: 500; color: var(--z-muted); white-space: nowrap; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-changed-by.z-leaving { animation: z-leave var(--z-quick) ease-in both; }
+.z-offline { gap: 8px; padding: 0 13px; color: var(--z-amber); font-size: 13px; font-weight: 500; }
+/* browse or edit: two equal halves, and a thumb that slides to the one in use */
+.z-bar.z-mode { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 0 3px; }
+.z-bar.z-mode button { position: relative; z-index: 1; justify-content: center; height: var(--z-control); padding: 0 13px; font-weight: 600; }
+.z-bar.z-mode .z-seg-on, .z-bar.z-mode .z-seg-on.z-seg-accent { background: none; }
+.z-mode-thumb { position: absolute; left: 3px; top: 3px; width: calc(50% - 3px); height: var(--z-control); border-radius: 999px; background: var(--z-ink); transition: transform var(--z-quick) var(--z-ease), background var(--z-quick); }
+.z-mode[data-mode="edit"] .z-mode-thumb { transform: translateX(100%); background: var(--z-accent); }
+.z-bar.z-mode button:active { transform: scale(0.96); }
+/* the search, in the colour of the mode switch's idle half and a lighter weight than its words, with
+   the icon and the key hint each about as far in from their ends */
+.z-bar.z-open-anything { gap: 8px; padding: 0 14px 0 15px; font-size: 13px; font-weight: 500; color: var(--z-muted); transition: color var(--z-quick); }
+.z-bar.z-open-anything .z-icon { flex: none; }
+.z-bar.z-open-anything .z-words { margin-right: 4px; }
+.z-bar.z-open-anything:hover { color: var(--z-ink); }
+/* it folds to its icon only where its words would run into a neighbour: in edit mode the tools take
+   the middle of the row (they reach 179 px either side of it), and on a narrow screen the canvas's name */
+@media (max-width: 1379px) {
+	.z-top-edit .z-bar.z-open-anything { width: var(--z-bar); padding: 0; justify-content: center; }
+	.z-top-edit .z-bar.z-open-anything > :not(.z-icon) { display: none; }
+}
+@media (max-width: 759px) {
+	.z-bar.z-open-anything { width: var(--z-bar); padding: 0; justify-content: center; }
+	.z-bar.z-open-anything > :not(.z-icon) { display: none; }
+}
+.z-words { display: inline-flex; align-items: center; }
+.z-pair { gap: 2px; }
+.z-person-face { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #3b4252; color: #fff; font-size: 13px; font-weight: 600; line-height: 1; transition: box-shadow var(--z-fast); }
+.z-pair .z-person:hover { background: none; }
+.z-person:hover .z-person-face, .z-person-open .z-person-face { box-shadow: 0 0 0 2px var(--z-glass), 0 0 0 4px var(--z-line-strong); }
+.z-person-menu { top: 60px; right: 16px; transform-origin: 100% 0; }
+@media (min-width: 1018px) and (max-width: 1359px) {
+	.z-top-edit .z-desktop-name { max-width: min(26vw, 300px); }
+}
+
+/* ---- the tools of edit mode: in the middle of the top row, or by the thumb where that is too narrow */
+.z-tools { position: absolute; left: 0; right: 0; top: 14px; display: flex; justify-content: center; pointer-events: none; z-index: 3; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-tools.z-leaving { animation: z-leave-up var(--z-fast) ease-in both; }
+@keyframes z-drop { from { opacity: 0; transform: translateY(-8px); } }
+.z-tool-row { pointer-events: auto; }
+.z-tool-row .z-tool.z-on { background: var(--z-accent-soft); color: var(--z-accent); }
+.z-tool-line { width: 1px; height: 18px; margin: 0 4px; background: var(--z-line); }
+@media (max-width: 1017px), (pointer: coarse) and (max-width: 1179px) {
+	.z-tools { top: auto; bottom: 72px; animation-name: z-rise; }
+	.z-tools.z-leaving { animation-name: z-leave-down; }
+	.z-tool-row { max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: none; }
+}
+
+/* ---- the corner: zoom, and on Home the new canvas */
+.z-corner { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; z-index: 2; }
+.z-zoom-level { min-width: 50px; height: var(--z-control); padding: 0 6px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--z-fast); }
+.z-zoom-level:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.z-home-new { gap: 7px; padding: 0 14px 0 11px; font-size: 13px; font-weight: 500; }
+
+/* ---- over the selected item: its bar, a link's details, the links in */
+/* a point to hang the bar and its panels from: the bar grows up from it, a panel down */
+.z-item-bar { position: absolute; width: 1px; height: 1px; z-index: 2; pointer-events: none; }
+.z-item-actions { position: absolute; left: 0; bottom: 0; max-width: inherit; overflow-x: auto; scrollbar-width: none; pointer-events: auto; white-space: nowrap; }
+.z-item-bar .z-menu { left: 0; top: var(--z-drop, 6px); pointer-events: auto; transform-origin: 0 0; }
+/* a link's details are read and typed in: paper, not glass */
+.z-item-bar .z-link-details { background: var(--z-paper); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: var(--z-shadow-panel); }
+.z-link-out { max-width: 190px; color: var(--z-accent); }
+.z-link-out.z-link-broken { max-width: 280px; }
+.z-link-out span { overflow: hidden; text-overflow: ellipsis; }
+.z-item-actions .z-link-out.z-on, .z-item-actions .z-links-in-button.z-on { background: var(--z-accent-soft); }
+.z-link-broken { color: var(--z-red); }
+.z-item-actions .z-link-broken.z-on { background: color-mix(in srgb, var(--z-red) 12%, transparent); }
+.z-links-in-button { color: var(--z-accent); }
+.z-links-in { min-width: 250px; max-width: 340px; max-height: 260px; overflow: auto; }
+.z-link-details { width: 340px; padding: 12px; gap: 10px; }
+.z-link-ends { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+.z-link-end { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-link-field { display: grid; grid-template-columns: 66px 1fr; align-items: center; gap: 10px; font-size: 13px; }
+.z-link-field .z-input { padding: 6px 10px; }
+.z-link-field .z-seg { justify-self: start; }
+.z-link-actions { display: flex; align-items: center; gap: 6px; }
+
+/* over a card or an app the pointer rests on, in browse mode: its inspector and its window, one press away */
+.z-host-bar { position: absolute; z-index: 2; transform: translateY(-100%); animation: z-fade var(--z-quick) both; }
+.z-host-bar.z-leaving { animation: z-fade-out var(--z-fast) ease-in both; }
+
+/* ---- what went wrong lately */
+.z-notices { position: absolute; left: 0; right: 0; top: 64px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 60; }
+.z-notice { display: flex; align-items: flex-start; gap: 10px; max-width: min(560px, 90vw); padding: 9px 12px 9px 14px; border-radius: 12px; font-size: 13px; pointer-events: auto; user-select: text; -webkit-user-select: text; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-notice .z-chip-x { margin: 0 -2px 0 0; }
+.z-notice-error { border-color: color-mix(in srgb, var(--z-red) 50%, transparent); }
+.z-notice.z-leaving { animation: z-leave-up var(--z-quick) ease-in both; }
+
+/* ---- overlays: the launcher, find, first run */
+.z-overlay { position: absolute; inset: 0; z-index: 50; }
+.z-veil { background: var(--z-veil); display: flex; justify-content: center; align-items: flex-start; padding-top: 15vh; animation: z-fade var(--z-quick) both; }
+.z-veil.z-leaving { animation: z-fade-out var(--z-fast) ease-in both; pointer-events: none; }
+@keyframes z-fade-out { to { opacity: 0; } }
+.z-launcher { width: min(620px, 92vw); max-height: 70vh; display: flex; flex-direction: column; padding: 8px; transform-origin: 50% 0; animation: z-pop var(--z-quick) var(--z-ease) both; }
+.z-leaving .z-launcher { animation: z-leave var(--z-fast) ease-in both; }
+.z-launcher-field { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--z-line); }
+.z-launcher-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 18px; font-weight: 500; line-height: 26px; }
+.z-launcher-field input::placeholder { color: var(--z-faint); }
+.z-launcher-rows { overflow: auto; padding: 4px 0; min-height: 120px; }
+.z-launcher-group { display: flex; flex-direction: column; gap: 2px; }
+.z-launcher-group .z-label { padding: 8px 10px 2px; }
+.z-launcher-row { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 46px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; text-align: left; transition: background var(--z-fast); }
+.z-launcher-row.z-on { background: var(--z-accent-soft); }
+.z-launcher-row:active { background: color-mix(in srgb, var(--z-accent) 22%, var(--z-paper)); }
+.z-kind { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--z-raised); border: 1px solid var(--z-line); color: var(--z-muted); flex: none; }
+.z-launcher-row.z-on .z-kind { color: var(--z-accent); }
+.z-launcher-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; line-height: 1.3; }
+.z-launcher-words strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-launcher-words span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-launcher-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 10px 4px; border-top: 1px solid var(--z-line); font-size: 12px; color: var(--z-muted); }
+.z-launcher-foot span { display: inline-flex; align-items: center; gap: 6px; }
+/* choosing a link's target: a smaller panel to the side, so the link being drawn stays in view (3.9) */
+.z-veil-light { background: none; justify-content: flex-end; padding: 68px 16px 0; }
+.z-launcher-link { width: min(392px, 92vw); max-height: calc(100vh - 150px); transform-origin: 100% 0; }
+.z-launcher-link .z-launcher-field input { font-size: 16px; }
+.z-launcher-link-fields { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-top: 1px solid var(--z-line); font-size: 13px; }
+.z-launcher-link-fields > * { display: grid; grid-template-columns: 66px 1fr; align-items: center; gap: 10px; }
+.z-launcher-link-fields .z-input { padding: 6px 10px; }
+.z-launcher-link-fields .z-seg { justify-self: start; }
+.z-find-wrap { position: absolute; left: 0; right: 0; top: 64px; display: flex; justify-content: center; pointer-events: none; z-index: 50; }
+.z-find { pointer-events: auto; gap: 4px; padding: 0 3px 0 12px; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-find.z-leaving { animation: z-leave-up var(--z-fast) ease-in both; }
+.z-find input { width: 220px; margin-left: 4px; border: 0; outline: 0; background: none; user-select: text; }
+.z-find-count { font-size: 12px; min-width: 60px; padding: 0 4px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- first run: three steps, each one screen */
+.z-first-veil { align-items: center; padding: 0; }
+.z-first { width: min(520px, 92vw); display: flex; flex-direction: column; gap: 18px; padding: 28px; }
+.z-first-head { display: flex; align-items: center; gap: 12px; }
+.z-first-logo { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: var(--z-ink); color: var(--z-paper); font-size: 20px; font-weight: 700; flex: none; }
+.z-first h2 { font-size: 22px; font-weight: 700; line-height: 1.25; }
+.z-first h3 { font-size: 16px; font-weight: 600; }
+.z-first p { color: var(--z-muted); user-select: text; -webkit-user-select: text; }
+.z-first-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.z-first-steps li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: var(--z-raised); color: var(--z-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background var(--z-calm), color var(--z-calm); }
+.z-first-steps li.z-on { background: var(--z-accent-soft); color: var(--z-ink); font-weight: 600; }
+.z-first-number { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--z-line); color: var(--z-muted); font-size: 12px; font-weight: 600; flex: none; transition: background var(--z-calm), color var(--z-calm); }
+.z-first-steps .z-on .z-first-number { background: var(--z-accent); color: #fff; }
+.z-first-steps .z-done .z-first-number { background: var(--z-green); color: #fff; }
+.z-first-step { display: flex; flex-direction: column; gap: 10px; min-height: 148px; }
+.z-first-choice { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); }
+.z-first-choice.z-on { border-color: var(--z-accent); box-shadow: inset 0 0 0 0.5px var(--z-accent); }
+.z-first-choice > span { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 13px; }
+.z-first-choice strong { font-size: 14px; font-weight: 600; }
+.z-first-choice code { align-self: flex-start; max-width: 100%; font-size: 12px; user-select: text; -webkit-user-select: text; }
+.z-first-title { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 15px; font-weight: 600; user-select: text; }
+.z-first-actions { display: flex; align-items: center; gap: 8px; }
+
+/* ---- windows */
+.z-windows { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+.z-window { position: absolute; display: flex; flex-direction: column; min-width: 280px; min-height: 180px; border-radius: var(--z-r-window); background: var(--z-paper); border: 1px solid var(--z-line); box-shadow: var(--z-shadow); overflow: hidden; pointer-events: auto; animation: z-window-in var(--z-calm) var(--z-ease) both; transition: box-shadow var(--z-quick); }
+.z-window-top { box-shadow: var(--z-shadow-window); }
+.z-window-full { inset: 0; width: auto; height: auto; border-radius: 0; border: 0; }
+.z-window-closing { animation: z-window-out var(--z-fast) ease-in both; pointer-events: none; }
+.z-window-dragging .z-window-body { pointer-events: none; }
+/* tucked into the row: off the screen's business, still running */
+.z-window-minimized { visibility: hidden; pointer-events: none; }
+@keyframes z-window-in { from { opacity: 0; transform: scale(0.94) translateY(10px); } }
+@keyframes z-window-out { to { opacity: 0; transform: scale(0.96); } }
+.z-window-top-row { position: relative; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 7px 0 16px; border-bottom: 1px solid var(--z-line); flex: none; touch-action: none; }
+.z-window-top-row .z-icon-button + .z-icon-button { margin-left: -10px; }
+.z-window-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.z-window-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-window:not(.z-window-top) .z-window-title { color: var(--z-muted); }
+.z-window:not(.z-window-top) .z-app-icon { filter: saturate(0.5); opacity: 0.8; }
+.z-chip.z-window-state { min-height: 22px; padding: 1px 9px; font-size: 12px; color: var(--z-muted); }
+.z-chip.z-window-on { min-height: 26px; flex: none; font-size: 13px; font-weight: 500; }
+.z-window-menu { top: 42px; right: 8px; min-width: 230px; transform-origin: 100% 0; }
+/* the three lights: grey until the window is in front, their signs on the pointer coming near */
+.z-lights { display: flex; gap: 8px; flex: none; }
+.z-light { position: relative; display: grid; place-items: center; width: 12px; height: 12px; padding: 0; border: 0; border-radius: 50%; background: var(--z-line-strong); color: transparent; transition: transform var(--z-fast), background var(--z-quick); }
+.z-light::after { content: ""; position: absolute; inset: -4px; }
+.z-window-top .z-light-close { background: #ff5f57; }
+.z-window-top .z-light-min { background: #febc2e; }
+.z-window-top .z-light-full { background: #28c840; }
+.z-lights:hover .z-light, .z-light:focus-visible { color: rgb(0 0 0 / 0.6); }
+.z-light:active { transform: scale(0.85); }
+.z-window-body { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--z-paper); }
+.z-window-body > *, .z-window-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* said over the body when the body cannot say it: it waits a moment, so a thing that is only late never flashes it */
+.z-window-cover { position: absolute; inset: 47px 0 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: var(--z-muted); background: var(--z-paper); animation: z-fade var(--z-calm) 350ms both; }
+.z-window-cover strong { color: var(--z-ink); font-size: 16px; font-weight: 600; }
+.z-window-cover .z-button { margin-top: 6px; }
+.z-window-edge { position: absolute; z-index: 2; touch-action: none; }
+.z-edge-n, .z-edge-s { left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.z-edge-e, .z-edge-w { top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.z-edge-n { top: 0; } .z-edge-s { bottom: 0; } .z-edge-e { right: 0; } .z-edge-w { left: 0; }
+.z-edge-ne, .z-edge-nw, .z-edge-se, .z-edge-sw { width: 12px; height: 12px; }
+.z-edge-ne { top: 0; right: 0; cursor: nesw-resize; } .z-edge-sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.z-edge-nw { top: 0; left: 0; cursor: nwse-resize; } .z-edge-se { bottom: 0; right: 0; cursor: nwse-resize; }
+.z-window-snap { position: absolute; border-radius: 16px; background: color-mix(in srgb, var(--z-accent) 14%, transparent); border: 1.5px solid var(--z-accent); pointer-events: none; animation: z-pop var(--z-quick) var(--z-ease) both; }
+/* minimized windows tuck into a row at the bottom edge that comes up when the pointer nears it */
+.z-minimized { position: absolute; right: 0; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; max-width: 46vw; padding: 26px 16px 16px 26px; pointer-events: auto; transform: translateY(20px); opacity: 0.72; transition: transform var(--z-calm) var(--z-ease), opacity var(--z-calm); z-index: 2000; }
+.z-minimized:hover, .z-minimized:focus-within { transform: none; opacity: 1; }
+.z-minimized-one { display: inline-flex; align-items: center; gap: 8px; height: 36px; min-width: 0; padding: 0 12px 0 8px; border-radius: 12px; font-size: 13px; font-weight: 500; white-space: nowrap; transition: transform var(--z-fast), background var(--z-fast); }
+.z-minimized-one span { overflow: hidden; text-overflow: ellipsis; }
+.z-minimized-one:hover { background: var(--z-paper); transform: translateY(-2px); }
+.z-minimized-one:active { transform: scale(0.97); }
+/* a sheet from the bottom, for the inspector and the progress panel on a phone (3.15) */
+.z-window-sheet { left: 0; right: 0; bottom: 0; height: min(66vh, 580px); border-radius: 24px 24px 0 0; border-bottom: 0; box-shadow: 0 -8px 30px rgb(0 0 0 / 0.14); animation: z-sheet-up var(--z-calm) var(--z-ease) both; transition: transform var(--z-quick) var(--z-ease); }
+.z-window-sheet.z-window-closing { animation: z-sheet-down var(--z-quick) ease-in both; }
+@keyframes z-sheet-up { from { transform: translateY(100%); } }
+@keyframes z-sheet-down { to { transform: translateY(100%); } }
+.z-window-sheet .z-window-top-row { height: 58px; padding-top: 12px; border-bottom: 0; }
+.z-window-sheet .z-window-body { margin-bottom: 68px; }
+.z-window-sheet .z-window-cover { inset: 59px 0 68px 0; }
+.z-sheet-grabber { position: absolute; left: 50%; top: 7px; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--z-line-strong); }
+
+/* ---- agents along the edge. A bubble is two layers in one place: the face alone, and the pill
+   with its name and line. Going idle fades the pill into the face. */
+.z-bubbles { position: absolute; right: 16px; top: 70px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; z-index: 4; pointer-events: none; touch-action: none; }
+.z-bubbles > * { pointer-events: auto; }
+.z-bubbles-dragging { transition: none; }
+.z-bubbles-dragging * { cursor: grabbing !important; }
+.z-bubble-list { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: none !important; }
+.z-bubble-slot { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.z-bubble-slot > * { pointer-events: auto; }
+.z-bubble { display: inline-flex; align-items: center; gap: 10px; max-width: 330px; padding: 4px 5px 4px 14px; border-radius: 999px; text-align: right; transform-origin: 100% 50%; transition: opacity var(--z-quick), transform var(--z-quick) var(--z-ease), box-shadow var(--z-quick), background var(--z-fast); }
+.z-bubble:hover { transform: translateX(-3px); background: var(--z-paper); }
+.z-bubble:active { transform: scale(0.98); }
+.z-bubble-bad { border-color: color-mix(in srgb, var(--z-red) 55%, transparent); }
+.z-bubble-words { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; min-width: 0; }
+.z-bubble-words strong { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; font-size: 13px; line-height: 17px; }
+.z-bubble-words span { max-width: 250px; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* while an agent works its line changes with every step: a steady width keeps the bubble from
+   growing and shrinking under it, so only the words change */
+.z-bubble-slot:is([data-status="working"], [data-status="asking"]) .z-bubble-words > span { width: 220px; }
+.z-bubble-dot { position: absolute; right: 6px; top: 6px; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 50%; opacity: 0; transform: scale(1.2); pointer-events: none !important; transition: opacity var(--z-quick), transform var(--z-quick) var(--z-ease), background var(--z-fast); }
+.z-bubble-quiet .z-bubble { position: absolute; right: -6px; top: 50%; opacity: 0; transform: translateY(-50%) translateX(10px) scale(0.86); pointer-events: none !important; }
+.z-bubble-quiet .z-bubble-dot { position: static; opacity: 1; transform: none; pointer-events: auto !important; }
+.z-bubble-quiet .z-bubble-dot:hover { transform: scale(1.07); background: var(--z-paper); }
+.z-bubble-quiet .z-bubble-dot:active { transform: scale(0.95); }
+.z-bubble-ask { display: flex; gap: 6px; padding-right: 6px; }
+.z-bubble-ask .z-button { box-shadow: var(--z-shadow); }
+.z-bubble-tucked { gap: 8px; padding: 0 13px 0 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.z-bubble-faces { display: inline-flex; }
+.z-bubble-faces .z-face-wrap + .z-face-wrap { margin-left: -8px; }
+.z-bubble-faces .z-face { box-shadow: 0 0 0 2px var(--z-glass); }
+.z-bubble-working { font-weight: 400; color: var(--z-muted); }
+.z-bubble-tools { cursor: grab; }
+
+/* ---- the composer and the conversation */
+.z-composer-row { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; pointer-events: none; z-index: 20; }
+.z-composer-row > * { pointer-events: auto; }
+/* folded: one pill with the agent's face. The open panel grows out of it and shrinks back into it. */
+.z-composer-folded { display: inline-flex; align-items: center; gap: 10px; width: min(400px, calc(100vw - 32px)); height: 44px; padding: 0 10px 0 7px; border-radius: 14px; text-align: left; animation: z-pill-in var(--z-quick) var(--z-ease) both; transition: transform var(--z-fast), box-shadow var(--z-quick), background var(--z-fast); }
+@keyframes z-pill-in { from { opacity: 0; transform: scale(1.06, 1.25); } }
+/* with no agent's face to lead, the words start as far in as the key hint ends on the right */
+.z-composer-folded > .z-composer-ask:first-child { padding-left: 7px; }
+.z-composer-folded:hover { transform: translateY(-1px); background: var(--z-paper); box-shadow: var(--z-shadow-panel); }
+.z-composer-folded:active { transform: scale(0.985); }
+.z-composer-ask { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--z-faint); }
+.z-composer-stack { position: absolute; bottom: 0; display: flex; flex-direction: column; gap: 10px; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 96px); }
+.z-composer { display: flex; flex-direction: column; gap: 6px; padding: 12px; flex: none; transform-origin: 50% 100%; animation: z-composer-grow var(--z-calm) var(--z-ease) both; transition: border-color var(--z-fast), box-shadow var(--z-fast); }
+.z-composer:focus-within { border-color: var(--z-line-strong); }
+.z-composer > * { animation: z-fade var(--z-quick) 70ms both; }
+@keyframes z-composer-grow { from { opacity: 0.3; transform: scale(0.66, 0.36); } }
+.z-leaving .z-composer { animation: z-composer-shrink var(--z-fast) ease-in both; }
+.z-leaving .z-composer > * { animation: none; }
+@keyframes z-composer-shrink { to { opacity: 0; transform: scale(0.66, 0.36); } }
+.z-leaving .z-conversation { animation: z-leave-down var(--z-fast) ease-in both; }
+.z-composer-about { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
+.z-chip.z-to { padding: 3px 9px 3px 3px; font-weight: 600; }
+.z-chip.z-about { max-width: 260px; font-weight: 500; }
+.z-about-words { overflow: hidden; text-overflow: ellipsis; }
+.z-chip.z-about-add { width: 26px; padding: 0; justify-content: center; color: var(--z-muted); }
+.z-chip.z-about-add:hover { color: var(--z-ink); }
+.z-composer .z-composer-small { width: 28px; height: 28px; }
+.z-composer-entry { position: relative; }
+.z-composer-field { display: block; width: 100%; min-height: 46px; max-height: 30vh; padding: 4px 2px; border: 0; outline: 0; resize: none; background: none; font-size: 15px; line-height: 1.45; field-sizing: content; user-select: text; -webkit-user-select: text; }
+.z-composer-field::placeholder { color: var(--z-faint); }
+/* the panel shows that the field has the keys; the field itself needs no ring */
+.z-composer .z-composer-field:focus-visible, .z-first .z-first-title:focus-visible { outline: none; }
+.z-mentions { left: 0; bottom: calc(100% + 6px); min-width: 240px; transform-origin: 0 100%; }
+.z-composer-tools { display: flex; align-items: center; gap: 2px; margin: 0 -4px -4px; }
+.z-composer-tools .z-icon-button { color: var(--z-muted); }
+.z-composer-tools .z-icon-button:hover { color: var(--z-ink); }
+.z-send, .z-stop { display: grid; place-items: center; width: var(--z-control); height: var(--z-control); padding: 0; border-radius: 50%; flex: none; transition: transform var(--z-fast), opacity var(--z-fast), background var(--z-fast); }
+.z-send { margin-right: 4px; border: 0; background: var(--z-accent); color: var(--z-on-accent); }
+.z-send:hover { background: color-mix(in srgb, var(--z-accent) 86%, var(--z-ink)); }
+.z-send:active, .z-stop:active { transform: scale(0.9); }
+.z-send:disabled { opacity: 0.35; cursor: default; transform: none; background: var(--z-accent); }
+.z-send-busy { opacity: 0.6; }
+.z-stop { margin-right: 6px; border: 1px solid color-mix(in srgb, var(--z-red) 45%, var(--z-line)); background: var(--z-paper); color: var(--z-red); }
+.z-stop:hover { background: color-mix(in srgb, var(--z-red) 10%, var(--z-paper)); }
+/* the thread rises above the composer */
+.z-conversation { display: flex; flex-direction: column; min-height: 0; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-conversation-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px 18px; flex: none; }
+.z-conversation-head strong { font-weight: 600; }
+.z-conversation-head span { font-size: 13px; }
+.z-conversation-head .z-icon-button { width: 28px; height: 28px; }
+.z-conversation-rows { display: flex; flex-direction: column; gap: 12px; padding: 6px 18px 16px; overflow-y: auto; min-height: 0; user-select: text; -webkit-user-select: text; }
+/* one line on the composer's top edge, narrower than it, as a tab it carries: what is happening now */
+.z-conversation-line { display: flex; align-items: center; gap: 6px; height: 34px; margin: 0 14px -11px; padding: 0 4px 0 6px; border: 1px solid var(--z-line); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--z-paper); font-size: 13px; flex: none; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-leaving.z-conversation-line { animation: z-leave-down var(--z-fast) ease-in both; }
+.z-conversation-line-words { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; padding: 0 6px; border: 0; background: none; color: var(--z-ink); font: inherit; text-align: left; cursor: pointer; }
+.z-conversation-line-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-conversation-line-spin { width: 13px; height: 13px; border-width: 1.5px; }
+.z-conversation-line .z-button-small { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.z-conversation-line .z-conversation-line-button { width: 28px; height: 28px; color: var(--z-muted); }
+.z-conversation-line .z-conversation-line-button:hover { color: var(--z-ink); }
+.z-said { display: flex; gap: 10px; align-items: flex-start; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-said .z-face-wrap { margin-top: -2px; }
+.z-said-words { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.z-said-mine { justify-content: flex-end; }
+.z-said-mine .z-said-words { padding: 8px 13px; border-radius: 14px 14px 4px 14px; background: var(--z-accent); color: var(--z-on-accent); max-width: 80%; }
+.z-said-mine .z-link { color: inherit; text-decoration: underline; }
+.z-said-failed { color: var(--z-red); font-size: 13px; padding-left: 36px; }
+/* what the agent did, folded to a line each */
+.z-did-run { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 36px; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-did { display: block; max-width: 100%; padding: 0; border: 1px solid var(--z-line); border-radius: 8px; background: var(--z-raised); color: var(--z-muted); font-size: 13px; text-align: left; transition: border-color var(--z-fast), background var(--z-fast); }
+.z-did:hover { border-color: var(--z-line-strong); color: var(--z-ink); }
+.z-did-line { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px 0 10px; }
+.z-did-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-did-result { color: var(--z-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.z-did-turn { color: var(--z-faint); transition: transform var(--z-quick) var(--z-ease); }
+.z-did-open .z-did-turn { transform: rotate(90deg); }
+.z-did-failed .z-did-result { color: var(--z-red); }
+.z-did pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--z-line); font: 12px/1.45 var(--z-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; animation: z-fade var(--z-quick) both; }
+/* what a turn made, as chips to follow */
+.z-made-row { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 36px; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-made { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 9px 2px 7px; border: 1px solid var(--z-line); border-radius: 999px; background: var(--z-paper); box-shadow: 0 2px 6px rgb(0 0 0 / 0.07); font-size: 12px; font-weight: 500; transition: border-color var(--z-fast), transform var(--z-fast); }
+.z-made .z-icon { color: var(--z-accent); }
+.z-made:hover { border-color: var(--z-accent); }
+.z-made:active { transform: scale(0.97); }
+.z-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--z-accent-soft); animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-ask-words { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; }
+.z-ask-words .z-icon { color: var(--z-accent); margin-top: 2px; }
+.z-ask-answer { font-size: 13px; padding-left: 24px; }
+.z-ask-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- Home: what the deck knows, laid over the engine's groups and tiles */
+/* no stacking order of its own: a menu opened from it must be able to rise over the agents. Clipped, not
+   hidden: a hidden box can still be scrolled (by the keyboard reaching a control off the screen), which
+   would slide every mark off the tile it belongs to. */
+.z-home-layer { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.z-home-layer > * { position: absolute; }
+.z-home-ties { inset: 0; width: 100%; height: 100%; overflow: visible; }
+.z-home-ties path { fill: none; stroke: var(--z-accent); stroke-width: 1.5; }
+.z-home-tie-count { transform: translate(-50%, -50%); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--z-accent); background: var(--z-paper); color: var(--z-accent); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.z-home-group { transform: translateY(-100%); display: flex; align-items: center; gap: 6px; height: 24px; font-size: 12px; color: var(--z-faint); white-space: nowrap; }
+/* with its sort menu open, a group's line rises over the tiles and the agents */
+.z-home-group:has(.z-menu) { z-index: 30; }
+.z-home-faces { display: inline-flex; }
+.z-home-faces .z-face-wrap + .z-face-wrap { margin-left: -6px; }
+.z-home-sort { position: relative; pointer-events: auto; }
+.z-home-sort .z-home-sort-button { width: 26px; height: 26px; color: var(--z-muted); }
+.z-home-sort .z-menu { z-index: 30; left: 0; top: 30px; min-width: 170px; transform-origin: 0 0; font-size: 14px; color: var(--z-ink); }
+.z-home-tile-faces { transform: translate(calc(-100% - 8px), calc(-100% - 8px)); display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: var(--z-paper); box-shadow: 0 2px 6px rgb(0 0 0 / 0.14); animation: z-fade var(--z-calm) both; }
+.z-home-pin { transform: translate(calc(-100% - 6px), 6px); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--z-line); border-radius: 50%; background: var(--z-paper); color: var(--z-muted); box-shadow: 0 2px 6px rgb(0 0 0 / 0.1); pointer-events: auto; animation: z-fade var(--z-fast) both; transition: background var(--z-fast), color var(--z-fast); }
+.z-home-pin:hover { color: var(--z-ink); border-color: var(--z-line-strong); }
+.z-home-pin.z-on { background: var(--z-accent); border-color: var(--z-accent); color: var(--z-on-accent); }
+.z-home-new-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0; border: 1.5px dashed var(--z-faint); border-radius: 10px; background: none; color: var(--z-muted); font-size: 13px; font-weight: 500; pointer-events: auto; transition: background var(--z-fast), border-color var(--z-fast), color var(--z-fast); }
+.z-home-new-tile:hover { border-color: var(--z-accent); background: color-mix(in srgb, var(--z-accent) 7%, transparent); color: var(--z-accent); }
+.z-home-new-tile:active { background: color-mix(in srgb, var(--z-accent) 13%, transparent); }
+.z-home-shelf { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; padding: 12px; overflow: hidden; }
+.z-home-shelf-one { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 9px; border: 1px solid var(--z-line); border-radius: 10px; background: var(--z-paper); font-size: 13px; font-weight: 500; white-space: nowrap; pointer-events: auto; transition: border-color var(--z-fast), transform var(--z-fast); }
+.z-home-shelf-one:hover { border-color: var(--z-line-strong); }
+.z-home-shelf-one:active { transform: scale(0.97); }
+
+/* ---- phone and tablet (spec 3.15): the same screens within reach of the thumb */
+@media (max-width: 640px) {
+	.z-top { padding: 10px; gap: 6px; }
+	/* room for the count of agents beside it */
+	.z-desktop-name { max-width: calc(100vw - 20px - var(--z-bar) * 2 - 96px); flex: 0 1 auto; }
+	.z-window-full .z-window-body { margin-bottom: 68px; }
+	/* tucked, the agents are a count in the top row, left of the controls */
+	.z-bubbles { right: 10px; top: 66px; }
+	.z-bubbles-tucked { top: 10px; right: calc(10px + var(--z-bar) * 2 - 2px + 6px); }
+	.z-bubble-tucked { padding: 0 12px 0 6px; }
+	.z-corner { left: 10px; bottom: 72px; }
+	.z-zoom .z-icon-button:not(.z-zoom-back) { display: none; }
+	.z-zoom { padding: 0 3px; }
+	/* in edit mode the tools take the row over the composer */
+	.z-desktop-edit .z-corner { bottom: calc(72px + var(--z-bar) + 8px); }
+	.z-tools { bottom: 70px; }
+	.z-composer-row { bottom: 10px; }
+	.z-composer-folded { width: calc(100vw - 20px); height: 48px; }
+	.z-composer-stack { width: calc(100vw - 20px); }
+	.z-veil { padding-top: 8vh; }
+	.z-veil-light { padding: 62px 10px 0; }
+	.z-window-top-row { height: 52px; }
+	.z-window-cover { inset: 53px 0 0 0; }
+	.z-minimized { transform: none; opacity: 1; padding-bottom: 72px; max-width: 100vw; }
+	.z-item-actions { overflow-x: auto; scrollbar-width: none; }
+	.z-first { padding: 20px; }
+	.z-first-steps { grid-template-columns: 1fr; }
+}
+@media (pointer: coarse) {
+	.z-window-edge { display: none; }
+	.z-minimized { transform: none; opacity: 1; }
+	.z-composer .z-composer-small, .z-conversation .z-conversation-head .z-icon-button { width: 36px; height: 36px; }
+	.z-home-layer .z-home-pin, .z-home-sort .z-home-sort-button { width: 34px; height: 34px; }
+}
+
+/* ---- less motion, when the person asked their system for it: nothing glides, grows or slides.
+   The tokens already zero the lengths; this also stops what loops and what waits to begin. */
+@media (prefers-reduced-motion: reduce) {
+	*:not(.z-spinner), *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

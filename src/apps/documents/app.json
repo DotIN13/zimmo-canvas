@@ -1,0 +1,10 @@
+{
+	"title": "Documents",
+	"kind": "static",
+	"icon": "notebook-pen",
+	"color": "#0891b2",
+	"window": {
+		"width": 860,
+		"height": 680
+	}
+}

@@ -1,0 +1,149 @@
+---
+name: bridge
+description: The bridge every card and app is handed (self, view, signal, root, call, expose, on, frame, file, state), the shapes it uses, and the card.json and app.json manifests. Read with card-authoring or app-authoring when writing their code.
+---
+
+# The bridge
+
+Generated from `api/bridge.schema.json` by `tools/gen-api.mjs`. Do not edit: change the schema and run the tool.
+
+The bridge: the one object every card and app gets from ZimmoCanvas, and the manifests that say what a card or an app is. A card's module and an app's page reach the deck only through it. tools/gen-api.mjs writes the bridge skill (plugin/skills/bridge) from this file, and checks that the bridge's members here are exactly those of src/bridge/face.ts and that every manifest field is one the core reads.
+
+## How a card gets it
+
+A card's index.html runs in a shadow root on the canvas. Each <script type="module"> exports a default function, called with the bridge once the card's state is loaded. A function it returns is called when the card is taken down. Scripts that are not modules do not run.
+
+```html
+<script type="module">
+  export default function (zimmo) {
+    const count = zimmo.root.querySelector("#count");
+    const show = () => (count.textContent = String(zimmo.state.get("count") ?? 0));
+    show();
+    zimmo.root.querySelector("button").addEventListener("click", () => zimmo.state.set("count", (zimmo.state.get("count") ?? 0) + 1).then(show), { signal: zimmo.signal });
+    zimmo.on("state", show);
+  }
+</script>
+```
+
+## How an app gets it
+
+An app is a page in its own frame. It loads /zimmo.js with a plain script tag before its own code; window.zimmo is the bridge once window.zimmo.ready has resolved. In a plain browser tab /zimmo.js opens its own connection and gives the same bridge.
+
+```html
+<script src="/zimmo.js"></script>
+<script type="module">
+  await zimmo.ready;
+  document.documentElement.dataset.theme = zimmo.view.theme;
+  zimmo.on("view", (view) => (document.documentElement.dataset.theme = view.theme));
+  const canvases = await zimmo.call("canvas.list", {});
+</script>
+```
+
+## Its members
+
+| Member | Value | What it does |
+|---|---|---|
+| `self` | Url | Who it is: "#card/pricing" or "#app/notes". Calls it makes are made as this. |
+| `view` | View | How it is shown right now; kept current. |
+| `signal` | AbortSignal | Aborted when it is taken down: pass it to addEventListener and fetch so they end with it. |
+| `root` | ShadowRoot | A card only: its place in the page. Query its elements here, never on document. An app has a document of its own. |
+| `call` | (name, args) => Promise<answer> | Any call of the API (the api skill), made as this card or app. Rejects with { code, message }. |
+| `expose` | (what: Exposed) => Exposure | Says what it offers beyond its saved state: a title, values worked out from its state, controls the inspector and agents can run. |
+| `on` | ("view" \| "state", listener) => stop | on("view", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on("state", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. The answer stops listening. |
+| `frame` | (draw: (time) => void) => stop | A drawing loop that runs only while awake, paused when it is out of sight. Use it for every animation instead of requestAnimationFrame. |
+| `file` | (name) => string | An address the page can load: one of its own files ("data.json"), an #asset/<project>/<path>, or a file outside the deck its manifest lists. Needed for addresses set from a script; addresses written in its HTML and CSS are made whole for it. |
+| `state` | State | Saved values that matter (a form, a choice), shared by every placement, kept in its history, seen by agents. |
+
+## View
+
+How a card or app is shown.
+
+| Field | What it is |
+|---|---|
+| `theme` | "light" \| "dark" |
+| `width` | number: its width in CSS pixels |
+| `height` | number: its height in CSS pixels |
+| `active` | boolean: the person has it selected or open in a window; the time to start what is heavy (a 3D scene, a video, a big chart) |
+| `awake` | boolean: false while it is kept but out of sight; loops and animations stop |
+
+## State
+
+Its saved values: JSON under string keys.
+
+| Field | What it is |
+|---|---|
+| `get(key)` | the value, at once; undefined when there is none |
+| `set(key, value)` | shows at once everywhere it is placed; resolves when the core has it on disk. Waits and retries while the core is out of reach |
+| `delete(key)` | takes the key away |
+| `keys()` | the keys it has |
+| `all()` | every key and value |
+
+## Exposed
+
+What expose() takes.
+
+| Field | What it is |
+|---|---|
+| `title` | string: the title it shows; its <title> otherwise |
+| `computed` | () => Record<string, Json>: values worked out from its state, read on demand |
+| `controls` | Record<string, Control>: things the person (from the inspector) and agents (control.run) can make it do |
+
+## Control
+
+One thing it can be asked to do.
+
+| Field | What it is |
+|---|---|
+| `label` | string: what the button says |
+| `args` | Record<string, ControlArg \| string[]>: its arguments; a list of words is a choice among them |
+| `progress` | boolean: true when run reports how far it has got |
+| `run(args, report)` | does it; report(fraction, message?) says how far; what it answers goes back to whoever asked |
+
+## ControlArg
+
+One argument of a control, as the inspector draws it.
+
+| Field | What it is |
+|---|---|
+| `type` | "choice" (with values) \| "number" (min, max, step) \| "text" (multiline) \| "switch" \| "file" (accept) |
+| `label` | string |
+| `hint` | string |
+| `required` | boolean |
+| `default` | Json |
+
+## Exposure
+
+What expose() answers.
+
+| Field | What it is |
+|---|---|
+| `changed(keys?)` | says a computed value moved, so the inspector and agents read it again |
+
+## card.json
+
+Beside a card's index.html in cards/<name>/. card.create writes it; edit it to change the size or list more files.
+
+| Field | Value | What it does |
+|---|---|---|
+| `version` | 1 | The manifest's own version. |
+| `title` | string | Its title, said as a finding. |
+| `size` | { width, height } | Its size when placed, in canvas units; 1000 by 625 by default. |
+| `grow` | boolean | True: as tall as its content, instead of its size's height. |
+| `files` | string[] | Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load. |
+| `notify` | "last-editor" \| "none" \| "#agent/<id>" | Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named. |
+
+## app.json
+
+In an app's folder, apps/<name>/. With none, the app is a static page named after its folder.
+
+| Field | Value | What it does |
+|---|---|---|
+| `title` | string | What the person sees. |
+| `kind` | "static" \| "server" | static: its files are served as they are. server: start runs its own server, reached through /app/<name>/. |
+| `root` | string | A static app's folder of files to serve, inside its own; "." by default. |
+| `start` | string | A server app's shell command. It is given PORT to listen on (127.0.0.1), ZIMMO_WS (the core's WebSocket) and ZIMMO_KEY (who it is, for calls of its own). |
+| `install` | string | A shell command run once, before the first start (npm install, say). |
+| `idleMinutes` | number | A server app unused this long is stopped, and started again when next opened; 10 by default. |
+| `icon` | string | A lucide icon's name, for its tile and window. |
+| `color` | string | A hex colour for its icon. |
+| `window` | { width, height } | Its window's first size. |

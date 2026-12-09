@@ -1,0 +1,30 @@
+# Build output: made again by cargo, npm run wasm and npm run build:page
+/target/
+/shell/
+dist/
+*.wasm
+# the engine built to wasm, with the JavaScript wasm-bindgen writes beside it (npm run wasm)
+/src/canvas/stage/pkg/
+/src/canvas/stage/pkg-gl/
+*.tsbuildinfo
+
+# Packages
+node_modules/
+
+# Scratch and what runs leave behind
+/.scratch/
+*.log
+test-results/
+playwright-report/
+
+# Secrets and local settings: never in the repository
+.env
+.env.*
+*.pem
+*.key
+
+# Machines
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

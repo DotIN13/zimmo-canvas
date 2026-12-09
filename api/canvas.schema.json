@@ -1,0 +1,504 @@
+{
+  "description": "The items a canvas is made of: pen.dev's document format, as ZimmoCanvas's engine draws it. Every field here is one the engine reads; a field it does not read is drawn as nothing and nobody is told, so names matter. tools/gen-api.mjs writes the canvas-items skill (plugin/skills/canvas-items) from this file and checks that every field named here is read somewhere in crates/zimmo-engine.",
+  "common": {
+    "type": {
+      "type": "string",
+      "description": "What the item is: one of the types below."
+    },
+    "id": {
+      "type": "string",
+      "description": "Unique on its canvas, no slash; made from name or type when left out. Other items point at it as #item/<canvas>/<id>."
+    },
+    "name": {
+      "type": "string",
+      "description": "What the person reads in the layers and links."
+    },
+    "x": {
+      "type": "number",
+      "description": "Left edge, in canvas units: from the canvas's origin, or from the parent frame's corner. Ignored inside a frame with a layout, unless layoutPosition is absolute."
+    },
+    "y": {
+      "type": "number",
+      "description": "Top edge, as x."
+    },
+    "width": {
+      "type": "number | \"fit_content\" | \"fill_container\"",
+      "description": "A number, fit_content (hug what it holds; a frame's default) or fill_container (the room its parent's layout gives it). Either word may carry a number in brackets: \"fit_content(200)\" is at least 200, \"fill_container(300)\" is 300 outside a layout."
+    },
+    "height": {
+      "type": "number | \"fit_content\" | \"fill_container\"",
+      "description": "As width."
+    },
+    "rotation": {
+      "type": "number",
+      "description": "Degrees, counter-clockwise."
+    },
+    "opacity": {
+      "type": "number",
+      "description": "0 to 1."
+    },
+    "flipX": {
+      "type": "boolean",
+      "description": "Mirrored left to right."
+    },
+    "flipY": {
+      "type": "boolean",
+      "description": "Mirrored top to bottom."
+    },
+    "fill": {
+      "type": "Fill | Fill[]",
+      "description": "What paints its inside; on text, the colour of its words."
+    },
+    "stroke": {
+      "type": "Fill | Fill[]",
+      "description": "What paints its outline."
+    },
+    "strokeWidth": {
+      "type": "number | { top, right, bottom, left }",
+      "description": "Outline width; 1 when a stroke is given without one."
+    },
+    "strokeAlignment": {
+      "type": "\"inner\" | \"center\" | \"outer\"",
+      "description": "Where the outline sits on the edge; center by default."
+    },
+    "strokeDash": {
+      "type": "\"dashed\" | \"dotted\"",
+      "description": "A dashed or dotted outline; solid when left out."
+    },
+    "strokeLinecap": {
+      "type": "\"butt\" | \"round\" | \"square\"",
+      "description": "The ends of an open line."
+    },
+    "strokeLinejoin": {
+      "type": "\"miter\" | \"round\" | \"bevel\"",
+      "description": "The corners of an outline."
+    },
+    "effect": {
+      "type": "Effect | Effect[]",
+      "description": "Shadows and blur."
+    },
+    "layoutPosition": {
+      "type": "\"absolute\"",
+      "description": "Leaves its parent's layout and sits at its own x, y."
+    },
+    "links": {
+      "type": "Link[]",
+      "description": "Where it points: arrows to other items, chips that open things."
+    },
+    "reusable": {
+      "type": "boolean",
+      "description": "A component other items copy with a ref."
+    }
+  },
+  "types": {
+    "frame": {
+      "description": "A box that holds other items and lays them out. With no layout it is a row; this is the most common surprise.",
+      "fields": {
+        "children": {
+          "type": "Item[]",
+          "description": "What it holds, in order, back to front."
+        },
+        "layout": {
+          "type": "\"horizontal\" | \"vertical\" | \"none\"",
+          "description": "A row (the default), a column, or none: each child at its own x, y."
+        },
+        "gap": {
+          "type": "number",
+          "description": "Space between children in a row or column."
+        },
+        "padding": {
+          "type": "number | [vertical, horizontal] | [top, right, bottom, left]",
+          "description": "Space inside its edge."
+        },
+        "justifyContent": {
+          "type": "\"start\" | \"center\" | \"end\" | \"space_between\" | \"space_around\"",
+          "description": "Where the children go along the row or column."
+        },
+        "alignItems": {
+          "type": "\"start\" | \"center\" | \"end\"",
+          "description": "Where the children go across it."
+        },
+        "cornerRadius": {
+          "type": "number | [tl, tr, br, bl]",
+          "description": "Rounded corners."
+        },
+        "clip": {
+          "type": "boolean",
+          "description": "Cuts off what pokes out of it."
+        }
+      }
+    },
+    "group": {
+      "description": "Items moved together; its box is the box round its children, and it has no fill or layout of its own.",
+      "fields": {
+        "children": {
+          "type": "Item[]",
+          "description": "Its items, at their own x, y."
+        }
+      }
+    },
+    "rectangle": {
+      "description": "A box. It draws no words: for a box with a label, use a frame holding a text.",
+      "fields": {
+        "cornerRadius": {
+          "type": "number | [tl, tr, br, bl]",
+          "description": "Rounded corners."
+        }
+      }
+    },
+    "ellipse": {
+      "description": "An ellipse, a ring or an arc in its box.",
+      "fields": {
+        "innerRadius": {
+          "type": "number",
+          "description": "0 to 1: a hole, making a ring."
+        },
+        "startAngle": {
+          "type": "number",
+          "description": "Degrees where an arc starts."
+        },
+        "sweepAngle": {
+          "type": "number",
+          "description": "Degrees an arc runs; 360 is whole."
+        }
+      }
+    },
+    "polygon": {
+      "description": "A regular polygon in its box.",
+      "fields": {
+        "polygonCount": {
+          "type": "number",
+          "description": "Sides, 3 or more."
+        },
+        "cornerRadius": {
+          "type": "number",
+          "description": "Rounded corners."
+        }
+      }
+    },
+    "path": {
+      "description": "A shape from SVG path data, scaled to its box.",
+      "fields": {
+        "geometry": {
+          "type": "string",
+          "description": "SVG path data, \"M0 0L100 0\"."
+        },
+        "viewBox": {
+          "type": "[x, y, width, height]",
+          "description": "The coordinates geometry is written in; its own bounds when left out."
+        },
+        "fillRule": {
+          "type": "\"nonzero\" | \"evenodd\"",
+          "description": "How overlaps fill."
+        }
+      }
+    },
+    "line": {
+      "description": "A straight line across its box, from the top-left corner to the bottom-right. For an arrow between two items use a link instead: it follows them.",
+      "fields": {}
+    },
+    "text": {
+      "description": "Words. Its words are content, never text or label.",
+      "fields": {
+        "content": {
+          "type": "string",
+          "description": "The words. [words](href) makes a link; \\n a new line."
+        },
+        "fontFamily": {
+          "type": "string",
+          "description": "Inter by default."
+        },
+        "fontSize": {
+          "type": "number",
+          "description": "14 by default."
+        },
+        "fontWeight": {
+          "type": "string",
+          "description": "\"400\", \"600\", \"700\" and so on, as a string."
+        },
+        "fontStyle": {
+          "type": "\"normal\" | \"italic\"",
+          "description": "Slanted or not."
+        },
+        "lineHeight": {
+          "type": "number",
+          "description": "A multiple of the font size, 1.4 say."
+        },
+        "letterSpacing": {
+          "type": "number",
+          "description": "In canvas units."
+        },
+        "textAlign": {
+          "type": "\"left\" | \"center\" | \"right\" | \"justify\"",
+          "description": "Across its width."
+        },
+        "textAlignVertical": {
+          "type": "\"top\" | \"middle\" | \"bottom\"",
+          "description": "Down its height, when it has one."
+        },
+        "textGrowth": {
+          "type": "\"auto\" | \"fixed-width\" | \"fixed-width-height\"",
+          "description": "auto: one line as wide as its words. fixed-width: wraps at its width and grows down; give it this whenever you give it a width. fixed-width-height: the box it is given."
+        },
+        "underline": {
+          "type": "boolean",
+          "description": "Underlined."
+        },
+        "strikethrough": {
+          "type": "boolean",
+          "description": "Struck through."
+        }
+      }
+    },
+    "note": {
+      "description": "A square sticky note: its words on paper in the note colour, wrapped inside 16 of padding, as tall as it is wide unless its words need more.",
+      "fields": {
+        "content": {
+          "type": "string",
+          "description": "The words."
+        }
+      }
+    },
+    "prompt": {
+      "description": "A slip of paper holding words meant for a model.",
+      "fields": {
+        "content": {
+          "type": "string",
+          "description": "The words."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model it is for, shown small in its corner."
+        }
+      }
+    },
+    "context": {
+      "description": "A slip of paper holding background words.",
+      "fields": {
+        "content": {
+          "type": "string",
+          "description": "The words."
+        }
+      }
+    },
+    "icon": {
+      "description": "An icon from a library, fitted in its box and drawn in its fill colour.",
+      "fields": {
+        "icon": {
+          "type": "string",
+          "description": "The icon's name: \"activity\", \"arrow-right\"."
+        },
+        "library": {
+          "type": "string",
+          "description": "lucide by default."
+        },
+        "weight": {
+          "type": "number",
+          "description": "Stroke weight, 400 by default."
+        }
+      }
+    },
+    "icon_font": {
+      "description": "pen.dev's own spelling of an icon.",
+      "fields": {
+        "iconFontName": {
+          "type": "string",
+          "description": "The icon's name."
+        },
+        "iconFontFamily": {
+          "type": "string",
+          "description": "The library, lucide by default."
+        }
+      }
+    },
+    "image": {
+      "description": "A picture in a box: give its fill as an image Fill. PNG, JPEG, WebP, GIF and SVG are drawn; an SVG is drawn sharp at any zoom up to 1024 px along its longer side. cornerRadius rounds it.",
+      "fields": {
+        "cornerRadius": {
+          "type": "number | [tl, tr, br, bl]",
+          "description": "Rounded corners, clipping the picture."
+        }
+      }
+    },
+    "card": {
+      "description": "A card placed on the canvas: its own page, running live in this box.",
+      "fields": {
+        "url": {
+          "type": "string",
+          "description": "#card/<name>."
+        },
+        "cornerRadius": {
+          "type": "number | [tl, tr, br, bl]",
+          "description": "Its box's corners, which clip the live page; 12 when left out. A card rounded in its own HTML for when it stands alone gives the same radius here."
+        }
+      }
+    },
+    "browser": {
+      "description": "An app or a web page in a box.",
+      "fields": {
+        "url": {
+          "type": "string",
+          "description": "#app/<name>, or an address."
+        },
+        "cornerRadius": {
+          "type": "number | [tl, tr, br, bl]",
+          "description": "Its box's corners, which clip the live page; 12 when left out. A card rounded in its own HTML for when it stands alone gives the same radius here."
+        }
+      }
+    },
+    "link": {
+      "description": "A chip on its own that opens what it points at.",
+      "fields": {
+        "href": {
+          "type": "string",
+          "description": "Where it goes: #canvas/<name>, #card/<name>, #item/<canvas>/<id>, an address."
+        },
+        "label": {
+          "type": "string",
+          "description": "Its words; made from where it goes when left out."
+        }
+      }
+    },
+    "ref": {
+      "description": "A copy of a reusable item, changed where it says.",
+      "fields": {
+        "ref": {
+          "type": "string",
+          "description": "The id of the reusable item."
+        },
+        "descendants": {
+          "type": "{ \"<id path>\": { fields } }",
+          "description": "Changes to items inside the copy, by id path from its root: { \"label\": { \"content\": \"Go\" } }."
+        }
+      }
+    },
+    "script": {
+      "description": "pen.dev's script item; kept, not run.",
+      "fields": {}
+    },
+    "connection": {
+      "description": "pen.dev's connector; kept. Use links for arrows.",
+      "fields": {}
+    }
+  },
+  "shapes": {
+    "Fill": {
+      "description": "A colour as a string (\"#2563eb\", \"#2563eb80\", \"rgba(37,99,235,0.5)\", or a variable \"$name\"), or an object:",
+      "variants": [
+        "{ \"type\": \"color\", \"color\": \"#2563eb\", \"opacity\"?: 0.5, \"enabled\"?: true }",
+        "{ \"type\": \"gradient\", \"gradientType\": \"linear\" | \"radial\" | \"angular\", \"colors\": [{ \"color\": \"#fff\", \"position\": 0 }, { \"color\": \"#000\", \"position\": 1 }], \"rotation\"?: degrees, 0 is up, \"center\"?: { x, y } in 0 to 1, \"size\"?: { width, height } in 0 to 1 }",
+        "{ \"type\": \"image\", \"url\": \"#asset/<project>/<file>\" (PNG, JPEG, WebP, GIF or SVG) or an address, \"mode\"?: \"fill\" (cover the box, the default) | \"fit\" (all of it, inside) | \"stretch\" }"
+      ]
+    },
+    "Effect": {
+      "description": "A shadow or a blur:",
+      "variants": [
+        "{ \"type\": \"shadow\", \"offset\": { \"x\": 0, \"y\": 6 }, \"blur\": 16, \"spread\"?: 0, \"color\": \"#00000030\", \"shadowType\"?: \"inner\" }",
+        "{ \"type\": \"blur\", \"radius\": 8 }"
+      ]
+    },
+    "Link": {
+      "description": "Where an item points. An arrow follows both items when either moves.",
+      "variants": [
+        "{ \"href\": \"<id on this canvas>\" or \"#item/<canvas>/<id>\", \"show\": \"arrow\", \"label\"?: \"reads\" }",
+        "{ \"href\": \"#card/<name>\" or \"#canvas/<name>\" or an address, \"show\": \"chip\", \"label\"?: \"Pricing\" }"
+      ]
+    }
+  },
+  "example": {
+    "description": "A diagram of two labelled boxes joined by an arrow, laid out by frames so nothing needs x or y inside it.",
+    "item": {
+      "type": "frame",
+      "id": "flow",
+      "name": "Flow",
+      "x": 0,
+      "y": 0,
+      "layout": "vertical",
+      "gap": 24,
+      "padding": 32,
+      "fill": "#ffffff",
+      "cornerRadius": 16,
+      "stroke": "#e5e7eb",
+      "children": [
+        {
+          "type": "text",
+          "id": "flow-title",
+          "content": "How a change travels",
+          "fontSize": 28,
+          "fontWeight": "700",
+          "fill": "#111827"
+        },
+        {
+          "type": "frame",
+          "id": "flow-row",
+          "layout": "horizontal",
+          "gap": 80,
+          "alignItems": "center",
+          "children": [
+            {
+              "type": "frame",
+              "id": "page",
+              "layout": "vertical",
+              "gap": 4,
+              "padding": [
+                12,
+                16
+              ],
+              "fill": "#eef2ff",
+              "cornerRadius": 10,
+              "links": [
+                {
+                  "href": "core",
+                  "show": "arrow",
+                  "label": "Loro update"
+                }
+              ],
+              "children": [
+                {
+                  "type": "text",
+                  "content": "Page",
+                  "fontSize": 18,
+                  "fontWeight": "600",
+                  "fill": "#3730a3"
+                },
+                {
+                  "type": "text",
+                  "content": "takes the person's edit",
+                  "fontSize": 14,
+                  "fill": "#4b5563"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "core",
+              "layout": "vertical",
+              "gap": 4,
+              "padding": [
+                12,
+                16
+              ],
+              "fill": "#ecfdf5",
+              "cornerRadius": 10,
+              "children": [
+                {
+                  "type": "text",
+                  "content": "Core",
+                  "fontSize": 18,
+                  "fontWeight": "600",
+                  "fill": "#065f46"
+                },
+                {
+                  "type": "text",
+                  "content": "keeps the history",
+                  "fontSize": 14,
+                  "fill": "#4b5563"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

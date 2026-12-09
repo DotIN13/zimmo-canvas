@@ -1,0 +1,468 @@
+/* The base styles of every card, carried from Decks's card.css and theme.css.
+ *
+ * `card.ts` puts this file, after the shared tokens of src/look/tokens.css, inside one cascade
+ * layer in each card's shadow root. So any rule a card writes itself wins over every rule here,
+ * whatever its specificity: `.doc { padding: 0 }` in a card beats `.card-body .doc` below.
+ *
+ * `:host` is the element that holds the card. `.card-body` is the element its content sits in,
+ * what `body` is to a page; it also carries the class `card-page`, which Decks cards style.
+ *
+ * The --b-* names are the ones Decks cards are written with. Each is defined from the --z-* token
+ * of the same meaning, so an old card follows the light and dark of ZimmoCanvas by itself. The
+ * colour ramps have no --z-* twin and keep the values they had.
+ */
+
+:host {
+	--b-bg: var(--z-paper);
+	--b-bg-deep: color-mix(in srgb, var(--z-paper) 60%, var(--z-desk));
+	--b-bg-layer: var(--z-raised);
+	--b-fg: var(--z-ink);
+	--b-muted: var(--z-muted);
+	--b-faint: var(--z-faint);
+	--b-border: var(--z-line);
+	--b-border-strong: var(--z-line-strong);
+	--b-accent: var(--z-accent);
+	--b-accent-soft: var(--z-accent-soft);
+	--b-sticky: var(--z-note);
+	--b-sticky-edge: color-mix(in srgb, var(--z-note) 78%, var(--z-note-ink));
+	--b-ok: var(--z-green);
+	--b-warn: var(--z-amber);
+	--b-danger: var(--z-red);
+	--b-grid: color-mix(in srgb, var(--z-ink) 5%, transparent);
+	--b-shadow: var(--z-shadow);
+	--b-radius: 10px;
+	--b-radius-sm: 6px;
+	--b-unit: 8px;
+	--b-font: var(--z-font);
+	--b-mono: var(--z-mono);
+
+	--b-grey-50: #ffffff;
+	--b-grey-100: #fafafa;
+	--b-grey-200: #f2f2f2;
+	--b-grey-300: #eeeeee;
+	--b-grey-400: #dbdbdb;
+	--b-grey-500: #aeaeae;
+	--b-grey-600: #808080;
+	--b-grey-700: #5c5c5c;
+	--b-grey-800: #3a3a3a;
+	--b-grey-900: #2e2e2e;
+	--b-grey-1000: #242424;
+	--b-grey-1100: #161616;
+	--b-blue-200: #d7e2fc;
+	--b-blue-400: #8fb0ff;
+	--b-blue-600: #3b5cf6;
+	--b-blue-900: #263fa9;
+	--b-yellow-200: #fcefd0;
+	--b-yellow-300: #e6c46b;
+	--b-yellow-400: #f3da9b;
+	--b-yellow-800: #7d6119;
+	--b-yellow-900: #ac8833;
+	--b-green-200: #d0f0d5;
+	--b-green-400: #5ed48c;
+	--b-green-700: #2eaf5a;
+	--b-green-800: #1c7a3f;
+	--b-red-200: #f6d5d3;
+	--b-red-400: #ef8a93;
+	--b-red-700: #d92e3c;
+	--b-red-800: #b0232f;
+	--b-purple-300: #b9a9fb;
+	--b-purple-700: #623be2;
+
+	/* Code, in six families: the words a language is built from, the values it holds, the names
+	   it calls, the types it declares, the attributes a reader follows, and the prose about it. */
+	--b-code-comment: var(--b-faint);
+	--b-code-keyword: var(--b-purple-700);
+	--b-code-string: var(--b-green-800);
+	--b-code-number: var(--b-red-800);
+	--b-code-name: var(--b-blue-900);
+	--b-code-type: var(--b-yellow-800);
+	--b-code-attr: var(--b-muted);
+	--b-code-add: var(--b-green-200);
+	--b-code-del: var(--b-red-200);
+}
+
+:host([data-theme="dark"]) {
+	--b-code-comment: var(--b-muted);
+	--b-code-keyword: var(--b-purple-300);
+	--b-code-string: var(--b-green-400);
+	--b-code-number: var(--b-red-400);
+	--b-code-name: var(--b-blue-400);
+	--b-code-type: var(--b-yellow-300);
+	--b-code-attr: var(--b-grey-400);
+	--b-code-add: #16351f;
+	--b-code-del: #3a1a1c;
+}
+
+/* The element that holds the card. It starts from a page's own initial type, so nothing of the
+   page around it (its font, its letter spacing, a phone's text inflation) reaches the card's
+   words, and it is cut off from the page's layout: a card can only cost its own box. */
+:host {
+	display: block;
+	contain: strict;
+	/* The box itself as a container, so `100cqh` inside a card is the height of its box. */
+	container: card-box / size;
+	/* content longer than the box scrolls inside it, and a scroll at its end stays in the card */
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	/* a card's words select like a page's, whatever the shell round it says of its own */
+	user-select: text;
+	-webkit-user-select: text;
+	background: var(--b-bg);
+	font: 16px / normal serif;
+	font-kerning: auto;
+	font-feature-settings: normal;
+	font-variation-settings: normal;
+	letter-spacing: normal;
+	word-spacing: normal;
+	text-align: start;
+	text-indent: 0;
+	text-transform: none;
+	text-shadow: none;
+	white-space: normal;
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+/* Asleep, kept to wake: nothing it animates in CSS runs. */
+:host([data-asleep]) *,
+:host([data-asleep]) *::before,
+:host([data-asleep]) *::after {
+	animation-play-state: paused !important;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+/* The card's content: as wide as its box and as tall as what is in it, so its height can be
+   measured. The paper is the host's, so a card shorter than its box still fills it. A size
+   container named `card`: a card adapts to its own width with `@container card (width < 600px)`. */
+.card-body {
+	position: relative;
+	display: flow-root;
+	width: 100%;
+	height: auto;
+	min-height: 0;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	outline: none;
+	color: var(--b-fg);
+	font-family: var(--b-font);
+	font-size: 15px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+	container: card / inline-size;
+}
+
+/* Two grounds a card may ask for in its meta ("bg": "grid" or "dots"); plain is the default. */
+.card-body[data-bg="grid"] {
+	background-image: linear-gradient(to right, var(--b-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--b-grid) 1px, transparent 1px);
+	background-size: calc(var(--b-unit) * 4) calc(var(--b-unit) * 4);
+}
+.card-body[data-bg="dots"] {
+	background-image: radial-gradient(var(--b-grid) 1.5px, transparent 1.5px);
+	background-size: calc(var(--b-unit) * 4) calc(var(--b-unit) * 4);
+}
+
+/* A card that is one thing edge to edge fills its box. */
+.card-body > [data-bare],
+.card-body > [data-fill] {
+	position: relative;
+	width: 100%;
+	height: 100cqh;
+}
+
+/* ---- components: they nest and flow, a table inside a card, a callout inside a section */
+
+.card,
+.sticky,
+.text,
+.callout,
+.kpi,
+.table {
+	max-width: none;
+}
+
+.card {
+	padding: calc(var(--b-unit) * 2);
+	border: 1px solid var(--b-border);
+	border-radius: var(--b-radius);
+	background: var(--b-bg);
+	box-shadow: var(--b-shadow);
+}
+
+.sticky {
+	min-width: 160px;
+	min-height: 120px;
+	padding: calc(var(--b-unit) * 1.5);
+	border-bottom: 2px solid var(--b-sticky-edge);
+	border-radius: var(--b-radius-sm);
+	background: var(--b-sticky);
+	box-shadow: var(--b-shadow);
+	font-size: 14px;
+}
+
+.text {
+	color: var(--b-fg);
+}
+
+.callout {
+	padding: calc(var(--b-unit) * 1.5) calc(var(--b-unit) * 2);
+	border-left: 3px solid var(--b-accent);
+	border-radius: 0 var(--b-radius-sm) var(--b-radius-sm) 0;
+	background: var(--b-accent-soft);
+}
+.callout[data-tone="warn"] {
+	border-left-color: var(--b-warn);
+	background: color-mix(in srgb, var(--b-warn) 16%, var(--b-bg));
+}
+.callout[data-tone="danger"] {
+	border-left-color: var(--b-danger);
+	background: color-mix(in srgb, var(--b-danger) 14%, var(--b-bg));
+}
+.callout[data-tone="ok"] {
+	border-left-color: var(--b-ok);
+	background: color-mix(in srgb, var(--b-ok) 14%, var(--b-bg));
+}
+
+.kpi {
+	text-align: left;
+}
+.kpi > .value {
+	display: block;
+	font-size: 40px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	line-height: 1.1;
+}
+.kpi > .label {
+	display: block;
+	color: var(--b-muted);
+	font-size: 12px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.chip {
+	display: inline-block;
+	padding: 2px 8px;
+	border: 1px solid var(--b-border);
+	border-radius: 999px;
+	background: var(--b-bg-layer);
+	color: var(--b-muted);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+/* Headings inside a component: the component owns its spacing, not the document. */
+.card > :first-child,
+.sticky > :first-child,
+.callout > :first-child {
+	margin-top: 0;
+}
+.card > :last-child,
+.sticky > :last-child,
+.callout > :last-child {
+	margin-bottom: 0;
+}
+
+/* ---- words */
+
+h1,
+h2,
+h3,
+h4 {
+	margin: 0 0 calc(var(--b-unit) * 1.5);
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: 1.25;
+}
+h1 {
+	font-size: 30px;
+}
+h2 {
+	font-size: 22px;
+}
+h3 {
+	font-size: 17px;
+}
+h4 {
+	color: var(--b-muted);
+	font-size: 13px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+p,
+ul,
+ol {
+	margin: 0 0 calc(var(--b-unit) * 1.5);
+}
+ul,
+ol {
+	padding-left: calc(var(--b-unit) * 2.5);
+}
+li {
+	margin: 2px 0;
+}
+
+a {
+	color: var(--b-accent);
+	text-decoration-color: var(--b-border-strong);
+}
+
+blockquote {
+	margin: 0 0 calc(var(--b-unit) * 1.5);
+	padding-left: calc(var(--b-unit) * 1.5);
+	border-left: 2px solid var(--b-border-strong);
+	color: var(--b-muted);
+}
+
+/* ---- code */
+
+code,
+kbd,
+pre {
+	font-family: var(--b-mono);
+	font-size: 0.9em;
+}
+code {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--b-bg-layer);
+}
+pre {
+	margin: 0 0 calc(var(--b-unit) * 1.5);
+	padding: calc(var(--b-unit) * 1.5);
+	overflow-x: auto;
+	border: 1px solid var(--b-border);
+	border-radius: var(--b-radius-sm);
+	background: var(--b-bg-deep);
+	line-height: 1.45;
+}
+pre code {
+	padding: 0;
+	background: none;
+}
+
+/* Code coloured by a highlighter that writes `hljs-*` classes: the six families above, so a code
+   block is light or dark with everything round it. */
+.hljs-comment,
+.hljs-quote {
+	color: var(--b-code-comment);
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-meta {
+	color: var(--b-code-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-char,
+.hljs-addition {
+	color: var(--b-code-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-deletion {
+	color: var(--b-code-number);
+}
+.hljs-title,
+.hljs-function,
+.hljs-section,
+.hljs-link {
+	color: var(--b-code-name);
+}
+.hljs-type,
+.hljs-built_in,
+.hljs-tag,
+.hljs-name,
+.hljs-selector-class,
+.hljs-selector-id {
+	color: var(--b-code-type);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params,
+.hljs-property,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+	color: var(--b-code-attr);
+}
+.hljs-addition {
+	border-radius: 3px;
+	background: var(--b-code-add);
+}
+.hljs-deletion {
+	border-radius: 3px;
+	background: var(--b-code-del);
+}
+.hljs-emphasis {
+	font-style: italic;
+}
+.hljs-strong {
+	font-weight: 700;
+}
+
+/* ---- tables */
+
+table.table,
+.table > table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+.table th,
+.table td {
+	padding: 6px 10px;
+	border-bottom: 1px solid var(--b-border);
+	text-align: left;
+}
+.table th {
+	color: var(--b-muted);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+/* ---- documents: `.doc`, the block a card's content flows in. The width of the card, as tall as
+   what is in it, with the card's margin as its padding. */
+
+.card-body .doc {
+	display: block;
+	width: 100%;
+	padding: 28px 32px;
+	font-size: 14.5px;
+	line-height: 1.65;
+}
+
+/* The prose inside a document block. `:where()` takes `.card-body .doc` out of their weight. */
+:where(.card-body .doc) > :first-child {
+	margin-top: 0;
+}
+:where(.card-body .doc) h1,
+:where(.card-body .doc) h2,
+:where(.card-body .doc) h3 {
+	margin: 1.4em 0 0.5em;
+	line-height: 1.25;
+}
+:where(.card-body .doc) p,
+:where(.card-body .doc) ul,
+:where(.card-body .doc) ol,
+:where(.card-body .doc) table,
+:where(.card-body .doc) pre,
+:where(.card-body .doc) blockquote {
+	margin: 0.75em 0 0;
+}
+:where(.card-body .doc) li {
+	margin: 0.3em 0;
+}

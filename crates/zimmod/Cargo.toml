@@ -1,0 +1,10 @@
+[package]
+name = "zimmod"
+description = "The program that starts the ZimmoCanvas core."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+zimmo-core = { path = "../zimmo-core" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }

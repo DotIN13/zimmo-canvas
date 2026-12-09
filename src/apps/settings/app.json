@@ -1,0 +1,10 @@
+{
+	"title": "Settings",
+	"kind": "static",
+	"icon": "settings",
+	"color": "#64748b",
+	"window": {
+		"width": 720,
+		"height": 590
+	}
+}

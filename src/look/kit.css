@@ -1,0 +1,142 @@
+/* The kit: the controls the shell and the built-in apps share, in plain CSS on the tokens. Every
+   class starts with z-. Motion is short and only where it tells the person something: a thing
+   they pressed answers at once, a thing that arrives rises into place.
+
+   One scale of sizes: a control is 32 px tall under a mouse and 40 under a finger (--z-control),
+   a bar that holds controls is 8 px taller (--z-bar), a button with words is 36, a small one 30,
+   a chip 26. Everything pressable answers the pointer the same way: a wash on hover, a small
+   squeeze when pressed, the accent ring when reached by the keyboard, half strength when it
+   cannot be pressed. */
+:root, :host { --z-control: 32px; --z-bar: 40px; }
+@media (pointer: coarse) {
+	:root, :host { --z-control: 40px; --z-bar: 48px; }
+}
+
+/* the faces the engine draws with, for the page too: a text typed in place looks as it will be drawn */
+@font-face { font-family: "Inter"; font-weight: 400; font-style: normal; font-display: swap; src: url("/shell/fonts/inter/latin-400-normal.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-style: normal; font-display: swap; src: url("/shell/fonts/inter/latin-500-normal.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-style: normal; font-display: swap; src: url("/shell/fonts/inter/latin-600-normal.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-weight: 700; font-style: normal; font-display: swap; src: url("/shell/fonts/inter/latin-700-normal.ttf") format("truetype"); }
+@font-face { font-family: "Inter"; font-weight: 400; font-style: italic; font-display: swap; src: url("/shell/fonts/inter/latin-400-italic.ttf") format("truetype"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("/shell/fonts/jetbrains-mono/latin-400-normal.ttf") format("truetype"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 500; font-style: normal; font-display: swap; src: url("/shell/fonts/jetbrains-mono/latin-500-normal.ttf") format("truetype"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 600; font-style: normal; font-display: swap; src: url("/shell/fonts/jetbrains-mono/latin-600-normal.ttf") format("truetype"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 700; font-style: normal; font-display: swap; src: url("/shell/fonts/jetbrains-mono/latin-700-normal.ttf") format("truetype"); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.45 var(--z-font); color: var(--z-ink); background: var(--z-desk); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, p { margin: 0; }
+/* a keystroke hint: the interface font at one size, the keys centred in their little box */
+kbd { display: inline-flex; align-items: center; justify-content: center; gap: 1.5px; min-width: 20px; height: 20px; padding: 0 5px; font: 500 11px/1 var(--z-font); font-variant-numeric: tabular-nums; letter-spacing: 0; white-space: nowrap; vertical-align: middle; color: var(--z-muted); border-radius: 5px; background: var(--z-raised); border: 1px solid var(--z-line); flex: none; }
+kbd.z-kbd-plain { min-width: 0; height: auto; padding: 0; border: 0; background: none; color: var(--z-faint); }
+code { font: 13px/1.4 var(--z-mono); background: var(--z-raised); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+::selection { background: color-mix(in srgb, var(--z-accent) 28%, transparent); }
+:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+
+.z-muted { color: var(--z-muted); }
+.z-faint { color: var(--z-faint); }
+.z-accent { color: var(--z-accent); }
+.z-good { color: var(--z-green); }
+.z-bad { color: var(--z-red); }
+.z-space { flex: 1; min-width: 0; }
+.z-icon { flex: none; display: block; }
+.z-label { font-size: 12px; font-weight: 600; color: var(--z-muted); }
+.z-row { display: flex; align-items: center; gap: 8px; }
+.z-col { display: flex; flex-direction: column; gap: 8px; }
+
+/* glass: what floats over the canvas */
+.z-glass { background: var(--z-glass); border: 1px solid var(--z-line); box-shadow: var(--z-shadow), inset 0 1px 0 var(--z-glass-edge); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); }
+.z-pill { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 4px; color: var(--z-ink); }
+.z-panel { background: var(--z-paper); border: 1px solid var(--z-line); border-radius: var(--z-r-panel); box-shadow: var(--z-shadow-panel); }
+
+.z-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 7px 14px; line-height: 20px; white-space: nowrap; border-radius: var(--z-r-control); border: 1px solid var(--z-line); background: var(--z-paper); font-weight: 500; transition: background var(--z-fast), border-color var(--z-fast), transform var(--z-fast); }
+.z-button:hover { background: var(--z-raised); border-color: var(--z-line-strong); }
+.z-button:active { transform: scale(0.97); }
+.z-button:disabled { opacity: 0.5; cursor: default; transform: none; }
+.z-button-primary { background: var(--z-accent); border-color: var(--z-accent); color: var(--z-on-accent); }
+.z-button-primary:hover { background: color-mix(in srgb, var(--z-accent) 88%, var(--z-ink)); border-color: transparent; }
+.z-button-danger { color: var(--z-red); }
+.z-button-primary:disabled { background: var(--z-accent); }
+.z-button-danger:hover { border-color: color-mix(in srgb, var(--z-red) 45%, transparent); background: color-mix(in srgb, var(--z-red) 8%, var(--z-paper)); }
+.z-button-small { min-height: 30px; padding: 4px 11px; font-size: 13px; }
+
+.z-icon-button { display: inline-grid; place-items: center; flex: none; width: var(--z-control); height: var(--z-control); padding: 0; border-radius: 999px; border: 0; background: none; color: var(--z-ink); transition: background var(--z-fast), transform var(--z-fast); }
+.z-icon-button:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.z-icon-button:active { transform: scale(0.92); }
+.z-icon-button.z-on { background: var(--z-accent); color: var(--z-on-accent); }
+.z-icon-button:disabled { opacity: 0.4; cursor: default; transform: none; background: none; }
+.z-text-button { display: inline-flex; align-items: center; gap: 6px; height: var(--z-control); padding: 0 11px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 500; white-space: nowrap; transition: background var(--z-fast), transform var(--z-fast); }
+.z-text-button:hover, .z-text-button.z-on { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.z-text-button:active { transform: scale(0.97); }
+.z-text-button:disabled { opacity: 0.4; cursor: default; transform: none; background: none; }
+
+.z-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; line-height: 18px; border-radius: 999px; background: var(--z-raised); border: 1px solid var(--z-line); font-size: 13px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.z-chip-press { transition: background var(--z-fast), border-color var(--z-fast), transform var(--z-fast); }
+.z-chip-press:hover { background: var(--z-paper); border-color: var(--z-line-strong); }
+.z-chip-press:active { transform: scale(0.97); }
+.z-chip-bad { color: var(--z-red); border-color: color-mix(in srgb, var(--z-red) 45%, transparent); }
+.z-chip-x { display: grid; place-items: center; flex: none; width: 18px; height: 18px; margin-right: -5px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--z-faint); transition: background var(--z-fast), color var(--z-fast); }
+.z-chip-x:hover { background: var(--z-line); color: var(--z-ink); }
+
+.z-input, .z-select { width: 100%; padding: 8px 11px; border-radius: var(--z-r-control); border: 1px solid var(--z-line); background: var(--z-paper); transition: border-color var(--z-fast), box-shadow var(--z-fast); }
+.z-input:focus, .z-select:focus { outline: none; border-color: var(--z-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--z-accent) 20%, transparent); }
+textarea.z-input { resize: vertical; min-height: 72px; }
+
+.z-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; }
+.z-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 500; color: var(--z-muted); transition: background var(--z-quick) var(--z-ease), color var(--z-quick); }
+.z-seg button:hover { color: var(--z-ink); }
+.z-seg .z-seg-on { background: var(--z-ink); color: var(--z-paper); }
+.z-seg .z-seg-on.z-seg-accent { background: var(--z-accent); color: var(--z-on-accent); }
+/* the chosen one keeps its words' colour under the pointer: ink words on its ink ground vanish */
+.z-seg button.z-seg-on:hover { color: var(--z-paper); }
+.z-seg button.z-seg-on.z-seg-accent:hover { color: var(--z-on-accent); }
+.z-seg-plain { background: var(--z-raised); border: 1px solid var(--z-line); }
+
+.z-switch { position: relative; width: 38px; height: 22px; flex: none; border: 0; border-radius: 11px; background: var(--z-line-strong); transition: background var(--z-quick); padding: 0; }
+.z-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); transition: transform var(--z-quick) var(--z-ease); }
+.z-switch[aria-checked="true"] { background: var(--z-accent); }
+.z-switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+.z-menu { position: absolute; display: flex; flex-direction: column; min-width: 220px; padding: 6px; border-radius: 14px; z-index: 5; }
+.z-menu-head { display: flex; flex-direction: column; padding: 6px 10px 8px; font-weight: 600; }
+.z-menu-head span { font-weight: 400; font-size: 13px; }
+.z-menu-item { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 9px; background: none; text-align: left; transition: background var(--z-fast); }
+.z-menu-item:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.z-menu-item:active { background: color-mix(in srgb, var(--z-ink) 13%, transparent); }
+.z-menu-item:disabled { opacity: 0.45; cursor: default; background: none; }
+.z-menu-line { height: 1px; margin: 4px 6px; background: var(--z-line); }
+.z-empty { padding: 22px; text-align: center; color: var(--z-muted); }
+.z-link { color: var(--z-accent); text-decoration: none; overflow-wrap: anywhere; }
+.z-link:hover { text-decoration: underline; }
+.z-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* an app's icon on a rounded tile of its colour; the neutral tile is for an app that names none */
+.z-app-icon { display: inline-grid; place-items: center; flex: none; background: #64748b; color: #fff; }
+
+.z-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--z-line-strong); border-top-color: var(--z-accent); animation: z-spin 0.8s linear infinite; flex: none; }
+@keyframes z-spin { to { transform: rotate(360deg); } }
+/* what arrives rises into place; what pops open grows from a little smaller */
+.z-rise { animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-pop { animation: z-pop var(--z-quick) var(--z-ease) both; }
+@keyframes z-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes z-pop { from { opacity: 0; transform: scale(0.96) translateY(-4px); } }
+
+.z-face-wrap { position: relative; display: inline-grid; place-items: center; flex: none; }
+.z-face-ring { position: absolute; inset: 0; }
+.z-face-ring circle { transition: stroke-dasharray var(--z-calm) var(--z-ease); }
+.z-face { display: grid; place-items: center; border-radius: 50%; color: #fff; font-weight: 600; overflow: hidden; line-height: 1; }
+.z-face img { width: 100%; height: 100%; object-fit: cover; }
+.z-face-pulse .z-face { animation: z-breathe 2.4s ease-in-out infinite; }
+@keyframes z-breathe { 50% { transform: scale(0.94); } }
+
+/* ---- added for the built-in apps (Progress, Inspector, History, Agents, Settings, Documents) ---- */
+/* a choice among a few: the chosen one sits on a thumb of paper that slides to it */
+.z-choice { position: relative; display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--z-raised); border: 1px solid var(--z-line); flex: none; max-width: 100%; }
+.z-choice button { position: relative; z-index: 1; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 24px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; line-height: 1; color: var(--z-muted); white-space: nowrap; transition: color var(--z-quick); }
+/* the label once more in the heavier weight, unseen, so the button is as wide chosen as not and nothing shifts */
+.z-choice button::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+.z-choice button:hover { color: var(--z-ink); }
+.z-choice button[aria-checked="true"] { color: var(--z-ink); font-weight: 600; }
+.z-choice-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: 0; border-radius: 7px; background: var(--z-paper); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); opacity: 0; transition: transform var(--z-quick) var(--z-ease), width var(--z-quick) var(--z-ease), opacity var(--z-fast); }
