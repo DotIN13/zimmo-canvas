@@ -6,10 +6,12 @@
 //! the canvas's one-pixel line outside its edge when it sets no stroke). Inside is the host's
 //! picture when the page has given one, else its paper with a title made from its url.
 //!
-//! A portal (a card item pointing at a canvas) is a tile on Home: that canvas's picture, and
-//! under it a foot with the canvas's title and, when the page has said, when it changed.
+//! A portal (a card item pointing at a canvas) is a tile on Home (spec C.7): that canvas's own
+//! ground with its items on it as coloured boxes (`outline.rs`), and under it a foot with the
+//! canvas's title and, when the page has said, when it changed. A portal never shows a picture.
 
 use crate::list::{Affine, Align, Clip, Color, Op, Paint, Shape};
+use crate::outline;
 use crate::painter::{Context, draw_laid, shadows, shape_stroke, stroke_of};
 use engine_scene::geometry::Mat;
 use engine_scene::hosts::{HOST_LINE, HOST_RADIUS, HostKind, host_of};
@@ -33,7 +35,8 @@ pub struct Caption {
 pub const PORTAL_FOOT: f64 = 36.0;
 const PORTAL_LEAST: f64 = 90.0;
 
-/// A host item whole: its shadows, its paper, its picture or its title, and its outline.
+/// A host item whole: its shadows, its paper, its picture or its title (a portal's ground and
+/// boxes), and its outline.
 #[allow(clippy::too_many_arguments)]
 pub fn paint(ctx: &Context, item: &Item, theme: &Theme, w: f64, h: f64, transform: Affine, m: &Mat, ops: &mut Vec<Op>) {
 	let shape = shape_of(ctx, item, theme, w, h);
@@ -48,12 +51,18 @@ pub fn paint(ctx: &Context, item: &Item, theme: &Theme, w: f64, h: f64, transfor
 		.or_else(|| host.as_ref().map(|host| host.title.clone()))
 		.unwrap_or_else(|| if url.is_empty() { "Page".to_owned() } else { title_of(url) });
 	let foot = foot_of(host.as_ref().map(|host| host.kind), h);
-	let held = host.as_ref().and_then(|host| ctx.host_picture.and_then(|find| find(&host.url)));
-	match held {
-		Some((texture, width, height)) => picture(picture_shape(shape, foot), transform, texture, (width, height), 1.0, ops),
-		// a portal's title is in its foot; any other host's is in the middle of its paper
-		None if foot == 0.0 => placeholder(ctx, &title, w, h, m, ops),
-		None => {}
+	if let Some(portal) = host.as_ref().filter(|host| host.kind == HostKind::Portal) {
+		// The ground of the canvas itself, so nothing behind its items changes when it is gone into.
+		let area = picture_shape(shape, foot);
+		ops.push(Op::Shape { shape: area, transform, paint: Paint::Solid(Color::straight(ctx.look.desk, 1.0)), stroke: None });
+		if let Some(outline) = ctx.outlines.and_then(|outlines| outlines.get(&portal.url)) {
+			outline::paint(outline, ctx.dark, area, transform, ctx.pixel, None, ops);
+		}
+	} else {
+		match host.as_ref().and_then(|host| ctx.host_picture.and_then(|find| find(&host.url))) {
+			Some((texture, width, height)) => picture(shape, transform, texture, (width, height), 1.0, ops),
+			None => placeholder(ctx, &title, w, h, m, ops),
+		}
 	}
 	if foot > 0.0 {
 		portal_foot(ctx, &title, caption.and_then(|caption| caption.detail.as_deref()), shape, foot, transform, m, ops);
@@ -67,8 +76,8 @@ pub fn foot_of(kind: Option<HostKind>, h: f64) -> f64 {
 	if kind == Some(HostKind::Portal) && h >= PORTAL_LEAST { PORTAL_FOOT } else { 0.0 }
 }
 
-/// The part of a host's box its picture fills: all of it, or what is above its foot, with the
-/// box's own corners where the two meet.
+/// The part of a host's box its picture fills, or a portal's boxes: all of it, or what is above
+/// its foot, with the box's own corners where the two meet.
 pub fn picture_shape(shape: Shape, foot: f64) -> Shape {
 	if foot <= 0.0 {
 		return shape;

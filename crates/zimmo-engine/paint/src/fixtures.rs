@@ -114,6 +114,7 @@ struct Told {
 	broken: std::collections::HashSet<String>,
 	icons: std::collections::HashMap<String, crate::painter::IconShape>,
 	captions: std::collections::HashMap<String, crate::hosts::Caption>,
+	outlines: std::collections::HashMap<String, crate::outline::Outline>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -135,6 +136,7 @@ fn document_with(
 	ctx.broken = Some(&told.broken);
 	ctx.icons = Some(&told.icons);
 	ctx.captions = Some(&told.captions);
+	ctx.outlines = Some(&told.outlines);
 	let list = paint_area(&ctx, area, scale, clear);
 	g.texture(OUT, TextureKind::Color, w, h, None);
 	flush_glyphs(&mut atlas.borrow_mut(), g);
@@ -182,8 +184,8 @@ fn links(g: &mut dyn Backend, words: &engine_text::Text) -> Option<(u32, u32)> {
 	Some((1200, 780))
 }
 
-/// Home at 2×: two portals, one with the words the page gave for it and one with its title alone;
-/// icons from their paths, in their items' colours; and words in Chinese and emoji beside Latin.
+/// Home at 2×: two portals, one with the words the page gave for it and its canvas's outline
+/// drawn as boxes, and one with its title alone on its canvas's bare ground; icons from their paths, in their items' colours; and words in Chinese and emoji beside Latin.
 /// The Chinese and the emoji are drawn only when their fonts were handed over; the fixture is
 /// held to its golden with them.
 fn home(g: &mut dyn Backend, words: &engine_text::Text) -> Option<(u32, u32)> {
@@ -215,6 +217,15 @@ fn home(g: &mut dyn Backend, words: &engine_text::Text) -> Option<(u32, u32)> {
 	told.icons.insert("lucide|search|400".into(), icon(&["m21 21-4.34-4.34", "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0Z"]));
 	told.icons.insert("lucide|not-vendored|400".into(), icon(&[]));
 	told.captions.insert("#canvas/launch-plan".into(), crate::hosts::Caption { title: Some("Launch plan".into()), detail: Some("Changed 2 hours ago".into()) });
+	// the first portal's canvas: a frame holding two cards and an app, a title, a note, a picture,
+	// a shape and two lines; the second has no outline yet
+	let outline = serde_json::json!({ "window": { "x": -120, "y": -80, "width": 2400, "height": 1500 }, "boxes": [
+		[2731, 4369, 38229, 56797, "frame", 250], [5461, 8738, 21845, 2621, "text", -1],
+		[5461, 15291, 15291, 19661, "card", 28], [23211, 15291, 15291, 19661, "card", -1], [5461, 38447, 15291, 19661, "app", 150],
+		[23211, 38447, 6554, 8738, "note", 95], [31403, 38447, 7100, 8738, "image", 320], [23211, 49807, 15291, 8301, "shape", 200],
+		[43691, 4369, 19115, 0, "line", -1], [43691, 8738, 19115, 30583, "line", -1], [43691, 43691, 19115, 17476, "frame", -1]
+	] });
+	told.outlines.insert("#canvas/launch-plan".into(), crate::outline::Outline::from_json(&outline)?);
 	let area = engine_scene::Rect { x: 0.0, y: 0.0, w: 580.0, h: 380.0 };
 	document_with(g, &doc, words, area, 2.0, (1160, 760), Color([0.953, 0.957, 0.965, 1.0]), &told);
 	Some((1160, 760))

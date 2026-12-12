@@ -121,7 +121,7 @@ fn the_draft_is_shown_while_it_is_dragged() {
 }
 
 #[test]
-fn an_arrow_that_joins_nothing_is_a_path_with_a_head() {
+fn an_arrow_that_joins_nothing_is_an_arrow_item_with_two_free_ends() {
 	let mut desk = Desk::editing(json!({"children":[]}));
 	desk.set_tool(Tool::Arrow);
 	desk.down(100.0, 100.0, NONE);
@@ -130,32 +130,31 @@ fn an_arrow_that_joins_nothing_is_a_path_with_a_head() {
 	desk.up(300.0, 100.0, NONE);
 	let id = new_item(&desk, &[]);
 	assert_eq!(desk.field(&id, "type"), json!("path"));
-	// the head's wings stand 7.2 either side of the line, 12 back from its end
-	assert_eq!(desk.frame(&id), (100.0, 92.8, 200.0, 14.4));
-	assert_eq!(desk.field(&id, "geometry"), json!("M0 7.2L200 7.2M188 14.4L200 7.2L188 0"));
-	assert_eq!(desk.field(&id, "stroke"), json!("#6E6E73"));
+	assert_eq!(desk.field(&id, "metadata"), json!({ "type": "arrow", "start": { "x": 100, "y": 100 }, "end": { "x": 300, "y": 100 } }));
+	// the line baked into the path with the same change (B.8): a 1.5 line, its head 8 long
+	assert_eq!(desk.frame(&id), (98.5, 93.7, 203.0, 12.6));
+	assert!(desk.field(&id, "geometry").as_str().unwrap().starts_with("M1.5 6.3 L201.5 6.3"));
+	assert_eq!(desk.field(&id, "stroke"), json!("#64748b"));
 	assert_eq!(desk.changes, 1);
-	// with Shift it keeps to the eight directions of the compass
-	desk.set_tool(Tool::Arrow);
-	desk.drag((500.0, 500.0), (600.0, 590.0), SHIFT);
-	let second = new_item(&desk, &[&id]);
-	let (_, _, width, height) = desk.frame(&second);
-	assert!((width - height).abs() < 1.0, "a diagonal: {width} by {height}");
+	assert_eq!(desk.selection(), [id]);
+	assert_eq!(desk.editor.tool(), Tool::Select);
 }
 
 #[test]
-fn an_arrow_drawn_from_one_item_to_another_is_a_link() {
+fn an_arrow_drawn_from_one_item_to_another_joins_them() {
 	let mut desk = Desk::editing(boxes());
 	desk.set_tool(Tool::Arrow);
 	desk.down(50.0, 50.0, NONE);
 	desk.move_to(250.0, 50.0, NONE);
-	assert!(desk.overlay().boxes.iter().any(|join| join.kind == "join" && join.x == 200.0), "the item it would join is marked");
+	assert!(desk.overlay().paths.iter().any(|join| join.kind == "join" && join.x == 200.0), "the item it would join is outlined");
+	assert_eq!(desk.overlay().dots.iter().filter(|dot| dot.kind.starts_with("anchor")).count(), 4, "and the middles of its four sides marked");
 	let release = desk.up(250.0, 50.0, NONE);
 	assert!(release.commit);
-	assert_eq!(desk.field("a", "links"), json!([{ "href": "#item/desk/b", "show": "arrow" }]));
-	assert_eq!(desk.ids(None), ["a", "b", "c", "page"], "no item was made");
-	assert_eq!(desk.scene.links.arrows.len(), 1, "and the scene draws it as an arrow");
-	assert_eq!(desk.selection(), ["a"]);
+	let id = new_item(&desk, &["a", "b", "c", "page"]);
+	assert_eq!(desk.field(&id, "metadata"), json!({ "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } }));
+	assert_eq!(desk.field("a", "links"), serde_json::Value::Null, "an arrow is an item, not a link");
+	assert_eq!(desk.scene.arrows[&id].points, vec![[100.0, 50.0], [200.0, 50.0]], "from the sides that face each other");
+	assert_eq!(desk.selection(), [id]);
 	assert_eq!(desk.editor.tool(), Tool::Select);
 }
 

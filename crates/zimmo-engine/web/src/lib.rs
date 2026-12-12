@@ -10,7 +10,7 @@
 //! - `words`: text on demand: lines, ranges, find, the reading copy.
 //! - `screen`: the tiles and pictures the page holds, and how tiles are laid on the screen.
 //! - `painter`: the worker's half: the same canvas, painted as tiles.
-//! - `portals`: when the person's zooming goes into a portal, or out of the canvas.
+//! - `portals`: the tiles on Home, and where a portal's canvas lies on this one.
 //! - `press`: the long press, timed for the editor.
 //! - `scripts`: which font files a canvas's words call for beyond the ones the engine starts with.
 //! - `wire`, `events`: the JSON that crosses between the two halves, and out to the page.

@@ -13,7 +13,7 @@ export interface ShownControl {
 	progress: boolean;
 }
 
-const KINDS = new Set(["choice", "number", "text", "switch", "file"]);
+const KINDS = new Set(["choice", "number", "text", "switch", "file", "list"]);
 
 /** The controls of an exposure, with anything that is not shaped as a control left out. */
 export function controlsOf(exposure: Pick<Exposure, "controls"> | undefined): ShownControl[] {
@@ -35,6 +35,7 @@ export function controlsOf(exposure: Pick<Exposure, "controls"> | undefined): Sh
 /** What a field shows before the person touches it: the argument's default, else the plainest value of its kind. */
 export function startValue(arg: ControlArg): string | boolean {
 	if (arg.type === "switch") return arg.default === true;
+	if (Array.isArray(arg.default)) return arg.default.join(", ");
 	if (arg.default !== undefined && arg.default !== null) return String(arg.default);
 	if (arg.type === "choice") return arg.values[0] ?? "";
 	return "";
@@ -46,6 +47,14 @@ export function readArg(name: string, arg: ControlArg, raw: string | boolean): {
 	if (arg.type === "switch") return { value: raw === true };
 	const words = String(raw);
 	if (words.trim() === "") return arg.required === false ? {} : { error: `${label} is needed.` };
+	if (arg.type === "list") {
+		// a list is typed as values with commas between (D.7)
+		const items = words.split(",").map((item) => item.trim()).filter(Boolean);
+		if (arg.of !== "number") return { value: items };
+		const numbers = items.map(Number);
+		if (numbers.some((n) => !Number.isFinite(n))) return { error: `${label} must be numbers with commas between.` };
+		return { value: numbers };
+	}
 	if (arg.type !== "number") return { value: words };
 	const number = Number(words);
 	if (!Number.isFinite(number)) return { error: `${label} must be a number.` };

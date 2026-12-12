@@ -1,26 +1,27 @@
-//! What the editor asks the painter to draw over the canvas: the hover and selection outlines, the
-//! handles, the selection's size, the marquee, snap guides, the place a dragged item would drop,
-//! the item being drawn and the link being dragged.
-//!
-//! The look is the spec's (3.2) and the painter's to keep: thin square outlines in the accent
-//! colour, one pixel on hover and one and a half when selected, small square handles, no rounded
-//! corners, glow or shadow. This file only says what goes where, in canvas units, each piece with
-//! the kind the painter knows it by. Browse mode has no overlay at all.
+//! What the editor asks the painter to draw over the canvas (spec C.8, "the look"): hover by the
+//! item's own shape, the selection square to its box, round handles, side dots, an arrow's
+//! handles, the marks while an end is dragged, the marquee, guides, the size while resizing, and
+//! a card's tab. This file only says what goes where, in canvas units, each piece with the kind
+//! the painter knows it by (`engine_paint::overlay`). Browse mode has no overlay at all, and the
+//! selection's handles are painted under the select tool only.
 
+use crate::arrow::ArrowDraft;
 use crate::drag::MoveDrag;
 use crate::draw::Draft;
 use crate::geometry::{Point, distance, rect_around};
 use crate::gesture::Gesture;
+use crate::handles::{Grab, Handle, Which, arrow_handles, is_arrow, is_host};
 use crate::items::{Found, find};
-use crate::select::{HANDLE_SIZE, Handle};
+use crate::rules;
 use crate::snap::Guide;
+use crate::target::{Target, tab_box};
 use crate::{Editor, Mode, Tool, View};
 use engine_paint::look::Look;
-use engine_paint::overlay::{Overlay, OverlayBox, OverlayDot, OverlayLabel, OverlayLine};
+use engine_paint::overlay::{Overlay, OverlayBox, OverlayDot, OverlayLabel, OverlayLine, OverlayPath};
 use engine_scene::Rect;
-
-/// An edge shorter than this on the screen has no handle in its middle: the corners are enough.
-const ROOM_FOR_EDGE_HANDLE: f64 = 32.0;
+use engine_scene::arrows::Side;
+use engine_scene::connectors::Joint;
+use engine_scene::shapes;
 
 fn rgb(color: [f32; 4]) -> [f32; 3] {
 	[color[0], color[1], color[2]]
@@ -34,7 +35,11 @@ fn line(start: Point, end: Point, kind: &str) -> OverlayLine {
 	OverlayLine { x1: start.0, y1: start.1, x2: end.0, y2: end.1, kind: kind.to_string() }
 }
 
-/// An outline round four corners: one box when it stands upright, four lines of the same kind
+fn dot(point: Point, px: f64, kind: &str) -> OverlayDot {
+	OverlayDot { x: point.0, y: point.1, px: px as f32, kind: kind.to_string() }
+}
+
+/// An outline square to four corners: one box when it stands upright, four lines of the same kind
 /// when it is turned, so the outline turns with the item.
 fn outline(overlay: &mut Overlay, corners: &[Point; 4], upright: bool, kind: &str) {
 	if upright {
@@ -46,8 +51,21 @@ fn outline(overlay: &mut Overlay, corners: &[Point; 4], upright: bool, kind: &st
 	}
 }
 
-fn outline_of(overlay: &mut Overlay, found: &Found, kind: &str) {
+fn square_of(overlay: &mut Overlay, found: &Found, kind: &str) {
 	outline(overlay, &found.corners(), found.world().is_translation(), kind);
+}
+
+/// An item's own outline (round on a round item, along the line of an arrow), as a path.
+fn shape_of(view: &View, overlay: &mut Overlay, found: &Found, kind: &str) {
+	if let Some(routed) = view.scene.arrows.get(found.id()) {
+		let d = shapes::line_path(&routed.points, routed.route == engine_scene::arrows::Route::Curved);
+		overlay.paths.push(OverlayPath { x: 0.0, y: 0.0, d, kind: kind.to_string(), turn: 0.0 });
+		return;
+	}
+	let rect = found.rect();
+	let corner = found.corners()[0];
+	let turn = crate::geometry::turn_of(&found.world());
+	overlay.paths.push(OverlayPath { x: corner.0, y: corner.1, d: shapes::outline(found.item(), rect.w, rect.h), kind: kind.to_string(), turn });
 }
 
 fn guides(overlay: &mut Overlay, guides: &[Guide]) {
@@ -63,21 +81,39 @@ impl Editor {
 		}
 		// the frame or group gone into, faintly, so it is plain where presses pick from
 		if let Some(scope) = self.scope.as_deref().and_then(|id| find(view.scene, id)).filter(|scope| !self.selection.iter().any(|id| id == scope.id())) {
-			outline_of(&mut overlay, &scope, "kin");
+			square_of(&mut overlay, &scope, "kin");
 		}
-		let hovered = self.hover.as_deref().filter(|id| !self.selection.iter().any(|selected| selected == id)).and_then(|id| find(view.scene, id));
-		if let Some(hovered) = hovered.filter(|_| !self.gesture.is_active()) {
-			outline_of(&mut overlay, &hovered, "hover");
+		// hover: exactly what a press would take, by its own shape
+		let hover = self.hover.as_ref().filter(|target| target.lights() && !self.gesture.is_active() && self.typing.is_none());
+		if let Some(found) = hover.and_then(|target| target.id()).and_then(|id| find(view.scene, id)) {
+			shape_of(view, &mut overlay, &found, "hover");
 		}
 		self.selection_overlay(view, &mut overlay);
+		self.tabs(view, &mut overlay);
+		// the arrow tool shows the dots of the item under it
+		if self.tool == Tool::Arrow
+			&& !self.gesture.is_active()
+			&& let Some(found) = self.tool_item.as_deref().and_then(|id| find(view.scene, id)).filter(|found| found.visible() && !is_arrow(found))
+		{
+			self.dots(view, &mut overlay, &found);
+		}
 		match &self.gesture {
 			Gesture::Marquee { start, now, .. } => overlay.boxes.push(boxed(&crate::geometry::rect_between(*start, *now), "marquee")),
 			Gesture::Move(drag) => move_overlay(&mut overlay, drag),
-			Gesture::Resize(drag) => guides(&mut overlay, &drag.guides),
-			Gesture::Draw(draft) => draft_overlay(view, &mut overlay, draft),
+			Gesture::Resize(drag) => {
+				guides(&mut overlay, &drag.guides);
+				self.size_label(view, &mut overlay);
+			}
+			Gesture::Draw(draft) => draft_overlay(&mut overlay, draft),
+			Gesture::Arrow(draft) => {
+				overlay.lines.push(line(self.draft_origin(view, draft), draft.now, "draft"));
+				self.join_marks(view, &mut overlay);
+				arrow_draft_from(view, &mut overlay, draft);
+			}
+			Gesture::End(_) => self.join_marks(view, &mut overlay),
 			Gesture::Link(drag) => {
 				if let Some(target) = drag.target.as_deref().and_then(|id| find(view.scene, id)) {
-					outline_of(&mut overlay, &target, "join");
+					square_of(&mut overlay, &target, "join");
 				}
 				if let Some(source) = find(view.scene, &drag.source) {
 					overlay.lines.push(line(source.centre(), drag.now, "draft"));
@@ -93,40 +129,134 @@ impl Editor {
 		let selected: Vec<Found> = self.selection.iter().filter_map(|id| find(view.scene, id)).filter(|found| found.visible()).collect();
 		let Some(selection_box) = self.selection_box(view) else { return };
 		if let [one] = selected.as_slice() {
-			outline_of(overlay, one, "selection");
+			if is_arrow(one) {
+				shape_of(view, overlay, one, "selection-line");
+			} else {
+				square_of(overlay, one, "selection");
+			}
 		} else {
 			for found in &selected {
-				outline_of(overlay, found, "selection-thin");
+				if is_arrow(found) {
+					shape_of(view, overlay, found, "selection-thin-line");
+				} else {
+					square_of(overlay, found, "selection-thin");
+				}
 			}
 			outline(overlay, &selection_box.corners, true, "selection-box");
 		}
-		// the selection's size, under the middle of its foot: a turned item's own width and height
+		if !self.shows_handles() {
+			return;
+		}
+		// while a box is resized or turned its corners stay, unfilled
+		if matches!(self.gesture, Gesture::Resize(_) | Gesture::Turn(_)) {
+			for handle in Handle::CORNERS {
+				overlay.dots.push(dot(selection_box.handle_point(handle), rules::LOOK_HANDLE_SIZE, "handle"));
+			}
+			return;
+		}
+		if !matches!(self.gesture, Gesture::None | Gesture::Press { .. } | Gesture::End(_) | Gesture::Bend(_)) {
+			return;
+		}
+		let under = match &self.hover {
+			Some(Target::Handle(grab)) if !self.gesture.is_active() => Some(grab.clone()),
+			_ => None,
+		};
+		if let [one] = selected.as_slice()
+			&& is_arrow(one)
+		{
+			let Some((start, end, middle)) = arrow_handles(view, one.id()) else { return };
+			let spec = crate::handles::spec_of(view, one.id());
+			let held = match &self.gesture {
+				Gesture::End(drag) => Some(drag.which),
+				_ => None,
+			};
+			for (which, point) in [(Which::Start, start), (Which::End, end)] {
+				let joint = spec.as_ref().map(|spec| if which == Which::Start { &spec.start } else { &spec.end });
+				let joined = matches!(joint, Some(Joint::Item { .. }));
+				let on = under == Some(Grab::End(one.id().to_string(), which)) || held == Some(which);
+				// a joined end's handle is filled, a free one's a ring; the one under the pointer fills
+				let kind = if on || joined { "end-joined" } else { "end" };
+				overlay.dots.push(dot(point, rules::LOOK_HANDLE_SIZE, kind));
+			}
+			if let Some(middle) = middle.filter(|_| held.is_none()) {
+				let on = under == Some(Grab::Middle(one.id().to_string())) || matches!(self.gesture, Gesture::Bend(_));
+				overlay.dots.push(dot(middle, rules::LOOK_HANDLE_SIZE, if on { "handle-on" } else { "handle" }));
+			}
+			return;
+		}
+		if self.gesture.is_active() && !matches!(self.gesture, Gesture::Press { .. }) {
+			return;
+		}
+		for handle in Handle::CORNERS {
+			let on = under == Some(Grab::Resize(handle));
+			overlay.dots.push(dot(selection_box.handle_point(handle), rules::LOOK_HANDLE_SIZE, if on { "handle-on" } else { "handle" }));
+		}
+		if let [one] = selected.as_slice() {
+			self.dots(view, overlay, one);
+		}
+	}
+
+	/// The side dots of an item: 8 across, solid accent, 14 px outside the middle of each side; the
+	/// one under the pointer grows to 12.
+	fn dots(&self, view: &View, overlay: &mut Overlay, found: &Found) {
+		for (side, point) in self.dots_of(view, found) {
+			let on = matches!(&self.hover, Some(Target::Handle(Grab::Dot(id, s))) if id == found.id() && *s == side);
+			let (px, kind) = if on { (rules::LOOK_DOT_GROWN, "dot-on") } else { (rules::LOOK_DOT_SIZE, "dot") };
+			overlay.dots.push(dot(point, px, kind));
+		}
+	}
+
+	/// The selection's size, only while it is resized: a turned item says its own width and height.
+	fn size_label(&self, view: &View, overlay: &mut Overlay) {
+		let Some(selection_box) = self.selection_box(view) else { return };
 		let corners = &selection_box.corners;
 		let around = rect_around(corners);
 		let size = format!("{} × {}", tidy(distance(corners[0], corners[1])), tidy(distance(corners[1], corners[2])));
 		overlay.labels.push(OverlayLabel { x: around.cx(), y: around.bottom(), text: size, kind: "size".into() });
-		// handles show while nothing is being dragged: a moving box with handles on it is noise
-		if !self.shows_handles() || !matches!(self.gesture, Gesture::None | Gesture::Press { .. }) {
-			return;
-		}
-		let corners = selection_box.corners.map(|corner| view.camera.to_screen(corner));
-		let (wide, tall) = (distance(corners[0], corners[1]), distance(corners[1], corners[2]));
-		for handle in Handle::ALL {
-			let on_side = matches!(handle, Handle::E | Handle::W);
-			let on_top = matches!(handle, Handle::N | Handle::S);
-			if (on_top && wide < ROOM_FOR_EDGE_HANDLE) || (on_side && tall < ROOM_FOR_EDGE_HANDLE) {
+	}
+
+	/// Each card's or app's tab, while it is hovered or selected: its name above its top left corner.
+	fn tabs(&self, view: &View, overlay: &mut Overlay) {
+		let hovered = match &self.hover {
+			Some(Target::Host(id) | Target::Tab(id) | Target::CardEdge(id)) if !self.gesture.is_active() => Some(id.as_str()),
+			_ => None,
+		};
+		for (r, i) in view.scene.hosts() {
+			let found = Found { scene: view.scene, root: &view.scene.roots[r as usize], index: i };
+			if !found.visible() || !found.in_document() || !is_host(&found) {
 				continue;
 			}
-			let (x, y) = selection_box.handle_point(handle);
-			overlay.dots.push(OverlayDot { x, y, px: HANDLE_SIZE, kind: "handle".into() });
+			let selected = self.selection.iter().any(|id| id == found.id());
+			if !selected && hovered != Some(found.id()) {
+				continue;
+			}
+			let Some((name, _)) = tab_box(view, &found) else { continue };
+			let corner = found.corners()[0];
+			let on = selected || matches!(&self.hover, Some(Target::Tab(id)) if id == found.id());
+			overlay.labels.push(OverlayLabel { x: corner.0, y: corner.1, text: name, kind: if on { "tab-on" } else { "tab" }.into() });
 		}
-		let pixel = view.camera.pixel();
-		let (x, y) = selection_box.turn_point(pixel);
-		overlay.dots.push(OverlayDot { x, y, px: HANDLE_SIZE, kind: "handle-round".into() });
-		if selected.len() == 1 {
-			let (x, y) = selection_box.link_point(pixel);
-			overlay.dots.push(OverlayDot { x, y, px: HANDLE_SIZE, kind: "side".into() });
+	}
+
+	/// While an end is dragged: the item under it outlined, and the middles of its four sides marked.
+	fn join_marks(&self, view: &View, overlay: &mut Overlay) {
+		let Some(join) = self.joining() else { return };
+		let Some(found) = find(view.scene, &join.item) else { return };
+		shape_of(view, overlay, &found, "join");
+		let b = found.bounds();
+		let kept = match &join.joint {
+			Joint::Item { side, .. } => *side,
+			_ => None,
+		};
+		for (side, point) in [(Side::Top, (b.cx(), b.y)), (Side::Right, (b.right(), b.cy())), (Side::Bottom, (b.cx(), b.bottom())), (Side::Left, (b.x, b.cy()))] {
+			overlay.dots.push(dot(point, 8.0, if kept == Some(side) { "anchor-on" } else { "anchor" }));
 		}
+	}
+}
+
+/// The item a new arrow leaves, outlined thinly.
+fn arrow_draft_from(view: &View, overlay: &mut Overlay, draft: &ArrowDraft) {
+	if let Some(found) = draft.start.item().and_then(|id| find(view.scene, id)) {
+		square_of(overlay, &found, "selection-thin");
 	}
 }
 
@@ -151,22 +281,11 @@ fn move_overlay(overlay: &mut Overlay, drag: &MoveDrag) {
 }
 
 /// The item being drawn, before the release makes it.
-fn draft_overlay(view: &View, overlay: &mut Overlay, draft: &Draft) {
-	if let (Some(source), Tool::Arrow) = (draft.source.as_deref().and_then(|id| find(view.scene, id)), draft.tool) {
-		// an arrow pressed on an item may become a link: the item it would join is marked
-		if let Some(target) = draft.target.as_deref().and_then(|id| find(view.scene, id)) {
-			outline_of(overlay, &target, "join");
-			outline_of(overlay, &source, "selection-thin");
-		}
-	}
+fn draft_overlay(overlay: &mut Overlay, draft: &Draft) {
 	if !draft.dragged {
 		return;
 	}
 	match draft.tool {
-		Tool::Arrow => {
-			let (start, end) = draft.line();
-			overlay.lines.push(line(start, end, "draft"));
-		}
 		Tool::Ellipse => overlay.boxes.push(boxed(&draft.area(), "draft-ellipse")),
 		Tool::Text => {
 			// only the width is dragged out: the words set the height

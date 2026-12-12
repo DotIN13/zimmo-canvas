@@ -8,7 +8,7 @@
 	},
 	"camera": { "minZoom": 0.02, "maxZoom": 8, "wheelTravel": 80, "pinchTravel": 64, "maxStep": 1.3, "coastTau": 325, "coastStop": 0.01, "restAfter": 150 },
 	"press": { "slop": { "mouse": 3, "touch": 10 }, "doublePress": 350, "longPress": 480 },
-	"windows": { "phone": "one-full", "tablet": "free", "computer": "free", "snap": 24, "minWidth": 280, "minHeight": 180 },
+	"windows": { "phone": "one-full", "tablet": "free", "computer": "free", "snap": 24, "minWidth": 280, "minHeight": 180, "reach": 80, "margin": 8, "top": 62 },
 	"refresh": { "settle": 150, "typingHold": true },
 	"text": { "hoverWait": 60, "keep": 2000, "maxLines": 400, "minPixels": 6 }
 }

@@ -1,0 +1,11 @@
+{
+	"title": "Preview",
+	"kind": "static",
+	"icon": "file-text",
+	"color": "#e0483e",
+	"opens": [{ "kind": "pdf", "extensions": ["pdf"] }],
+	"window": {
+		"width": 940,
+		"height": 720
+	}
+}

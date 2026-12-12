@@ -40,7 +40,8 @@ export interface Workspace {
 	desktops: Record<string, { camera?: { x: number; y: number; zoom: number }; windows?: StoredWindow[]; focus?: string | null }>;
 	everywhere: StoredWindow[];
 	home: { camera?: { x: number; y: number; zoom: number } };
-	composer: { open: boolean; agent: string | null };
+	/** The composer: folded or open, the agent it talks to, its status line (shown unless `line` is false), and whether the whole conversation is open above it (`thread`). */
+	composer: { open: boolean; agent: string | null; line?: boolean; thread?: boolean };
 	/** The bubbles: tucked to a count, pinned open (idle agents keep their name and line), and where the person dragged them, as the gaps from the right and top edges. */
 	agents: { tucked: boolean; pinned?: boolean; place?: { right: number; top: number } | null };
 }
@@ -201,7 +202,8 @@ socket.on("agent.changed", (data) => {
 		const at = d.agents.findIndex((known) => known.id === agent.id);
 		if (removed) d.agents = d.agents.filter((known) => known.id !== agent.id);
 		else if (at < 0) d.agents.push(agent);
-		else d.agents[at] = agent;
+		// changed in place: only what reads a field that changed is told, and the agent stays the same thing to everything that holds it
+		else reconcile(agent, "id")(d.agents[at]!);
 	});
 });
 socket.on("progress.changed", (data) => {

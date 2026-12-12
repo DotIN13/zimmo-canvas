@@ -170,7 +170,8 @@ impl Engine {
 		input_of(&from_js(&event)).is_some_and(|input| self.canvas.input(&input))
 	}
 
-	/// Once per animation frame: draws both canvases when anything changed. `{ drew, moving, hosts }`.
+	/// Once per animation frame: draws both canvases when anything changed. `{ drew, moving, hosts,
+	/// whole }`.
 	pub fn frame(&mut self, now: f64) -> JsValue {
 		let frame = self.canvas.frame(now);
 		if let (Some(list), Some(devices)) = (&frame.drawing, &mut self.devices) {
@@ -203,7 +204,7 @@ impl Engine {
 		for warning in self.canvas.warnings.drain(..) {
 			warn(&warning);
 		}
-		to_js(&json!({ "drew": frame.out.drew, "moving": frame.out.moving, "hosts": frame.out.hosts }))
+		to_js(&json!({ "drew": frame.out.drew, "moving": frame.out.moving, "hosts": frame.out.hosts, "whole": frame.out.whole }))
 	}
 
 	/// What happened since the last call. A device that went away is said once, as `lost`.
@@ -229,6 +230,13 @@ impl Engine {
 		let camera = from_js(&camera);
 		let number = |key: &str| camera.get(key).and_then(Value::as_f64).unwrap_or(f64::NAN);
 		self.canvas.set_camera(engine_edit::Camera { x: number("x"), y: number("y"), zoom: number("zoom") });
+	}
+
+	/// The least and the greatest zoom of this engine, in place of the rules'; undefined or null
+	/// is the rule again.
+	#[wasm_bindgen(js_name = setZoomRange)]
+	pub fn set_zoom_range(&mut self, least: Option<f64>, greatest: Option<f64>) {
+		self.canvas.set_zoom_range(least, greatest);
 	}
 
 	pub fn camera(&self) -> JsValue {
@@ -345,7 +353,7 @@ impl Engine {
 	}
 
 	/// A picture to draw in a host's box; nothing takes it away. The picture is copied, and is the
-	/// caller's to keep or close.
+	/// caller's to keep or close. A portal shows no picture: one given for its url is not kept.
 	#[wasm_bindgen(js_name = setPicture)]
 	pub fn set_picture(&mut self, url: &str, picture: Option<web_sys::ImageBitmap>) {
 		let Some(devices) = &mut self.devices else { return };
@@ -353,8 +361,26 @@ impl Engine {
 			self.canvas.drop_picture(url);
 			return;
 		};
-		let texture = self.canvas.put_picture(url, width, height);
+		let Some(texture) = self.canvas.put_picture(url, width, height) else { return };
 		copy_in(&mut devices.drawing, texture, &picture, width, height, false, true);
+	}
+
+	/// The outline of the canvas a portal points at, by the portal's url (`{ window: { x, y, width,
+	/// height }, boxes: [[x, y, width, height, kind, hue]] }`, spec C.7): the portal is drawn as
+	/// its boxes. Null takes it away.
+	#[wasm_bindgen(js_name = setOutline)]
+	pub fn set_outline(&mut self, url: &str, outline: JsValue) {
+		self.canvas.set_outline(url, engine_paint::outline::Outline::from_json(&from_js(&outline)));
+	}
+
+	/// Where the window of a portal's canvas lies on this canvas, by the portal's url: `{ x, y,
+	/// scale }`, or null with no such portal or no outline for it.
+	#[wasm_bindgen(js_name = portalPlace)]
+	pub fn portal_place(&self, url: &str) -> JsValue {
+		match self.canvas.portal_place(url) {
+			Some(place) => to_js(&json!({ "x": place.x, "y": place.y, "scale": place.scale })),
+			None => JsValue::NULL,
+		}
 	}
 
 	/// Words to draw with a host, by its url (`{ title?, detail? }`): a portal's title and when its

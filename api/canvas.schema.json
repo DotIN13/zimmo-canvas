@@ -83,7 +83,7 @@
     },
     "links": {
       "type": "Link[]",
-      "description": "Where it points: arrows to other items, chips that open things."
+      "description": "Where it points: chips that open things. An arrow between two items is an item of its own (a path whose metadata says what it joins), not a link."
     },
     "reusable": {
       "type": "boolean",
@@ -177,7 +177,7 @@
       }
     },
     "path": {
-      "description": "A shape from SVG path data, scaled to its box.",
+      "description": "A shape from SVG path data, scaled to its box. A path whose metadata is { type: \"arrow\", start, end } is an arrow: write its ends alone and the core draws its line into geometry, x, y, width and height, and keeps it following what it joins.",
       "fields": {
         "geometry": {
           "type": "string",
@@ -190,11 +190,15 @@
         "fillRule": {
           "type": "\"nonzero\" | \"evenodd\"",
           "description": "How overlaps fill."
+        },
+        "metadata": {
+          "type": "{ type: \"arrow\", start: End, end: End, route?: \"straight\" | \"curved\" | \"elbow\", bend?: [dx, dy] | number, heads?: \"end\" | \"both\" | \"none\", label?: string }",
+          "description": "An arrow. End is { item, side?: \"top\" | \"right\" | \"bottom\" | \"left\", along?: 0 to 1 } or a point { x, y }. An end with an item and no side leaves the side facing the other end. bend pulls a curve's middle by [dx, dy], or slides an elbow's turn (0 to 1). Its colour, width and dashes are stroke, strokeWidth and strokeDash."
         }
       }
     },
     "line": {
-      "description": "A straight line across its box, from the top-left corner to the bottom-right. For an arrow between two items use a link instead: it follows them.",
+      "description": "A straight line across its box, from the top-left corner to the bottom-right. For an arrow between two items use an arrow (a path with metadata type arrow): it follows them.",
       "fields": {}
     },
     "text": {
@@ -446,13 +450,6 @@
               ],
               "fill": "#eef2ff",
               "cornerRadius": 10,
-              "links": [
-                {
-                  "href": "core",
-                  "show": "arrow",
-                  "label": "Loro update"
-                }
-              ],
               "children": [
                 {
                   "type": "text",
@@ -497,6 +494,22 @@
               ]
             }
           ]
+        },
+        {
+          "type": "path",
+          "id": "page-to-core",
+          "layoutPosition": "absolute",
+          "stroke": "#64748b",
+          "metadata": {
+            "type": "arrow",
+            "start": {
+              "item": "page"
+            },
+            "end": {
+              "item": "core"
+            },
+            "label": "Loro update"
+          }
         }
       ]
     }

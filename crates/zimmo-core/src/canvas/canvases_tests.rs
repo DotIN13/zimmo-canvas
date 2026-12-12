@@ -169,3 +169,53 @@ async fn removing_a_canvas_while_naming_an_item_is_refused() {
 	assert!(refused.message.contains("canvas.delete"), "{}", refused.message);
 	assert_eq!(call(core, "canvas.list", json!({})).await.as_array().map(Vec::len), Some(1), "the canvas is still there");
 }
+
+#[tokio::test]
+async fn an_arrow_is_an_item_the_core_draws_and_a_link_shown_as_an_arrow_is_refused() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60 } })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "rectangle", "id": "b", "x": 300, "y": 0, "width": 100, "height": 60 } })).await;
+	// an agent writes the ends alone; the core draws the line into the path, in pen's own fields
+	let arrow = call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "path", "id": "x", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } } })).await;
+	assert_eq!((arrow["x"].clone(), arrow["stroke"].clone()), (json!(98.5), json!("#64748b")));
+	assert!(arrow["geometry"].as_str().unwrap().starts_with("M1.5 "));
+	// moving what it joins draws it again, with the same change
+	call(core, "canvas.update", json!({ "canvas": "plan", "item": "b", "set": { "y": 300 } })).await;
+	let moved = call(core, "canvas.read", json!({ "canvas": "plan", "item": "x" })).await;
+	assert_ne!(moved["geometry"], arrow["geometry"]);
+	// it is a link from the first to the second in the index
+	let out = call(core, "link.outgoing", json!({ "item": "#item/plan/a" })).await;
+	assert_eq!(out, json!([{ "href": "#item/plan/b", "label": "", "show": "arrow" }]));
+	let incoming = call(core, "link.incoming", json!({ "url": "#item/plan/b" })).await;
+	assert!(incoming.to_string().contains("#item/plan/a"), "{incoming}");
+	// a link shown as an arrow is refused, with the arrow item's shape in the answer
+	let refused = core.call("canvas.update", json!({ "canvas": "plan", "item": "a", "set": { "links": [{ "href": "b", "show": "arrow" }] } }), core.person()).await;
+	let why = format!("{refused:?}");
+	assert!(why.contains("\\\"type\\\": \\\"arrow\\\""), "{why}");
+}
+
+#[tokio::test]
+async fn an_old_file_s_arrow_links_become_arrow_items_when_its_canvas_is_opened() {
+	let scratch = core();
+	let core = &scratch.core;
+	std::fs::create_dir_all(scratch.root.join("canvases/old")).unwrap();
+	std::fs::write(
+		scratch.root.join("canvases/old/canvas.pen"),
+		serde_json::to_vec(&json!({ "version": "2.26", "children": [
+			{ "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60, "links": [{ "href": "b", "label": "feeds", "show": "arrow" }] },
+			{ "type": "rectangle", "id": "b", "x": 300, "y": 0, "width": 100, "height": 60 }
+		] }))
+		.unwrap(),
+	)
+	.unwrap();
+	let read = core.canvases.pen(core, "old").expect("the old canvas opens");
+	let ids: Vec<&str> = read["children"].as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap()).collect();
+	assert_eq!(ids, ["a", "a-to-b", "b"], "just above its source");
+	assert_eq!(read["children"][0].get("links"), None);
+	assert_eq!(read["children"][1]["metadata"]["label"], json!("feeds"));
+	assert!(read["children"][1]["geometry"].is_string(), "baked in the same change");
+	let revisions = core.canvases.revisions(core, "old", 1).unwrap();
+	assert_eq!(revisions[0].summary, "arrows become items");
+}

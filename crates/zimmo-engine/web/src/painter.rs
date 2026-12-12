@@ -583,8 +583,9 @@ mod tests {
 		let mut painter = TilePainter::new(
 			"plan",
 			&json!({ "children": [
-				{ "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60, "fill": "#eee", "links": [{ "href": "b" }] },
+				{ "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60, "fill": "#eee" },
 				{ "type": "rectangle", "id": "b", "x": 700, "y": 0, "width": 100, "height": 60, "fill": "#eee" },
+				{ "type": "path", "id": "ab", "stroke": "#64748b", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } },
 				{ "type": "rectangle", "id": "far", "x": 3000, "y": 3000, "width": 100, "height": 60, "fill": "#eee" }
 			] }),
 			false,
@@ -664,8 +665,8 @@ mod tests {
 		};
 		let first = paint_all(&mut painter);
 		assert_eq!((shapes(&first, 0), shapes(&first, 1)), (Some(1), Some(1)));
-		// lifted: b's tile is painted again without it, and without the arrow that ends on it
-		painter.take(&json!({ "type": "lifted", "ids": ["b"] })).unwrap();
+		// lifted: b's tile is painted again without it, and without the arrow that ends on it (the editor lifts both)
+		painter.take(&json!({ "type": "lifted", "ids": ["b", "ab"] })).unwrap();
 		let without = paint_all(&mut painter);
 		assert_eq!(shapes(&without, 1), Some(0));
 		assert!(without.iter().all(|(_, list)| !list.ops.iter().any(|op| matches!(op, Op::Mesh { .. }))), "the arrow is the page's to draw");
@@ -680,7 +681,9 @@ mod tests {
 		let with = paint_all(&mut painter);
 		assert_eq!(shapes(&with, 1), Some(1));
 		assert!(with.iter().any(|(_, list)| list.ops.iter().any(|op| matches!(op, Op::Mesh { .. }))), "and the arrow is back in the tiles");
-		assert_eq!(painter.take_landed(), ["b"]);
+		let mut landed = painter.take_landed();
+		landed.sort();
+		assert_eq!(landed, ["ab", "b"]);
 		assert!(painter.take_landed().is_empty(), "told once");
 	}
 

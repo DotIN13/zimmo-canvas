@@ -1,20 +1,25 @@
 // A desktop (spec 3.1, 3.2, 4): one canvas edge to edge with everything that floats over it. Home
 // is a desktop too (3.16): a canvas whose items are the person's canvases, so the same pan and
 // zoom moves around it, and pressing a tile goes in.
+//
+// More than one desktop can be on the page (C.7, Journey.tsx): the one in front takes the person's
+// hands and shows its controls; one started unseen, or kept after it was left, only draws or sleeps.
 
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { Plus } from "lucide";
-import { flight, newCanvas, overlay, setComposerOpen, setEnteredFrom, setFlight, setOverlay, showDesktop, enteredFrom, goHome } from "../core/actions.ts";
+import { flight, newCanvas, overlay, setFlight, setOverlay } from "../core/actions.ts";
 import { HOME, attempt, call, canvasUrl, deck, notice, setDeck, socket, type Workspace } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
 import { lingering } from "../core/motion.ts";
 import { Find } from "../chrome/Find.tsx";
 import { Tools, TopBar, Zoom } from "../chrome/Chrome.tsx";
 import { ItemBar } from "../chrome/ItemBar.tsx";
+import { ArrowBar } from "../chrome/ArrowBar.tsx";
 import { ItemMenu, type MenuAt } from "../chrome/ItemMenu.tsx";
 import { HomeLayer } from "./Home.tsx";
 import type { Camera, Mode, Tool } from "../stage/face.ts";
 import { Stage, type StageHandle } from "../stage/Stage.tsx";
+import type { Role } from "./journey.ts";
 import { Composer } from "../talk/Composer.tsx";
 import { HostBar } from "../chrome/HostBar.tsx";
 import { setFrontWindow } from "./Windows.tsx";
@@ -29,25 +34,36 @@ function changedWords(canvas: { changed?: number; changedBy?: { kind: string; id
 	return who ? `Changed ${when} by ${who}` : `Changed ${when}`;
 }
 
-/** Zooming into a canvas or out of one is moving between places: the composer folds away so the place arrived at is seen whole. */
-const foldComposer = () => {
-	if (deck.workspace.composer.open) setComposerOpen(false);
-};
+export interface DesktopProps {
+	canvas: string;
+	/** In front, started but not shown yet (or fading away), or kept and hidden. */
+	role: Role;
+	/** False while its stage should draw nothing. */
+	awake: boolean;
+	/** The camera to take while another desktop is in front: the twin of that one's. */
+	follow(): Camera | null;
+	/** Its stage, once ready; null when it leaves the page. */
+	onStage(handle: StageHandle | null): void;
+	onHosts?(): void;
+}
 
-export function Desktop(props: { canvas: string }) {
+export function Desktop(props: DesktopProps) {
 	const url = canvasUrl(props.canvas);
 	const home = props.canvas === HOME;
-	const [mode, setMode] = createSignal<Mode>("browse");
+	// a canvas opens as a whiteboard (3.2); Home, the deck's index of canvases, opens to be browsed
+	const [mode, setMode] = createSignal<Mode>(home ? "browse" : "edit");
 	const [tool, setTool] = createSignal<Tool>("select");
 	const [stage, setStage] = createSignal<StageHandle>();
 	const [back, setBack] = createSignal<Camera | null>(null);
 	const [menu, setMenu] = createSignal<MenuAt | null>(null);
-	const from = enteredFrom();
+	const front = () => props.role === "front";
 	let picker: HTMLInputElement | undefined;
-	// a canvas opened for the first time has no camera kept: it is fitted (C.4)
-	const startCamera = home ? deck.workspace.home.camera : deck.workspace.desktops[url]?.camera;
+	// a canvas started from Home begins at the twin of Home's camera; one opened for the first time has no camera kept and is fitted (C.4)
+	const startCamera = props.follow() ?? (home ? deck.workspace.home.camera : deck.workspace.desktops[url]?.camera);
 
 	const keepCamera = (camera: Camera) => {
+		// only the desktop in front is where the person left it: one that follows another keeps what it had
+		if (!front()) return;
 		const rounded = { x: Math.round(camera.x * 100) / 100, y: Math.round(camera.y * 100) / 100, zoom: Math.round(camera.zoom * 10000) / 10000 };
 		setDeck((d) => {
 			if (home) d.workspace.home.camera = rounded;
@@ -67,6 +83,8 @@ export function Desktop(props: { canvas: string }) {
 				const known = deck.canvases.find((canvas) => canvasUrl(canvas.name) === host.url);
 				if (!handle.alive()) return;
 				handle.engine.setCaption(host.url, known ? { title: known.title, detail: changedWords(known) } : { title: "A canvas that is gone", detail: "Its tile can be removed" });
+				// a tile is drawn as coloured boxes from its canvas's outline, never as a picture (C.7)
+				continue;
 			}
 			const got = await call("picture.get", { url: host.url, width: 512, theme: deck.theme }).catch(() => undefined);
 			if (!got?.url) continue;
@@ -97,6 +115,7 @@ export function Desktop(props: { canvas: string }) {
 			}),
 		];
 		const keys = (event: KeyboardEvent) => {
+			if (!front()) return;
 			const command = event.metaKey || event.ctrlKey;
 			if (command && event.key.toLowerCase() === "k") { event.preventDefault(); setOverlay(overlay()?.kind === "launcher" ? null : { kind: "launcher" }); }
 			else if (command && event.key.toLowerCase() === "f" && stage()) { event.preventDefault(); setOverlay({ kind: "find" }); }
@@ -106,7 +125,7 @@ export function Desktop(props: { canvas: string }) {
 		return () => {
 			stops.forEach((stop) => stop());
 			window.removeEventListener("keydown", keys);
-			setEnteredFrom(null);
+			props.onStage(null);
 		};
 	});
 
@@ -125,7 +144,7 @@ export function Desktop(props: { canvas: string }) {
 	/** True when the keys belong to the canvas: edit mode, nothing being typed, no words selected. */
 	const canvasHasKeys = (event: Event) => {
 		const target = event.target as Element | null;
-		return mode() === "edit" && stage() !== undefined && !overlay() && !target?.closest?.("input, textarea, select, [contenteditable], .zimmo-host, .z-window") && !stage()!.world.holdsFocus();
+		return front() && mode() === "edit" && stage() !== undefined && !overlay() && !target?.closest?.("input, textarea, select, [contenteditable], .zimmo-host, .z-window") && !stage()!.world.holdsFocus();
 	};
 	const copyItems = (event: ClipboardEvent, cut: boolean) => {
 		if (!canvasHasKeys(event) || stage()!.selection().length === 0) return;
@@ -168,7 +187,7 @@ export function Desktop(props: { canvas: string }) {
 	const wordsAsData = (text: string) => { const data = new DataTransfer(); data.setData("text/plain", text); return data; };
 
 	/** A link let go over nothing: the launcher asks for its target, its label and how it shows (3.9). */
-	const chooseLinkTarget = (item: string) => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "arrow" }, pick: (href, how) => stage()?.command("link", { item, href, ...how }) });
+	const chooseLinkTarget = (item: string) => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => stage()?.command("link", { item, href, ...how }) });
 
 	/** Puts files on the canvas: saved in assets/ under this canvas, pictures drawn, others as link chips (3.2). */
 	const insertFiles = async (files: FileList | File[] | null, at?: { x: number; y: number }) => {
@@ -210,38 +229,39 @@ export function Desktop(props: { canvas: string }) {
 			},
 		});
 
-	const growFrom = () => (from ? { "transform-origin": `${from.x + from.width / 2}px ${from.y + from.height / 2}px`, "--z-from-scale": String(Math.max(0.08, Math.min(0.9, from.width / window.innerWidth))) } : {});
 	const pickTool = (next: Tool) => (next === "card" ? placeCard() : setTool(next));
 	// what leaves gets a moment to leave: the tools when edit mode ends, the find bar, the menu
 	const tools = lingering(() => mode() === "edit" || null);
 	const finding = lingering(() => overlay()?.kind === "find" || null);
 	const menuAt = lingering(menu);
 	return (
-		<div class={["z-desktop", { "z-desktop-home": home, "z-desktop-grow": !!from, "z-desktop-edit": mode() === "edit" }]} style={growFrom()} onContextMenu={(event) => { if (mode() === "edit" && !(event.target as Element).closest(".zimmo-host, .z-glass, .z-panel")) { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void insertFiles(event.dataTransfer?.files ?? null); }} onPointerDown={(event) => { if ((event.target as Element).closest(".z-stage")) setFrontWindow(null); }}>
+		<div class={["z-desktop", `z-desktop-${props.role}`, { "z-desktop-home": home, "z-desktop-edit": mode() === "edit" }]} inert={!front()} onContextMenu={(event) => { if (mode() === "edit" && !(event.target as Element).closest(".zimmo-host, .z-glass, .z-panel")) { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void insertFiles(event.dataTransfer?.files ?? null); }} onPointerDown={(event) => { if ((event.target as Element).closest(".z-stage")) setFrontWindow(null); }}>
 			<Stage
 				canvas={props.canvas}
 				mode={mode()}
 				tool={tool()}
+				front={front()}
+				asleep={!props.awake}
+				follow={props.follow}
 				{...(startCamera ? { camera: { ...startCamera } } : {})}
-				onReady={(handle) => { setStage(handle); void showPictures(handle); }}
+				onReady={(handle) => { setStage(handle); props.onStage(handle); void showPictures(handle); }}
 				onMode={setMode}
 				onTool={pickTool}
 				onCamera={keepCamera}
 				onLinkTarget={chooseLinkTarget}
-				onEnter={(canvas, box) => { foldComposer(); showDesktop(canvas, box); }}
-				onHosts={() => { const handle = stage(); if (handle) void showPictures(handle); }}
-				onLeave={() => { foldComposer(); goHome(); }}
+				onHosts={() => { const handle = stage(); if (handle) void showPictures(handle); props.onHosts?.(); }}
 			/>
-			<Show when={home ? stage() : undefined}>{(handle) => <HomeLayer stage={handle()} mode={mode()} />}</Show>
-			<TopBar canvas={props.canvas} mode={mode()} onMode={setMode} />
-			<Show when={tools.value()}>
+			{/* what floats over the canvas is there only for the desktop in front; the stage, once ready, stays */}
+			<Show when={home ? stage() : undefined}>{(handle) => <Show when={front()}><HomeLayer stage={handle()} mode={mode()} /></Show>}</Show>
+			<Show when={front()}><TopBar canvas={props.canvas} mode={mode()} onMode={setMode} /></Show>
+			<Show when={front() && tools.value()}>
 				<Tools tool={tool()} leaving={tools.leaving()} onTool={pickTool} onInsert={() => picker?.click()} />
 			</Show>
 			<input ref={picker} type="file" multiple hidden onChange={(event) => { void insertFiles(event.currentTarget.files); event.currentTarget.value = ""; }} />
 			<Show when={stage()}>
 				{(handle) => (
-					<>
-						<Show when={mode() === "edit"} fallback={<HostBar stage={handle()} />}><ItemBar stage={handle()} onCopy={() => menuCopy(false)} /></Show>
+					<Show when={front()}>
+						<Show when={mode() === "edit"} fallback={<HostBar stage={handle()} />}><ItemBar stage={handle()} onCopy={() => menuCopy(false)} /><ArrowBar stage={handle()} /></Show>
 						<div class="z-corner">
 							<Zoom stage={handle()} back={back() ? () => { handle().engine.setCamera(back()!); setBack(null); } : undefined} />
 							<Show when={home}>
@@ -250,13 +270,13 @@ export function Desktop(props: { canvas: string }) {
 						</div>
 						<Show when={finding.value()}><Find stage={handle()} leaving={finding.leaving()} /></Show>
 						<Show when={menuAt.value()}>{(at) => <ItemMenu stage={handle()} at={at()} leaving={menuAt.leaving()} onClose={() => setMenu(null)} onCopy={menuCopy} onPaste={menuPaste} />}</Show>
-					</>
+					</Show>
 				)}
 			</Show>
-			<Show when={home && deck.canvases.length === 0}>
+			<Show when={home && front() && deck.canvases.length === 0}>
 				<div class="z-stage-hint"><strong>No canvases yet</strong><span>A canvas is a desktop of its own: drawings, cards, apps and notes. Make the first one, or double press anywhere here.</span><button class="z-button z-button-primary" onClick={() => void newCanvas("My first canvas")}>Make a canvas</button></div>
 			</Show>
-			<Composer canvas={props.canvas} stage={stage()} />
+			<Show when={front()}><Composer canvas={props.canvas} stage={stage()} /></Show>
 		</div>
 	);
 }

@@ -14,7 +14,7 @@
 
 import { loadEngine } from "./backend.ts";
 import { loadScriptFont } from "./fonts.ts";
-import type { Camera, CreateEngine, Engine, EngineEvent, FrameOut, HostInfo, InputEvent, Match, Mode, Point, Presence, ReadingNode, TextLines, Tool } from "./face.ts";
+import type { Camera, CreateEngine, Engine, EngineEvent, FrameOut, HostInfo, InputEvent, Match, Mode, Point, PortalPlace, Presence, ReadingNode, TextLines, Tool } from "./face.ts";
 import type { FromWorker, ToWorker } from "./notes.ts";
 import { drawSvg } from "./svg.ts";
 
@@ -250,6 +250,14 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 			inner.setCaption(url, caption);
 			tellSoon();
 		},
+		setOutline(url, outline) {
+			// drawn by the page's half itself, every frame: the worker has nothing to hear
+			inner.setOutline(url, outline);
+		},
+		portalPlace: (url) => (inner.portalPlace(url) as PortalPlace | null) ?? null,
+		setZoomRange(min, max) {
+			inner.setZoomRange(min, max);
+		},
 		setPresence(presence: Presence[]) {
 			inner.setPresence(presence);
 			// an agent's name may be in a script the engine has no font for yet
@@ -283,7 +291,7 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 		apply() {},
 		takeChanges: () => null,
 		input: () => false,
-		frame: () => ({ drew: false, moving: false, hosts: 0 }),
+		frame: () => ({ drew: false, moving: false, hosts: 0, whole: false }),
 		events: () => [],
 		hosts: () => new Float32Array(0),
 		setCamera() {},
@@ -304,6 +312,9 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 		hostInfo: () => [],
 		setPicture() {},
 		setCaption() {},
+		setOutline() {},
+		portalPlace: () => null,
+		setZoomRange() {},
 		setPresence() {},
 		setBroken() {},
 		showMatch() {},

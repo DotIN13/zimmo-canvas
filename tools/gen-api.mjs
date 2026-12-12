@@ -21,6 +21,8 @@ function ts(s, indent = "") {
 	if (s.type === "string") return "string";
 	if (s.type === "number" || s.type === "integer") return "number";
 	if (s.type === "boolean") return "boolean";
+	// a list of a set length, each place its own type: a tuple, each place named by its title
+	if (s.type === "array" && s.prefixItems) return `[${s.prefixItems.map((place) => `${place.title ? `${place.title}: ` : ""}${ts(place, indent)}`).join(", ")}]`;
 	if (s.type === "array") {
 		const item = ts(s.items, indent);
 		return /[ |]/.test(item) && !item.startsWith("{") ? `(${item})[]` : `${item}[]`;

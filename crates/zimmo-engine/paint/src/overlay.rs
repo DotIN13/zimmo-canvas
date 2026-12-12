@@ -72,13 +72,17 @@ pub struct OverlayLine {
 	pub kind: String,
 }
 
-/// An SVG path in canvas units, from (`x`, `y`): `route`.
+/// An SVG path in canvas units, from (`x`, `y`), turned `turn` degrees about that point: an
+/// item's own outline (`hover`, `join`), an arrow's line (`selection-line`, `selection-thin-line`),
+/// or `route`.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct OverlayPath {
 	pub x: f64,
 	pub y: f64,
 	pub d: String,
 	pub kind: String,
+	#[serde(default)]
+	pub turn: f64,
 }
 
 /// A handle or a mark centred on a point, `px` screen pixels across, each a small square: `handle`,
@@ -133,6 +137,26 @@ pub fn paint_labels(o: &Overlay, ctx: &Context, cam_x: f64, cam_y: f64, s: f64, 
 		});
 		draw_laid(ctx, &laid, ((left + pad_x) as f64, (top + pad_y) as f64), &[Color([1.0, 1.0, 1.0, 1.0])], &Mat::IDENTITY, ops);
 	}
+	// a card's or an app's tab: its name in 14 px type on a tab 24 px tall, 4 px above its top left
+	// corner (C.8), the panel's colour with an accent line, or the accent itself when selected
+	let tab_style = TextStyle { family: "Inter".into(), size: 14.0 * dpr, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
+	for label in o.labels.iter().filter(|label| (label.kind == "tab" || label.kind == "tab-on") && !label.text.is_empty()) {
+		let on = label.kind == "tab-on";
+		let laid = text.lay(&[Span::plain(&label.text, &tab_style)], None, engine_text::Align::Left);
+		let (pad, height, gap) = (9.0 * k, 24.0 * k, 4.0 * k);
+		let w = laid.width + pad * 2.0;
+		let left = (((label.x - cam_x) * s) as f32).round();
+		let top = (((label.y - cam_y) * s) as f32 - gap - height).round();
+		let tab = Shape { w, h: height, radii: [6.0 * k, 6.0 * k, 6.0 * k, 6.0 * k], ellipse: false };
+		let accent = Color::straight([o.accent[0], o.accent[1], o.accent[2], 1.0], 1.0);
+		let panel = Color::straight([o.panel[0], o.panel[1], o.panel[2], 1.0], 1.0);
+		ops.push(Op::Shape { shape: tab, transform: Affine::translate(left, top), paint: Paint::Solid(if on { accent } else { panel }), stroke: None });
+		if !on {
+			ops.push(Op::Shape { shape: tab, transform: Affine::translate(left, top), paint: Paint::Solid(Color::straight([o.accent[0], o.accent[1], o.accent[2], 0.5], 1.0)), stroke: Some((1.0 * k, Align::Inside)) });
+		}
+		let ink = if on { Color([1.0, 1.0, 1.0, 1.0]) } else { accent };
+		draw_laid(ctx, &laid, ((left + pad) as f64, (top + (height - laid.height) / 2.0) as f64), &[ink], &Mat::IDENTITY, ops);
+	}
 }
 
 /// Paint the overlay for a camera at `(x, y)` and `s` target pixels per canvas unit, after everything else.
@@ -160,7 +184,9 @@ pub fn paint_overlay(o: &Overlay, cam_x: f64, cam_y: f64, s: f64, dpr: f64, ops:
 		};
 		let at = Affine::translate(x, y);
 		match b.kind.as_str() {
-			"hover" | "selection-thin" => ops.push(outline(1.0, 1.0)),
+			// hover is 2 px at 60% of the accent; of several selected, 1 px each (C.8)
+			"hover" => ops.push(outline(2.0, 0.6)),
+			"selection-thin" => ops.push(outline(1.0, 1.0)),
 			"marquee" => {
 				ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(accent(0.08)), stroke: None });
 				ops.push(outline(1.0, 1.0));
@@ -195,7 +221,8 @@ pub fn paint_overlay(o: &Overlay, cam_x: f64, cam_y: f64, s: f64, dpr: f64, ops:
 			"insert" => line(ops, &path, 2.0 * k, LineCap::Butt, None, accent(1.0)),
 			// the sides of a turned item's outline: as wide as the box they would be were it upright
 			"selection" => line(ops, &path, 1.5 * k, LineCap::Butt, None, accent(1.0)),
-			"hover" => line(ops, &path, 1.0 * k, LineCap::Butt, None, accent(1.0)),
+			"hover" => line(ops, &path, 2.0 * k, LineCap::Butt, None, accent(0.6)),
+			"selection-thin" => line(ops, &path, 1.0 * k, LineCap::Butt, None, accent(1.0)),
 			"guide" => line(ops, &path, 1.0 * k, LineCap::Butt, None, guide(1.0)),
 			"measure" => line(ops, &path, 1.0 * k, LineCap::Butt, None, guide(1.0)),
 			"measure-dashed" => line(ops, &path, 1.0 * k, LineCap::Butt, Some(&[3.0 * dpr, 3.0 * dpr]), guide(1.0)),
@@ -205,9 +232,16 @@ pub fn paint_overlay(o: &Overlay, cam_x: f64, cam_y: f64, s: f64, dpr: f64, ops:
 	}
 	for p in &o.paths {
 		let Ok(mut path) = BezPath::from_svg(&p.d) else { continue };
-		path.apply_affine(kurbo::Affine::new([s, 0.0, 0.0, s, tx(p.x) as f64, ty(p.y) as f64]));
-		if p.kind == "route" {
-			line(ops, &path, 1.5 * k, LineCap::Butt, Some(&[6.0 * dpr, 6.0 * dpr]), accent(1.0));
+		// pen turns an item about its own corner, counter-clockwise on the screen as `Mat::turn` does
+		let (sin, cos) = (-p.turn.to_radians()).sin_cos();
+		path.apply_affine(kurbo::Affine::new([s * cos, s * sin, -s * sin, s * cos, tx(p.x) as f64, ty(p.y) as f64]));
+		match p.kind.as_str() {
+			"route" => line(ops, &path, 1.5 * k, LineCap::Butt, Some(&[6.0 * dpr, 6.0 * dpr]), accent(1.0)),
+			"hover" => line(ops, &path, 2.0 * k, LineCap::Butt, None, accent(0.6)),
+			"join" => line(ops, &path, 2.0 * k, LineCap::Butt, None, accent(1.0)),
+			"selection-line" => line(ops, &path, 1.5 * k, LineCap::Butt, None, accent(1.0)),
+			"selection-thin-line" => line(ops, &path, 1.0 * k, LineCap::Butt, None, accent(1.0)),
+			_ => {}
 		}
 	}
 	for d in &o.dots {
@@ -220,8 +254,17 @@ pub fn paint_overlay(o: &Overlay, cam_x: f64, cam_y: f64, s: f64, dpr: f64, ops:
 			ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(panel), stroke: None });
 			ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(accent(1.0)), stroke: Some((line * k, Align::Inside)) });
 		};
+		// round handles: the ground's colour inside a 1.5 px ring of the accent, filled under the pointer (C.8)
+		let disc = Shape { w: px, h: px, radii: [0.0; 4], ellipse: true };
+		let ring = |ops: &mut Vec<Op>| {
+			ops.push(Op::Shape { shape: disc, transform: at, paint: Paint::Solid(panel), stroke: None });
+			ops.push(Op::Shape { shape: disc, transform: at, paint: Paint::Solid(accent(1.0)), stroke: Some((1.5 * k, Align::Inside)) });
+		};
+		let filled = |ops: &mut Vec<Op>| ops.push(Op::Shape { shape: disc, transform: at, paint: Paint::Solid(accent(1.0)), stroke: None });
 		match d.kind.as_str() {
-			"handle" | "handle-round" | "radius" | "end" | "bend" | "anchor" => handle(ops, at, 1.0),
+			"handle" | "end" | "anchor" => ring(ops),
+			"handle-on" | "end-joined" | "anchor-on" | "dot" | "dot-on" => filled(ops),
+			"handle-round" | "radius" | "bend" => handle(ops, at, 1.0),
 			"bend-bent" => handle(ops, at, 2.0),
 			"diamond" => {
 				// The square stood on its corner, about its centre: the joined end, which slides along the side it joins.
@@ -405,20 +448,27 @@ mod overlay_tests {
 	}
 
 	#[test]
-	fn outlines_and_handles_are_thin_and_square_whatever_the_item() {
+	fn outlines_are_thin_and_square_and_handles_round_whatever_the_item() {
 		// A round item (its own corner 40) hovered and selected, with every kind of handle.
 		let o = Overlay::parse(r#"{"boxes":[{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"hover"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"selection"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"join"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"kin"}],"dots":[{"x":0,"y":0,"px":7,"kind":"handle"},{"x":0,"y":0,"px":7,"kind":"handle-round"},{"x":0,"y":0,"px":7,"kind":"radius"},{"x":0,"y":0,"px":7,"kind":"end"},{"x":0,"y":0,"px":7,"kind":"bend"},{"x":0,"y":0,"px":7,"kind":"bend-bent"},{"x":0,"y":0,"px":7,"kind":"anchor"},{"x":0,"y":0,"px":7,"kind":"diamond"},{"x":0,"y":0,"px":7,"kind":"side"},{"x":0,"y":0,"px":7,"kind":"side-on"}]}"#).unwrap();
 		let mut ops = Vec::new();
 		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
 		for op in &ops {
 			match op {
-				Op::Shape { shape, .. } => assert!(shape.radii == [0.0; 4] && !shape.ellipse, "{op:?}"),
-				other => panic!("only plain boxes: no shadow, no glow, no triangles: {other:?}"),
+				// square outlines and markers; round handles, side dots and ends (C.8)
+				Op::Shape { shape, .. } => assert!(shape.radii == [0.0; 4] && (!shape.ellipse || shape.w == 7.0), "{op:?}"),
+				other => panic!("only plain shapes: no shadow, no glow, no triangles: {other:?}"),
 			}
 		}
 		let widths: Vec<f32> =
 			ops.iter().take(2).map(|op| if let Op::Shape { stroke: Some((width, Align::Outside)), .. } = op { *width } else { panic!("{op:?}") }).collect();
-		assert_eq!(widths, vec![1.0, 1.5], "one pixel on hover, one and a half when selected");
+		assert_eq!(widths, vec![2.0, 1.5], "two pixels on hover, one and a half when selected");
+		// the round ones: a ring for a handle and a free end, filled for one under the pointer and a joined end
+		let o = Overlay::parse(r#"{"dots":[{"x":0,"y":0,"px":10,"kind":"handle"},{"x":0,"y":0,"px":10,"kind":"handle-on"},{"x":0,"y":0,"px":10,"kind":"end-joined"},{"x":0,"y":0,"px":8,"kind":"dot"}]}"#).unwrap();
+		let mut ops = Vec::new();
+		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
+		let rounds: Vec<(f32, bool)> = ops.iter().map(|op| if let Op::Shape { shape, stroke, .. } = op { (shape.w, stroke.is_some()) } else { panic!() }).collect();
+		assert_eq!(rounds, vec![(10.0, false), (10.0, true), (10.0, false), (10.0, false), (8.0, false)]);
 	}
 
 	#[test]
@@ -429,7 +479,7 @@ mod overlay_tests {
 				r#"{{"x1":50,"y1":0,"x2":100,"y2":50,"kind":"{kind}"}},{{"x1":100,"y1":50,"x2":50,"y2":100,"kind":"{kind}"}},{{"x1":50,"y1":100,"x2":0,"y2":50,"kind":"{kind}"}},{{"x1":0,"y1":50,"x2":50,"y2":0,"kind":"{kind}"}}"#
 			)
 		};
-		for (kind, width) in [("selection", 1.5f32), ("hover", 1.0)] {
+		for (kind, width) in [("selection", 1.5f32), ("hover", 2.0)] {
 			let o = Overlay::parse(&format!(r#"{{"lines":[{}]}}"#, side(kind))).unwrap();
 			let mut ops = Vec::new();
 			paint_overlay(&o, 0.0, 0.0, 1.0, 2.0, &mut ops);

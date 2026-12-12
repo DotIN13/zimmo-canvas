@@ -164,7 +164,7 @@ const drawFoot = part(foot, (shown: { agent: string; busy: boolean }): Child => 
 	return [
 		button("Place on canvas", () => void place(story, agentOf(story)), { icon: Pin, small: true, title: "Keep this story on the canvas in front, as a card that stays current" }),
 		button("Talk", () => void talk(story), { icon: MessageCircle, small: true, title: "Point the composer at this agent" }),
-		button("Conversation", () => void talk(story), { icon: ScrollText, small: true, title: "Open the whole conversation with this agent" }),
+		button("Conversation", () => void talk(story, true), { icon: ScrollText, small: true, title: "Open the whole conversation with this agent" }),
 		h("span", { class: "z-space" }),
 		shown.busy && button("Stop", () => void attempt(zimmo.call("agent.stop", { agent: agentId(story.agent) }), "Stopped"), { icon: Square, small: true, danger: true }),
 	];
@@ -224,9 +224,9 @@ function answer(story: Story, ask: string, value: string): void {
 	void attempt(zimmo.call("agent.answer", { agent: agentId(story.agent), ask, value }), "Answered").then(() => reading.now());
 }
 
-/** Points the composer at this agent and opens it, which shows the thread with it. */
-async function talk(story: Story): Promise<void> {
-	await attempt(zimmo.call("workspace.update", { set: { composer: { agent: story.agent, open: true } } }));
+/** Points the composer at this agent and opens it; with `whole`, the whole conversation with it is opened above the composer, its status line shown again if it was hidden. */
+async function talk(story: Story, whole = false): Promise<void> {
+	await attempt(zimmo.call("workspace.update", { set: { composer: { agent: story.agent, open: true, ...(whole ? { line: true, thread: true } : {}) } } }));
 }
 
 /** Makes the agent's progress card, or brings it up to date, and puts it on the canvas in front, where the person is looking. */

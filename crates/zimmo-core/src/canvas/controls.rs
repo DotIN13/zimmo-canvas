@@ -4,7 +4,6 @@
 use crate::Core;
 use crate::api::{ApiError, Caller};
 use crate::calls::{Answer, Table, maybe, text};
-use crate::canvas::cards;
 use crate::urls::{Part, Url};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -15,6 +14,9 @@ use tokio::sync::oneshot;
 
 /// How long a control may run before the core stops waiting for it.
 const LONGEST: Duration = Duration::from_secs(600);
+
+/// How long a window opened for a control has to start its page and say what it exposes.
+const OPENS_WITHIN: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 pub struct Controls {
@@ -29,15 +31,28 @@ pub fn bind(table: &mut Table) {
 	table.now("control.report", report);
 }
 
-async fn run(core: Arc<Core>, args: Value, _: Caller) -> Answer {
+async fn run(core: Arc<Core>, args: Value, caller: Caller) -> Answer {
 	let written = text(&args, "url");
-	let url = cards::holder(written)?.to_string();
+	let instance = crate::instances::Instance::of(written)?;
+	let url = instance.url();
 	// the control is an argument, or the URL's own end: "#app/notes/control/addNote"
 	let control = match (maybe(&args, "control"), Url::parse(written)) {
 		(Some(control), _) => control.to_string(),
 		(None, Url::Card { part: Some(Part::Control(name)), .. } | Url::App { part: Some(Part::Control(name)), .. }) => name,
 		_ => return Err(ApiError::bad_args("which control to run")),
 	};
+	// an app opened on something with no page yet gets a window behind the others first (D.13); one whose
+	// page is still opening (it has said its title, not yet its controls) is waited for the same way
+	let exposes = |core: &Core| core.exposures.reported(&url).and_then(|e| e["controls"].get(&control).cloned()).is_some();
+	if instance.open.is_some() && !exposes(&core) {
+		if core.exposures.page_of(&url).is_none() {
+			core.call("window.open", json!({ "url": url, "behind": true }), Caller::core()).await?;
+		}
+		let until = tokio::time::Instant::now() + OPENS_WITHIN;
+		while tokio::time::Instant::now() < until && !exposes(&core) {
+			tokio::time::sleep(Duration::from_millis(100)).await;
+		}
+	}
 	let exposed = core.exposures.reported(&url);
 	let Some(page) = core.exposures.page_of(&url) else {
 		return Err(ApiError::new("not-open", format!("{url} is not running in any page, so its controls cannot run: open it first with window.open")));
@@ -54,7 +69,7 @@ async fn run(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	core.controls.waiting.lock().insert(request.clone(), (answer, url.clone(), control.clone()));
 	core.emit(
 		"control.request",
-		json!({ "request": request, "url": url, "control": control, "args": args.get("args").cloned().unwrap_or_else(|| json!({})), "page": page }),
+		json!({ "request": request, "url": url, "control": control, "args": args.get("args").cloned().unwrap_or_else(|| json!({})), "page": page, "caller": caller.to_json() }),
 		Some(&url),
 	);
 	let answered = tokio::time::timeout(LONGEST, waiting).await;

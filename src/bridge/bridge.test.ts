@@ -9,10 +9,10 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("what a bridge is", () => {
-	test("a card's bridge has exactly the ten members of spec D.1", () => {
+	test("a card's bridge has exactly the ten members of spec D.1, and the instance of D.10", () => {
 		const root = {} as ShadowRoot;
 		const { bridge } = fakeBridges().make(CARD, { root, width: 400, height: 300 }, fakeCore().deps, {});
-		expect(Object.keys(bridge).sort()).toEqual(["call", "expose", "file", "frame", "on", "root", "self", "signal", "state", "view"]);
+		expect(Object.keys(bridge).sort()).toEqual(["call", "expose", "file", "frame", "instance", "on", "root", "self", "signal", "state", "view"]);
 		expect(bridge.self).toBe(CARD);
 		expect(bridge.root).toBe(root);
 		expect(bridge.view).toEqual({ theme: "light", width: 400, height: 300, active: false, awake: true });

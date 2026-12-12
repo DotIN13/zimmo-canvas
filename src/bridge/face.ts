@@ -1,4 +1,4 @@
-// The bridge: the one object every card and app gets from the page (spec, appendix D.1). Ten
+// The bridge: the one object every card and app gets from the page (spec, appendix D.1). Eleven
 // members, each doing one thing. `bridge.ts` beside this file makes it; this file is what a card's
 // module, an app's page and the shell agree on.
 
@@ -18,15 +18,15 @@ export interface View {
 /** Saved values that matter (a form, a choice): shared by every placement, kept with history, exposed. */
 export interface State {
 	get<T extends Json = Json>(key: string): T | undefined;
-	/** Shows at once; resolves when the core has it on disk. */
-	set(key: string, value: Json): Promise<void>;
+	/** Shows at once; resolves when the core has it on disk. Quiet: told to no agent (D.12), for where the person left something. */
+	set(key: string, value: Json, options?: { quiet?: boolean }): Promise<void>;
 	delete(key: string): Promise<void>;
 	keys(): string[];
 	all(): Record<string, Json>;
 }
 
 /** One argument of a control, as the inspector draws it. */
-export type ControlArg = ({ type: "choice"; values: string[] } | { type: "number"; min?: number; max?: number; step?: number } | { type: "text"; multiline?: boolean } | { type: "switch" } | { type: "file"; accept?: string[] }) & {
+export type ControlArg = ({ type: "choice"; values: string[] } | { type: "number"; min?: number; max?: number; step?: number } | { type: "text"; multiline?: boolean } | { type: "switch" } | { type: "file"; accept?: string[] } | { type: "list"; of: "number" | "text" }) & {
 	label?: string;
 	hint?: string;
 	required?: boolean;
@@ -39,7 +39,18 @@ export interface Control {
 	args?: Record<string, ControlArg | string[]>;
 	/** True when `run` reports how far it has got. */
 	progress?: boolean;
-	run(args: Record<string, Json>, report: (fraction: number, message?: string) => void): Json | void | Promise<Json | void>;
+	/** `caller` is who asked: the person from the inspector, or an agent by control.run. */
+	run(args: Record<string, Json>, report: (fraction: number, message?: string) => void, caller?: Caller): Json | void | Promise<Json | void>;
+}
+
+/** What a card or app is opened on, and that instance's own state (D.10, D.12). */
+export interface Instance {
+	/** Its own URL: "#app/preview?open=%23asset/a.pdf"; the same as self when opened on nothing. */
+	readonly url: Url;
+	/** What it is opened on, as a URL: "#asset/a.pdf" or "file:///…"; null when opened on nothing. */
+	readonly open: string | null;
+	/** This instance's own saved values; opened on nothing, the app's own state itself. */
+	readonly state: State;
 }
 
 /** What a card or app declares beyond its saved state. */
@@ -69,11 +80,17 @@ export interface Bridge {
 	on(event: "view", fn: (view: View, changed: (keyof View)[]) => void): () => void;
 	/** State changed in another placement, on another device, or by an agent. */
 	on(event: "state", fn: (keys: string[], caller: Caller) => void): () => void;
+	/** This instance's own state changed in another page showing it, or by an agent. */
+	on(event: "instance", fn: (keys: string[], caller: Caller) => void): () => void;
+	/** What it is opened on changed: written by a page, an agent or another program (D.10). Read it again. */
+	on(event: "open", fn: (version: string, caller: Caller) => void): () => void;
 	/** A drawing loop that runs only while awake. The answer stops it. */
 	frame(draw: (time: number) => void): () => void;
 	/** A URL the page can load: one of its own files, an #asset/, or a file outside the deck. */
 	file(name: string): string;
 	readonly state: State;
+	/** What it is opened on, and that instance's own state. */
+	readonly instance: Instance;
 }
 
 /** What the page gives every bridge it makes. The shell provides one of these. */
@@ -90,14 +107,21 @@ export interface BridgeControl {
 	setView(patch: Partial<View>): void;
 	/** State changed elsewhere; the state after is given whole. */
 	stateChanged(keys: string[], state: Record<string, Json>, caller: Caller): void;
+	/** This instance's own state changed elsewhere; the state after is given whole. */
+	instanceChanged(keys: string[], state: Record<string, Json>, caller: Caller): void;
+	/** What it is opened on changed (the core's open.changed for its file). */
+	openChanged(version: string, caller: Caller): void;
 	/** True once the card or app listens for state; one that never does is refreshed instead. */
 	listensForState(): boolean;
 	/** Runs one of its controls, for the core's control.request. */
-	runControl(name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void): Promise<Json>;
+	runControl(name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void, caller?: Caller): Promise<Json>;
 	/** What it exposes now, as plain JSON for the core and the inspector. */
 	exposure(): { title?: string; state: Record<string, Json>; computed: Record<string, Json>; controls: Record<string, { label: string; args: Record<string, ControlArg>; progress: boolean }> };
 	/** Takes it down: aborts the signal, stops loops and listeners. */
 	dispose(): void;
 }
 
-export type MakeBridge = (self: Url, host: { root?: ShadowRoot; width: number; height: number }, deps: BridgeDeps, state: Record<string, Json>) => { bridge: Bridge; control: BridgeControl };
+/** An instance a bridge is made for: its URL and its own state as it was (D.12). */
+export type InstanceStart = { url: Url; state: Record<string, Json> };
+
+export type MakeBridge = (self: Url, host: { root?: ShadowRoot; width: number; height: number }, deps: BridgeDeps, state: Record<string, Json>, instance?: InstanceStart) => { bridge: Bridge; control: BridgeControl };

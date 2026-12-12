@@ -63,7 +63,7 @@ export const KIND_ICONS: Record<string, IconNode> = { canvas: LayoutGrid, card: 
 
 /** The app a URL names, as the deck knows it. */
 export function appOf(url: string): App | undefined {
-	const name = /^#app\/([^/]+)/.exec(url)?.[1];
+	const name = /^#app\/([^/?]+)/.exec(url)?.[1];
 	return name ? deck.apps.find((app) => app.name === decodeURIComponent(name)) : undefined;
 }
 

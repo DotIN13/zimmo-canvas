@@ -42,7 +42,9 @@ export type Tool = "select" | "hand" | "frame" | "text" | "note" | "rectangle" |
 export type InputEvent =
 	| { type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel"; pointer: number; x: number; y: number; button: number; clicks: number; shift: boolean; alt: boolean; meta: boolean; ctrl: boolean; touch: boolean }
 	| { type: "wheel"; x: number; y: number; deltaX: number; deltaY: number; ctrl: boolean; meta: boolean; pinch: boolean }
-	| { type: "keydown" | "keyup"; key: string; code: string; shift: boolean; alt: boolean; meta: boolean; ctrl: boolean };
+	| { type: "keydown" | "keyup"; key: string; code: string; shift: boolean; alt: boolean; meta: boolean; ctrl: boolean }
+	/** The pointer inside a card or an app, which has it in both modes: where it is, and whether it was pressed there (C.8). */
+	| { type: "hostPointer"; x: number; y: number; down: boolean; shift: boolean; alt: boolean; meta: boolean; ctrl: boolean };
 
 /** What one frame did. */
 export interface FrameOut {
@@ -52,6 +54,8 @@ export interface FrameOut {
 	moving: boolean;
 	/** How many hosts the table from hosts() holds. */
 	hosts: number;
+	/** True when every tile the view needs at this camera has been drawn: nothing the view shows is still waiting on the worker. */
+	whole: boolean;
 }
 
 /** One drawn text as lines, for the real text the page makes on demand (C.6). */
@@ -96,10 +100,6 @@ export type EngineEvent =
 	| { linkTarget: { item: string; point: Point } }
 	/** A card or app was double pressed in edit mode (its id), or Escape ended it (null). */
 	| { entered: string | null }
-	/** The person zoomed into a portal until it filled most of the view: the name of the canvas to go into. */
-	| { enter: string }
-	/** The person zoomed out of a canvas that is not Home until everything on it was small in the view. */
-	| { leave: true }
 	/** The engine met something it could not go on from; the shell opens the canvas again. */
 	| { lost: string };
 
@@ -138,6 +138,22 @@ export interface HostInfo {
 	url: string;
 	/** Addition: its corners in canvas units (top-left, top-right, bottom-right, bottom-left), as its frame is drawn: the item's cornerRadius, else 12. */
 	radii: [number, number, number, number];
+}
+
+/** One item of a canvas in its outline (spec C.7): [x, y, width, height, kind, hue]. x and width are in 1/65535 of the window's width from its left edge, y and height in 1/65535 of its height from its top edge; hue is an OKLCH hue 0 to 359, or -1 for none. */
+export type OutlineBox = [x: number, y: number, width: number, height: number, kind: "card" | "app" | "note" | "text" | "image" | "shape" | "frame" | "line", hue: number];
+
+/** What a tile on Home is drawn from (spec C.7): the window its canvas is seen through, in that canvas's units, and a box for each item in it, in the order they are drawn. */
+export interface PortalOutline {
+	window: Box;
+	boxes: OutlineBox[];
+}
+
+/** Where the window of a portal's canvas lies on this canvas: its top-left corner in this canvas's units, and how many of them one unit of that canvas takes. */
+export interface PortalPlace {
+	x: number;
+	y: number;
+	scale: number;
 }
 
 /** An agent at work on this canvas (spec E.5). */
@@ -192,10 +208,16 @@ export interface Engine {
 	command(name: string, args: string): string;
 	/** What each host number in the table stands for. Read again after a hostsChanged event. */
 	hostInfo(): HostInfo[];
-	/** A picture to draw in a host's box while its page element is not shown; null takes it away. */
+	/** A picture to draw in a host's box while its page element is not shown; null takes it away. A portal shows no picture: one given for a #canvas/ URL is not kept. */
 	setPicture(url: string, picture: ImageBitmap | null): void;
 	/** Words the engine draws with a host, by its URL: a portal's title and when its canvas changed. null takes them away. */
 	setCaption(url: string, caption: { title?: string; detail?: string } | null): void;
+	/** The outline of the canvas a portal (#canvas/<name>) points at: the portal is drawn as its boxes, the window laid whole in the middle of the tile above its foot. null takes it away. */
+	setOutline(url: string, outline: PortalOutline | null): void;
+	/** Where that portal's window lies on this canvas, exactly as its boxes are painted; null with no such portal here or no outline for it. */
+	portalPlace(url: string): PortalPlace | null;
+	/** The least and the greatest zoom of this engine, in place of the rules' (rules/devices.json); null is the rule again. */
+	setZoomRange(min: number | null, max: number | null): void;
 	/** Agents at work here: their outlines and cursors. */
 	setPresence(presence: Presence[]): void;
 	/** Link targets that no longer exist; their chips and arrows are drawn as broken. */

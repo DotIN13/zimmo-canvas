@@ -129,13 +129,15 @@ fn a_text_made_narrower_wraps_and_made_taller_becomes_a_box() {
 	// fourteen letters at 5.5 each: 77 wide and one line of 12
 	let bounds = desk.bounds("t");
 	assert_eq!((bounds.w, bounds.h), (77.0, 12.0));
-	desk.click(410.0, 105.0, NONE);
-	desk.drag((477.0, 106.0), (440.0, 106.0), META);
+	// a text 12 tall: at twice the size its edge is clear of its corner handles' reach (8 px)
+	desk.camera = crate::Camera { x: 0.0, y: 0.0, zoom: 2.0 };
+	desk.click(820.0, 210.0, NONE);
+	desk.drag((954.0, 212.0), (880.0, 212.0), META);
 	assert_eq!((desk.field("t", "textGrowth"), desk.number("t", "width")), (json!("fixed-width"), 40.0));
 	assert_eq!(desk.bounds("t").h, 36.0, "three lines now");
 	assert_eq!(desk.field("t", "height"), serde_json::Value::Null);
 	// by its bottom edge it becomes a box of the size it is given
-	desk.drag((420.0, 136.0), (420.0, 200.0), META);
+	desk.drag((840.0, 272.0), (840.0, 400.0), META);
 	assert_eq!((desk.field("t", "textGrowth"), desk.number("t", "height")), (json!("fixed-width-height"), 100.0));
 }
 

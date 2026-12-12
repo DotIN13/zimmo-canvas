@@ -11,7 +11,7 @@
 
 import type { Caller, Json } from "../api/gen/api.ts";
 import { fileAddress, selfOfLocation } from "./addresses.ts";
-import { BridgeError, makeBridge, messageOf, retryWaitingState, waitingStateRead } from "./bridge.ts";
+import { BridgeError, instanceUrl, makeBridge, messageOf, retryWaitingState, waitingStateRead } from "./bridge.ts";
 import type { Bridge, BridgeDeps } from "./face.ts";
 import { makeReporter } from "./report.ts";
 import { openSocket } from "./socket.ts";
@@ -80,15 +80,19 @@ async function standalone(): Promise<Bridge> {
 		theme: () => (dark.matches ? "dark" : "light"),
 	};
 	const callAsApp = (name: string, args: unknown) => socket.call(name, args, { kind: "app", url: self });
+	// a tab of an app opened on something says so in its address: /app/preview/?open=%23asset%2Fa.pdf (D.10)
+	const open = new URLSearchParams(location.search).get("open");
+	const instance = instanceUrl(self, open);
 
 	await Promise.all([socket.up, waitingStateRead()]);
 	const state = await readState(callAsApp, self);
+	const instanceState = open ? await readState(callAsApp, instance) : {};
 
 	const reporter = makeReporter(
 		() => control.exposure(),
-		(exposure) => void callAsApp("exposure.report", { url: self, exposure }).catch(() => undefined),
+		(exposure) => void callAsApp("exposure.report", { url: instance, exposure }).catch(() => undefined),
 	);
-	const { bridge, control } = makeBridge(self, { width: window.innerWidth, height: window.innerHeight, exposureChanged: () => reporter.changed() }, deps, state);
+	const { bridge, control } = makeBridge(self, { width: window.innerWidth, height: window.innerHeight, exposureChanged: () => reporter.changed() }, deps, state, open ? { url: instance, state: instanceState } : undefined);
 	reporter.changed();
 
 	// The tab is the view: its size, the system's theme, and whether it is in front.
@@ -102,12 +106,19 @@ async function standalone(): Promise<Bridge> {
 	socket.on("state.changed", (data) => {
 		const event = data as { url?: string; keys?: string[]; state?: Record<string, Json>; caller?: Caller };
 		if (event.url === self) control.stateChanged(event.keys ?? [], event.state ?? {}, event.caller ?? { kind: "core" });
+		else if (open && event.url === instance) control.instanceChanged(event.keys ?? [], event.state ?? {}, event.caller ?? { kind: "core" });
+	});
+	socket.on("open.changed", (data) => {
+		const event = data as { url?: string; version?: string; caller?: Caller };
+		if (open && event.url === open) control.openChanged(event.version ?? "", event.caller ?? { kind: "core" });
 	});
 	socket.on("control.request", (data) => {
-		const event = data as { request?: string; url?: string; control?: string; args?: Record<string, Json> };
-		if (event.url !== self || !event.request || !event.control) return;
-		const done = (answer: { ok: boolean; value?: Json; error?: string }) => void callAsApp("control.done", { request: event.request, ...answer }).catch(() => undefined);
-		control.runControl(event.control, event.args ?? {}, () => undefined).then(
+		const event = data as { request?: string; url?: string; control?: string; args?: Record<string, Json>; caller?: Caller; page?: number };
+		// only the page the core asked runs it, as in a window; others showing the same instance leave it
+		if (event.url !== instance || !event.request || !event.control || (event.page !== undefined && event.page !== socket.page())) return;
+		// control.done is the person's call (the tab's own connection), as the canvas page makes it
+		const done = (answer: { ok: boolean; value?: Json; error?: string }) => void socket.call("control.done", { request: event.request, ...answer }).catch(() => undefined);
+		control.runControl(event.control, event.args ?? {}, () => undefined, event.caller).then(
 			(value) => done({ ok: true, value }),
 			(error) => done({ ok: false, error: messageOf(error) }),
 		);

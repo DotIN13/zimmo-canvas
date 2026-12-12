@@ -31,6 +31,31 @@ pub(crate) enum Align {
 	Bottom,
 }
 
+/// The edits that leave each arrow joined to one of `gone` (or to anything inside them) with a
+/// free end where the line met it. Arrows that go too are left alone.
+pub(crate) fn let_go(view: &View, gone: &[String]) -> Vec<Edit> {
+	let going = |id: &str| gone.iter().any(|g| g == id || is_inside(view.document, id, g));
+	let mut edits = Vec::new();
+	for (id, routed) in &view.scene.arrows {
+		if going(id) {
+			continue;
+		}
+		let Some(mut meta) = view.document.get(id).and_then(|node| node.get("metadata")).and_then(Value::as_object).cloned() else { continue };
+		let mut any = false;
+		for (key, p) in [("start", routed.first()), ("end", routed.last())] {
+			if meta.get(key).and_then(|end| end.get("item")).and_then(Value::as_str).is_some_and(going) {
+				meta.insert(key.into(), json!({ "x": crate::geometry::number(p[0]), "y": crate::geometry::number(p[1]) }));
+				any = true;
+			}
+		}
+		if any {
+			edits.push(Edit::Set { id: id.clone(), key: "metadata".into(), value: Some(Value::Object(meta)) });
+		}
+	}
+	edits.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+	edits
+}
+
 fn set(id: &str, key: &str, value: f64) -> Edit {
 	Edit::Set { id: id.to_string(), key: key.to_string(), value: Some(number(value)) }
 }
@@ -86,7 +111,10 @@ impl Editor {
 		self.selection.clear();
 		self.host = None;
 		let removed = ids.len();
-		Ok((changed(ids.into_iter().map(|id| Edit::Remove { id }).collect()), json!({ "removed": removed })))
+		// an item removed leaves each arrow it joined a free end where it was (B.8)
+		let mut edits = let_go(view, &ids);
+		edits.extend(ids.into_iter().map(|id| Edit::Remove { id }));
+		Ok((changed(edits), json!({ "removed": removed })))
 	}
 
 	pub(crate) fn nudge(&mut self, view: &View, step: Point) -> Done {

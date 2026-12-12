@@ -20,7 +20,7 @@ import { Kbd } from "../core/Kbd.tsx";
 
 /** The groups, in the order they are listed, with the kinds each holds. */
 const GROUPS: [string, string[]][] = [["Recent", ["recent"]], ["Canvases", ["canvas"]], ["Cards and items", ["card", "item"]], ["Agents and apps", ["agent", "app"]], ["Values", ["state"]], ["Files", ["asset"]], ["Commands", ["command"]]];
-const SHOWS: [LinkShow, string][] = [["arrow", "Arrow"], ["chip", "Chip"], ["none", "Hidden"]];
+const SHOWS: [LinkShow, string][] = [["chip", "Chip"], ["none", "Hidden"]];
 
 interface Row extends Found {
 	/** The group it is listed in, when that is not its kind's own. */
@@ -70,7 +70,7 @@ export function Launcher(props: { request: LauncherRequest; leaving: boolean }) 
 	const [chosen, setChosen] = createSignal(0);
 	// a link's label and how it shows start as the request says, and are the person's from then on
 	const [label, setLabel] = createSignal(() => props.request.link?.label ?? "");
-	const [show, setShow] = createSignal<LinkShow>(() => props.request.link?.show ?? "arrow");
+	const [show, setShow] = createSignal<LinkShow>(() => props.request.link?.show ?? "chip");
 	let typedNow = "";
 	let asked = 0;
 

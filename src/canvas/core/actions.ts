@@ -16,7 +16,8 @@ export interface Flight {
 export const [flight, setFlight] = createSignal<Flight | null>(null);
 
 /** How a link is drawn: an arrow to an item on the same canvas, a chip, or nothing (the item itself follows it). */
-export type LinkShow = "arrow" | "chip" | "none";
+/** How a link shows: a chip, or nothing. An arrow is an item of its own (7.3). */
+export type LinkShow = "chip" | "none";
 
 /**
  * The launcher, opened to open something or to choose something. With `pick` it answers what was
@@ -56,17 +57,13 @@ function noteOpened(url: string) {
 	}
 }
 
-/** The canvas Home should show the way into: its camera flies to that canvas's tile, then goes in (3.16 "Finding"). */
+/** The canvas to fly into from Home: Home's camera goes to its tile and on to the view last left there (3.16 "Finding", C.7). */
 export const [homeVisit, setHomeVisit] = createSignal<string | null>(null);
 
-/** Where the desktop being entered grows from: a tile's box on screen, when it was entered from Home. */
-export const [enteredFrom, setEnteredFrom] = createSignal<{ x: number; y: number; width: number; height: number } | null>(null);
-
 /** Switches to a canvas's desktop, or to Home. Shown at once; the core is told. */
-export function showDesktop(name: string, from?: { x: number; y: number; width: number; height: number }) {
+export function showDesktop(name: string) {
 	if (name === desktopName()) return;
 	if (name !== HOME) noteOpened(canvasUrl(name));
-	setEnteredFrom(from ?? null);
 	setDeck((d) => void (d.workspace.desktop = canvasUrl(name)));
 	void attempt(call("desktop.show", { canvas: name }));
 }
@@ -135,6 +132,20 @@ export function talkTo(agent: string) {
 export function setComposerOpen(open: boolean) {
 	setDeck((d) => void (d.workspace.composer.open = open));
 	void attempt(call("workspace.update", { set: { composer: { open } } }));
+}
+
+/** Shows or hides the status line on the open composer (3.5): kept in the workspace, so hidden stays hidden. */
+export function setComposerLine(shown: boolean) {
+	// hiding the line puts the whole conversation away with it
+	const change = shown ? { line: true } : { line: false, thread: false };
+	setDeck((d) => void Object.assign(d.workspace.composer, change));
+	void attempt(call("workspace.update", { set: { composer: change } }));
+}
+
+/** Opens the whole conversation above the composer, or takes it back to the status line (3.5): kept in the workspace, so an app can open it too. */
+export function setComposerThread(open: boolean) {
+	setDeck((d) => void (d.workspace.composer.thread = open));
+	void attempt(call("workspace.update", { set: { composer: { thread: open } } }));
 }
 
 /** Makes a canvas and goes into it. `group` is the Home group its tile goes in; left out, the core puts it in "New". */

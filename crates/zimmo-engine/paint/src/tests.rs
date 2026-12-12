@@ -304,17 +304,30 @@ fn linked() -> serde_json::Value {
 }
 
 #[test]
-fn links_are_an_arrow_and_chips_over_the_items() {
+fn links_are_chips_over_the_items() {
 	let (_, s) = scene(linked());
 	let list = paint(&s, AROUND, 1.0);
-	// the two boxes and the link item (paper, line), then over them the arrow (line, head) and the
-	// chip (paper, line); no fonts here, so no words and no patch for the arrow's label to sit on
-	assert_eq!(kinds(&list), vec!["shape", "shape", "shape", "stroke", "mesh", "mesh", "shape", "stroke"]);
-	let look = crate::look::Look::of(false);
-	let Op::Mesh { paint: Paint::Solid(line), .. } = &list.ops[4] else { panic!() };
-	assert_eq!(*line, Color::straight(look.muted, 1.0));
-	// an area the arrow does not cross has none of it
+	// the two boxes and the link item (paper, line), then over them a chip for each link (paper,
+	// line): a link to an item here is a chip too, since an arrow is an item of its own (B.8)
+	assert_eq!(kinds(&list), vec!["shape", "shape", "shape", "stroke", "shape", "stroke", "shape", "stroke"]);
+	// an area with no chip in it has none
 	assert_eq!(kinds(&paint(&s, Rect { x: 0.0, y: 150.0, w: 200.0, h: 100.0 }, 1.0)), vec!["shape", "stroke"]);
+}
+
+#[test]
+fn an_arrow_item_is_drawn_along_its_routed_line_with_its_head() {
+	let (_, s) = scene(json!({ "children": [
+		{ "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60, "fill": "#eee" },
+		{ "type": "rectangle", "id": "b", "x": 300, "y": 0, "width": 100, "height": 60, "fill": "#eee" },
+		{ "type": "path", "id": "x", "stroke": "#64748b", "strokeWidth": 1.5, "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } }
+	] }));
+	let list = paint(&s, AROUND, 1.0);
+	// the two boxes, then the arrow: one stroke for its line and its head, drawn where it was routed
+	assert_eq!(kinds(&list), vec!["shape", "shape", "mesh"]);
+	let Op::Mesh { vertices, transform, .. } = &list.ops[2] else { panic!() };
+	let xs: Vec<f32> = vertices.iter().map(|v| v[0] + transform.0[4] + AROUND.x as f32).collect();
+	let (least, most) = (xs.iter().cloned().fold(f32::MAX, f32::min), xs.iter().cloned().fold(f32::MIN, f32::max));
+	assert!((least - 100.0).abs() < 2.0 && (most - 300.0).abs() < 2.0, "from a's right side to b's left: {least} to {most}");
 }
 
 #[test]
@@ -327,33 +340,27 @@ fn a_broken_link_is_dashed_and_red() {
 	ctx.broken = Some(&broken);
 	let list = paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT);
 	let red = Color::straight(crate::look::Look::of(false).red, 1.0);
-	// the link item and the chip lose their line for a dashed red one; the arrow's line is dashed
-	assert_eq!(kinds(&list), vec!["shape", "shape", "shape", "mesh", "mesh", "mesh", "shape", "mesh"]);
-	for at in [3, 4, 5, 7] {
+	// the link item and the chips lose their line for a dashed red one
+	assert_eq!(kinds(&list), vec!["shape", "shape", "shape", "mesh", "shape", "mesh", "shape", "mesh"]);
+	for at in [3, 5, 7] {
 		let Op::Mesh { paint: Paint::Solid(colour), .. } = &list.ops[at] else { panic!() };
 		assert_eq!(*colour, red, "op {at}");
 	}
-	let dashes = |list: &DrawList, at: usize| match &list.ops[at] {
-		Op::Mesh { vertices, .. } => vertices.len(),
-		other => panic!("{other:?}"),
-	};
-	assert!(dashes(&list, 4) > dashes(&whole, 4) * 4, "a dashed line is many pieces");
-	// the head is whole
-	assert_eq!(dashes(&list, 5), dashes(&whole, 5));
+	assert_eq!(kinds(&whole).len(), 8);
 }
 
 #[test]
 fn what_is_joined_to_a_lifted_item_is_drawn_with_it_and_left_out_of_the_tiles() {
 	let (_, s) = scene(linked());
 	let lifted: HashSet<String> = ["b".to_owned()].into();
-	// the tiles: everything but b, the arrow that ends on it included; a's chip stays
+	// the tiles: everything but b; a's chips stay
 	let ctx = Context::new(&s, &lifted, &no_images);
-	assert_eq!(kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT)), vec!["shape", "shape", "stroke", "shape", "stroke"]);
-	// the page: b alone, and the arrow that follows it
+	assert_eq!(kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT)), vec!["shape", "shape", "stroke", "shape", "stroke", "shape", "stroke"]);
+	// the page: b alone
 	let none = HashSet::new();
 	let mut ctx = Context::new(&s, &none, &no_images);
 	ctx.only = Some(&lifted);
-	assert_eq!(kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT)), vec!["shape", "mesh", "mesh"]);
+	assert_eq!(kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT)), vec!["shape"]);
 }
 
 #[test]
@@ -377,7 +384,7 @@ fn linked_words_are_in_the_accent_and_underlined_and_broken_ones_red_over_dashes
 }
 
 #[test]
-fn a_portal_has_a_foot_for_its_title_and_its_picture_stops_above_it() {
+fn a_portal_is_its_canvass_ground_and_boxes_above_a_foot_for_its_title() {
 	let (_, s) = scene(json!({ "children": [
 		{ "type": "card", "id": "p", "url": "#canvas/launch-plan", "x": 0, "y": 0, "width": 300, "height": 200 },
 		{ "type": "card", "id": "small", "url": "#canvas/roadmap", "x": 0, "y": 220, "width": 300, "height": 60 }
@@ -387,14 +394,33 @@ fn a_portal_has_a_foot_for_its_title_and_its_picture_stops_above_it() {
 	let mut ctx = Context::new(&s, &skip, &no_images);
 	ctx.host_picture = Some(&held);
 	let list = paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT);
-	// the tall one: paper, its picture, the line over its foot, its outline; the small one has no foot
+	// the tall one: paper, its canvas's ground, the line over its foot, its outline; the small one has no foot
 	assert_eq!(kinds(&list), vec!["shape", "shape", "shape", "stroke", "shape", "shape", "stroke"]);
-	let Op::Shape { shape, .. } = &list.ops[1] else { panic!() };
-	assert_eq!((shape.h, shape.radii), (200.0 - crate::hosts::PORTAL_FOOT as f32, [12.0, 12.0, 0.0, 0.0]));
+	assert!(!list.ops.iter().any(|op| matches!(op, Op::Shape { paint: Paint::Image { .. }, .. })), "a portal shows no picture, though one is held for it");
+	let ground = Color::straight(crate::look::Look::of(false).desk, 1.0);
+	let Op::Shape { shape, paint: Paint::Solid(colour), .. } = &list.ops[1] else { panic!() };
+	assert_eq!((shape.h, shape.radii, *colour), (200.0 - crate::hosts::PORTAL_FOOT as f32, [12.0, 12.0, 0.0, 0.0], ground));
 	let Op::Shape { shape: line, transform, .. } = &list.ops[2] else { panic!() };
 	assert_eq!((line.w, line.h, transform.0[5]), (300.0, 1.0, 50.0 + 200.0 - crate::hosts::PORTAL_FOOT as f32));
-	let Op::Shape { shape: whole, .. } = &list.ops[5] else { panic!() };
-	assert_eq!((whole.h, whole.radii), (60.0, [12.0; 4]));
+	let Op::Shape { shape: whole, paint: Paint::Solid(colour), .. } = &list.ops[5] else { panic!() };
+	assert_eq!((whole.h, whole.radii, *colour), (60.0, [12.0; 4], ground));
+	// with its canvas's outline: the boxes over the ground, cut to it. The window is 16:10 and the
+	// area above the foot is wider, 300 by 164: the window fills its height, a band left and right.
+	let window = Rect { x: 100.0, y: -40.0, w: 1600.0, h: 1000.0 };
+	let outline = crate::outline::Outline::from_json(
+		&json!({ "window": { "x": 100, "y": -40, "width": 1600, "height": 1000 }, "boxes": [[0, 0, 32768, 32768, "note", 40]] }),
+	);
+	let outlines = std::collections::HashMap::from([("#canvas/launch-plan".to_owned(), outline.unwrap())]);
+	ctx.outlines = Some(&outlines);
+	let list = paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT);
+	assert_eq!(kinds(&list), vec!["shape", "shape", "clip", "shape", "/clip", "shape", "stroke", "shape", "shape", "stroke"]);
+	let place = crate::outline::place(&window, 300.0, 164.0).unwrap();
+	assert!((place.x - 18.8).abs() < 1e-9 && place.y == 0.0 && (place.scale - 0.164).abs() < 1e-12, "{place:?}");
+	let Op::Shape { shape: held, transform, paint: Paint::Solid(colour), .. } = &list.ops[3] else { panic!() };
+	// a box at the window's corner is painted where the place says the window's corner is
+	assert!((transform.0[4] - (50.0 + place.x as f32)).abs() < 1e-3 && transform.0[5] == 50.0, "{transform:?}");
+	assert!((held.w - 800.0 * place.scale as f32).abs() < 0.01 && (held.h - 500.0 * place.scale as f32).abs() < 0.01, "{held:?}");
+	assert_eq!(colour.0[..3], crate::outline::oklch_to_srgb(0.77, 0.12, 40.0));
 	// with words: its title in the foot, and beside it what the page said of it
 	let text = fonts();
 	let atlas = std::cell::RefCell::new(engine_text::atlas::Atlas::new());
@@ -480,19 +506,14 @@ fn what_must_show_above_a_card_is_left_to_the_overlays() {
 		kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT))
 	};
 	use crate::links::LinkLayer;
-	// all of it: the box, the card (paper, line), the arrow (line, head), the box's chip and the card's (paper, line each)
-	assert_eq!(layer(LinkLayer::All), vec!["shape", "shape", "stroke", "mesh", "mesh", "shape", "stroke", "shape", "stroke"]);
-	// under the cards: no head on the arrow that ends on the card, and not the card's own chip
-	assert_eq!(layer(LinkLayer::Under), vec!["shape", "shape", "stroke", "mesh", "shape", "stroke"]);
-	// over them: that head and that chip, and no item at all
+	// all of it: the box, the card (paper, line), the box's two chips and the card's (paper, line each)
+	assert_eq!(layer(LinkLayer::All), vec!["shape", "shape", "stroke", "shape", "stroke", "shape", "stroke", "shape", "stroke"]);
+	// under the cards: not the card's own chip
+	assert_eq!(layer(LinkLayer::Under), vec!["shape", "shape", "stroke", "shape", "stroke", "shape", "stroke"]);
+	// over them: that chip, and no item at all
 	let mut ctx = Context::new(&s, &skip, &no_images);
 	ctx.links = LinkLayer::Over;
 	let mut over = Vec::new();
 	crate::links::paint(&ctx, &AROUND, &engine_scene::geometry::Mat::IDENTITY, &mut over);
-	assert_eq!(kinds(&DrawList { clear: Color::TRANSPARENT, ops: over }), vec!["mesh", "shape", "stroke"]);
-	// an arrow between two items that are not hosts keeps its head under the cards
-	let (_, plain) = scene(linked());
-	let mut ctx = Context::new(&plain, &skip, &no_images);
-	ctx.links = LinkLayer::Under;
-	assert_eq!(kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT)).iter().filter(|kind| **kind == "mesh").count(), 2);
+	assert_eq!(kinds(&DrawList { clear: Color::TRANSPARENT, ops: over }), vec!["shape", "stroke"]);
 }

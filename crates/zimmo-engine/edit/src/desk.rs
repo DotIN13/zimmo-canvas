@@ -88,6 +88,8 @@ impl Desk {
 		let scene = Scene::named("desk", &document, false, &Estimate);
 		let mut editor = Editor::new();
 		editor.set_session("t");
+		// the tests written for browse mode start there; `editing` starts in edit mode, as a canvas opens
+		editor.set_mode(Mode::Browse);
 		Desk {
 			history,
 			document,
@@ -138,6 +140,17 @@ impl Desk {
 		assert!(!(outcome.commit && outcome.abandon), "an outcome either closes a change or abandons one");
 		if outcome.commit {
 			assert!(self.open, "a commit with nothing to close");
+			// as the face does: the change that ends a gesture writes each arrow's line into it (B.8)
+			let bakes: Vec<Edit> = self
+				.scene
+				.unbaked
+				.iter()
+				.flat_map(|(id, fields)| fields.iter().map(move |(key, value)| Edit::Set { id: id.clone(), key: (*key).to_owned(), value: Some(value.clone()) }))
+				.map(Edit::normalized)
+				.collect();
+			if !bakes.is_empty() {
+				self.apply(&bakes);
+			}
 			let edits = std::mem::take(&mut self.uncommitted);
 			self.history.apply(&edits).unwrap_or_else(|error| panic!("the history refused {edits:#?}: {error:?}"));
 			self.history.commit(&by_the_person());
@@ -270,6 +283,12 @@ impl Desk {
 	pub fn overlay(&self) -> Overlay {
 		let view = View { document: &self.document, scene: &self.scene, measure: &Estimate, camera: self.camera, width: self.width, height: self.height };
 		self.editor.overlay(&view)
+	}
+
+	/// The one answer under a screen point (target.rs).
+	pub fn target(&self, x: f64, y: f64) -> crate::target::Target {
+		let view = View { document: &self.document, scene: &self.scene, measure: &Estimate, camera: self.camera, width: self.width, height: self.height };
+		self.editor.target_at(&view, (x, y), NONE, false)
 	}
 
 	pub fn selection(&self) -> Vec<&str> {

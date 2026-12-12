@@ -34,6 +34,9 @@ pub(crate) type Done = Result<(Outcome, Value), String>;
 /// How much closer one zoom-in brings the canvas.
 const ZOOM_STEP: f64 = 1.25;
 
+/// What a call that asks for a link shown as an arrow is told (B.8).
+pub(crate) const ARROW_IS_AN_ITEM: &str = "A link is not shown as an arrow any more: an arrow is an item of its own. Insert { \"type\": \"path\", \"metadata\": { \"type\": \"arrow\", \"start\": { \"item\": \"<id>\" }, \"end\": { \"item\": \"<id>\" } } }.";
+
 fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
 	args.get(key).and_then(Value::as_str)
 }
@@ -98,6 +101,7 @@ impl Editor {
 			"paste" => self.paste(view, args),
 			"insert" => self.insert(view, args),
 			"set" => self.set_fields(view, args),
+			"arrow" => self.arrow_command(view, args),
 			"link" => {
 				let Some(href) = text(args, "href").filter(|href| !href.is_empty()) else { return Err("link needs an href".into()) };
 				let Some(source) = text(args, "item").map(str::to_string).or_else(|| self.selection.first().cloned()) else {
@@ -106,7 +110,10 @@ impl Editor {
 				if view.document.get(&source).is_none() {
 					return Err(format!("There is no item {source}"));
 				}
-				let show = text(args, "show").filter(|show| matches!(*show, "arrow" | "chip" | "none"));
+				if text(args, "show") == Some("arrow") {
+					return Err(ARROW_IS_AN_ITEM.into());
+				}
+				let show = text(args, "show").filter(|show| matches!(*show, "chip" | "none"));
 				let edits: Vec<Edit> = link_edit(view, &source, href, text(args, "label"), show).into_iter().collect();
 				let added = !edits.is_empty();
 				Ok((Outcome { edits, commit: true, ..Outcome::redrawn() }, json!({ "added": added })))

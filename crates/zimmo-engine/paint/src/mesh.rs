@@ -14,7 +14,12 @@ pub type Mesh = (Vec<[f32; 2]>, Vec<u32>);
 /// A `path` item's geometry, mapped from its `viewBox` (or its own bounds) onto its box.
 pub fn geometry_path(item: &Item, w: f64, h: f64) -> Option<BezPath> {
 	let d = item.get("geometry").and_then(Value::as_str).filter(|d| !d.trim().is_empty())?;
-	let mut path = BezPath::from_svg(d).ok()?;
+	let path = BezPath::from_svg(d).ok()?;
+	// an arrow's geometry is baked from its own corner in canvas units (B.8): drawn as written
+	if engine_scene::connectors::is_arrow(item) {
+		return Some(path);
+	}
+	let mut path = path;
 	let vb = item
 		.get("viewBox")
 		.and_then(Value::as_array)

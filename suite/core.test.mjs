@@ -222,7 +222,7 @@ test("settings and accounts", async () => {
 
 test("app: the built-in ones are listed, a static one is served, a server one starts on its first request", async () => {
 	const apps = await me.call("app.list");
-	assert.deepEqual(apps.filter((app) => app.builtin).map((app) => app.name).sort(), ["agents", "documents", "history", "inspector", "progress", "settings"]);
+	assert.deepEqual(apps.filter((app) => app.builtin).map((app) => app.name).sort(), ["agents", "documents", "history", "inspector", "preview", "progress", "settings"]);
 	await me.call("file.write", { url: "apps/hello/index.html", content: "<h1>Hello</h1>" });
 	assert.match(await (await fetch(`${core.address}/app/hello/`)).text(), /Hello/);
 	await me.call("file.write", { url: "apps/echo/app.json", content: JSON.stringify({ title: "Echo", kind: "server", start: "node server.mjs", idleMinutes: 1 }) });

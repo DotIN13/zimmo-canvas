@@ -14,7 +14,7 @@
 //! A host is mounted when it comes within one screen of the view and unmounted when it is more than
 //! three away. At most 40 cards and 6 apps are mounted; when there are more within reach, the ones
 //! seen on screen longest ago go first. Those four figures are the rules' (`rules/devices.json`,
-//! under "hosts"). A portal is never mounted: it is its canvas's picture.
+//! under "hosts"). A portal is never mounted: the engine draws it, as its canvas's boxes.
 
 use crate::camera::{Camera, view};
 use engine_scene::Scene;
@@ -349,7 +349,7 @@ mod tests {
 		assert_eq!(hosts.state_of("off"), Some(NEAR), "within one screen of the view: mounted, asleep");
 		assert_eq!(hosts.state_of("away"), Some(FAR), "more than a screen away: not mounted");
 		assert_eq!(hosts.state_of("selected"), Some(ACTIVE), "a selected one is active wherever it is");
-		assert_eq!(hosts.state_of("portal"), Some(FAR), "a portal is its canvas's picture");
+		assert_eq!(hosts.state_of("portal"), Some(FAR), "a portal is never mounted");
 	}
 
 	#[test]

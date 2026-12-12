@@ -7,11 +7,13 @@
 //! after every layout, since an arrow joins items of different roots.
 
 pub mod arrows;
+pub mod connectors;
 pub mod geometry;
 pub mod hosts;
 pub mod index;
 pub mod layout;
 pub mod links;
+pub mod shapes;
 pub mod tree;
 pub mod values;
 
@@ -91,6 +93,8 @@ pub struct Root {
 	pub hosts: Vec<u32>,
 	/// The items in it that carry `links`, by their index in the tree.
 	pub linked: Vec<u32>,
+	/// The arrow items in it (`connectors.rs`), by their index in the tree.
+	pub arrows: Vec<u32>,
 	/// Bumped every time this root is laid out again: what the painter keys its caches on.
 	pub version: u64,
 }
@@ -183,6 +187,11 @@ pub struct Scene {
 	pub canvas: String,
 	/// The arrows and chips its links are drawn as, as of the last update.
 	pub links: links::Drawn,
+	/// Every arrow item as routed at the last update, by id: what it joins decides its line.
+	pub arrows: HashMap<String, connectors::Routed>,
+	/// The arrows whose fields in the document do not yet say the line they are drawn with, and
+	/// the fields that would: what the editor's face writes with the change that ends a gesture.
+	pub unbaked: Vec<(String, [(&'static str, Value); 5])>,
 	base: Rc<Theme>,
 	pub roots: Vec<Root>,
 	at: HashMap<Handle, usize>,
@@ -204,6 +213,8 @@ impl Scene {
 			dark,
 			canvas: canvas.to_owned(),
 			links: links::Drawn::default(),
+			arrows: HashMap::new(),
+			unbaked: Vec::new(),
 			base,
 			roots: Vec::new(),
 			at: HashMap::new(),
@@ -219,6 +230,7 @@ impl Scene {
 	/// something reusable.
 	pub fn update(&mut self, doc: &Document, applied: Option<&Applied>, measure: &dyn Measure) -> Updated {
 		let mut updated = self.lay_out(doc, applied, measure);
+		self.route_arrows(doc, measure, &mut updated);
 		let links = links::Drawn::build(&self.roots, &self.canvas, measure);
 		updated.links = links.changed_ink(&self.links);
 		self.links = links;
@@ -326,15 +338,100 @@ impl Scene {
 		updated
 	}
 
+	/// Routes every arrow item from the boxes of what it joins, as laid out now. An arrow whose
+	/// path does not say the line it routes to is drawn as routed: its root is laid out again with
+	/// the line baked into its fields, so it follows what it joins in the same frame. The editor
+	/// writes the same fields into the document when its gesture ends (B.8).
+	fn route_arrows(&mut self, doc: &Document, measure: &dyn Measure, updated: &mut Updated) {
+		let mut where_is: HashMap<&str, Rect> = HashMap::new();
+		let mut any = false;
+		for root in &self.roots {
+			any |= !root.arrows.is_empty();
+			for (index, item) in root.tree.items.iter().enumerate() {
+				if root.placed[index].visible {
+					where_is.insert(item.id.as_str(), root.bounds[index]);
+				}
+			}
+		}
+		self.unbaked.clear();
+		if !any {
+			self.arrows.clear();
+			return;
+		}
+		let mut routed_all = HashMap::new();
+		let mut patches: Vec<(usize, Vec<(u32, values::Props)>)> = Vec::new();
+		for (r, root) in self.roots.iter().enumerate() {
+			let mut patch = Vec::new();
+			for &index in &root.arrows {
+				let item = &root.tree.items[index as usize];
+				let Some(spec) = connectors::Spec::read(item) else { continue };
+				let Some(routed) = connectors::route(&spec, connectors::stroke_of(item), &|id: &str| where_is.get(id).copied()) else { continue };
+				let offset = match item.parent {
+					Some(p) => {
+						let pr = root.placed[p as usize].rect;
+						let (x, y) = root.world[p as usize].then(&Mat::translate(-pr.x, -pr.y)).apply(0.0, 0.0);
+						[x, y]
+					}
+					None => [0.0, 0.0],
+				};
+				let bake = connectors::baked(&routed.shape, offset);
+				let in_doc = doc.handle(&item.id).and_then(|h| doc.node(h)).is_some_and(|node| connectors::is_baked(&node.props, &bake));
+				if !in_doc && item.handle.is_some() {
+					self.unbaked.push((item.id.clone(), bake.clone()));
+				}
+				if !connectors::is_baked(item, &bake) || item.get("stroke").is_none() {
+					let mut props = (*item.props).clone();
+					// drawn in B.8's ink until it says its own
+					props.entry("stroke").or_insert_with(|| Value::String(connectors::INK.into()));
+					for (key, value) in bake {
+						props.insert(key.into(), value);
+					}
+					patch.push((index, props));
+				}
+				routed_all.insert(item.id.clone(), routed);
+			}
+			if !patch.is_empty() {
+				patches.push((r, patch));
+			}
+		}
+		let mut refit = true;
+		for (r, patch) in patches {
+			let mut tree = self.roots[r].tree.clone();
+			for (index, props) in patch {
+				tree.items[index as usize].props = Rc::new(props);
+			}
+			let handle = self.roots[r].handle;
+			let before = self.roots[r].extent;
+			self.versions = VERSIONS.fetch_add(1, Ordering::Relaxed) + 1;
+			let built = self.build_tree(tree, handle, measure);
+			let was = std::mem::replace(&mut self.roots[r], built);
+			if !updated.roots.iter().any(|(h, _)| *h == handle) {
+				updated.roots.push((handle, Some(before)));
+				updated.old.push(was);
+			}
+			let after = self.roots[r].extent;
+			if after != before {
+				refit = refit && self.top.refit(r as u32, after);
+			}
+		}
+		if !refit {
+			self.top = Index::build(self.roots.iter().enumerate().map(|(i, r)| (i as u32, r.extent)));
+		}
+		self.arrows = routed_all;
+	}
+
 	fn build(&self, sources: &Sources, handle: Handle, measure: &dyn Measure) -> Root {
-		let tree = sources.tree(handle);
+		self.build_tree(sources.tree(handle), handle, measure)
+	}
+
+	fn build_tree(&self, tree: tree::Tree, handle: Handle, measure: &dyn Measure) -> Root {
 		let placed = layout::layout(&tree, &self.vars, &self.base, measure);
 		let mut world: Vec<Mat> = Vec::with_capacity(tree.items.len());
 		let mut bounds = Vec::with_capacity(tree.items.len());
 		let mut ink = Vec::with_capacity(tree.items.len());
 		let mut extent: Option<Rect> = None;
 		let mut reusable = false;
-		let (mut held, mut linked) = (Vec::new(), Vec::new());
+		let (mut held, mut linked, mut arrows) = (Vec::new(), Vec::new(), Vec::new());
 		// How far blurs spread an item: its own, and its parents' (they blur it with them).
 		let mut spills: Vec<f64> = Vec::with_capacity(tree.items.len());
 		for (index, (item, place)) in tree.items.iter().zip(&placed).enumerate() {
@@ -344,6 +441,9 @@ impl Scene {
 			}
 			if item.get("links").is_some_and(Value::is_array) {
 				linked.push(index as u32);
+			}
+			if connectors::is_arrow(item) {
+				arrows.push(index as u32);
 			}
 			let r = place.rect;
 			let t = &place.theme;
@@ -390,6 +490,7 @@ impl Scene {
 			reusable,
 			hosts: held,
 			linked,
+			arrows,
 			version: self.versions,
 		}
 	}
@@ -445,10 +546,17 @@ impl Scene {
 
 	/// The topmost item under a point on the canvas. `slop` widens thin lines, in canvas units.
 	pub fn pick(&self, x: f64, y: f64, slop: f64) -> Option<Hit> {
-		let area = Rect { x: x - slop, y: y - slop, w: slop * 2.0, h: slop * 2.0 };
+		self.pick_reaching(x, y, slop, slop)
+	}
+
+	/// The topmost item under a point, an arrow taken within `line` of its line and anything else
+	/// within `slop` of its box, both in canvas units.
+	pub fn pick_reaching(&self, x: f64, y: f64, slop: f64, line: f64) -> Option<Hit> {
+		let reach = slop.max(line);
+		let area = Rect { x: x - reach, y: y - reach, w: reach * 2.0, h: reach * 2.0 };
 		for (r, i) in self.query(&area).into_iter().rev() {
 			let root = &self.roots[r as usize];
-			if self.hits(root, i, x, y, slop) {
+			if self.hits_reaching(root, i, x, y, slop, line) {
 				let mut path = Vec::new();
 				let mut at = Some(i);
 				while let Some(n) = at {
@@ -464,8 +572,14 @@ impl Scene {
 
 	/// Every visible item under a point, topmost first, as `(root index, item index)`.
 	pub fn pick_all(&self, x: f64, y: f64, slop: f64) -> Vec<(u32, u32)> {
-		let area = Rect { x: x - slop, y: y - slop, w: slop * 2.0, h: slop * 2.0 };
-		self.query(&area).into_iter().rev().filter(|&(r, i)| self.hits(&self.roots[r as usize], i, x, y, slop)).collect()
+		self.pick_all_reaching(x, y, slop, slop)
+	}
+
+	/// Every visible item under a point, topmost first, an arrow within `line` of its line.
+	pub fn pick_all_reaching(&self, x: f64, y: f64, slop: f64, line: f64) -> Vec<(u32, u32)> {
+		let reach = slop.max(line);
+		let area = Rect { x: x - reach, y: y - reach, w: reach * 2.0, h: reach * 2.0 };
+		self.query(&area).into_iter().rev().filter(|&(r, i)| self.hits_reaching(&self.roots[r as usize], i, x, y, slop, line)).collect()
 	}
 
 	/// The link under a point on the canvas, if there is one: a chip, an arrow (its label, or within
@@ -509,8 +623,12 @@ impl Scene {
 		self.query(area).into_iter().filter(|&(r, i)| self.roots[r as usize].bounds[i as usize].inside(area)).collect()
 	}
 
-	fn hits(&self, root: &Root, i: u32, x: f64, y: f64, slop: f64) -> bool {
+	fn hits_reaching(&self, root: &Root, i: u32, x: f64, y: f64, slop: f64, line: f64) -> bool {
 		let item = &root.tree.items[i as usize];
+		// an arrow is taken along its line, not by the box round it
+		if let Some(routed) = root.arrows.contains(&i).then(|| self.arrows.get(&item.id)).flatten() {
+			return routed.distance(x, y) <= line;
+		}
 		let r = root.placed[i as usize].rect;
 		// Into the item's own space.
 		let Some(back) = root.world[i as usize].invert() else { return false };

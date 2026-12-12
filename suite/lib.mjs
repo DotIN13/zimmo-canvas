@@ -1,6 +1,7 @@
 // What the checks share: a core started on a deck of its own in a temporary folder, a client
 // over its WebSocket, and a browser page on it. Every check runs against the real program
-// (target/debug/zimmod) and the built page (shell/), never against a stand-in.
+// (target/debug/zimmod) and the built page (shell/), never against a stand-in. ZIMMO_CHECK_INSTALL
+// names another folder holding a built shell/, for checking a page before it replaces the one in use.
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, existsSync } from "node:fs";
@@ -9,12 +10,13 @@ import { join, resolve } from "node:path";
 
 export const ROOT = resolve(import.meta.dirname, "..");
 const PROGRAM = join(ROOT, "target", "debug", "zimmod");
+const INSTALL = process.env.ZIMMO_CHECK_INSTALL || ROOT;
 
 /** Starts a core on a new, empty deck. `stop()` ends it and removes the deck. */
 export async function startCore() {
 	if (!existsSync(PROGRAM)) throw new Error("Build the core first: cargo build -p zimmod");
 	const deck = realpathSync(mkdtempSync(join(tmpdir(), "zc-suite-")));
-	const child = spawn(PROGRAM, ["--deck", deck, "--port", "0", "--install", ROOT, "--person", "tester", "--no-narrator"], { stdio: ["ignore", "pipe", "pipe"] });
+	const child = spawn(PROGRAM, ["--deck", deck, "--port", "0", "--install", INSTALL, "--person", "tester", "--no-narrator"], { stdio: ["ignore", "pipe", "pipe"] });
 	let said = "";
 	const port = await new Promise((resolvePort, reject) => {
 		const timer = setTimeout(() => reject(new Error(`The core did not start: ${said}`)), 20_000);

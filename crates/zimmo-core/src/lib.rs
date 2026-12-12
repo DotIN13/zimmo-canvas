@@ -18,15 +18,20 @@ pub mod calls;
 pub mod canvas;
 pub mod db;
 pub mod deck;
+pub mod documents;
 pub mod events;
 pub mod files;
 pub mod http;
+pub mod instances;
 pub mod jsx;
 pub mod keys;
 pub mod mcp;
+pub mod pdf;
+pub mod pdf_draw;
 pub mod pictures;
 pub mod search;
 pub mod settings;
+pub mod signature;
 pub mod socket;
 pub mod sockets;
 pub mod turn;
@@ -80,6 +85,8 @@ pub struct Core {
 	pub apps: apps::Apps,
 	pub agents: agents::Agents,
 	pub pictures: pictures::Pictures,
+	pub outlines: canvas::outlines::Outlines,
+	pub documents: documents::Documents,
 	pub jsx: jsx::Jsx,
 	pub(crate) answers: socket::Answers,
 	pub(crate) http: reqwest::Client,
@@ -101,13 +108,17 @@ impl Core {
 		canvas::exposures::bind(&mut table);
 		canvas::controls::bind(&mut table);
 		canvas::links::bind(&mut table);
+		canvas::outlines::bind(&mut table);
 		turn::bind(&mut table);
 		search::bind(&mut table);
 		workspace::bind(&mut table);
 		windows::bind(&mut table);
 		files::bind(&mut table);
+		pdf::bind(&mut table);
+		signature::bind(&mut table);
 		pictures::bind(&mut table);
 		apps::bind(&mut table);
+		instances::bind(&mut table);
 		settings::bind(&mut table);
 		agents::bind(&mut table);
 		let port = AtomicU16::new(options.port);
@@ -127,6 +138,8 @@ impl Core {
 			apps: Default::default(),
 			agents: Default::default(),
 			pictures: Default::default(),
+			outlines: Default::default(),
+			documents: Default::default(),
 			jsx: Default::default(),
 			answers: Default::default(),
 			http: reqwest::Client::new(),
@@ -138,6 +151,7 @@ impl Core {
 		agents::ensure_narrator(&core);
 		core.copy_skills();
 		canvas::links::rebuild_if_behind(&core);
+		canvas::outlines::forget_if_behind(&core);
 		Ok(core)
 	}
 
@@ -172,6 +186,7 @@ impl Core {
 				tick.tick().await;
 				ticks += 1;
 				core.canvases.write_out(&core, false);
+				core.outlines.remake_waiting(&core);
 				core.workspace.write_out(&core, false);
 				core.states.tell_editors(&core);
 				if ticks % 4 == 0 && core.options.narrate {
@@ -209,8 +224,8 @@ impl Core {
 	/// Tells pages something happened, and keeps it in the log.
 	pub fn emit(&self, name: &str, data: Value, about: Option<&str>) {
 		let event = self.events.emit(name, data, about);
-		// an agent's conversation is already kept line by line in its own file
-		if event.name != "agent.event" && event.name != "agent.presence" {
+		// an agent's conversation is already kept line by line in its own file, and an outline in its own table
+		if event.name != "agent.event" && event.name != "agent.presence" && event.name != "outline.changed" {
 			self.db.log_event(event.seq, event.time, event.name, event.about.as_deref(), &event.data.to_string());
 		}
 	}

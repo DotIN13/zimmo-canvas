@@ -5,7 +5,7 @@ use crate::{Event, Tool};
 use serde_json::{Value, json};
 
 #[test]
-fn the_link_tool_drags_a_link_from_one_item_to_another() {
+fn the_link_tool_dragged_to_another_item_draws_an_arrow_between_them() {
 	let mut desk = Desk::editing(boxes());
 	desk.set_tool(Tool::Link);
 	desk.take_events();
@@ -23,14 +23,16 @@ fn the_link_tool_drags_a_link_from_one_item_to_another() {
 	assert!(desk.overlay().boxes.iter().any(|target| target.kind == "join" && target.x == 200.0), "the item it would link to is marked");
 	let release = desk.up(250.0, 50.0, NONE);
 	assert!(release.commit);
-	assert_eq!(desk.field("a", "links"), json!([{ "href": "#item/desk/b", "show": "arrow" }]));
+	// an arrow is an item of its own (7.1, 7.3): a's links are untouched
+	assert_eq!(desk.field("a", "links"), Value::Null);
+	let arrow = desk.selection()[0].to_string();
+	assert_eq!(desk.field(&arrow, "metadata"), json!({ "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } }));
 	assert_eq!(desk.changes, 1);
-	assert_eq!(desk.selection(), ["a"]);
 	let events = desk.take_events();
 	assert!(events.contains(&Event::Tool(Tool::Select)));
 	assert!(!events.iter().any(|event| matches!(event, Event::LinkTarget { .. })));
 	desk.undo();
-	assert_eq!(desk.field("a", "links"), Value::Null);
+	assert!(!desk.has(&arrow));
 }
 
 #[test]
@@ -65,17 +67,21 @@ fn a_press_with_the_link_tool_and_no_drag_asks_for_a_target_too() {
 }
 
 #[test]
-fn the_link_handle_of_a_selected_item_draws_a_link_with_the_select_tool() {
+fn a_drag_from_a_side_dot_draws_an_arrow_out_of_that_side() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(50.0, 50.0, NONE);
 	desk.take_events();
-	// the handle stands 20 pixels right of the middle of a's right edge
-	desk.down(120.0, 50.0, NONE);
-	assert_eq!(desk.gesture(), "link");
+	// the dot stands 14 pixels right of the middle of a's right edge
+	desk.down(114.0, 50.0, NONE);
+	assert_eq!(desk.gesture(), "draw");
 	desk.move_to(250.0, 50.0, NONE);
 	desk.up(250.0, 50.0, NONE);
-	assert_eq!(desk.field("a", "links"), json!([{ "href": "#item/desk/b", "show": "arrow" }]));
+	let arrow = desk.selection()[0].to_string();
+	assert_eq!(desk.field(&arrow, "metadata"), json!({ "type": "arrow", "start": { "item": "a", "side": "right" }, "end": { "item": "b" } }));
 	assert!(!desk.take_events().contains(&Event::Tool(Tool::Select)), "the tool was select all along");
+	// a press on a dot that does not travel makes nothing
+	desk.click(114.0, 50.0, NONE);
+	assert_eq!(desk.ids(None).len(), 5);
 }
 
 #[test]
@@ -84,10 +90,6 @@ fn the_same_link_is_not_made_twice_however_it_is_written() {
 		{"type":"rectangle","id":"a","x":0,"y":0,"width":100,"height":100,"links":[{"href":"b"}]},
 		{"type":"rectangle","id":"b","x":200,"y":0,"width":100,"height":100}
 	]}));
-	desk.set_tool(Tool::Link);
-	let release = desk.drag((50.0, 50.0), (250.0, 50.0), NONE);
-	assert!(release.edits.is_empty() && !release.commit);
-	assert_eq!(desk.field("a", "links"), json!([{ "href": "b" }]));
 	assert_eq!(desk.command("link", json!({ "item": "a", "href": "#item/desk/b" })).unwrap(), json!({ "added": false }));
 	assert_eq!(desk.changes, 0);
 }
@@ -100,8 +102,11 @@ fn a_link_is_added_to_the_selection_and_taken_away_by_its_href() {
 	assert!(desk.command("link", json!({ "item": "a" })).is_err());
 	desk.click(50.0, 50.0, NONE);
 	desk.command("link", json!({ "href": "#app/notes" })).unwrap();
-	desk.command("link", json!({ "href": "b", "show": "arrow" })).unwrap();
-	assert_eq!(desk.field("a", "links"), json!([{ "href": "#app/notes" }, { "href": "b", "show": "arrow" }]));
+	// a link is not shown as an arrow any more: the call is refused with the arrow item's shape
+	let refused = desk.command("link", json!({ "href": "b", "show": "arrow" })).unwrap_err();
+	assert!(refused.contains("\"type\": \"arrow\""), "{refused}");
+	desk.command("link", json!({ "href": "b", "show": "chip" })).unwrap();
+	assert_eq!(desk.field("a", "links"), json!([{ "href": "#app/notes" }, { "href": "b", "show": "chip" }]));
 	// taken away by either way of writing an item of this canvas
 	assert_eq!(desk.command("unlink", json!({ "href": "#item/desk/b" })).unwrap(), json!({ "removed": true }));
 	assert_eq!(desk.field("a", "links"), json!([{ "href": "#app/notes" }]));

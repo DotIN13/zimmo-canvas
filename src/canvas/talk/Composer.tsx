@@ -1,22 +1,27 @@
-// The composer (spec 3.5): folded, one control with the current agent's face; open, it says who
-// it talks to (changed in place, or by typing @ and a name), what the message is about (the window
-// in front, or the canvas and the selection; each can be left out and others added), takes the
-// message and its attachments, and sends or stops. The conversation with that agent rises above it
-// (Conversation.tsx). Opening grows the panel out of the folded control, and folding puts it back.
+// The composer (spec 3.5): folded, one control with the current agent's face, reading a placeholder
+// at rest and the agent's status while it works or asks; open, it says who it talks to (changed in
+// place, or by typing @ and a name), what the message is about (the window in front, or the canvas
+// and the selection; each can be left out and others added), takes the message and its
+// attachments, and sends or stops. Open, the status line sits on its top edge (Conversation.tsx),
+// always, unless the person hid it: hidden is kept in the workspace, and the chat button here brings
+// it back. Opening grows the panel, with the line on it, out of the folded control as one piece, and
+// folding shrinks them back into it together (shell.css, .z-composer-stack).
 
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { ArrowUp, AtSign, ChevronDown, FileText, Image, LayoutGrid, MessagesSquare, Paperclip, PanelTop, Plus, Shapes, SlidersHorizontal, Square, X } from "lucide";
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { ArrowUp, AtSign, ChevronDown, CircleHelp, FileText, Image, LayoutGrid, MessagesSquare, Paperclip, PanelTop, Plus, Shapes, SlidersHorizontal, Square, X } from "lucide";
 import type { IconNode } from "lucide";
 import { Face } from "../agents/Face.tsx";
-import { openApp, setComposerOpen, setOverlay, talkTo } from "../core/actions.ts";
+import { openApp, setComposerLine, setComposerOpen, setComposerThread, setOverlay, talkTo } from "../core/actions.ts";
 import { AppIcon, appOf } from "../core/AppIcon.tsx";
-import { HOME, agentById, attempt, call, deck, notice, peopleAgents, said, titleOfCanvas } from "../core/deck.ts";
+import { HOME, agentById, agentUrl, attempt, call, deck, notice, peopleAgents, said, socket, titleOfCanvas } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
 import { Kbd } from "../core/Kbd.tsx";
 import { lingering } from "../core/motion.ts";
 import { frontWindow } from "../desk/Windows.tsx";
 import type { StageHandle } from "../stage/Stage.tsx";
-import { Conversation } from "./Conversation.tsx";
+import { Conversation, titleOf as titleOfMade } from "./Conversation.tsx";
+import type { Said } from "./made.ts";
+import { foldedStatus, rowsOf, statusOf } from "./thread.ts";
 
 /** One thing the message is about (3.5). */
 interface About {
@@ -54,7 +59,8 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 	const [added, setAdded] = createSignal<About[]>([]);
 	const [attachments, setAttachments] = createSignal<{ url: string; name: string }[]>([]);
 	const [sending, setSending] = createSignal(false);
-	const [thread, setThread] = createSignal(true);
+	/** The status line is on the open composer unless the person hid it; hidden stays hidden until they show it. */
+	const lineShown = () => deck.workspace.composer.line !== false;
 	const [mention, setMention] = createSignal<{ start: number; typed: string; chosen: number } | null>(null);
 	let field: HTMLTextAreaElement | undefined;
 	// the words as typed, beside the signal: the field is the browser's own while it is typed in, and
@@ -161,7 +167,8 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 			setAttachments([]);
 			setDropped([]);
 			setAdded([]);
-			setThread(true);
+			// a new message takes the whole conversation back to its one line
+			if (deck.workspace.composer.thread) setComposerThread(false);
 		} catch (error) {
 			notice(said(error));
 		}
@@ -179,6 +186,31 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 	};
 
 	const working = () => agent()?.status === "working" || agent()?.status === "asking";
+
+	// ---- the thread with the current agent, read here once: its status shows folded and open
+	const [events, setEvents] = createSignal<Said[]>([]);
+	// which agent, held still: an effect runs again whenever what it reads is read anew, even to the same
+	// value, and an update about the agent (its status, its line) must not read its thread from scratch
+	const agentId = createMemo(() => agent()?.id);
+	createEffect(agentId, (id) => {
+		setEvents([]);
+		if (!id) return;
+		let stopped = false;
+		// what arrives while the first answer is on its way is kept: the two are joined by their place in the thread
+		const join = (more: Said[]) => setEvents((known) => [...known, ...more.filter((one) => !known.some((had) => had.seq === one.seq))].sort((a, b) => a.seq - b.seq));
+		void call("agent.events", { agent: id }).then((list) => !stopped && join(list as Said[])).catch(() => undefined);
+		const stopWatch = socket.watch(`#agent/${id}`);
+		const stopEvents = socket.on("agent.event", (data) => {
+			const { agent: from, event } = data as { agent: string; event: Said };
+			if (from === id) join([event]);
+		});
+		return () => { stopped = true; stopWatch(); stopEvents(); };
+	});
+	const story = () => { const id = agentId(); return id ? deck.stories[agentUrl(id)] : undefined; };
+	const rows = createMemo(() => rowsOf(events(), deck.settings.deck.folder, (story()?.made ?? []).map((one) => one.url)));
+	const status = createMemo(() => statusOf(rows(), agent(), (url) => titleOfMade(url, story()?.made)));
+	/** What the folded control reads in place of its placeholder: the status, while the agent works or asks. */
+	const doing = createMemo(() => foldedStatus(status(), agent()));
 	const panel = lingering(() => open() || null, 140);
 	const keyDown = (event: KeyboardEvent) => {
 		const picking = mention() ? mentioned() : [];
@@ -200,16 +232,26 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 	return (
 		<div class={["z-composer-row", { "z-composer-open": open() }]}>
 			<Show when={!open()}>
-				<button class="z-glass z-composer-folded" onClick={() => (agent() ? setComposerOpen(true) : void openApp("agents", { view: "new" }))}>
+				<button class="z-glass z-composer-folded" title={agent() ? (doing() ? `${doing()!.words}. Open the composer` : "Open the composer") : undefined} onClick={() => (agent() ? setComposerOpen(true) : void openApp("agents", { view: "new" }))}>
 					<Show when={agent()} fallback={<span class="z-composer-ask">Create an agent to get started</span>}>
-						{(to) => (<><Face agent={to()} size={28} pulse={working()} /><span class="z-composer-ask">Ask {to().name} about {aboutWords()}</span></>)}
+						{(to) => (
+							<>
+								<Face agent={to()} size={28} pulse={working()} />
+								<Show when={doing()} fallback={<span class="z-composer-ask">Ask {to().name} about {aboutWords()}</span>}>
+									<span class={["z-composer-ask z-composer-doing", { "z-composer-doing-tool": doing()?.tool }]} data-status={to().status}>
+										<Show when={to().status === "asking"} fallback={<span class="z-spinner z-conversation-line-spin" />}><Icon icon={CircleHelp} size={15} class="z-accent" /></Show>
+										<span class="z-composer-doing-words">{doing()?.words}</span>
+									</span>
+								</Show>
+							</>
+						)}
 					</Show>
 					<Kbd keys="⌘J" />
 				</button>
 			</Show>
 			<Show when={panel.value()}>
 				<div class={["z-composer-stack", { "z-leaving": panel.leaving() }]}>
-					<Show when={thread() ? agent() : undefined}>{(to) => <For each={[to().id]}>{(id) => <Conversation agent={id} canvas={props.canvas} onFold={() => { setThread(false); field?.focus(); }} onToggled={() => field?.focus()} />}</For>}</Show>
+					<Show when={lineShown() ? agent() : undefined}>{(to) => <For each={[to().id]}>{(id) => <Conversation agent={id} canvas={props.canvas} rows={rows()} status={status()} onHide={() => { setComposerLine(false); field?.focus(); }} onToggled={() => field?.focus()} />}</For>}</Show>
 					<div class="z-panel z-composer" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void attach(event.dataTransfer?.files ?? null); }}>
 						<div class="z-composer-about">
 							<button class="z-chip z-chip-press z-to" title="Talk to another agent" onClick={chooseAgent}>
@@ -229,7 +271,13 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 							</For>
 							<button class="z-chip z-chip-press z-about-add" title="Add something to talk about" onClick={addSubject}><Icon icon={Plus} size={13} /></button>
 							<span class="z-space" />
-							<Show when={!thread()}><button class="z-icon-button z-composer-small" title="Show the conversation" onClick={() => setThread(true)}><Icon icon={MessagesSquare} size={15} /></button></Show>
+							<Show when={!lineShown() && agent()}>
+								<button class="z-icon-button z-composer-small z-composer-line-show" title={doing() ? `${doing()!.words}. Show the status line` : "Show the status line"} data-status={agent()?.status} onClick={() => { setComposerLine(true); field?.focus(); }}>
+									<Icon icon={MessagesSquare} size={15} />
+									<Show when={agent()?.status === "working"}><span class="z-composer-line-busy" /></Show>
+									<Show when={agent()?.status === "asking"}><span class="z-composer-line-dot" /></Show>
+								</button>
+							</Show>
 							<button class="z-icon-button z-composer-small" title="Fold away (Escape)" onClick={() => setComposerOpen(false)}><Icon icon={ChevronDown} /></button>
 						</div>
 						<div class="z-composer-entry">

@@ -28,6 +28,49 @@ fn renamed(item: &mut Value, ids: &mut Ids, document: &Document) {
 	}
 }
 
+/// The ids of an item and of its copy, pairwise, all the way down.
+fn pair_ids(original: &Value, copy: &Value, out: &mut Vec<(String, String)>) {
+	if let (Some(was), Some(now)) = (original.get("id").and_then(Value::as_str), copy.get("id").and_then(Value::as_str)) {
+		out.push((was.to_string(), now.to_string()));
+	}
+	let kids = |item: &Value| item.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
+	for (a, b) in kids(original).iter().zip(kids(copy).iter()) {
+		pair_ids(a, b, out);
+	}
+}
+
+/// An arrow among copies joins the copies of what it joined; an end whose item was not copied
+/// becomes a point where the line met it. Free points move with the copy.
+fn rejoin(item: &mut Value, renames: &[(String, String)], view: &View, step: Point) {
+	let original = renames.iter().find(|(_, now)| item.get("id").and_then(Value::as_str) == Some(now.as_str())).map(|(was, _)| was.clone());
+	if let (Some(meta), Some(original)) = (item.get_mut("metadata").filter(|meta| meta.get("type").and_then(Value::as_str) == Some("arrow")), original) {
+		let routed = view.scene.arrows.get(&original);
+		for (key, at) in [("start", 0usize), ("end", 1usize)] {
+			let Some(end) = meta.get_mut(key) else { continue };
+			match end.get("item").and_then(Value::as_str).map(str::to_owned) {
+				Some(joined) => match renames.iter().find(|(was, _)| *was == joined) {
+					Some((_, now)) => end["item"] = Value::String(now.clone()),
+					None => {
+						if let Some(routed) = routed {
+							let p = if at == 0 { routed.first() } else { routed.last() };
+							*end = json!({ "x": number(p[0] + step.0), "y": number(p[1] + step.1) });
+						}
+					}
+				},
+				None => {
+					let (x, y) = (field_number(end, "x"), field_number(end, "y"));
+					*end = json!({ "x": number(x + step.0), "y": number(y + step.1) });
+				}
+			}
+		}
+	}
+	if let Some(children) = item.get_mut("children").and_then(Value::as_array_mut) {
+		for child in children {
+			rejoin(child, renames, view, step);
+		}
+	}
+}
+
 /// An item with everything in it, as the edits that put it on the canvas: itself, then its children.
 fn inserts(item: &Value, parent: Option<&str>, index: usize, edits: &mut Vec<Edit>) -> Option<String> {
 	let fields = item.as_object()?;
@@ -62,6 +105,7 @@ impl Editor {
 	/// copies' ids, in the order of `ids`.
 	pub(crate) fn copies(&mut self, view: &View, ids: &[String], step: Point) -> (Vec<Edit>, Vec<String>) {
 		let (mut edits, mut made) = (Vec::new(), Vec::new());
+		let mut planned: Vec<(String, Value, Option<String>, usize)> = Vec::new();
 		// how many copies each parent has been given so far: each pushes later originals one place on
 		let mut given: Vec<(Option<String>, usize)> = Vec::new();
 		for id in ids {
@@ -89,7 +133,21 @@ impl Editor {
 					0
 				}
 			};
-			made.extend(inserts(&copy, parent.as_deref(), index + 1 + before, &mut edits));
+			planned.push((id.clone(), copy, parent, index + 1 + before));
+		}
+		// arrows among the copies: copied with the items they join, they join the copies; copied
+		// alone, their joined ends become points where they were (B.8)
+		let mut renames: Vec<(String, String)> = Vec::new();
+		for (id, copy, ..) in &planned {
+			if let Some(handle) = view.document.handle(id) {
+				pair_ids(&view.document.subtree_json(handle), copy, &mut renames);
+			}
+		}
+		for (_, copy, ..) in planned.iter_mut() {
+			rejoin(copy, &renames, view, step);
+		}
+		for (_, copy, parent, index) in &planned {
+			made.extend(inserts(copy, parent.as_deref(), *index, &mut edits));
 		}
 		(edits, made)
 	}

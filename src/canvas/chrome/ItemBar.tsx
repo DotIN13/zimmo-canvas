@@ -41,7 +41,8 @@ interface Known {
 	into: LinkIn[];
 }
 
-const SHOWS: [LinkShow, string][] = [["arrow", "Arrow"], ["chip", "Chip"], ["none", "Hidden"]];
+// an arrow is an item of its own (7.3): a link shows as a chip or not at all
+const SHOWS: [LinkShow, string][] = [["chip", "Chip"], ["none", "Hidden"]];
 
 /** A name for a URL nothing could resolve: its last part, as written. */
 const lastPart = (url: string) => decodeURIComponent(url.split("/").at(-1) ?? url);
@@ -72,8 +73,9 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 		const mine = ++asked;
 		const url = `#item/${props.stage.canvas}/${id}`;
 		const [out, into, self] = await Promise.all([call("link.outgoing", { item: url }).catch(() => []), call("link.incoming", { url }).catch(() => []), call("link.resolve", { url }).catch(() => undefined)]);
+		// the arrows out of it are items of their own, with a bar of their own: not links to edit here
 		const described = await Promise.all(
-			out.map(async (link): Promise<LinkOut> => {
+			out.filter((link) => (link.show as string | undefined) !== "arrow").map(async (link): Promise<LinkOut> => {
 				const target = await call("link.resolve", { url: link.href }).catch(() => undefined);
 				return { href: link.href, ...(link.label ? { label: link.label } : {}), ...(link.show ? { show: link.show } : {}), target: target?.title ?? target?.lastTitle ?? lastPart(link.href), exists: target?.exists ?? true };
 			}),
@@ -125,7 +127,7 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 	};
 	const addLink = () => {
 		const id = selected();
-		if (id) setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "arrow" }, pick: (href, how) => props.stage.command("link", { item: id, href, ...how }) });
+		if (id) setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { item: id, href, ...how }) });
 	};
 
 	// ---- where the bar sits: just above the item's top left corner, kept on the screen

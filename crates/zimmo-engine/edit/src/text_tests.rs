@@ -29,7 +29,7 @@ fn a_double_press_on_a_text_asks_the_shell_for_a_field_over_it() {
 #[test]
 fn a_double_press_anywhere_on_a_frame_holding_only_words_types_them() {
 	let mut desk = Desk::editing(json!({"children":[
-		{"type":"frame","id":"button","x":0,"y":0,"width":200,"height":100,"layout":"none","children":[{"type":"text","id":"label","x":20,"y":40,"content":"OK"}]}
+		{"type":"frame","id":"button","x":0,"y":0,"width":200,"height":100,"layout":"none","fill":"#dde","children":[{"type":"text","id":"label","x":20,"y":40,"content":"OK"}]}
 	]}));
 	// the empty corner of the frame, far from its label
 	desk.double_click(180.0, 90.0);

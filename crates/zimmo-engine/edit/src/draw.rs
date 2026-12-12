@@ -120,6 +120,21 @@ pub(crate) fn frame_name(view: &View) -> String {
 }
 
 impl Editor {
+	/// A double press on empty canvas, or on a region's ground: a text starts there (C.8).
+	pub(crate) fn place_text(&mut self, view: &View, canvas: Point) -> Outcome {
+		let draft = Draft {
+			tool: Tool::Text,
+			start: canvas,
+			now: canvas,
+			modifiers: Modifiers::default(),
+			dragged: false,
+			parent: frame_at(view, canvas, &[]),
+			source: None,
+			target: None,
+		};
+		self.end_draw(view, draft)
+	}
+
 	/// A press with a drawing tool.
 	pub(crate) fn draw_down(&mut self, view: &View, pointer: &Pointer) -> Outcome {
 		let start = view.camera.to_canvas((pointer.x, pointer.y));

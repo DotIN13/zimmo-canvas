@@ -1,7 +1,7 @@
 # The built-in apps
 
-The six apps of spec 3.17 that ZimmoCanvas brings itself: Progress, Inspector, History, Agents,
-Settings and Documents. Each is a folder in `src/apps/<name>/`, written in plain TypeScript, and
+The apps of spec 3.17 that ZimmoCanvas brings itself: Progress, Inspector, History, Agents,
+Settings, Documents and Preview (3.19). Each is a folder in `src/apps/<name>/`, written in plain TypeScript, and
 each reaches the deck only through its bridge (`zimmo`, spec D.1): nothing here imports from
 `src/canvas`, and nothing here uses a framework. They are built as pages of the shell
 (`vite.config.ts`) and served by the core at `/app/<name>/`, so each runs the same in a window of
@@ -31,6 +31,8 @@ src/apps/
   agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, accounts.ts, model.ts
   settings/              main.ts, shortcuts.ts (the list to read)
   documents/             main.ts, markdown.ts (the renderer), files.ts (paths and names)
+  preview/               main.ts, library.ts, engine.ts (pdf.js), view.ts, model.ts, marks.ts, links.ts,
+                         pages.ts (pdf-lib), find.ts, side.ts, controls.ts (what an agent can ask)
 ```
 
 Every app has an `index.html`, a `main.ts` and a css file of its own. Tests sit beside what has
@@ -55,6 +57,7 @@ logic: `*.test.ts`.
   | history | `subject` | `#canvas/<name>`, `#card/<name>` or `#app/<name>` |
   | agents | `view`, `agent` | `view` is `"new"` for the New agent form or `"accounts"`; `agent` is an `#agent/<id>` URL |
   | documents | `file` | a path in the deck, such as `assets/launch/notes.md` |
+  | preview | (its instance) | opened on a PDF as `#app/preview?open=<URL>` (D.10); the page reads `zimmo.instance.open` |
 
 - **Staying current.** An app hears only its own view and state through the bridge. What must stay
   current is read again on a clock while `zimmo.view.awake`, never two reads at once, and not at
@@ -120,7 +123,8 @@ Every agent's work in a list (face, task, and a line on where it stands or how i
 - **Controls**: a row a control. One whose only argument is a choice among a few words is those
   words, pressed to run it, with the one that holds now marked. One with nothing to fill is Run.
   Any other is Run with its fields under it: a select, a number with min, max and step, text, a
-  switch, a file's URL. The answer or the error shows under the control.
+  switch, a file's URL, a list (values with commas between). The answer or the error shows under
+  the control.
 - **Last change**: "Ada set plan from Solo to Team, 2 min ago", with the face of who did it.
 - **Actions**: Export (Copy as JSON; Save beside the card, as `cards/<name>/state-export.json`),
   Send to agent (`agent.send`, the card as its subject), Copy URL.
@@ -188,12 +192,42 @@ read, from docs/EDITOR.md and the shell's own keys), Agents (the sandbox), Acces
   and Reject (write the person's back).
 - Word and Google Docs are not built; one line says so.
 
+## Preview (spec 3.19, D.13)
+
+A PDF opened where it is (in the deck's assets or by a `file:///` URL), one window per PDF: an
+instance (`#app/preview?open=%23asset/papers/contract.pdf`). Opened on nothing it is the library.
+How the file is written, and what is left, is in `docs/PREVIEW.md`.
+
+- **Reading.** pdf.js draws the PDF as it came (`pdf.open` answers its address), only the pages
+  near the window; zoom fits the width or a page, or follows Control and the wheel; the page being
+  read is in the top row; words select and copy; links go to their page or out to the web; the
+  outline is in the side panel.
+- **Marks** on words (highlight, underline, strike) and anywhere (pen, box, oval, line, arrow,
+  typed words, a sticky note), picked up as on the canvas with the numbers of
+  `rules/editing.json`. Every change is `pdf.change`; the core writes the file within 300 ms.
+  Command Z and Shift Command Z undo and redo this page's own changes.
+- **Edits.** Form fields are the page's own fields; the signature is drawn once and kept by the
+  core (`signature.read`, `signature.keep`); a turn is a change, and removing, moving or adding pages rewrites the PDF with pdf-lib
+  (`pdf.rebase`), asking first when the PDF is signed.
+- **State (D.12).** The app's own: `tools`, each tool's colour and width. The instance's own:
+  `page`, `zoom`, `side` (page and zoom written quietly). The page's memory: the tool in hand,
+  what is selected.
+- **Controls (D.13)**: info, text, find, marks, fields, go_to, mark_text, note, write, fill,
+  remove_mark, turn, remove_pages, move_pages, add_blank_page. A mark made for an agent carries its
+  name and colour (the control is told who asked).
+- **Staying current.** The page hears `on("open")` when the PDF changes (another page, an agent,
+  another program) and reads `pdf.open` again at once; there is no clock.
+- **Pages.** Several small pictures are chosen with Shift and Command, then taken out as a PDF,
+  turned, removed or moved together; another PDF's pages are added by dropping it on the small
+  pictures or picking it from the library.
+
 ## Checking them
 
 ```
 npx tsc --noEmit
 npx vitest run src/apps
 /usr/bin/lockf -t 300 /tmp/zc-build.lock npm run build:page
+ZIMMO_CHECK_INSTALL=<an install with shell/ built> node --test suite/preview.test.mjs
 ```
 
 Then, with a core running (`./target/debug/zimmod --deck /tmp/<deck> --port <port> --install "$PWD" --no-narrator`

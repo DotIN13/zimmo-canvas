@@ -1,0 +1,7 @@
+{
+	"about": "Apps and cards opened on something (spec D.10, D.12): how long an instance's state is kept, how much it may hold, and how a file's kind is found. The core and the page read these figures from here.",
+	"keep": { "daysAfterShown": 90, "daysAfterGone": 30 },
+	"limits": { "appStateBytes": 1000000, "instanceStateBytes": 65536 },
+	"recent": { "most": 20 },
+	"files": { "readBytes": 8388608, "bytesLargest": 268435456 }
+}

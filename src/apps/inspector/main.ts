@@ -95,7 +95,7 @@ function field(name: string, arg: ControlArg): { element: HTMLElement; read(): s
 	if (arg.type === "choice") input = h("select", { class: "z-select", "aria-label": label }, arg.values.map((value) => h("option", { value, selected: value === start }, value)));
 	else if (arg.type === "number") input = h("input", { class: "z-input", type: "number", inputmode: "decimal", min: arg.min, max: arg.max, step: arg.step ?? "any", value: String(start), "aria-label": label });
 	else if (arg.type === "text" && arg.multiline) input = h("textarea", { class: "z-input", rows: 3, value: String(start), "aria-label": label });
-	else input = h("input", { class: "z-input", type: "text", value: String(start), placeholder: arg.type === "file" ? `A file's URL${arg.accept?.length ? `: ${arg.accept.join(", ")}` : ""}` : "", "aria-label": label });
+	else input = h("input", { class: "z-input", type: "text", value: String(start), placeholder: arg.type === "file" ? `A file's URL${arg.accept?.length ? `: ${arg.accept.join(", ")}` : ""}` : arg.type === "list" ? `${arg.of === "number" ? "Numbers" : "Values"} with commas between` : "", "aria-label": label });
 	return { element: h("label", { class: "a-field" }, h("span", { class: "z-label" }, label, arg.required === false && " (optional)"), input, arg.hint && h("small", null, arg.hint)), read: () => input.value };
 }
 

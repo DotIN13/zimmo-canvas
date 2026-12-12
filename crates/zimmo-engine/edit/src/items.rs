@@ -16,6 +16,30 @@ use std::collections::HashMap;
 /// The item types whose words are typed into: a text, and the three kinds of note.
 pub(crate) const WORDED: [&str; 4] = ["text", "note", "prompt", "context"];
 
+/// Whether a fill paints anything: a colour that is not see-through, or a list or object of fills
+/// with one enabled.
+fn paints(fill: &Value) -> bool {
+	match fill {
+		Value::Null => false,
+		Value::String(colour) => {
+			let colour = colour.trim();
+			!(colour.is_empty() || colour.eq_ignore_ascii_case("transparent") || colour.eq_ignore_ascii_case("none") || (colour.starts_with('#') && colour.len() == 9 && colour.ends_with("00")))
+		}
+		Value::Array(list) => list.iter().any(paints),
+		Value::Object(one) => one.get("enabled").and_then(Value::as_bool) != Some(false),
+		_ => true,
+	}
+}
+
+/// Whether a frame is a region (spec 3.2, C.8): no fill and layout none, an outline round things.
+/// What is on it is pressed directly, and its ground is the canvas's own.
+pub(crate) fn is_region(found: &Found) -> bool {
+	let item = found.item();
+	// a component, and a copy of one (whose parts are not the document's own), are solid
+	let component = item.get("reusable").and_then(Value::as_bool) == Some(true) || found.children().any(|child| !child.in_document());
+	item.kind() == "frame" && item.get("layout").and_then(Value::as_str) == Some("none") && !item.get("fill").is_some_and(paints) && !component
+}
+
 /// One item as the scene laid it out.
 #[derive(Clone, Copy)]
 pub(crate) struct Found<'a> {

@@ -15,6 +15,8 @@ import { Icon } from "../core/Icon.tsx";
 import { glidingList } from "../core/motion.ts";
 import { phone, touch } from "../device/device.ts";
 import { Face } from "./Face.tsx";
+import type { Said } from "../talk/made.ts";
+import { waitingAsk } from "../talk/thread.ts";
 
 /** A question an agent is waiting on, as its conversation holds it. */
 interface OpenAsk {
@@ -44,16 +46,18 @@ export function Bubbles() {
 
 	// ---- the question an asking agent waits on, with its answers, so the bubble can take one (3.5)
 	const [asks, setAsks] = createSignal<Record<string, OpenAsk>>({});
+	// who is asking, held still in a memo: an effect runs again whenever what it reads is read anew, and
+	// the questions must be read when an agent starts asking, not at every update about any agent
+	const asking = createMemo(() => agents().filter((agent) => agent.status === "asking").map((agent) => agent.id).join(" "));
 	createEffect(
-		() => agents().filter((agent) => agent.status === "asking").map((agent) => agent.id).join(" "),
+		asking,
 		(asking) => {
 			const ids = asking ? asking.split(" ") : [];
 			setAsks((known) => Object.fromEntries(Object.entries(known).filter(([id]) => ids.includes(id))));
 			for (const id of ids) {
 				void call("agent.events", { agent: id }).then((events) => {
-					const answered = new Set(events.filter((event) => event.kind === "answer").map((event) => String((event.data as { ask?: string } | undefined)?.ask)));
-					const open = events.filter((event) => event.kind === "ask").map((event) => event.data as { ask?: string; question?: string; choices?: string[] }).filter((data) => !answered.has(String(data.ask))).at(-1);
-					if (open?.ask) setAsks((known) => ({ ...known, [id]: { ask: open.ask!, question: open.question ?? "", choices: open.choices?.length ? open.choices.map(String) : ["Yes", "No"] } }));
+					const open = waitingAsk(events as Said[]);
+					if (open) setAsks((known) => ({ ...known, [id]: open }));
 				}).catch(() => undefined);
 			}
 		},
@@ -61,7 +65,9 @@ export function Bubbles() {
 
 	// ---- when a bubble changes size, the others glide to their new places
 	const gliding = glidingList(() => list);
-	createEffect(() => [agents().map((agent) => `${agent.id}${agent.status === "idle" ? "" : "+"}`).join(" "), pinned(), tucked(), Object.keys(asks()).join(" ")], () => gliding.settle());
+	// what decides the bubbles' sizes, as one value held still: they glide when it changes, never on an update that leaves every size as it was
+	const sizes = createMemo(() => [agents().map((agent) => `${agent.id}${agent.status === "idle" ? "" : "+"}`).join(" "), pinned(), tucked(), Object.keys(asks()).join(" ")].join("|"));
+	createEffect(sizes, () => gliding.settle());
 
 	// ---- dragging the stack: it follows the pointer, and stays where it is let go
 	const [dragged, setDragged] = createSignal<{ x: number; y: number } | null>(null);

@@ -25,11 +25,30 @@ const manifests = {
 	},
 };
 
+/**
+ * What pdf.js reads while it works, copied beside Preview's page (spec D.13): character maps, so a
+ * Chinese, Japanese or Korean PDF without its own fonts draws; the standard fonts; and the image
+ * decoders and colour profiles. Served at /app/preview/pdfjs/.
+ */
+const pdfjsData = {
+	name: "zimmo-pdfjs-data",
+	generateBundle(this: { emitFile(file: { type: "asset"; fileName: string; source: Uint8Array }): void }) {
+		const from = resolve(import.meta.dirname, "node_modules", "pdfjs-dist");
+		for (const part of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
+			if (!existsSync(resolve(from, part))) continue;
+			for (const name of readdirSync(resolve(from, part))) {
+				if (name.startsWith(".")) continue;
+				this.emitFile({ type: "asset", fileName: `apps/preview/pdfjs/${part}/${name}`, source: readFileSync(resolve(from, part, name)) });
+			}
+		}
+	},
+};
+
 export default defineConfig({
 	root,
 	base: "/shell/",
 	publicDir: resolve(import.meta.dirname, "public"),
-	plugins: [solid(), manifests],
+	plugins: [solid(), manifests, pdfjsData],
 	worker: { format: "es" },
 	build: {
 		outDir: resolve(import.meta.dirname, "shell"),

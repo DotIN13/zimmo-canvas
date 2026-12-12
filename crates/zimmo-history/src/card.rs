@@ -18,6 +18,10 @@ use loro::{Container, ExportMode, LoroDoc, LoroMap, LoroText, UpdateOptions, Val
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
+#[path = "instances.rs"]
+mod instances;
+pub use instances::Opened;
+
 const FILES: &str = "files";
 const STATE: &str = "state";
 

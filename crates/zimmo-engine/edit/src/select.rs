@@ -6,139 +6,16 @@
 //! a frame or a group (presses then take its children), into a text to type, into a card so its
 //! own buttons work. Command or Control picks the deepest item straight away.
 
-use crate::geometry::{Point, distance, rect_between};
+use crate::geometry::{Point, rect_between};
 use crate::gesture::Gesture;
-use crate::items::{WORDED, find, is_inside, parent_id};
+use crate::items::{WORDED, find, is_inside, is_region, parent_id};
 use crate::pick::{in_box, pick};
+use crate::target::Target;
 use crate::{Editor, Event, Modifiers, Outcome, Pointer, Tool, View};
+use engine_scene::connectors::Joint;
 use engine_scene::hosts::{HostKind, host_of};
 
-/// The size of a handle's square on the screen, in pixels.
-pub(crate) const HANDLE_SIZE: f32 = 8.0;
-/// How far above the box's top edge the turn handle stands, and how far right of its right edge
-/// the link handle, in screen pixels.
-pub(crate) const TURN_HANDLE_OUT: f64 = 24.0;
-pub(crate) const LINK_HANDLE_OUT: f64 = 20.0;
-/// How near the pointer has to come to a handle that stands away from the box, in screen pixels.
-const HANDLE_REACH: f64 = 8.0;
-/// How near an edge the pointer takes hold of it, and the shortest edge that can be held between
-/// its corners.
-const EDGE_REACH: f64 = 4.0;
-const SHORTEST_EDGE: f64 = 12.0;
-/// A finger is wider than a pointer: every reach is this many times larger for it.
-const FINGER: f64 = 2.0;
-
-/// One of the eight places a selection is resized from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Handle {
-	N,
-	NE,
-	E,
-	SE,
-	S,
-	SW,
-	W,
-	NW,
-}
-
-impl Handle {
-	pub const ALL: [Handle; 8] = [Handle::NW, Handle::N, Handle::NE, Handle::E, Handle::SE, Handle::S, Handle::SW, Handle::W];
-
-	pub fn west(self) -> bool {
-		matches!(self, Handle::NW | Handle::W | Handle::SW)
-	}
-	pub fn east(self) -> bool {
-		matches!(self, Handle::NE | Handle::E | Handle::SE)
-	}
-	pub fn north(self) -> bool {
-		matches!(self, Handle::NW | Handle::N | Handle::NE)
-	}
-	pub fn south(self) -> bool {
-		matches!(self, Handle::SW | Handle::S | Handle::SE)
-	}
-
-	/// Where the handle is on a box, as shares of its width and height.
-	pub fn share(self) -> Point {
-		(
-			if self.west() {
-				0.0
-			} else if self.east() {
-				1.0
-			} else {
-				0.5
-			},
-			if self.north() {
-				0.0
-			} else if self.south() {
-				1.0
-			} else {
-				0.5
-			},
-		)
-	}
-
-	/// The CSS cursor that says which way the handle pulls.
-	pub fn cursor(self) -> &'static str {
-		match self {
-			Handle::N | Handle::S => "ns-resize",
-			Handle::E | Handle::W => "ew-resize",
-			Handle::NW | Handle::SE => "nwse-resize",
-			Handle::NE | Handle::SW => "nesw-resize",
-		}
-	}
-}
-
-/// What a press on the selection's box takes hold of.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Grab {
-	Resize(Handle),
-	Turn,
-	/// The handle a link is drawn from.
-	Link,
-}
-
-/// The box drawn round the selection: one item's own box, turned as it is, or the upright box
-/// round several.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SelectionBox {
-	/// Top-left, top-right, bottom-right, bottom-left, on the canvas.
-	pub corners: [Point; 4],
-	/// Whether the box stands upright: an upright box is drawn as one box, a turned one as four lines.
-	pub upright: bool,
-}
-
-impl SelectionBox {
-	/// A point of the box by shares of its width and height.
-	fn point(&self, share: Point) -> Point {
-		let [top_left, top_right, _, bottom_left] = self.corners;
-		(
-			top_left.0 + (top_right.0 - top_left.0) * share.0 + (bottom_left.0 - top_left.0) * share.1,
-			top_left.1 + (top_right.1 - top_left.1) * share.0 + (bottom_left.1 - top_left.1) * share.1,
-		)
-	}
-
-	pub fn handle_point(&self, handle: Handle) -> Point {
-		self.point(handle.share())
-	}
-
-	/// A point `out` canvas units outside the middle of an edge, straight away from the box.
-	fn outside(&self, edge_share: Point, inner_share: Point, fallback: Point, out: f64) -> Point {
-		let (edge, inner) = (self.point(edge_share), self.point(inner_share));
-		let length = distance(edge, inner);
-		let away = if length > 1e-9 { ((edge.0 - inner.0) / length, (edge.1 - inner.1) / length) } else { fallback };
-		(edge.0 + away.0 * out, edge.1 + away.1 * out)
-	}
-
-	/// Where the turn handle stands: above the middle of the top edge.
-	pub fn turn_point(&self, pixel: f64) -> Point {
-		self.outside((0.5, 0.0), (0.5, 1.0), (0.0, -1.0), TURN_HANDLE_OUT * pixel)
-	}
-
-	/// Where the link handle stands: right of the middle of the right edge.
-	pub fn link_point(&self, pixel: f64) -> Point {
-		self.outside((1.0, 0.5), (0.0, 0.5), (1.0, 0.0), LINK_HANDLE_OUT * pixel)
-	}
-}
+pub(crate) use crate::handles::{Grab, Handle};
 
 impl Editor {
 	/// Makes these the selected items: the ones the document has, each once. Presses then pick
@@ -158,101 +35,92 @@ impl Editor {
 	/// a frame selected its siblings are one press away.
 	pub(crate) fn follow_scope(&mut self, view: &View) {
 		if let Some(first) = self.selection.first() {
-			self.scope = parent_id(view.document, first);
+			// a region is seen through, never gone into: the scope is the nearest solid thing round it
+			let mut scope = parent_id(view.document, first);
+			while let Some(region) = scope.as_deref().and_then(|id| find(view.scene, id)).filter(is_region) {
+				scope = parent_id(view.document, region.id());
+			}
+			self.scope = scope;
 		}
 		if self.host.as_ref().is_some_and(|host| self.selection.len() != 1 || self.selection[0] != *host) {
 			self.host = None;
 		}
 	}
 
-	/// The box round the selection, if anything selected is drawn.
-	pub(crate) fn selection_box(&self, view: &View) -> Option<SelectionBox> {
-		let mut drawn = self.selection.iter().filter_map(|id| find(view.scene, id)).filter(|found| found.visible());
-		let first = drawn.next()?;
-		let Some(second) = drawn.next() else {
-			return Some(SelectionBox { corners: first.corners(), upright: first.world().is_translation() });
-		};
-		let bounds = drawn.fold(first.bounds().union(&second.bounds()), |all, found| all.union(&found.bounds()));
-		Some(SelectionBox {
-			corners: [(bounds.x, bounds.y), (bounds.right(), bounds.y), (bounds.right(), bounds.bottom()), (bounds.x, bounds.bottom())],
-			upright: true,
-		})
-	}
-
-	/// Whether the selection shows its handles: with the select tool, and not while a text is
-	/// typed in or a card has the pointer.
-	pub(crate) fn shows_handles(&self) -> bool {
-		self.tool == Tool::Select && self.typing.is_none() && self.host.is_none()
-	}
-
-	/// The handle under a screen point: a corner or an edge to resize by, the turn handle, or the
-	/// link handle of a single selected item.
-	pub(crate) fn grab_at(&self, view: &View, screen: Point, touch: bool) -> Option<Grab> {
-		if !self.shows_handles() {
-			return None;
-		}
-		let selection_box = self.selection_box(view)?;
-		let finger = if touch { FINGER } else { 1.0 };
-		let pixel = view.camera.pixel();
-		let near = |canvas: Point, reach: f64| distance(view.camera.to_screen(canvas), screen) <= reach * finger;
-		if near(selection_box.turn_point(pixel), HANDLE_REACH) {
-			return Some(Grab::Turn);
-		}
-		if self.selection.len() == 1 && near(selection_box.link_point(pixel), HANDLE_REACH) {
-			return Some(Grab::Link);
-		}
-		let corners = selection_box.corners.map(|corner| view.camera.to_screen(corner));
-		// on a small box the corners give way, so that its edges can still be taken hold of
-		let shortest = distance(corners[0], corners[1]).min(distance(corners[1], corners[2]));
-		let corner_reach = (shortest / 3.0).clamp(3.0, 7.0) * finger;
-		for (corner, handle) in corners.iter().zip([Handle::NW, Handle::NE, Handle::SE, Handle::SW]) {
-			if distance(*corner, screen) <= corner_reach {
-				return Some(Grab::Resize(handle));
-			}
-		}
-		for (at, handle) in [Handle::N, Handle::E, Handle::S, Handle::W].into_iter().enumerate() {
-			let (start, end) = (corners[at], corners[(at + 1) % 4]);
-			let (along_x, along_y) = (end.0 - start.0, end.1 - start.1);
-			let length_squared = along_x * along_x + along_y * along_y;
-			if length_squared < SHORTEST_EDGE * SHORTEST_EDGE {
-				continue;
-			}
-			let share = ((screen.0 - start.0) * along_x + (screen.1 - start.1) * along_y) / length_squared;
-			if share > 0.0 && share < 1.0 && distance((start.0 + along_x * share, start.1 + along_y * share), screen) <= EDGE_REACH * finger {
-				return Some(Grab::Resize(handle));
-			}
-		}
-		None
-	}
-
-	/// A press with the select tool.
+	/// A press with the select tool: what it does is what the one answer under the pointer says
+	/// (target.rs), and a double press is judged by what the first press was on.
 	pub(crate) fn select_down(&mut self, view: &View, pointer: &Pointer) -> Outcome {
 		let screen = (pointer.x, pointer.y);
 		let canvas = view.camera.to_canvas(screen);
-		if let Some(grab) = self.grab_at(view, screen, pointer.touch) {
-			return match grab {
-				Grab::Resize(handle) => self.begin_resize(view, handle, canvas),
-				Grab::Turn => self.begin_turn(view, canvas),
-				Grab::Link => match self.selection.first().cloned() {
-					Some(source) => self.begin_link(source, canvas),
-					None => Outcome::took(),
-				},
-			};
+		let target = self.target_at(view, screen, pointer.modifiers, pointer.touch);
+		let first = self.last_press.take();
+		if pointer.clicks >= 2 {
+			let judged = first.unwrap_or_else(|| target.clone());
+			if let Some(outcome) = self.double(view, &judged, canvas) {
+				return outcome;
+			}
+		} else {
+			self.last_press = Some(target.clone());
 		}
 		let deep = pointer.modifiers.meta || pointer.modifiers.ctrl;
-		let Some(id) = pick(view, self.scope.as_deref(), canvas, deep) else {
-			return self.press_on_nothing(view, canvas, pointer.modifiers, false);
-		};
-		// the ground of the frame gone into is empty canvas to its children: a marquee starts there
-		if !deep && self.scope.as_deref() == Some(id.as_str()) {
-			return self.press_on_nothing(view, canvas, pointer.modifiers, true);
+		match target {
+			Target::Handle(Grab::Resize(handle)) => self.begin_resize(view, handle, canvas),
+			Target::Handle(Grab::Turn(_)) => self.begin_turn(view, canvas),
+			Target::Handle(Grab::Dot(id, side)) => self.begin_arrow(view, Joint::Item { id, side: Some(side), along: None }, canvas, false),
+			Target::Handle(Grab::End(id, which)) => self.begin_end(id, which),
+			Target::Handle(Grab::Middle(id)) => self.begin_bend(id),
+			// inside a card: the card's own press; the page should have said so, but it is the same
+			Target::Host(_) => {
+				let outcome = self.host_pointer(view, screen, true, pointer.modifiers);
+				Outcome { taken: false, ..outcome }
+			}
+			Target::Arrow(id) => {
+				let bends = crate::handles::spec_of(view, &id).is_some_and(|spec| spec.joined_both());
+				let outcome = self.press_on_item(view, id.clone(), screen, canvas, pointer.modifiers, deep);
+				if bends && !pointer.modifiers.shift && matches!(self.gesture, Gesture::Press { .. }) {
+					// joined at both ends: dragging the line bends it
+					self.press_bends = Some(id);
+				}
+				outcome
+			}
+			Target::Tab(id) | Target::CardEdge(id) | Target::Name(id) | Target::RegionEdge(id) | Target::Chip(id) | Target::Item(id) => {
+				self.press_on_item(view, id, screen, canvas, pointer.modifiers, deep)
+			}
+			Target::Ground(inside) => {
+				let in_scope = inside.is_some() && inside.as_deref() == self.scope.as_deref();
+				self.press_on_nothing(view, canvas, pointer.modifiers, in_scope)
+			}
+			Target::Hand => self.begin_pan(view, screen),
+			Target::Place(_) => Outcome::took(),
 		}
-		if pointer.clicks >= 2
-			&& let Some(outcome) = self.enter(view, &id, canvas)
-		{
-			return outcome;
+	}
+
+	/// A double press, judged by what the first press was on: goes in, renames, starts a text,
+	/// types a label, straightens, opens a window, follows. None when it does nothing, and the
+	/// press is a press like the first.
+	fn double(&mut self, view: &View, target: &Target, canvas: Point) -> Option<Outcome> {
+		match target {
+			Target::Item(id) => self.enter(view, id, canvas),
+			Target::Name(id) | Target::RegionEdge(id) => {
+				self.select(view, vec![id.clone()]);
+				Some(self.begin_naming(view, id))
+			}
+			Target::Ground(_) => Some(self.place_text(view, canvas)),
+			Target::Arrow(id) => {
+				self.select(view, vec![id.clone()]);
+				Some(self.begin_labelling(view, id))
+			}
+			Target::Handle(Grab::Middle(id)) => Some(self.straighten(view, id)),
+			Target::Tab(id) | Target::CardEdge(id) => {
+				let url = find(view.scene, id).and_then(|found| host_of(found.item())).map(|host| host.url)?;
+				Some(Outcome { events: vec![Event::Open(url)], ..Outcome::redrawn() })
+			}
+			Target::Chip(id) => {
+				let href = view.scene.links.chips.iter().find(|chip| chip.item == *id).map(|chip| chip.href.clone()).or_else(|| view.document.get(id).and_then(|node| node.get("href")).and_then(serde_json::Value::as_str).map(str::to_owned))?;
+				Some(Outcome { events: vec![Event::Follow(href)], ..Outcome::redrawn() })
+			}
+			_ => None,
 		}
-		self.press_on_item(view, id, screen, canvas, pointer.modifiers, deep)
 	}
 
 	/// A press on an item: it is selected, and the press may become a move.
@@ -282,12 +150,7 @@ impl Editor {
 	/// A press on nothing: the selection is cleared and a marquee begins. On open canvas the frame
 	/// or group gone into is left too; on that frame's own ground (`inside`) it is kept. The arrow
 	/// or the chip of a link is not an item, so a press on one selects the item that carries the link.
-	fn press_on_nothing(&mut self, view: &View, canvas: Point, modifiers: Modifiers, inside: bool) -> Outcome {
-		let linked = view.scene.href_at(canvas.0, canvas.1, 3.0 * view.camera.pixel(), view.measure).filter(|link| view.document.get(&link.item).is_some());
-		if let Some(link) = linked {
-			self.select(view, vec![link.item]);
-			return Outcome::redrawn();
-		}
+	fn press_on_nothing(&mut self, _view: &View, canvas: Point, modifiers: Modifiers, inside: bool) -> Outcome {
 		let base = if modifiers.shift { self.selection.clone() } else { Vec::new() };
 		if !modifiers.shift {
 			self.selection.clear();
@@ -310,13 +173,9 @@ impl Editor {
 			return Some(self.begin_typing(view, id));
 		}
 		if let Some(host) = host_of(found.item()) {
+			// a card or an app is live already; a portal is gone into by opening its canvas
 			self.select(view, vec![id.to_string()]);
-			// a portal has no page of its own to hand the pointer to: going in is opening its canvas
-			if host.kind == HostKind::Portal {
-				return Some(Outcome { events: vec![Event::Open(host.url)], ..Outcome::redrawn() });
-			}
-			self.host = Some(id.to_string());
-			return Some(Outcome::redrawn());
+			return (host.kind == HostKind::Portal).then(|| Outcome { events: vec![Event::Open(host.url)], ..Outcome::redrawn() });
 		}
 		if !found.children().any(|child| child.in_document()) {
 			return None;
@@ -352,16 +211,21 @@ impl Editor {
 		Outcome::redrawn()
 	}
 
-	/// The pointer moved with nothing held: the item a press would take is outlined.
+	/// The pointer moved with nothing held: the one answer under it lights what a press would take
+	/// and names the cursor. Under the arrow tool, the item under it shows its side dots.
 	pub(crate) fn hover_at(&mut self, view: &View, screen: Point, modifiers: Modifiers) -> Outcome {
-		let hover = match self.tool {
-			Tool::Select | Tool::Link | Tool::Arrow if self.grab_at(view, screen, false).is_none() => {
-				pick(view, self.scope.as_deref(), view.camera.to_canvas(screen), modifiers.meta || modifiers.ctrl)
-			}
-			_ => None,
-		};
-		let changed = hover != self.hover;
-		self.hover = hover;
+		let target = self.target_at(view, screen, modifiers, false);
+		let mut changed = self.hover.as_ref() != Some(&target);
+		if self.tool == Tool::Arrow {
+			let under = match self.under_at(view, screen, modifiers, false) {
+				Target::Item(id) | Target::Chip(id) | Target::Tab(id) | Target::Host(id) | Target::CardEdge(id) | Target::Name(id) | Target::RegionEdge(id) => Some(id),
+				_ => None,
+			};
+			let next = under.or_else(|| self.tool_item.clone().filter(|_| self.keeps_tool_dots(view, screen)));
+			changed |= next != self.tool_item;
+			self.tool_item = next;
+		}
+		self.hover = Some(target);
 		Outcome { taken: true, redraw: changed, ..Outcome::default() }
 	}
 }

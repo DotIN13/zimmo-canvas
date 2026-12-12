@@ -58,10 +58,18 @@ pub fn bind(table: &mut Table) {
 }
 
 fn read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
-	let holder = cards::holder(text(args, "url"))?;
-	let state = core.cards.with(core, &holder, |open| Ok(open.history.state()))?;
-	let mut exposure = core.exposures.reported(&holder.to_string()).unwrap_or_else(|| json!({}));
+	// each page exposes under its instance's URL (D.12): an app opened on a file has its own
+	let instance = crate::instances::Instance::of(text(args, "url"))?;
+	let holder = instance.holder.clone();
+	let state = match &instance.open {
+		Some(open) => core.cards.with(core, &holder, |o| Ok(o.history.instance_state(open)))?,
+		None => core.cards.with(core, &holder, |open| Ok(open.history.state()))?,
+	};
+	let mut exposure = core.exposures.reported(&instance.url()).unwrap_or_else(|| json!({}));
 	exposure["state"] = Value::Object(state);
+	if instance.open.is_some() {
+		exposure["app"] = Value::Object(core.cards.with(core, &holder, |open| Ok(open.history.state()))?);
+	}
 	if exposure.get("title").and_then(Value::as_str).is_none() {
 		exposure["title"] = json!(match &holder {
 			Url::Card { name, .. } => cards::manifest(core, name).get("title").and_then(Value::as_str).unwrap_or(name).to_string(),
@@ -73,7 +81,7 @@ fn read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 }
 
 fn report(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
-	let url = cards::holder(text(args, "url"))?.to_string();
+	let url = crate::instances::Instance::of(text(args, "url"))?.url();
 	// the state is the core's own to say: only what the code adds is kept from the report
 	let mut report = json!({});
 	for key in ["title", "computed", "controls"] {

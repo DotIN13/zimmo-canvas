@@ -38,6 +38,13 @@ pub fn title_of(item: &Value) -> String {
 pub fn reindex(core: &Core, canvas: &str, document: &Value) {
 	let (mut links, mut texts) = (vec![], vec![]);
 	let place = document.get("name").and_then(Value::as_str).unwrap_or(canvas).to_string();
+	// an arrow that joins two items is a link from the first to the second, with its label (7.3)
+	for (from, to, label) in super::arrows::joins(document) {
+		let source = Url::Item { canvas: canvas.to_string(), id: from.clone() }.to_string();
+		let href = Url::Item { canvas: canvas.to_string(), id: to }.to_string();
+		let title = zimmo_history::pen::find(document, &from).map(title_of).unwrap_or_default();
+		links.push(LinkRow { source, href, label, show: "arrow".to_string(), title });
+	}
 	fn walk(canvas: &str, place: &str, item: &Value, links: &mut Vec<LinkRow>, texts: &mut Vec<TextRow>) {
 		for child in item.get("children").and_then(Value::as_array).into_iter().flatten() {
 			let Some(id) = child.get("id").and_then(Value::as_str) else { continue };
@@ -56,7 +63,7 @@ pub fn reindex(core: &Core, canvas: &str, document: &Value) {
 					links.push(row(
 						href,
 						link.get("label").and_then(Value::as_str).unwrap_or_default(),
-						link.get("show").and_then(Value::as_str).unwrap_or("arrow"),
+						link.get("show").and_then(Value::as_str).unwrap_or("chip"),
 					));
 				}
 			}
@@ -224,6 +231,12 @@ fn outgoing(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let mut links: Vec<Value> = item.get("links").and_then(Value::as_array).cloned().unwrap_or_default();
 	if let (Some("link"), Some(href)) = (item.get("type").and_then(Value::as_str), item.get("href").and_then(Value::as_str)) {
 		links.push(json!({ "href": href, "label": item.get("label"), "show": "chip" }));
+	}
+	// an arrow from this item to another is a link out of it, with its label (7.3)
+	for (from, to, label) in super::arrows::joins(&document) {
+		if from == id {
+			links.push(json!({ "href": Url::Item { canvas: canvas.clone(), id: to }.to_string(), "label": label, "show": "arrow" }));
+		}
 	}
 	Ok(Value::Array(links))
 }

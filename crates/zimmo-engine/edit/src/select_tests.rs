@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::Event;
+use crate::target::Target;
 use crate::desk::{Desk, META, NONE, SHIFT, boxes};
 use serde_json::json;
 
@@ -116,18 +117,19 @@ fn the_item_under_the_pointer_is_outlined() {
 	let mut desk = Desk::editing(boxes());
 	let outcome = desk.move_to(50.0, 50.0, NONE);
 	assert!(outcome.taken && outcome.redraw);
-	assert_eq!(desk.editor.hover.as_deref(), Some("a"));
+	let hovered = |desk: &Desk| desk.editor.hover.as_ref().and_then(|target| target.id()).map(str::to_owned);
+	assert_eq!(hovered(&desk).as_deref(), Some("a"));
 	assert!(!desk.move_to(60.0, 60.0, NONE).redraw, "the same item: nothing to draw again");
 	desk.move_to(50.0, 450.0, NONE);
-	assert_eq!(desk.editor.hover.as_deref(), Some("page"));
+	assert_eq!(hovered(&desk).as_deref(), Some("page"));
 	desk.move_to(50.0, 450.0, META);
-	assert_eq!(desk.editor.hover.as_deref(), Some("in"), "what a press would take, with the keys held");
+	assert_eq!(hovered(&desk).as_deref(), Some("in"), "what a press would take, with the keys held");
 	assert!(desk.move_to(700.0, 50.0, NONE).redraw);
-	assert_eq!(desk.editor.hover, None);
+	assert_eq!(desk.editor.hover, Some(Target::Ground(None)), "empty canvas: nothing lights");
 }
 
 #[test]
-fn the_box_has_eight_handles_a_turn_handle_and_a_link_handle() {
+fn the_first_table_corners_edges_turn_zones_and_side_dots_in_that_order() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(250.0, 50.0, NONE);
 	let view = crate::View {
@@ -138,22 +140,29 @@ fn the_box_has_eight_handles_a_turn_handle_and_a_link_handle() {
 		width: 1000.0,
 		height: 800.0,
 	};
-	let grab = |x: f64, y: f64| desk.editor.grab_at(&view, (x, y), false);
+	let grab = |x: f64, y: f64| desk.editor.handle_at(&view, (x, y), false);
+	// four round corner handles, reached within 8 px
 	assert_eq!(grab(200.0, 0.0), Some(Grab::Resize(Handle::NW)));
-	assert_eq!(grab(250.0, 0.0), Some(Grab::Resize(Handle::N)));
-	assert_eq!(grab(300.0, 0.0), Some(Grab::Resize(Handle::NE)));
-	assert_eq!(grab(300.0, 50.0), Some(Grab::Resize(Handle::E)));
+	assert_eq!(grab(306.0, -4.0), Some(Grab::Resize(Handle::NE)));
 	assert_eq!(grab(300.0, 100.0), Some(Grab::Resize(Handle::SE)));
-	assert_eq!(grab(250.0, 100.0), Some(Grab::Resize(Handle::S)));
 	assert_eq!(grab(200.0, 100.0), Some(Grab::Resize(Handle::SW)));
+	// the edges resize too, within 6 px
+	assert_eq!(grab(250.0, 0.0), Some(Grab::Resize(Handle::N)));
+	assert_eq!(grab(305.0, 50.0), Some(Grab::Resize(Handle::E)));
+	assert_eq!(grab(250.0, 100.0), Some(Grab::Resize(Handle::S)));
 	assert_eq!(grab(200.0, 50.0), Some(Grab::Resize(Handle::W)));
-	assert_eq!(grab(250.0, -24.0), Some(Grab::Turn));
-	assert_eq!(grab(320.0, 50.0), Some(Grab::Link));
+	// just outside a corner, 8 to 22 px from it, turns
+	assert_eq!(grab(310.0, -10.0), Some(Grab::Turn(Handle::NE)));
+	assert_eq!(grab(190.0, 112.0), Some(Grab::Turn(Handle::SW)));
+	assert_eq!(grab(320.0, -20.0), None, "28 px out is past the turn zone");
+	// a dot 14 px outside the middle of each side, reached within 8 px
+	assert_eq!(grab(314.0, 50.0), Some(Grab::Dot("b".into(), engine_scene::arrows::Side::Right)));
+	assert_eq!(grab(250.0, -14.0), Some(Grab::Dot("b".into(), engine_scene::arrows::Side::Top)));
 	assert_eq!(grab(250.0, 50.0), None);
 	assert_eq!(grab(250.0, -50.0), None);
 	// a finger reaches twice as far
-	assert_eq!(desk.editor.grab_at(&view, (310.0, 108.0), false), None);
-	assert_eq!(desk.editor.grab_at(&view, (310.0, 108.0), true), Some(Grab::Resize(Handle::SE)));
+	assert_eq!(desk.editor.handle_at(&view, (310.0, 108.0), false), Some(Grab::Turn(Handle::SE)));
+	assert_eq!(desk.editor.handle_at(&view, (310.0, 108.0), true), Some(Grab::Resize(Handle::SE)));
 }
 
 #[test]
@@ -176,10 +185,9 @@ fn the_handles_follow_the_camera_and_a_turned_box() {
 	// its east handle is the middle of its own right edge, which is now on top: canvas (320, 200)
 	let east = selection_box.handle_point(Handle::E);
 	assert!((east.0 - 320.0).abs() < 1e-9 && (east.1 - 200.0).abs() < 1e-9, "{east:?}");
-	assert_eq!(desk.editor.grab_at(&view, (440.0, 200.0), false), Some(Grab::Resize(Handle::E)));
-	// the turn handle stands 24 screen pixels beyond its own top edge, which now faces left
-	let turn = selection_box.turn_point(view.camera.pixel());
-	assert!((turn.0 - 288.0).abs() < 1e-9 && (turn.1 - 250.0).abs() < 1e-9, "{turn:?}");
+	assert_eq!(desk.editor.handle_at(&view, (440.0, 200.0), false), Some(Grab::Resize(Handle::E)));
+	// the dot of its own right side, which is now on top, stands 14 screen pixels above it
+	assert_eq!(desk.editor.handle_at(&view, (440.0, 186.0), false), Some(Grab::Dot("r".into(), engine_scene::arrows::Side::Right)));
 }
 
 #[test]
@@ -195,20 +203,25 @@ fn the_cursor_says_what_a_press_would_do() {
 	assert_eq!(cursor_at(300.0, 50.0).as_deref(), Some("ew-resize"));
 	assert_eq!(cursor_at(250.0, 0.0).as_deref(), Some("ns-resize"));
 	assert_eq!(cursor_at(300.0, 0.0).as_deref(), Some("nesw-resize"));
-	assert_eq!(cursor_at(250.0, -24.0).as_deref(), Some("grab"));
-	assert_eq!(cursor_at(250.0, 50.0).as_deref(), Some("default"));
+	assert_eq!(cursor_at(310.0, -10.0).as_deref(), Some("turn"));
+	assert_eq!(cursor_at(250.0, 50.0).as_deref(), Some("move"), "a solid item: a drag moves it");
 	assert_eq!(cursor_at(260.0, 50.0), None, "told only when it changes");
+	assert_eq!(cursor_at(700.0, 50.0).as_deref(), Some("default"));
+	assert_eq!(cursor_at(314.0, 50.0).as_deref(), Some("crosshair"), "a side dot draws an arrow");
 }
 
 #[test]
-fn a_press_on_an_arrow_selects_the_item_that_carries_the_link() {
+fn a_press_on_an_arrow_s_line_selects_the_arrow_within_six_pixels() {
 	let mut desk = Desk::editing(json!({"children":[
-		{"type":"rectangle","id":"from","x":0,"y":0,"width":100,"height":100,"links":[{"href":"to","show":"arrow"}]},
-		{"type":"rectangle","id":"to","x":400,"y":0,"width":100,"height":100}
+		{"type":"rectangle","id":"from","x":0,"y":0,"width":100,"height":100},
+		{"type":"rectangle","id":"to","x":400,"y":0,"width":100,"height":100},
+		{"type":"path","id":"x","metadata":{"type":"arrow","start":{"item":"from"},"end":{"item":"to"}}}
 	]}));
-	desk.click(250.0, 50.0, NONE);
-	assert_eq!(desk.selection(), ["from"]);
-	assert_eq!(desk.gesture(), "none");
+	desk.click(250.0, 55.0, NONE);
+	assert_eq!(desk.selection(), ["x"]);
+	desk.key("Escape", NONE);
+	desk.click(260.0, 58.0, NONE);
+	assert!(desk.selection().is_empty(), "eight pixels off the line is the canvas");
 }
 
 #[test]
@@ -279,7 +292,8 @@ fn a_press_lands_on_what_is_under_it_wherever_the_camera_is() {
 	// c is at (400, 300) and 50 across: on the screen it runs from (200, 200) to (400, 400)
 	desk.click(300.0, 300.0, NONE);
 	assert_eq!(desk.selection(), ["c"]);
-	desk.click(190.0, 300.0, NONE);
+	// 30 px left of it, past its left side dot (14 px out), is the canvas
+	desk.click(170.0, 300.0, NONE);
 	assert!(desk.selection().is_empty());
 	// a marquee drawn on the screen selects by what it covers on the canvas
 	desk.drag((150.0, 150.0), (250.0, 250.0), NONE);

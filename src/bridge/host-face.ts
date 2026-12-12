@@ -45,9 +45,12 @@ export interface Mounted {
 	refresh(version: string): void;
 	/** Only a style part changed: restyles in place. */
 	restyle(version: string): void;
-	stateChanged(keys: string[], state: Record<string, Json>, caller: Caller): void;
-	/** Runs a control it exposes. */
-	runControl(name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void): Promise<Json>;
+	/** `url` is what the change was heard under: an instance's own URL for its own state (D.12). */
+	stateChanged(keys: string[], state: Record<string, Json>, caller: Caller, url?: Url): void;
+	/** What it is opened on changed (D.10): its page hears on("open"). */
+	openChanged?(version: string, caller: Caller): void;
+	/** Runs a control it exposes; `caller` is who asked. */
+	runControl(name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void, caller?: Caller): Promise<Json>;
 	/** True while the person is typing in it. */
 	holdsFocus(): boolean;
 	/** Its content's own height, for a card that grows. */

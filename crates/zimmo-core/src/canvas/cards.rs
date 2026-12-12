@@ -110,6 +110,11 @@ pub fn manifest(core: &Core, name: &str) -> Value {
 	made
 }
 
+/// The colour a card's manifest names for its box on Home's tiles (C.7), when it names one.
+pub fn color(core: &Core, name: &str) -> Option<String> {
+	manifest(core, name).get("color").and_then(Value::as_str).map(str::to_string)
+}
+
 /// The words in an HTML piece's `<title>`.
 fn title_in(html: &str) -> Option<String> {
 	let lower = html.to_lowercase();
@@ -367,6 +372,10 @@ fn code_changed(core: &Core, holder: &Url, changes: &[FileChange], version: &str
 		core.db.keep(&format!("editor:{url}"), agent);
 	}
 	let files: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+	// its manifest may name another colour now: the canvases that place it draw its box again (C.7)
+	if let (Url::Card { name, .. }, true) = (holder, files.contains(&"card.json")) {
+		crate::canvas::outlines::card_changed(core, name);
+	}
 	core.emit("card.changed", json!({ "url": url, "files": files, "version": version, "caller": caller.to_json() }), Some(&url));
 }
 

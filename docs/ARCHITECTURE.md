@@ -179,7 +179,7 @@ crates/zimmo-core/src/
   keys.rs           what a runtime or a server app shows to say who it is (A.3)
   watch.rs          changes from outside (B.5)
   canvas/           canvases.rs (B.4, home), cards.rs (D.3, D.8), state.rs (D.4), exposures.rs and
-                    controls.rs (D.6), links.rs (B.2)
+                    controls.rs (D.6), links.rs (B.2), outlines.rs (C.7: each canvas as boxes)
   turn.rs           turn.undo across canvases and cards
   search.rs         open anything
   workspace.rs      the person's workspace (C.4), desktop.show
@@ -197,11 +197,15 @@ src/canvas/         main.tsx, shell.css
                     Kbd.tsx (a keystroke hint), AppIcon.tsx (how each kind of thing is shown: an app by
                     its icon and colour), motion.ts (what leaves gets a moment, what moves glides)
   stage/            Stage.tsx (one canvas on the page) beside the engine's own files
-  desk/             Desktop.tsx, Windows.tsx, FirstRun.tsx, Home.tsx (what the deck knows, over Home's tiles)
+  desk/             Desktop.tsx, Windows.tsx, FirstRun.tsx, Home.tsx (what the deck knows, over Home's tiles),
+                    journey.ts and Journey.tsx (C.7: Home's desktop stays, a canvas's is laid over it),
+                    reach.ts (where a window is drawn when it was left off this screen)
   chrome/           Chrome.tsx (top row, tools, zoom, notices), ItemBar.tsx (over the selected item: its
                     inspector, its window, its links), HostBar.tsx (the same two ways in, in browse
                     mode), Launcher.tsx, Find.tsx, ItemMenu.tsx
-  talk/             Composer.tsx, Conversation.tsx (the thread above it), made.ts (what a turn made)
+  talk/             Composer.tsx, Conversation.tsx (the status line and the thread it opens),
+                    thread.ts (the thread as rows, and its status in one line), made.ts (what a
+                    turn made)
   agents/           Bubbles.tsx, Face.tsx
   device/           device.ts
   picture.ts        the page that shows one card alone, for its picture

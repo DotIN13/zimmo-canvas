@@ -6,14 +6,13 @@
 // the shelf the cards and apps placed on no canvas. Double pressing empty space makes a canvas
 // there. A group sorts by recent or by name, with pinned canvases first.
 
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { ArrowDownUp, PanelTop, Pin, Plus } from "lucide";
 import { Face } from "../agents/Face.tsx";
-import { homeVisit, newCanvas, openWindow, setHomeVisit, showDesktop } from "../core/actions.ts";
+import { newCanvas, openWindow } from "../core/actions.ts";
 import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, canvasName, deck, socket, type Agent } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
-import { CALM, reducedMotion } from "../core/motion.ts";
 import type { Mode } from "../stage/face.ts";
 import type { StageHandle } from "../stage/Stage.tsx";
 
@@ -149,39 +148,6 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 			layer.parentElement?.removeEventListener("pointermove", hover);
 			window.removeEventListener("pointerdown", away, true);
 		};
-	});
-
-	// ---- open anything chose a canvas: the camera flies to its tile, then the tile grows into the desktop (3.16)
-	createEffect(() => [homeVisit(), groups().length > 0] as const, ([name, ready]) => {
-		if (!name || !ready) return;
-		setHomeVisit(null);
-		const tile = tileOf().get(name);
-		if (!tile) return showDesktop(name);
-		const engine = props.stage.engine;
-		const from = engine.camera();
-		// the tile ends in the middle, a third of the screen wide
-		const zoom = Math.min(2, (window.innerWidth / 3) / tile.width);
-		const to = { zoom, x: tile.x + tile.width / 2 - window.innerWidth / 2 / zoom, y: tile.y + tile.height / 2 - window.innerHeight / 2 / zoom };
-		const enter = () => {
-			if (!props.stage.alive()) return;
-			engine.setCamera(to);
-			showDesktop(name, { x: (tile.x - to.x) * zoom, y: (tile.y - to.y) * zoom, width: tile.width * zoom, height: tile.height * zoom });
-		};
-		if (reducedMotion()) return enter();
-		const started = performance.now();
-		const step = (now: number) => {
-			if (!props.stage.alive()) return;
-			const at = Math.min(1, (now - started) / (CALM * 1.4));
-			const eased = 1 - (1 - at) ** 3;
-			// the zoom eases in its own scale, so the flight reads as one move
-			const z = from.zoom * (to.zoom / from.zoom) ** eased;
-			const [cx, cy] = [from.x + window.innerWidth / 2 / from.zoom, from.y + window.innerHeight / 2 / from.zoom];
-			const [tx, ty] = [to.x + window.innerWidth / 2 / to.zoom, to.y + window.innerHeight / 2 / to.zoom];
-			engine.setCamera({ zoom: z, x: cx + (tx - cx) * eased - window.innerWidth / 2 / z, y: cy + (ty - cy) * eased - window.innerHeight / 2 / z });
-			if (at < 1) requestAnimationFrame(step);
-			else setTimeout(enter, 90);
-		};
-		requestAnimationFrame(step);
 	});
 
 	// ---- from Home's units to the screen

@@ -1,6 +1,7 @@
 // The echo runtime: it says back what it is told. It needs no account, so ZimmoCanvas can be
 // tried out, and its checks run, with nothing signed in. A message that starts with "ask" makes
-// it ask a question first, so asks can be seen end to end.
+// it ask a question first, so asks can be seen end to end; one that starts with "slow" takes three
+// seconds over three steps, so work in progress can be seen.
 
 import type { Runtime, Wire } from "./main.ts";
 
@@ -34,6 +35,15 @@ export function echo(wire: Wire): Runtime {
 			await new Promise((resolve) => setTimeout(resolve, 350));
 			if (stopped) return;
 			event("tool.result", { use: `t${turns}`, content: `${message.length} letters`, error: false });
+			if (/^slow\b/i.test(message.trim())) {
+				// two more steps, slowly, so that what is happening now can be watched changing
+				for (const [at, title] of [[1, "Thinking it over"], [2, "Writing it back"]] as const) {
+					event("tool.call", { id: `t${turns}-${at}`, name: at === 1 ? "Think" : "Write", title, input: {} });
+					await new Promise((resolve) => setTimeout(resolve, 1500));
+					if (stopped) return;
+					event("tool.result", { use: `t${turns}-${at}`, content: "done", error: false });
+				}
+			}
 			event("message", { text: `You said: ${message}${context?.subject ? `\n\nIt was about ${context.subject}.` : ""}` });
 			wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
 		},

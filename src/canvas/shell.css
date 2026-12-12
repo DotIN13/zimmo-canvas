@@ -39,10 +39,14 @@ button.z-bar:active { transform: scale(0.97); }
 /* ---- the desktop and its canvas */
 /* the way in fills nothing once it has played: a desktop that kept a transform would hold the
    composer under the windows */
-.z-desktop { position: absolute; inset: 0; animation: z-desktop-in var(--z-calm) var(--z-ease); }
-.z-desktop-grow { animation: z-desktop-grow var(--z-calm) var(--z-ease); }
-@keyframes z-desktop-in { from { opacity: 0; transform: scale(0.985); } }
-@keyframes z-desktop-grow { from { opacity: 0.2; transform: scale(var(--z-from-scale, 0.4)); } }
+/* Home's desktop stays on the page and a canvas's is laid over it (C.7). The one in front is shown; one
+   started but not yet whole, or fading away after it was left, is there and see-through; one kept or
+   lying under the one in front is hidden once the fade is done. Home is never see-through: a canvas
+   fades in and out over it, so nothing behind the two shows through. */
+.z-desktop { position: absolute; inset: 0; transition: opacity 120ms linear, visibility 0s linear 0s; }
+.z-desktop-unseen { opacity: 0; pointer-events: none; }
+.z-desktop-asleep { visibility: hidden; pointer-events: none; transition: opacity 120ms linear, visibility 0s linear 120ms; }
+.z-desktop-asleep:not(.z-desktop-home) { opacity: 0; }
 /* The stage's layers, bottom to top, as the spec has them (C.2): the engine's drawing, the cards and apps
    over it, then the engine's own overlays (outlines, handles, guides), then the field a text is typed in.
    The stage is a stacking context of its own, so a card's z-index (its place among the canvas's cards and
@@ -139,6 +143,7 @@ button.z-bar:active { transform: scale(0.97); }
 /* ---- over the selected item: its bar, a link's details, the links in */
 /* a point to hang the bar and its panels from: the bar grows up from it, a panel down */
 .z-item-bar { position: absolute; width: 1px; height: 1px; z-index: 2; pointer-events: none; }
+.z-arrow-bar .z-bar-gap { width: 1px; height: 18px; margin: 0 4px; align-self: center; background: var(--z-line); }
 .z-item-actions { position: absolute; left: 0; bottom: 0; max-width: inherit; overflow-x: auto; scrollbar-width: none; pointer-events: auto; white-space: nowrap; }
 .z-item-bar .z-menu { left: 0; top: var(--z-drop, 6px); pointer-events: auto; transform-origin: 0 0; }
 /* a link's details are read and typed in: paper, not glass */
@@ -334,15 +339,21 @@ button.z-bar:active { transform: scale(0.97); }
 .z-composer-folded:hover { transform: translateY(-1px); background: var(--z-paper); box-shadow: var(--z-shadow-panel); }
 .z-composer-folded:active { transform: scale(0.985); }
 .z-composer-ask { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--z-faint); }
-.z-composer-stack { position: absolute; bottom: 0; display: flex; flex-direction: column; gap: 10px; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 96px); }
-.z-composer { display: flex; flex-direction: column; gap: 6px; padding: 12px; flex: none; transform-origin: 50% 100%; animation: z-composer-grow var(--z-calm) var(--z-ease) both; transition: border-color var(--z-fast), box-shadow var(--z-fast); }
+/* while the agent works or asks, the folded control reads its status in the placeholder's place: the control keeps its size, only the words change */
+.z-composer-doing { display: flex; align-items: center; gap: 7px; color: var(--z-ink); }
+.z-composer-doing-tool { color: var(--z-muted); }
+.z-composer-doing > svg, .z-composer-doing > .z-spinner { flex: none; }
+.z-composer-doing-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the panel and what it carries on its top edge (the status line, or the whole conversation) are one piece: together they grow out of the folded control and shrink back into it */
+.z-composer-stack { position: absolute; bottom: 0; display: flex; flex-direction: column; gap: 10px; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 96px); transform-origin: 50% 100%; animation: z-composer-grow var(--z-calm) var(--z-ease) both; }
+/* the panel is in front of the line it carries: the line's lower edge hides behind the panel's top edge. Said outright, since the line has an animation of its own and what animates is drawn over what does not */
+.z-composer { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; padding: 12px; flex: none; transition: border-color var(--z-fast), box-shadow var(--z-fast); }
 .z-composer:focus-within { border-color: var(--z-line-strong); }
 .z-composer > * { animation: z-fade var(--z-quick) 70ms both; }
 @keyframes z-composer-grow { from { opacity: 0.3; transform: scale(0.66, 0.36); } }
-.z-leaving .z-composer { animation: z-composer-shrink var(--z-fast) ease-in both; }
+.z-composer-stack.z-leaving { animation: z-composer-shrink var(--z-fast) ease-in both; }
 .z-leaving .z-composer > * { animation: none; }
 @keyframes z-composer-shrink { to { opacity: 0; transform: scale(0.66, 0.36); } }
-.z-leaving .z-conversation { animation: z-leave-down var(--z-fast) ease-in both; }
 .z-composer-about { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
 .z-chip.z-to { padding: 3px 9px 3px 3px; font-weight: 600; }
 .z-chip.z-about { max-width: 260px; font-weight: 500; }
@@ -376,13 +387,19 @@ button.z-bar:active { transform: scale(0.97); }
 .z-conversation-rows { display: flex; flex-direction: column; gap: 12px; padding: 6px 18px 16px; overflow-y: auto; min-height: 0; user-select: text; -webkit-user-select: text; }
 /* one line on the composer's top edge, narrower than it, as a tab it carries: what is happening now */
 .z-conversation-line { display: flex; align-items: center; gap: 6px; height: 34px; margin: 0 14px -11px; padding: 0 4px 0 6px; border: 1px solid var(--z-line); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--z-paper); font-size: 13px; flex: none; animation: z-rise var(--z-calm) var(--z-ease) both; }
-.z-leaving.z-conversation-line { animation: z-leave-down var(--z-fast) ease-in both; }
 .z-conversation-line-words { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; padding: 0 6px; border: 0; background: none; color: var(--z-ink); font: inherit; text-align: left; cursor: pointer; }
 .z-conversation-line-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .z-conversation-line-spin { width: 13px; height: 13px; border-width: 1.5px; }
 .z-conversation-line .z-button-small { min-height: 26px; padding: 0 10px; font-size: 12px; }
 .z-conversation-line .z-conversation-line-button { width: 28px; height: 28px; color: var(--z-muted); }
 .z-conversation-line .z-conversation-line-button:hover { color: var(--z-ink); }
+.z-conversation-line .z-conversation-line-hide { margin-left: -4px; }
+.z-conversation-line-words:disabled { cursor: default; }
+/* the line hidden: the chat button that brings it back says, without words, that the agent works (a small ring at its corner, beating) or asks (a dot) */
+.z-composer-line-show { position: relative; }
+.z-composer-line-busy { position: absolute; right: 3px; top: 3px; width: 8px; height: 8px; border: 1.5px solid var(--z-accent); border-radius: 50%; background: var(--z-paper); box-shadow: 0 0 0 1.5px var(--z-paper); animation: z-beat 1.2s ease-in-out infinite; }
+@keyframes z-beat { 50% { opacity: 0.35; } }
+.z-composer-line-dot { position: absolute; right: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--z-accent); box-shadow: 0 0 0 2px var(--z-paper); }
 .z-said { display: flex; gap: 10px; align-items: flex-start; animation: z-rise var(--z-calm) var(--z-ease) both; }
 .z-said .z-face-wrap { margin-top: -2px; }
 .z-said-words { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
@@ -474,6 +491,8 @@ button.z-bar:active { transform: scale(0.97); }
 	.z-window-edge { display: none; }
 	.z-minimized { transform: none; opacity: 1; }
 	.z-composer .z-composer-small, .z-conversation .z-conversation-head .z-icon-button { width: 36px; height: 36px; }
+	.z-conversation-line { height: 40px; }
+	.z-conversation-line .z-conversation-line-button { width: 36px; height: 36px; }
 	.z-home-layer .z-home-pin, .z-home-sort .z-home-sort-button { width: 34px; height: 34px; }
 }
 

@@ -105,16 +105,21 @@ export function glidingList(list: () => HTMLElement | undefined) {
 			if (!reducedMotion()) {
 				for (const child of parent.children) {
 					const was = places.get(child);
-					// one still gliding is measured where it is going, not where it is
-					for (const playing of child.getAnimations()) if (playing.id === "glide") playing.cancel();
+					// one still gliding goes on from where it is seen, towards where it now rests
+					const playing = child.getAnimations().filter((one) => one.id === "glide");
+					const seen = playing.length > 0 ? child.getBoundingClientRect() : undefined;
+					for (const one of playing) one.cancel();
 					const box = child.getBoundingClientRect();
-					if (!was) continue;
-					const [dx, dy] = [was.left - box.left, was.top - box.top];
+					// where it rests is what is remembered, measured before its glide starts: a glide begins
+					// shifted back to the old place, and a place measured then would read as a move next time
+					places.set(child, { left: box.left, top: box.top });
+					const from = seen ?? was;
+					if (!from) continue;
+					const [dx, dy] = [from.left - box.left, from.top - box.top];
 					if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
 					child.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: CALM, easing: EASE, id: "glide" });
 				}
-			}
-			remember();
+			} else remember();
 		},
 	};
 }

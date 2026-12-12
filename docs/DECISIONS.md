@@ -72,14 +72,61 @@ Said plainly, so nothing here is taken for done:
 - **The `zc` command** (A.2, D.5 `zc apps add`): agents use the tools endpoint, people the page.
 - **Shadowheart** (3.17) lives in its own repository and is not carried in.
 - **Documents**: markdown only; Word and Google Docs are not built.
-- **Live canvases inside Home's tiles** (3.16 "Close"): a tile shows a picture, and zooming in
-  switches to the canvas; the picture does not become the live canvas without a cut.
 - **History's preview** of an earlier version over the current one (3.12): History lists, compares,
   restores and undoes a turn, but does not run an old version in place.
 - **A control's progress in the Inspector**: the core sends `control.progress`, but an app's bridge
   hears only its own view and state (D.1), so the Inspector shows that a control runs, then its
   answer.
 - **Codex and other runtimes**; **signing in on other devices**; **Tauri**.
+
+## Going into a canvas (C.7), built 2026-12-09
+
+Spec 0.7's design C.7 is built: a tile on Home is coloured boxes drawn from the canvas's outline,
+Home's desktop stays on the page, and a canvas's is laid over it at the twin of Home's camera.
+What the design left open, or what the build does differently:
+
+- **The page works out the stages.** The engine says where a canvas's window lies on Home
+  (`portalPlace`, the same function its painter places the boxes with); the page works out from the
+  two cameras how much of the view the window covers and decides who draws
+  (`src/canvas/desk/journey.ts`, with tests). The engine's old `enter` and `leave` events are gone.
+- **Two measures of a window.** Going in asks how much of the view the window really covers.
+  Coming out asks how much it would cover from the middle, by its size alone, and only while
+  zooming out: a canvas panned aside, or opened small, is not left.
+- **Drawn whole.** A canvas is laid over Home once `frame()` says `whole`: every tile the view
+  needs is held at the sharpness the engine wants at that moment. Stand-ins stretched from another
+  level do not count, so in a zoom faster than the worker paints, the boxes hold until it rests.
+- **Cards wake with their canvas.** A canvas that is not in front has none of its cards or apps on
+  the page: one started unseen shows their pictures, and one that was left takes them down.
+- **From one canvas to another** (a link, open anything) the other is shown at once. Only from
+  Home does the camera fly.
+- **A flight ends when the person moves.** A pinch, a wheel or the zoom control during a flight
+  takes the camera, and nothing is gone into.
+- **Zoom limits.** Home's greatest zoom is 256, so a tile can fill any screen. A canvas's least
+  zoom is the rule's 0.02, or less when its window is so large it could not otherwise shrink
+  enough to be left.
+- **The outline.** At most 2,000 boxes a canvas, the smallest dropped first. A frame with neither
+  fill nor edge is no box and uses up no level. A path with a fill is a shape; a bare stroke is a
+  line. `prompt` and `context` items are notes. `outline.changed` is not written to the
+  events log: the outline is already kept in its own table.
+- **Hues.** A card's is its card.json `color`, else the main colour of a picture of it the cache
+  already holds. An image's is worked out once on a 64 pixel copy and kept. An SVG has none: the
+  core does not read SVG.
+
+Not built, or not measured:
+
+- **The rule for a device where two engines cannot draw together** during the fade
+  (rules/devices.json): every device fades.
+- **A replaced image file, or an app's changed colour**, reaches its boxes at that canvas's next
+  change, not at once.
+- **The numbers.** No empty frame was found in 157 recorded frames of going in, out, in again, a
+  press, the way Home and open anything (before: up to 336 ms empty). In a Chrome window on this
+  Mac, with pinches made by a script at a steady speed, the page drew every 16.7 ms and the longest
+  frame within 300 ms of a handover took 18.6 ms (the design asks for none over 33 ms). That a
+  point moves under one pixel at the handover rests on the arithmetic's tests and on looking at
+  the frames.
+- **A hidden Chrome is no measure of speed.** It draws this page at 13 to 20 frames a second,
+  the page as it was before as much as this one, whatever the window's size.
+- **Not tried:** Safari and the WebGL 2 build, a real pinch on a trackpad or a touch screen.
 
 ## Changed after the first build
 
@@ -94,3 +141,84 @@ Said plainly, so nothing here is taken for done:
   `api/`. A Claude agent is given this plugin and only its skills (Claude Code's bundled ones are
   left out), and loads each when its job comes up. The core copies every SKILL.md into the deck at
   `.zc/skills/<name>/` at each start, for any runtime to read as files.
+- **The composer says what the agent is doing, folded and open (spec 0.8, 2026-12-10).** The
+  person: "when collapsed, show placeholder, or if the agent is working, show working status
+  there; when opened, always show work status as one liner unless user hide it."
+  - The status is worked out in one place with no page in it, `src/canvas/talk/thread.ts`
+    (`statusOf`), and read by both the folded control and the line. The composer reads the
+    thread (the newest 200 events and what follows) once for the agent it talks to, folded or
+    open; before, the line read it for itself and only while it was shown.
+  - Folded, the control keeps its size and reads the status only while the agent works or asks;
+    at rest the placeholder stands, also right after a turn.
+  - The line spins for as long as the agent works. Before, it stopped between two tools, when
+    the words are still the last tool's, and looked finished.
+  - Hidden is `composer.line: false` in the workspace (C.4), which the core merges key by key,
+    so the core did not change. It is never set back by the page itself: not by a new message,
+    another agent or a question. The chat button that shows the line again carries a small
+    ring while the agent works and a dot when it asks, so a hidden line does not hide a
+    question. (The first build drew a pulse icon there and a cross to hide; the person: "I want
+    my chat icon and v icon back for the composer, not the cardio icon.")
+  - The echo runtime takes three seconds over three steps for a message that starts with "slow",
+    so work in progress can be watched and checked.
+  - Not done: the mockup of 3.5 on the spec's canvas still shows the whole thread, as drawn
+    before the line. Not tried: a touch screen, Safari.
+- **A window is always within reach, and Conversation opens the conversation (spec 0.9,
+  2026-12-10).** The person: "the live zimmocanvas's progress app doesn't work anymore, can you
+  fix", then "fix both". The report itself was never seen failing; these are the two faults
+  found while looking.
+  - A window keeps the place it was left at, and that place can be off the screen it is shown
+    on next (their Progress window was 1,910 px from the left; a browser window narrower than
+    that showed nothing, and a press on a bubble only brought it forward where it was). The
+    page now draws such a window within the screen (`src/canvas/desk/reach.ts`, figures in
+    `rules/devices.json`: 80 px of the top row must be on the screen, else it is moved in to 8
+    px from the edges and 62 px from the top). The kept place is not rewritten: on the wider
+    screen the window is where it was. A drag starts from where the window is drawn, and a
+    press on the top row without a move no longer tells the core a place.
+  - Whether the whole conversation is open is `composer.thread` in the workspace, beside
+    `composer.line`, so that an app can open it: the Progress app's Conversation sets
+    `{ agent, open, line: true, thread: true }`; Talk sets only `{ agent, open }`. Before,
+    both did the same and the thread could only be opened from the line. It is taken back to
+    the line by a message sent from the composer (in `send`), no longer by any new turn seen
+    in the thread: that rule would close a thread just opened for another agent as its lines
+    arrived.
+- **An update changes words in place: nothing is taken off the page and put back
+  (2026-12-10).** The person: "the conversation and agent bubbles often gets close and re-opens
+  as they are updates, please fix."
+  - The rule this page had been breaking: **an effect runs again whenever what its first
+    function reads is read anew, even when it works out the same value as before.** Only a memo
+    holds a value still. So an effect whose first function reads a store (an agent, the
+    workspace) and returns an id, a count or a joined string must read a memo of that value.
+    Checked with a three-line test on `createEffect`.
+  - The conversation (from the composer's redesign of the same day): the composer's effect on
+    `agent()?.id` ran at every update about the agent, cleared the thread and read it again,
+    so an open conversation was taken off and put back: 16 times in one slow turn. It reads a
+    memo of the id now.
+  - The bubbles (older): the effect that glides them ran at every update about any agent, and
+    `glidingList` remembered each bubble's place after starting its glide, when it is drawn
+    shifted back to the old place, so the next run saw a move and glided again: 20 glides
+    while one story was told in five steps. The sizes are one memoed value, and the place
+    remembered is the resting one, measured before the glide starts; a glide cut short goes on
+    from where it is seen.
+  - `agent.changed` is taken with `reconcile` into the agent already held, as the workspace
+    is, in place of swapping the object: only what reads a changed field is told.
+  - The same change to the effects on the focused window (`Windows.tsx`) and the number of
+    canvases (`Journey.tsx`).
+  - Found on the way: a bubble found the question an agent waits on by its id alone
+    (`answered.has(id)`), and a runtime that starts again counts from one again (echo: a1),
+    so an answered a1 hid a new a1. It had only worked because the questions were read again
+    at every update. `waitingAsk` in `thread.ts` reads the events in order.
+  - Seen once more and not chased: the live check of links between tiles on Home ("1 link")
+    sometimes never sees the count, also before these changes.
+- **The composer folds and opens as one piece (2026-12-10).** The person: "the oneliner doesn't
+  have proper close animation when composer collapse." The way in and the way out are on
+  `.z-composer-stack`, which holds the panel and what it carries on its top edge (the status
+  line or the whole conversation), so the line rides the panel's top edge as both shrink into
+  the folded control. Before, only the panel shrank; the line had a way out written
+  (`.z-leaving.z-conversation-line`) that never matched, since nothing gave the line that
+  class, and it stood whole in the air until it was taken off. Hiding the line with its v
+  still has no way out of its own.
+  - The panel is in front of the line by its own style (`.z-composer { position: relative;
+    z-index: 1 }`). It had been in front only because its grow animation, which fills both
+    ways, made it a layer of its own; moving that animation to the stack put the line (which
+    has its own, `z-rise`) in front, over the panel's top border. The person: "styling is
+    wrong, the hiding behind styling." The live check of the fold looks at which is in front.

@@ -49,10 +49,11 @@ An app is a page in its own frame. It loads /zimmo.js with a plain script tag be
 | `root` | ShadowRoot | A card only: its place in the page. Query its elements here, never on document. An app has a document of its own. |
 | `call` | (name, args) => Promise<answer> | Any call of the API (the api skill), made as this card or app. Rejects with { code, message }. |
 | `expose` | (what: Exposed) => Exposure | Says what it offers beyond its saved state: a title, values worked out from its state, controls the inspector and agents can run. |
-| `on` | ("view" \| "state", listener) => stop | on("view", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on("state", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. The answer stops listening. |
+| `on` | ("view" \| "state" \| "instance" \| "open", listener) => stop | on("view", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on("state", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. on("instance", (keys, caller) => …) when the state of what it is opened on changed in another page showing it, or by an agent (D.12); opened on nothing, it hears what "state" hears. on("open", (version, caller) => …) when what it is opened on changed: a file written by another page, an agent or another program (D.10); read it again. The answer stops listening. |
 | `frame` | (draw: (time) => void) => stop | A drawing loop that runs only while awake, paused when it is out of sight. Use it for every animation instead of requestAnimationFrame. |
 | `file` | (name) => string | An address the page can load: one of its own files ("data.json"), an #asset/<project>/<path>, or a file outside the deck its manifest lists. Needed for addresses set from a script; addresses written in its HTML and CSS are made whole for it. |
 | `state` | State | Saved values that matter (a form, a choice), shared by every placement, kept in its history, seen by agents. |
+| `instance` | Instance | What it is opened on (D.10): { url, open, state }. url is its own URL (#app/preview?open=%23asset/a.pdf), open the URL it is opened on or null, state that instance's own saved values (the page and zoom a PDF was left at); opened on nothing, state is the app's own. |
 
 ## View
 
@@ -73,10 +74,20 @@ Its saved values: JSON under string keys.
 | Field | What it is |
 |---|---|
 | `get(key)` | the value, at once; undefined when there is none |
-| `set(key, value)` | shows at once everywhere it is placed; resolves when the core has it on disk. Waits and retries while the core is out of reach |
+| `set(key, value)` | shows at once everywhere it is placed; resolves when the core has it on disk. Waits and retries while the core is out of reach. set(key, value, { quiet: true }) is told to no agent: where the person left something |
 | `delete(key)` | takes the key away |
 | `keys()` | the keys it has |
 | `all()` | every key and value |
+
+## Instance
+
+What a card or app is opened on, and that instance's own state (D.10, D.12).
+
+| Field | What it is |
+|---|---|
+| `url` | Url: its own URL; self when opened on nothing |
+| `open` | string \| null: the URL it is opened on |
+| `state` | State: this instance's own saved values; the app's own when opened on nothing |
 
 ## Exposed
 
@@ -97,7 +108,7 @@ One thing it can be asked to do.
 | `label` | string: what the button says |
 | `args` | Record<string, ControlArg \| string[]>: its arguments; a list of words is a choice among them |
 | `progress` | boolean: true when run reports how far it has got |
-| `run(args, report)` | does it; report(fraction, message?) says how far; what it answers goes back to whoever asked |
+| `run(args, report, caller)` | does it; report(fraction, message?) says how far; caller says who asked; what it answers goes back to whoever asked |
 
 ## ControlArg
 
@@ -105,7 +116,7 @@ One argument of a control, as the inspector draws it.
 
 | Field | What it is |
 |---|---|
-| `type` | "choice" (with values) \| "number" (min, max, step) \| "text" (multiline) \| "switch" \| "file" (accept) |
+| `type` | "choice" (with values) \| "number" (min, max, step) \| "text" (multiline) \| "switch" \| "file" (accept) \| "list" (of: "number" or "text"; typed in the inspector as values with commas between) |
 | `label` | string |
 | `hint` | string |
 | `required` | boolean |
@@ -131,6 +142,7 @@ Beside a card's index.html in cards/<name>/. card.create writes it; edit it to c
 | `grow` | boolean | True: as tall as its content, instead of its size's height. |
 | `files` | string[] | Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load. |
 | `notify` | "last-editor" \| "none" \| "#agent/<id>" | Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named. |
+| `color` | string | Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, the main colour of the card's picture is taken; with neither, the box is grey. |
 
 ## app.json
 
@@ -147,3 +159,4 @@ In an app's folder, apps/<name>/. With none, the app is a static page named afte
 | `icon` | string | A lucide icon's name, for its tile and window. |
 | `color` | string | A hex colour for its icon. |
 | `window` | { width, height } | Its window's first size. |
+| `opens` | { kind, extensions }[] | The kinds of file it opens (D.10): a file's URL opens in the app Settings names for its kind, else the first that opens it, as #app/<name>?open=<URL>. |

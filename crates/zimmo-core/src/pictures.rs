@@ -82,6 +82,17 @@ fn newest(url: &str, bucket: u32, theme: &str) -> String {
 	format!("picture:{url}:{bucket}:{theme}")
 }
 
+/// The picture kept for a URL, the smallest there is, light before dark: the key it is kept under
+/// and its file. None when none was drawn yet. Nothing is drawn for the asking.
+pub fn kept(core: &Core, url: &str) -> Option<(String, PathBuf)> {
+	["light", "dark"]
+		.iter()
+		.flat_map(|theme| BUCKETS.iter().map(move |bucket| newest(url, *bucket, theme)))
+		.filter_map(|remembered| core.db.kept(&remembered))
+		.map(|key| (folder(core).join(format!("{key}.webp")), key))
+		.find_map(|(file, key)| file.is_file().then_some((key, file)))
+}
+
 /// The longest `wait` holds a picture's answer, in milliseconds: a card may take its 6 s to settle
 /// behind other pictures in the worker's line.
 const LONGEST_WAIT: u64 = 20_000;
@@ -177,6 +188,12 @@ fn work(jobs: mpsc::Receiver<Job>) {
 						json!({ "url": job.url, "theme": theme, "width": job.width, "picture": format!("/pictures/{}.webp", job.key) }),
 						Some(&job.url),
 					);
+					// a card that names no colour takes its box's hue from its picture (C.7)
+					if let Url::Card { name, .. } = Url::parse(&job.url) {
+						if cards::color(core, &name).is_none() {
+							crate::canvas::outlines::card_changed(core, &name);
+						}
+					}
 					thin(core);
 				}
 			}
@@ -186,7 +203,7 @@ fn work(jobs: mpsc::Receiver<Job>) {
 }
 
 /// The engine's font files, from where the page's own are.
-fn fonts(core: &Core) -> Vec<Vec<u8>> {
+pub(crate) fn fonts(core: &Core) -> Vec<Vec<u8>> {
 	let mut found = vec![];
 	for root in [core.options.install.join("public").join("fonts"), core.options.install.join("shell").join("fonts")] {
 		let mut files: Vec<PathBuf> = fs::read_dir(&root)

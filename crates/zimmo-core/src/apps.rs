@@ -71,6 +71,11 @@ pub fn title(core: &Core, name: &str) -> String {
 	manifest(core, name).and_then(|m| m.get("title").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| name.to_string())
 }
 
+/// The kinds of file an app opens, as its app.json says (D.10): `[{ kind, extensions }]`.
+pub fn opens(core: &Core, name: &str) -> Vec<Value> {
+	manifest(core, name).and_then(|m| m.get("opens").and_then(Value::as_array).cloned()).unwrap_or_default()
+}
+
 pub fn is_server(core: &Core, name: &str) -> bool {
 	manifest(core, name).is_some_and(|m| m["kind"] == "server")
 }

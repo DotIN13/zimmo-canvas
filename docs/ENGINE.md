@@ -38,7 +38,7 @@ The document is pen.dev 2.26 with the spec's two additions (section 7, B.1).
   drawn as their frame, with the picture `setPicture` gave inside it or, until there is one, their
   paper and a title made from the url. The frame is the item's own `cornerRadius` (12 when unset),
   `stroke`, `strokeWidth` (the canvas's one-pixel line outside the edge when there is no stroke)
-  and `effect`. A `card` whose url is `#canvas/<name>` is a portal (below).
+  and `effect`. A `card` whose url is `#canvas/<name>` is a portal, which holds no picture (below).
 - **Links.** `links: [{ href, label?, show? }]` on any item. An href that is an item's id on this
   canvas, or `#item/<this canvas>/<id>`, is an arrow from the nearest side of one item to the
   nearest side of the other, routed again at every layout so it follows both, with its label on the
@@ -63,13 +63,24 @@ The page has two canvases (`EngineParts`): `drawing`, under the cards, and `over
 3. If nothing changed since the last frame, nothing is drawn (`drew: false`).
 4. The host table is placed (below).
 5. The drawing canvas: the canvas's ground; the tiles, laid on whole device pixels; each host's
-   picture in its box; and whatever a drag has lifted, painted now, with the arrows joined to it.
+   picture in its box, and each portal's boxes (below); and whatever a drag has lifted, painted
+   now, with the arrows joined to it.
 6. The overlays canvas: the places a search found, what the editor asks for (`Editor::overlay`),
    and the agents at work (`setPresence`). Outlines are square: one pixel on hover, one and a half
    when selected, small square handles, no rounded corners, glow or shadow.
 7. `moving` is true while the camera is still moving, or tiles or a put-down item are still to
    come: the shell keeps asking for frames. When a tile arrives while the shell is at rest, the
    engine asks for one frame of its own.
+8. `whole` is true when every tile the view needs is held at the scale the engine wants there
+   (the exact scale at rest, the power of two under the zoom while it moves) and so is laid down:
+   nothing the view shows waits on the worker. Tiles of another level stretched to stand in do
+   not count. It is false from the engine's start until the first tiles have come, and again
+   after a jump or a zoom until those tiles have. A canvas with nothing on it is whole at once.
+
+The least and the greatest zoom are the rules' (`rules/devices.json`, "camera": 0.02 and 8).
+`setZoomRange(min, max)` gives one engine another range, null for the rule: the wheel, a pinch of
+the trackpad or of two fingers, the zoom commands and `setCamera` are all held to it, and the
+camera is brought within it at once.
 
 Text is crisp at any zoom because glyphs are cut at the exact pixel size they land at. While a
 zoom moves, tiles are painted at the power of two under the zoom and stretched; at rest they are
@@ -126,25 +137,52 @@ from `rules/devices.json`, under "hosts". The engine draws the
 picture of every host that has one, whatever its state, under the page's own element, so a host
 the shell has not woken yet is never an empty box.
 
-## Portals (spec 3.16, 7.6, B.3)
+## Portals (spec 3.16, 7.6, B.3, C.7)
 
 A `card` item whose url is `#canvas/<name>` is a portal: a tile on Home. It is drawn as its frame
-with that canvas's picture (`setPicture("#canvas/<name>", …)`) above a foot 36 units tall, which
-holds its title and, at the right and quieter, what else the page said of it
+with that canvas's own ground (the scheme's desk colour, `Look::desk`) above a foot 36 units tall,
+which holds its title and, at the right and quieter, what else the page said of it
 (`setCaption(url, { title, detail })`: the shell writes "Changed 2 hours ago", the engine only
 draws it). Without a caption the title is made from the url. A portal under 90 units tall has no
-foot. `hostInfo()` says kind `"portal"`; a portal is never mounted, so its state is always 0.
+foot. `hostInfo()` says kind `"portal"`; a portal is never mounted, so its state is always 0. A
+portal shows no picture: `setPicture` for a `#canvas/` url keeps nothing.
 
-Going in and out is said by the engine and done by the shell (`web/src/portals.rs`):
+On the ground are the canvas's items as coloured boxes, from the outline the page gives
+(`setOutline("#canvas/<name>", { window, boxes })`, null to take it away; `paint/src/outline.rs`).
+The window is laid whole, as large as fits, in the middle of the tile's box without its foot:
 
-- `{ enter: "<canvas name>" }` when the person zooms in (the wheel with ⌘ or Ctrl, a pinch) until
-  one portal covers four fifths of the view.
-- `{ leave: true }` when the person zooms out, on a canvas not named `home`, until everything
-  drawn is at most a third of the view each way and drawn at half size or less; or the zoom is at
-  its least; or, on an empty canvas, at a quarter.
+```
+area   = the tile's width by its height less its foot (36, or 0 under 90 tall)
+scale  = the lesser of area width / window width and area height / window height
+corner = ((area width - window width × scale) / 2, (area height - window height × scale) / 2)
+a box  = corner + (x, y) / 65535 × the window's size × scale, sized the same way
+```
 
-Each is said once, and again only after the view stopped being so. A camera set from outside
-(`setCamera`, a glide) says neither. The other canvas is not drawn live inside the tile.
+`portalPlace(url)` answers that corner in the canvas's own units, and the scale, from the same
+function the painter lays the boxes by (`outline::place`), so the page can work out the camera on
+one canvas that shows the same pixels as a camera on the other. Boxes are drawn in the order
+given, cut to the area, in OKLCH turned to sRGB (`outline::oklch_to_srgb`), by the engine's scheme:
+
+| Box | Light | Dark |
+|---|---|---|
+| with a hue | 0.77 0.12 hue | 0.62 0.12 hue |
+| with none | 0.90 0.012 260 | 0.36 0.012 260 |
+| a card's or an app's stripe | 0.66 0.15 hue (0.82 0.014 260) | 0.50 0.15 hue (0.44 0.014 260) |
+| a grey mark | 0.60 0.02 260 | 0.62 0.02 260 |
+
+A card and an app are their box with a stripe along its top (14% of the box's height, at most
+0.7% of the window's width, none on a box under 1.4% of it tall). A text is a grey bar 56% of its
+box's height at 55%. A line is grey at 50%: its box filled when thinner than 6 of the tile's units
+either way (never under 1.2 screen pixels thick), else its outline 1.2 screen pixels wide. A frame
+is a wash of its hue at 25% (none without a hue) and a grey edge at 30%. A note, an image and a
+shape are the plain box. Corners are 8% of a box's width, at most 0.5% of the window's width.
+
+The boxes are drawn by the page's half in every frame, over the tiles and at the camera's own
+scale (as a host's picture is), so they stay sharp through a zoom into the tile; the tile under
+them holds the frame, the ground and the foot. The scheme's colours need no second `setOutline`.
+
+Going in and out is the shell's to decide, from the cameras and `portalPlace`: the engine says
+nothing of it. The other canvas is not drawn live inside the tile.
 
 ## Icons
 
@@ -253,8 +291,8 @@ Notes, prompts and contexts are pen's own items and are kept, drawn as pen draws
 
 ## Not done
 
-- A portal's canvas is not drawn live inside its tile, and the camera is not handed over (spec 6,
-  "Going into a canvas"): the engine says `enter` and `leave`, and the shell switches.
+- A portal's canvas is not drawn live inside its tile (spec C.7): the engine draws its outline as
+  boxes and answers where its window lies, and the shell lays the canvas's own stage over Home.
 - Icons of libraries other than lucide (Material Symbols, Phosphor) are not drawn.
 - Scripts other than Latin, Chinese and emoji have no font file.
 - `shot` draws a card or an app as its frame and title, not its page.

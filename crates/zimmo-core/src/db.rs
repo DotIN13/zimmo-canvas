@@ -1,5 +1,5 @@
-//! The core's own database, `.zc/core.sqlite` (spec 5.2): events, the log of calls, and the link
-//! index. Lookups live here, never in JSON files. It can be deleted: everything in it is either a
+//! The core's own database, `.zc/core.sqlite` (spec 5.2): events, the log of calls, the link
+//! index, and each canvas's outline. Lookups live here, never in JSON files. It can be deleted: everything in it is either a
 //! log or rebuilt from the deck.
 
 use crate::api::{ApiError, ApiResult};
@@ -60,6 +60,7 @@ impl Db {
 				CREATE INDEX IF NOT EXISTS links_by_canvas ON links (canvas);
 				CREATE TABLE IF NOT EXISTS texts (url TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, place TEXT NOT NULL, canvas TEXT NOT NULL);
 				CREATE INDEX IF NOT EXISTS texts_by_canvas ON texts (canvas);
+				CREATE TABLE IF NOT EXISTS outlines (canvas TEXT PRIMARY KEY, version TEXT NOT NULL, outline TEXT NOT NULL);
 				CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 			)
 			.map_err(failed)?;
@@ -181,6 +182,24 @@ impl Db {
 		found
 	}
 
+	// ---- the outlines: each canvas as boxes, for its tile on Home (C.7)
+
+	/// Keeps a canvas's outline, as JSON, with the version of the canvas it was made from.
+	pub fn set_outline(&self, canvas: &str, version: &str, outline: &str) {
+		let _ =
+			self.connection.lock().execute("INSERT OR REPLACE INTO outlines (canvas, version, outline) VALUES (?1, ?2, ?3)", params![canvas, version, outline]);
+	}
+
+	/// A canvas's outline as kept: the version of the canvas it was made from, and its JSON.
+	pub fn outline(&self, canvas: &str) -> Option<(String, String)> {
+		self.connection.lock().query_row("SELECT version, outline FROM outlines WHERE canvas = ?1", params![canvas], |row| Ok((row.get(0)?, row.get(1)?))).ok()
+	}
+
+	/// Forgets one canvas's outline, or (None) every canvas's.
+	pub fn forget_outlines(&self, canvas: Option<&str>) {
+		let _ = self.connection.lock().execute("DELETE FROM outlines WHERE ?1 IS NULL OR canvas = ?1", params![canvas]);
+	}
+
 	// ---- small things kept between runs
 
 	pub fn keep(&self, key: &str, value: &str) {
@@ -225,5 +244,19 @@ mod tests {
 		assert_eq!(db.last_seq(), 41);
 		db.keep("home.camera", "{}");
 		assert_eq!(db.kept("home.camera").as_deref(), Some("{}"));
+	}
+
+	#[test]
+	fn an_outline_is_kept_per_canvas_and_replaced_whole() {
+		let db = Db::open(Path::new(":memory:")).unwrap();
+		assert_eq!(db.outline("plan"), None);
+		db.set_outline("plan", "v1", "{}");
+		db.set_outline("plan", "v2", "{\"boxes\":[]}");
+		db.set_outline("research", "v1", "{}");
+		assert_eq!(db.outline("plan"), Some(("v2".to_string(), "{\"boxes\":[]}".to_string())));
+		db.forget_outlines(Some("plan"));
+		assert_eq!((db.outline("plan"), db.outline("research").is_some()), (None, true));
+		db.forget_outlines(None);
+		assert_eq!(db.outline("research"), None);
 	}
 }

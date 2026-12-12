@@ -17,6 +17,7 @@
 
 import type { Caller, Json, Url } from "../../api/gen/api.ts";
 import { mountApp } from "../../bridge/app-host.ts";
+import { instanceOpen, instanceSelf } from "../../bridge/bridge.ts";
 import { BridgeError } from "../../bridge/bridge.ts";
 import { mountCard } from "../../bridge/card.ts";
 import type { View } from "../../bridge/face.ts";
@@ -42,8 +43,10 @@ export interface World {
 	/** A card's parts changed: it refreshes, or restyles when only stylesheets did. */
 	cardChanged(url: Url, files: string[], version: string): void;
 	stateChanged(url: Url, keys: string[], state: Record<string, Json>, caller: Caller): void;
+	/** A file apps on the canvas are opened on changed (D.10): each such app's page hears on("open"). */
+	openChanged(open: string, version: string, caller: Caller): void;
 	/** Runs a control on a card or app mounted here; rejects when it is not. */
-	runControl(url: Url, name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void): Promise<Json>;
+	runControl(url: Url, name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void, caller?: Caller): Promise<Json>;
 	/** True while the person is typing in a card or app here: it owns the keyboard. */
 	holdsFocus(): boolean;
 	destroy(): void;
@@ -129,9 +132,10 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 			if (end !== slot) list[index] = end;
 		};
 
-		/** In browse mode cards and apps take the pointer; in edit mode only the one let in; an app never while the canvas moves. */
+		/** Cards and apps take the pointer in both modes (C.8); an app never while the canvas moves.
+		 *  While a gesture is in hand the stage holds the pointer (pointer capture), so none takes it then. */
 		const point = (slot: Slot) => {
-			const takes = slot.state >= HostState.Shown && (mode === "browse" || slot.entry.id === letInId) && !(moving && slot.entry.kind === "app");
+			const takes = slot.state >= HostState.Shown && !(moving && slot.entry.kind === "app");
 			if (takes === slot.takesPointer) return;
 			slot.takesPointer = takes;
 			slot.element.style.pointerEvents = takes ? "auto" : "none";
@@ -234,14 +238,18 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 				}
 			},
 			stateChanged(url, keys, state, caller) {
-				for (const slot of list) if (slot.entry.url === url) slot.mounted.stateChanged(keys, state, caller);
+				// an app opened on something hears its own state's changes and the app's (D.12)
+				for (const slot of list) if (slot.entry.url === url || instanceSelf(slot.entry.url) === url) slot.mounted.stateChanged(keys, state, caller, url);
 			},
-			runControl(url, name, args, report) {
+			openChanged(open, version, caller) {
+				for (const slot of list) if (instanceOpen(slot.entry.url) === open) slot.mounted.openChanged?.(version, caller);
+			},
+			runControl(url, name, args, report, caller) {
 				// The one most in use answers: active before shown before asleep.
 				let best: Slot | undefined;
 				for (const slot of list) if (slot.entry.url === url && (!best || slot.state > best.state)) best = slot;
 				if (!best) return Promise.reject(new BridgeError("not-found", `${url} is not open on this canvas, so its controls cannot run.`));
-				return best.mounted.runControl(name, args, report);
+				return best.mounted.runControl(name, args, report, caller);
 			},
 			holdsFocus() {
 				for (let index = 0; index < list.length; index++) if (list[index]!.mounted.holdsFocus()) return true;

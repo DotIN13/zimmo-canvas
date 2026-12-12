@@ -8,7 +8,8 @@
 use crate::api::{ApiError, ApiResult, Caller, Who};
 use crate::calls::{Answer, Table, maybe, text};
 use crate::canvas::cards::{self, Changed};
-use crate::urls::{Part, Url};
+use crate::instances::{Instance, rule};
+use crate::urls::{Part, Url, split_open, with_open};
 use crate::{Core, now};
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
@@ -16,8 +17,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use zimmo_history::Meta;
 
-/// The most a card's or an app's state may hold, as JSON text.
-const LARGEST: usize = 1_000_000;
+/// The most a card's or an app's state may hold, as JSON text (rules/instances.json).
+static LARGEST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| rule("/limits/appStateBytes") as usize);
 
 /// How long changes are gathered before the last editor is told.
 const GATHERED_FOR: u64 = 3000;
@@ -36,8 +37,118 @@ pub struct States {
 
 pub fn bind(table: &mut Table) {
 	table.now("state.read", read);
-	table.now("state.set", |core, args, caller| set(core, text(args, "url"), text(args, "key"), Some(args["value"].clone()), caller));
-	table.now("state.delete", |core, args, caller| set(core, text(args, "url"), text(args, "key"), None, caller));
+	table.now("state.set", |core, args, caller| {
+		let url = text(args, "url");
+		match split_open(url).1 {
+			Some(_) => set_instance(core, url, text(args, "key"), Some(args["value"].clone()), args["quiet"] == true, caller),
+			None => set(core, url, text(args, "key"), Some(args["value"].clone()), caller),
+		}
+	});
+	table.now("state.delete", |core, args, caller| {
+		let url = text(args, "url");
+		match split_open(url).1 {
+			Some(_) => set_instance(core, url, text(args, "key"), None, false, caller),
+			None => set(core, url, text(args, "key"), None, caller),
+		}
+	});
+	table.now("state.instances", instances);
+	table.now("state.forget", forget);
+}
+
+// ---- an instance's own state (D.12)
+
+/// One instance's own state with the values its page computes laid over it.
+pub fn instance_whole(core: &Core, instance: &Instance) -> ApiResult<Map<String, Value>> {
+	let open = instance.open.as_deref().unwrap_or_default();
+	let mut state = core.cards.with(core, &instance.holder, |o| Ok(o.history.instance_state(open)))?;
+	if let Some(computed) = core.exposures.reported(&instance.url()).and_then(|e| e.get("computed").and_then(Value::as_object).cloned()) {
+		state.extend(computed);
+	}
+	Ok(state)
+}
+
+fn set_instance(core: &Arc<Core>, url: &str, key: &str, value: Option<Value>, quiet: bool, caller: &Caller) -> Answer {
+	let instance = Instance::of(url)?;
+	let open = instance.open.clone().unwrap_or_default();
+	if key.is_empty() {
+		return Err(ApiError::bad_args("a key is a word naming the value"));
+	}
+	let limit = rule("/limits/instanceStateBytes") as usize;
+	let mut keys = vec![];
+	let (_, version) = core.cards.change(core, &instance.holder, caller, |history| {
+		let state = history.instance_state(&open);
+		if let Some(value) = &value {
+			let size = state.iter().filter(|(k, _)| k.as_str() != key).map(|(k, v)| k.len() + v.to_string().len()).sum::<usize>() + key.len() + value.to_string().len();
+			if size > limit {
+				return Err(ApiError::refused(format!("an instance's state holds up to {} KB: keep anything larger in a file", limit / 1024)));
+			}
+		}
+		let meta = Meta { caller: caller.to_json(), turn: caller.turn.clone(), time: now(), ..Meta::default() };
+		keys = match &value {
+			Some(value) => history.set_instance_state(&open, &Map::from_iter([(key.to_string(), value.clone())]), &[], &meta),
+			None => history.set_instance_state(&open, &Map::new(), &[key.to_string()], &meta),
+		}
+		.map_err(|e| ApiError::failed(e.to_string()))?;
+		// the app's own state did not change: the event below is this instance's
+		Ok(Changed { files: vec![], keys: vec![] })
+	})?;
+	if !keys.is_empty() {
+		let state = core.cards.with(core, &instance.holder, |o| Ok(o.history.instance_state(&open)))?;
+		core.emit(
+			"state.changed",
+			json!({ "url": instance.url(), "keys": keys, "version": version, "caller": caller.to_json(), "state": state, "quiet": quiet }),
+			Some(&instance.url()),
+		);
+	}
+	Ok(json!({ "version": version }))
+}
+
+/// Notes that an instance is shown now, so its state is kept from here (D.12).
+pub fn shown(core: &Core, instance: &Instance) {
+	let Some(open) = &instance.open else { return };
+	let _ = core.cards.change(core, &instance.holder, &Caller::core(), |history| {
+		history.instance_shown(open, now()).map_err(|e| ApiError::failed(e.to_string()))?;
+		Ok(Changed::default())
+	});
+}
+
+fn instances(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
+	let holder = cards::holder(text(args, "url"))?;
+	// dropped 90 days after last shown
+	let before = now().saturating_sub(rule("/keep/daysAfterShown") * 24 * 3600 * 1000);
+	let _ = core.cards.change(core, &holder, &Caller::core(), |history| {
+		history.forget_unused(before, &Meta { caller: Caller::core().to_json(), time: now(), ..Meta::default() }).map_err(|e| ApiError::failed(e.to_string()))?;
+		Ok(Changed::default())
+	});
+	let listed = core.cards.with(core, &holder, |o| Ok(o.history.instances()))?;
+	let workspace = core.workspace.read(core);
+	let shown_now = |url: &str| {
+		let has = |list: &Value| list.as_array().is_some_and(|ws| ws.iter().any(|w| w["url"] == url));
+		has(&workspace["everywhere"]) || workspace["desktops"].as_object().is_some_and(|d| d.values().any(|desk| has(&desk["windows"])))
+	};
+	let base = holder.to_string();
+	Ok(Value::Array(
+		listed
+			.into_iter()
+			.map(|i| {
+				let url = with_open(&base, Some(&i.open));
+				json!({ "open": i.open, "url": url, "used": i.used, "shown": shown_now(&url) || core.exposures.page_of(&url).is_some() })
+			})
+			.collect(),
+	))
+}
+
+fn forget(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
+	let instance = Instance::of(text(args, "url"))?;
+	let Some(open) = instance.open.clone() else {
+		return Err(ApiError::bad_args("state.forget takes an instance's URL: an app or card opened on something (#app/<name>?open=<URL>)"));
+	};
+	let mut had = false;
+	core.cards.change(core, &instance.holder, caller, |history| {
+		had = history.forget_instance(&open, &Meta { caller: caller.to_json(), time: now(), ..Meta::default() }).map_err(|e| ApiError::failed(e.to_string()))?;
+		Ok(Changed::default())
+	})?;
+	Ok(json!({ "forgotten": had }))
 }
 
 /// A card's or an app's state with its computed values laid over it.
@@ -49,9 +160,20 @@ pub fn whole(core: &Core, holder: &Url) -> ApiResult<Map<String, Value>> {
 	Ok(state)
 }
 
-fn read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
+fn read(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let url = Url::parse(text(args, "url"));
-	let state = Value::Object(whole(core, &cards::holder(text(args, "url"))?)?);
+	let instance = Instance::of(text(args, "url"))?;
+	let state = match &instance.open {
+		Some(_) => {
+			let mut own = instance_whole(core, &instance)?;
+			// an agent asked about a window is given the app's own state too (D.12)
+			if caller.kind == Who::Agent && maybe(args, "pointer").is_none() && !matches!(&url, Url::App { part: Some(_), .. } | Url::Card { part: Some(_), .. }) {
+				own.insert("app".into(), Value::Object(whole(core, &instance.holder)?));
+			}
+			Value::Object(own)
+		}
+		None => Value::Object(whole(core, &instance.holder)?),
+	};
 	// the pointer is an argument, or the URL's own end: "#card/pricing/state/seats"
 	let pointer = match (maybe(args, "pointer"), &url) {
 		(Some(pointer), _) => pointer.trim_start_matches('/').to_string(),
@@ -76,7 +198,7 @@ fn set(core: &Arc<Core>, url: &str, key: &str, value: Option<Value>, caller: &Ca
 		if let Some(value) = &value {
 			let size = state.iter().filter(|(k, _)| k.as_str() != key).map(|(k, v)| k.len() + v.to_string().len()).sum::<usize>()
 				+ key.len() + value.to_string().len();
-			if size > LARGEST {
+			if size > *LARGEST {
 				return Err(ApiError::refused("a card's state holds up to 1 MB: keep anything larger in a file with file.write"));
 			}
 		}

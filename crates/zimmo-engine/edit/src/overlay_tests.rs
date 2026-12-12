@@ -10,31 +10,51 @@ fn kinds(overlay: &Overlay) -> Vec<&str> {
 }
 
 #[test]
-fn hover_is_one_thin_outline_and_nothing_else() {
-	let mut desk = Desk::editing(boxes());
+fn hover_follows_the_item_s_own_shape_and_nothing_else() {
+	let mut desk = Desk::editing(json!({"children":[
+		{"type":"ellipse","id":"round","x":0,"y":0,"width":100,"height":60},
+		{"type":"rectangle","id":"soft","x":200,"y":0,"width":100,"height":100,"cornerRadius":12}
+	]}));
 	assert!(desk.overlay().is_empty(), "edit mode with nothing under the pointer draws nothing");
-	desk.move_to(250.0, 50.0, NONE);
+	desk.move_to(50.0, 30.0, NONE);
 	let overlay = desk.overlay();
-	assert_eq!(kinds(&overlay), ["hover"]);
-	assert_eq!((overlay.boxes[0].x, overlay.boxes[0].y, overlay.boxes[0].w, overlay.boxes[0].h, overlay.boxes[0].r), (200.0, 0.0, 100.0, 100.0, 0.0));
-	assert!(overlay.dots.is_empty() && overlay.lines.is_empty() && overlay.paths.is_empty());
+	assert!(overlay.boxes.is_empty() && overlay.dots.is_empty() && overlay.lines.is_empty());
+	assert_eq!(overlay.paths.len(), 1);
+	let hover = &overlay.paths[0];
+	assert_eq!((hover.kind.as_str(), hover.x, hover.y), ("hover", 0.0, 0.0));
+	assert!(hover.d.contains('A'), "round on a round item: {}", hover.d);
+	desk.move_to(250.0, 50.0, NONE);
+	assert!(desk.overlay().paths[0].d.starts_with("M12 0"), "its own rounded corners");
+	// the corner of the ellipse's box is not the ellipse: nothing lights there
+	desk.move_to(4.0, 4.0, NONE);
+	assert!(desk.overlay().is_empty());
 }
 
 #[test]
-fn a_selected_item_has_its_outline_eight_handles_a_turn_handle_and_a_link_handle() {
+fn a_selected_item_has_its_outline_four_round_handles_and_four_side_dots() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(250.0, 50.0, NONE);
 	let overlay = desk.overlay();
-	assert_eq!(kinds(&overlay), ["selection"], "what is selected is not also outlined as hovered");
+	assert_eq!(kinds(&overlay), ["selection"], "square to its box, and what is selected is not also outlined as hovered");
 	let handles: Vec<(f64, f64)> = overlay.dots.iter().filter(|dot| dot.kind == "handle").map(|dot| (dot.x, dot.y)).collect();
-	assert_eq!(handles, [(200.0, 0.0), (250.0, 0.0), (300.0, 0.0), (300.0, 50.0), (300.0, 100.0), (250.0, 100.0), (200.0, 100.0), (200.0, 50.0)]);
-	assert!(overlay.dots.iter().all(|dot| dot.px == 8.0), "small squares, the same size at any zoom");
-	let other: Vec<(&str, f64, f64)> = overlay.dots.iter().filter(|dot| dot.kind != "handle").map(|dot| (dot.kind.as_str(), dot.x, dot.y)).collect();
-	assert_eq!(other, [("handle-round", 250.0, -24.0), ("side", 320.0, 50.0)]);
+	assert_eq!(handles, [(200.0, 0.0), (300.0, 0.0), (300.0, 100.0), (200.0, 100.0)]);
+	assert!(overlay.dots.iter().filter(|dot| dot.kind == "handle").all(|dot| dot.px == 10.0), "10 across at any zoom");
+	let dots: Vec<(f64, f64, f32)> = overlay.dots.iter().filter(|dot| dot.kind == "dot").map(|dot| (dot.x, dot.y, dot.px)).collect();
+	assert_eq!(dots, [(250.0, -14.0, 8.0), (314.0, 50.0, 8.0), (250.0, 114.0, 8.0), (186.0, 50.0, 8.0)]);
+	assert!(overlay.labels.is_empty(), "the size shows only while it is resized");
+	// the handle under the pointer fills, and the dot under it grows to 12
+	desk.move_to(300.0, 100.0, NONE);
+	assert_eq!(desk.overlay().dots.iter().filter(|dot| dot.kind == "handle-on").count(), 1);
+	desk.move_to(314.0, 50.0, NONE);
+	let grown: Vec<f32> = desk.overlay().dots.iter().filter(|dot| dot.kind == "dot-on").map(|dot| dot.px).collect();
+	assert_eq!(grown, [12.0]);
+	// under any tool but select, no handles at all
+	desk.set_tool(crate::Tool::Note);
+	assert!(desk.overlay().dots.is_empty());
 }
 
 #[test]
-fn the_painter_draws_it_thin_and_square() {
+fn the_painter_draws_no_glow_and_no_shadow_and_round_handles() {
 	let mut desk = Desk::editing(json!({"children":[
 		{"type":"ellipse","id":"round","x":0,"y":0,"width":100,"height":100},
 		{"type":"rectangle","id":"soft","x":200,"y":0,"width":100,"height":100,"cornerRadius":40}
@@ -42,21 +62,21 @@ fn the_painter_draws_it_thin_and_square() {
 	desk.click(50.0, 50.0, NONE);
 	desk.move_to(250.0, 50.0, NONE);
 	let overlay = desk.overlay();
-	assert_eq!(kinds(&overlay), ["hover", "selection"]);
+	assert_eq!(kinds(&overlay), ["selection"]);
+	assert_eq!(overlay.paths.iter().map(|path| path.kind.as_str()).collect::<Vec<_>>(), ["hover"]);
 	let mut ops = Vec::new();
 	paint_overlay(&overlay, 0.0, 0.0, 1.0, 1.0, &mut ops);
 	assert!(!ops.is_empty());
 	for op in &ops {
-		match op {
-			Op::Shape { shape, .. } => assert!(shape.radii == [0.0; 4] && !shape.ellipse, "square even round the round items: {op:?}"),
-			other => panic!("only plain boxes, no glow and no shadow: {other:?}"),
-		}
+		assert!(matches!(op, Op::Shape { .. }), "only plain shapes: no mesh, no glow, no shadow: {op:?}");
 	}
-	let widths: Vec<f32> = ops
+	let selection: Vec<f32> = ops
 		.iter()
-		.filter_map(|op| if let Op::Shape { stroke: Some((width, _)), shape, .. } = op { (shape.w == 100.0).then_some(*width) } else { None })
+		.filter_map(|op| if let Op::Shape { stroke: Some((width, _)), shape, .. } = op { (shape.w == 100.0 && !shape.ellipse).then_some(*width) } else { None })
 		.collect();
-	assert_eq!(widths, [1.0, 1.5], "one pixel on hover, one and a half when selected");
+	assert_eq!(selection, [1.5], "the selection is 1.5 px, square to its box");
+	let rings = ops.iter().filter(|op| matches!(op, Op::Shape { shape, stroke: Some((width, _)), .. } if shape.ellipse && shape.w == 10.0 && *width == 1.5)).count();
+	assert_eq!(rings, 4, "four round handles in a 1.5 px ring");
 }
 
 #[test]
@@ -65,9 +85,8 @@ fn the_handles_stay_the_same_size_and_keep_their_distance_at_any_zoom() {
 	desk.click(250.0, 50.0, NONE);
 	desk.camera = crate::Camera { x: 0.0, y: -200.0, zoom: 4.0 };
 	let overlay = desk.overlay();
-	let turn = overlay.dots.iter().find(|dot| dot.kind == "handle-round").unwrap();
-	assert_eq!((turn.x, turn.y, turn.px), (250.0, -6.0, 8.0), "24 screen pixels above the box is 6 canvas units at four times");
-	// zoomed far out the box is too small for handles in the middle of its edges
+	let top = overlay.dots.iter().find(|dot| dot.kind == "dot").unwrap();
+	assert_eq!((top.x, top.y, top.px), (250.0, -3.5, 8.0), "14 screen pixels above the box is 3.5 canvas units at four times");
 	desk.camera = crate::Camera { x: 0.0, y: 0.0, zoom: 0.25 };
 	assert_eq!(desk.overlay().dots.iter().filter(|dot| dot.kind == "handle").count(), 4);
 }
@@ -81,8 +100,8 @@ fn several_selected_items_each_have_a_thin_outline_and_share_one_box() {
 	assert_eq!(kinds(&overlay), ["selection-thin", "selection-thin", "selection-box"]);
 	let around = &overlay.boxes[2];
 	assert_eq!((around.x, around.y, around.w, around.h), (0.0, 0.0, 300.0, 100.0));
-	assert_eq!(overlay.dots.iter().filter(|dot| dot.kind == "handle").count(), 8);
-	assert!(overlay.dots.iter().all(|dot| dot.kind != "side"), "a link is drawn from one item");
+	assert_eq!(overlay.dots.iter().filter(|dot| dot.kind == "handle").count(), 4);
+	assert!(overlay.dots.iter().all(|dot| dot.kind != "dot"), "side dots are for one selected item");
 }
 
 #[test]
@@ -99,7 +118,7 @@ fn a_turned_item_s_outline_turns_with_it() {
 		"its own top edge now runs up the screen: {:?}",
 		edges[0]
 	);
-	assert_eq!(overlay.dots.iter().filter(|dot| dot.kind == "handle").count(), 8);
+	assert_eq!(overlay.dots.iter().filter(|dot| dot.kind == "handle").count(), 4);
 }
 
 #[test]
@@ -124,7 +143,7 @@ fn a_moving_item_keeps_its_outline_and_loses_its_handles() {
 	assert_eq!((overlay.boxes[0].x, overlay.boxes[0].y), (30.0, 200.0), "the outline is where the item is now");
 	assert!(overlay.dots.is_empty());
 	desk.up(80.0, 250.0, META);
-	assert_eq!(desk.overlay().dots.len(), 10, "and has them again when it lands");
+	assert_eq!(desk.overlay().dots.len(), 8, "and has its four handles and four dots again when it lands");
 }
 
 #[test]
@@ -162,6 +181,11 @@ fn every_kind_the_editor_sends_is_one_the_painter_draws() {
 			let before = ops.len();
 			paint_overlay(&Overlay { dots: vec![piece.clone()], ..Overlay::default() }, 0.0, 0.0, 1.0, 1.0, &mut ops);
 			assert!(ops.len() > before, "the painter draws no dot of kind {}", piece.kind);
+		}
+		for piece in &overlay.paths {
+			let before = ops.len();
+			paint_overlay(&Overlay { paths: vec![piece.clone()], ..Overlay::default() }, 0.0, 0.0, 1.0, 1.0, &mut ops);
+			assert!(ops.len() > before, "the painter draws no path of kind {}", piece.kind);
 		}
 		for piece in overlay.lines.iter().filter(|line| (line.x1, line.y1) != (line.x2, line.y2)) {
 			let before = ops.len();
@@ -220,7 +244,7 @@ fn every_kind_the_editor_sends_is_one_the_painter_draws() {
 }
 
 #[test]
-fn the_selections_size_is_said_under_the_middle_of_its_foot() {
+fn the_selections_size_is_said_under_the_middle_of_its_foot_while_it_is_resized() {
 	let mut desk = Desk::editing(json!({"children":[
 		{"type":"rectangle","id":"a","x":0,"y":0,"width":470,"height":310},
 		{"type":"rectangle","id":"b","x":600,"y":0,"width":100.5,"height":40.6},
@@ -229,20 +253,15 @@ fn the_selections_size_is_said_under_the_middle_of_its_foot() {
 	let label = |desk: &Desk| desk.overlay().labels.iter().map(|label| (label.kind.clone(), label.text.clone(), label.x, label.y)).collect::<Vec<_>>();
 	assert!(label(&desk).is_empty(), "nothing selected, nothing said");
 	desk.click(50.0, 50.0, NONE);
+	assert!(label(&desk).is_empty(), "selected, and not resized: no size");
+	// while its corner is held, the size shows
+	desk.down(470.0, 310.0, META);
+	desk.move_to(470.0, 310.0, META);
+	desk.move_to(470.5, 310.0, META);
+	desk.move_to(470.0, 310.0, META);
 	assert_eq!(label(&desk), [("size".to_string(), "470 × 310".to_string(), 235.0, 310.0)]);
-	// a size that is not whole is said to one place
-	desk.click(650.0, 20.0, NONE);
-	assert_eq!(label(&desk)[0].1, "100.5 × 40.6");
-	// several: the box round them all
-	desk.click(50.0, 50.0, SHIFT);
-	assert_eq!(label(&desk), [("size".to_string(), "700.5 × 310".to_string(), 350.25, 310.0)]);
-	// a turned item says its own width and height, under the lowest point it reaches
-	desk.key("Escape", NONE);
-	let turned = crate::items::find(&desk.scene, "turned").unwrap().bounds();
-	desk.click(turned.cx(), turned.cy(), NONE);
-	let said = label(&desk);
-	assert_eq!(said[0].1, "200 × 50");
-	assert!((said[0].2 - turned.cx()).abs() < 1e-6 && (said[0].3 - turned.bottom()).abs() < 1e-6, "{said:?} {turned:?}");
+	desk.up(470.0, 310.0, META);
+	assert!(label(&desk).is_empty(), "and goes when it is let go");
 	// browse mode has no overlay at all
 	let browsing = desk.editor.set_mode(crate::Mode::Browse);
 	assert!(browsing.taken && desk.overlay().is_empty());

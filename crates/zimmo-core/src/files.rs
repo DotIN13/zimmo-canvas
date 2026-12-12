@@ -56,6 +56,20 @@ pub fn deck_path(written: &str) -> ApiResult<String> {
 	Ok(path)
 }
 
+/// A file:/// URL's place on this device (D.10): anywhere, with no sandbox (principle 2).
+pub fn outside_path(written: &str) -> Option<PathBuf> {
+	let path = written.strip_prefix("file://")?;
+	path.starts_with('/').then(|| PathBuf::from(decode(path)))
+}
+
+/// Where a file named by a deck URL, a deck path or a file:/// URL is on disk, and its name as said.
+pub fn located(core: &Core, written: &str) -> ApiResult<(PathBuf, String)> {
+	match outside_path(written) {
+		Some(path) => Ok((path, written.to_string())),
+		None => open_file(core, written),
+	}
+}
+
 /// The file on disk, for what may be read or written by hand: not the histories, not `.zc/`.
 fn open_file(core: &Core, written: &str) -> ApiResult<(PathBuf, String)> {
 	let path = deck_path(written)?;
@@ -66,7 +80,7 @@ fn open_file(core: &Core, written: &str) -> ApiResult<(PathBuf, String)> {
 }
 
 fn read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
-	let (file, path) = open_file(core, text(args, "url"))?;
+	let (file, path) = located(core, text(args, "url"))?;
 	let size = fs::metadata(&file).map_err(|_| ApiError::not_found(format!("the file {path}")))?.len();
 	if size > LARGEST_TEXT {
 		return Err(ApiError::refused(format!("{path} is {} MB: too large to read as text", size / 1024 / 1024)));
@@ -77,7 +91,7 @@ fn read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 }
 
 fn write(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
-	let (file, path) = open_file(core, text(args, "url"))?;
+	let (file, path) = located(core, text(args, "url"))?;
 	let content = text(args, "content");
 	if content.len() as u64 > LARGEST_TEXT {
 		return Err(ApiError::refused("that is more than 8 MB of text: save it with asset.put"));
@@ -86,7 +100,9 @@ fn write(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		fs::create_dir_all(parent)?;
 	}
 	fs::write(&file, content)?;
-	took_in(core, &path, caller)?;
+	if outside_path(&path).is_none() {
+		took_in(core, &path, caller)?;
+	}
 	Ok(json!({ "hash": deck::hash(content.as_bytes()) }))
 }
 
@@ -106,8 +122,14 @@ pub fn took_in(core: &Core, path: &str, caller: &Caller) -> ApiResult<()> {
 }
 
 fn list(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
-	let path = deck_path(text(args, "path")).unwrap_or_default();
-	let folder = if path.is_empty() || path == "." { core.deck.root.clone() } else { core.deck.within(&path)? };
+	let (path, folder) = match outside_path(text(args, "path")) {
+		Some(folder) => (text(args, "path").to_string(), folder),
+		None => {
+			let path = deck_path(text(args, "path")).unwrap_or_default();
+			let folder = if path.is_empty() || path == "." { core.deck.root.clone() } else { core.deck.within(&path)? };
+			(path, folder)
+		}
+	};
 	let entries = fs::read_dir(&folder).map_err(|_| ApiError::not_found(format!("the folder {path}")))?;
 	let mut out: Vec<Value> = entries
 		.flatten()
@@ -207,5 +229,12 @@ mod tests {
 		assert_eq!(deck_path("/app/notes/data.json").unwrap(), "apps/notes/data.json");
 		assert_eq!(deck_path("#canvas/plan").unwrap(), "canvases/plan/canvas.pen");
 		assert!(deck_path("#agent/ada").is_err());
+	}
+
+	#[test]
+	fn a_file_anywhere_on_this_device_is_named_by_its_file_url() {
+		assert_eq!(outside_path("file:///Users/me/a%20b.pdf"), Some(PathBuf::from("/Users/me/a b.pdf")));
+		assert_eq!(outside_path("#asset/a.pdf"), None);
+		assert_eq!(outside_path("file://host/a.pdf"), None);
 	}
 }

@@ -80,6 +80,10 @@ impl Editor {
 		if self.mode == Mode::Browse {
 			return if letter == Some('e') && !command && !modifiers.alt { self.change_mode(Mode::Edit) } else { Outcome::passed() };
 		}
+		// E switches to browse mode and back; Escape never does (C.8)
+		if letter == Some('e') && !command && !modifiers.alt {
+			return self.change_mode(Mode::Browse);
+		}
 		let bracket = match (key, code) {
 			("]", _) | (_, "BracketRight") => Some(true),
 			("[", _) | (_, "BracketLeft") => Some(false),

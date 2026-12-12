@@ -11,6 +11,7 @@
 //! the behaviour behind them is the editor's own modules.
 
 mod arrange;
+mod arrow;
 mod browse;
 mod camera;
 mod clipboard;
@@ -19,6 +20,8 @@ mod drag;
 mod draw;
 mod geometry;
 mod gesture;
+mod handles;
+mod hosts;
 mod items;
 mod keys;
 mod link;
@@ -27,10 +30,15 @@ mod pick;
 mod resize;
 mod select;
 mod snap;
+mod target;
 mod text;
 mod touch;
 mod turn;
 mod uncommitted;
+
+/// Every number and row of C.8, generated from rules/editing.json by tools/gen-rules.mjs.
+#[path = "gen/rules.rs"]
+pub mod rules;
 
 #[cfg(test)]
 mod desk;
@@ -43,11 +51,12 @@ use serde_json::Value;
 
 pub use zimmo_history::Edit;
 
-/// Browse: the canvas reads like a page and nothing moves. Edit: items are objects to select and change.
+/// Edit: items are objects to select and change, as on a whiteboard; a canvas opens in it (3.2).
+/// Browse: the canvas reads like a page and nothing moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
-	#[default]
 	Browse,
+	#[default]
 	Edit,
 }
 
@@ -132,6 +141,18 @@ pub enum Input {
 		code: String,
 		modifiers: Modifiers,
 	},
+	/// The pointer is inside a card or an app, which has it in both modes (C.8): the page tells the
+	/// engine where it is, in screen pixels, and whether it was pressed there. The engine lights
+	/// the card and, on a press, selects it and gives it the keyboard, without taking the press.
+	HostPointer {
+		x: f64,
+		y: f64,
+		down: bool,
+		modifiers: Modifiers,
+	},
+	/// The page drew a frame while a gesture is in hand: near the screen's edge a drag pans the
+	/// canvas along (C.8), and the editor has no clock of its own.
+	Frame,
 }
 
 /// What the editor may look at when it decides.
@@ -245,8 +266,16 @@ pub struct Editor {
 	scope: Option<String>,
 	/// The card or app that has the pointer and the keyboard until Escape.
 	host: Option<String>,
-	/// The item under the pointer in edit mode, outlined.
-	hover: Option<String>,
+	/// What is under the pointer in edit mode: the one answer, which lights it (target.rs).
+	hover: Option<target::Target>,
+	/// The item under the arrow tool, whose side dots show.
+	tool_item: Option<String>,
+	/// What the last single press was on: a double press is judged by it (C.8).
+	last_press: Option<target::Target>,
+	/// The arrow joined at both ends whose line was pressed: a drag from the press bends it.
+	press_bends: Option<String>,
+	/// The modifiers of the last pointer event, for a drag carried on by the edge of the screen.
+	last_modifiers: Modifiers,
 	gesture: gesture::Gesture,
 	/// The pointer that began the gesture: only its moves and its release are the gesture's.
 	gesture_pointer: u32,
@@ -255,11 +284,21 @@ pub struct Editor {
 	space_held: bool,
 	/// The text or note a field is laid over.
 	typing: Option<String>,
+	/// What the field is typing: an item's words, a frame's name, or an arrow's label.
+	typing_field: text::Field,
 	/// Where the mouse last was on the screen, for the cursor.
 	pointer: Option<geometry::Point>,
 	ids: Ids,
 	uncommitted: uncommitted::Uncommitted,
 	told: Told,
+	/// The least and the greatest zoom a pinch or a zoom command may come to.
+	zoom_range: (f64, f64),
+}
+
+#[cfg(test)]
+#[test]
+fn a_canvas_opens_in_edit_mode() {
+	assert_eq!(Editor::new().mode(), Mode::Edit, "a canvas opens as a whiteboard (3.2)");
 }
 
 impl Default for Editor {
@@ -271,15 +310,21 @@ impl Default for Editor {
 			scope: None,
 			host: None,
 			hover: None,
+			tool_item: None,
+			last_press: None,
+			press_bends: None,
+			last_modifiers: Modifiers::default(),
 			gesture: gesture::Gesture::None,
 			gesture_pointer: 0,
 			fingers: touch::Fingers::default(),
 			space_held: false,
 			typing: None,
+			typing_field: text::Field::Content,
 			pointer: None,
 			ids: Ids::new("item"),
 			uncommitted: uncommitted::Uncommitted::default(),
 			told: Told { cursor: "default".into(), ..Told::default() },
+			zoom_range: (camera::MIN_ZOOM, camera::MAX_ZOOM),
 		}
 	}
 }
@@ -293,6 +338,14 @@ impl Editor {
 	/// word), so two people drawing on the same canvas at once never make the same id.
 	pub fn set_session(&mut self, session: &str) {
 		self.ids = Ids::new(session);
+	}
+
+	/// The least and the greatest zoom a pinch or a zoom command may come to, in place of the
+	/// editor's own (0.02 and 64). Numbers that are not a range are not taken.
+	pub fn set_zoom_range(&mut self, least: f64, greatest: f64) {
+		if least > 0.0 && least <= greatest && greatest.is_finite() {
+			self.zoom_range = (least, greatest);
+		}
 	}
 
 	pub fn mode(&self) -> Mode {
@@ -315,6 +368,12 @@ impl Editor {
 		self.finish(None, outcome)
 	}
 
+	/// Whether a gesture is in hand: the face sends `Input::Frame` with every frame while one is,
+	/// so a drag near the screen's edge pans the canvas along.
+	pub fn gesture_active(&self) -> bool {
+		self.gesture.is_active()
+	}
+
 	/// The ids of the selected items.
 	pub fn selection(&self) -> &[String] {
 		&self.selection
@@ -331,6 +390,8 @@ impl Editor {
 			Input::Wheel { x, y, delta_x, delta_y, modifiers, pinch } => self.wheel(view, (*x, *y), (*delta_x, *delta_y), *modifiers, *pinch),
 			Input::KeyDown { key, code, modifiers } => self.key_down(view, key, code, *modifiers),
 			Input::KeyUp { key, code, .. } => self.key_up(key, code),
+			Input::HostPointer { x, y, down, modifiers } => self.host_pointer(view, (*x, *y), *down, *modifiers),
+			Input::Frame => self.frame_tick(view),
 		};
 		self.finish(Some(view), outcome)
 	}
@@ -355,7 +416,11 @@ impl Editor {
 		let before = self.selection.len();
 		self.selection.retain(here);
 		let mut changed = self.selection.len() != before;
-		for held in [&mut self.scope, &mut self.host, &mut self.hover, &mut self.typing] {
+		if self.hover.as_ref().and_then(|t| t.id()).is_some_and(|id| view.document.get(id).is_none()) {
+			self.hover = None;
+			changed = true;
+		}
+		for held in [&mut self.scope, &mut self.host, &mut self.tool_item, &mut self.typing] {
 			if held.as_ref().is_some_and(|id| !here(id)) {
 				*held = None;
 				changed = true;
@@ -428,6 +493,20 @@ impl Editor {
 		if outcome.lifted.is_empty() && matches!(self.gesture, gesture::Gesture::Move(_) | gesture::Gesture::Resize(_) | gesture::Gesture::Turn(_)) {
 			outcome.lifted = self.gesture.held_ids();
 		}
+		// an arrow joined to what is being dragged is drawn live with it, as it follows (B.8)
+		if !outcome.lifted.is_empty()
+			&& let Some(view) = view
+		{
+			let joined: Vec<String> = view
+				.scene
+				.arrows
+				.keys()
+				.filter(|id| !outcome.lifted.contains(id))
+				.filter(|id| handles::spec_of(view, id).is_some_and(|spec| [spec.start.item(), spec.end.item()].into_iter().flatten().any(|end| outcome.lifted.iter().any(|lifted| lifted == end))))
+				.cloned()
+				.collect();
+			outcome.lifted.extend(joined);
+		}
 		// a marquee changes the selection with every move; it has settled when the marquee ends
 		if !matches!(self.gesture, gesture::Gesture::Marquee { .. }) && self.selection != self.told.selection {
 			self.told.selection = self.selection.clone();
@@ -451,14 +530,16 @@ impl Editor {
 		outcome
 	}
 
-	/// The CSS cursor that says what a press here would do.
+	/// The CSS cursor that says what a press here would do: the one answer's (target.rs).
 	fn cursor(&self, view: Option<&View>) -> &'static str {
 		use gesture::Gesture;
 		match &self.gesture {
-			Gesture::Pan { .. } | Gesture::Pinch(_) | Gesture::Turn(_) => return "grabbing",
+			Gesture::Pan { .. } | Gesture::Pinch(_) => return "grabbing",
+			Gesture::Turn(_) => return "turn",
 			Gesture::Move(_) => return "move",
 			Gesture::Resize(drag) => return drag.handle().cursor(),
-			Gesture::Draw(_) | Gesture::Link(_) => return "crosshair",
+			Gesture::Draw(_) | Gesture::Link(_) | Gesture::Arrow(_) | Gesture::End(_) => return "crosshair",
+			Gesture::Bend(_) => return "move",
 			_ => {}
 		}
 		if self.space_held {
@@ -469,16 +550,14 @@ impl Editor {
 			let follows = under.is_some_and(|(view, screen)| browse::followed_at(view, view.camera.to_canvas(screen)).is_some());
 			return if follows { "pointer" } else { "default" };
 		}
-		match self.tool {
-			Tool::Hand => "grab",
-			Tool::Text => "text",
-			Tool::Select => match under.and_then(|(view, screen)| self.grab_at(view, screen, false)) {
-				Some(select::Grab::Resize(handle)) => handle.cursor(),
-				Some(select::Grab::Turn) => "grab",
-				Some(select::Grab::Link) => "crosshair",
-				None => "default",
+		match &self.hover {
+			Some(target) => target.cursor(),
+			None => match self.tool {
+				Tool::Hand => "grab",
+				Tool::Text => "text",
+				Tool::Select => "default",
+				_ => "crosshair",
 			},
-			_ => "crosshair",
 		}
 	}
 }

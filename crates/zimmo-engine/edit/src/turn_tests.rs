@@ -6,18 +6,18 @@ use crate::items::find;
 use serde_json::Value;
 
 #[test]
-fn the_handle_above_the_box_turns_it_about_its_middle() {
+fn just_outside_a_corner_turns_it_about_its_middle() {
 	let mut desk = Desk::editing(boxes());
 	let before = desk.file();
 	desk.click(250.0, 50.0, NONE);
-	// b's middle is (250, 50); the handle stands straight above it
-	desk.down(250.0, -24.0, NONE);
+	// b's middle is (250, 50); 14 px outside its top right corner, straight out, turns it
+	desk.down(310.0, -10.0, NONE);
 	assert_eq!(desk.gesture(), "turn");
 	// carried a quarter of the way round, clockwise on the screen
-	let moved = desk.move_to(324.0, 50.0, NONE);
+	let moved = desk.move_to(310.0, 110.0, NONE);
 	assert!(!moved.commit && moved.lifted == ["b"]);
-	assert!(desk.take_events().contains(&Event::Cursor("grabbing".into())));
-	assert!(desk.up(324.0, 50.0, NONE).commit);
+	assert!(desk.take_events().contains(&Event::Cursor("turn".into())));
+	assert!(desk.up(310.0, 110.0, NONE).commit);
 	assert_eq!(desk.number("b", "rotation"), -90.0, "pen counts turns counter-clockwise");
 	let centre = find(&desk.scene, "b").unwrap().centre();
 	assert!((centre.0 - 250.0).abs() < 0.01 && (centre.1 - 50.0).abs() < 0.01, "the middle stayed put: {centre:?}");
@@ -31,15 +31,18 @@ fn the_handle_above_the_box_turns_it_about_its_middle() {
 fn one_item_turns_in_whole_degrees_and_with_shift_in_fifteens() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(250.0, 50.0, NONE);
-	desk.drag((250.0, -24.0), (263.7, -22.3), NONE);
+	desk.drag((310.0, -10.0), (320.1, 2.2), NONE);
 	let turn = desk.number("b", "rotation");
 	assert_eq!(turn.fract(), 0.0, "{turn}");
 	assert!(turn < 0.0 && turn > -20.0, "{turn}");
 	desk.undo();
 	desk.click(250.0, 50.0, NONE);
-	desk.down(250.0, -24.0, NONE);
-	desk.move_to(290.0, -10.0, SHIFT);
-	desk.up(290.0, -10.0, SHIFT);
+	// a third of a quarter turn round, with Shift: thirty degrees
+	desk.down(310.0, -10.0, NONE);
+	let (cx, cy, r) = (250.0, 50.0, 60.0f64.hypot(60.0));
+	let at = (-45.0f64 + 28.0).to_radians();
+	desk.move_to(cx + r * at.cos(), cy + r * at.sin(), SHIFT);
+	desk.up(cx + r * at.cos(), cy + r * at.sin(), SHIFT);
 	assert_eq!(desk.number("b", "rotation"), -30.0);
 }
 
@@ -48,11 +51,11 @@ fn several_items_turn_about_the_middle_of_them_all() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(50.0, 50.0, NONE);
 	desk.click(250.0, 50.0, SHIFT);
-	// the box round a and b is (0, 0) to (300, 100): its middle is (150, 50), its handle above that
-	desk.down(150.0, -24.0, NONE);
+	// the box round a and b is (0, 0) to (300, 100): its middle is (150, 50); half a turn round it
+	desk.down(310.0, -10.0, NONE);
 	assert_eq!(desk.gesture(), "turn");
-	desk.move_to(150.0, 124.0, NONE);
-	desk.up(150.0, 124.0, NONE);
+	desk.move_to(-10.0, 110.0, NONE);
+	desk.up(-10.0, 110.0, NONE);
 	assert_eq!((desk.number("a", "rotation"), desk.number("b", "rotation")), (180.0, 180.0));
 	// half a turn about (150, 50) swaps the two
 	let (a, b) = (desk.bounds("a"), desk.bounds("b"));
@@ -79,7 +82,11 @@ fn a_child_of_a_turned_frame_turns_about_its_own_middle() {
 		width: 1000.0,
 		height: 800.0,
 	};
-	let handle = desk.editor.selection_box(&view).unwrap().turn_point(1.0);
+	// a point just outside its top right corner, straight away from its middle
+	let corner = desk.editor.selection_box(&view).unwrap().corners[1];
+	let (away_x, away_y) = (corner.0 - centre.0, corner.1 - centre.1);
+	let length = away_x.hypot(away_y);
+	let handle = (corner.0 + away_x / length * 14.0, corner.1 + away_y / length * 14.0);
 	desk.down(handle.0, handle.1, NONE);
 	assert_eq!(desk.gesture(), "turn");
 	// a quarter of the way round the item's middle, clockwise on the screen
@@ -97,8 +104,8 @@ fn escape_puts_a_turn_back() {
 	let mut desk = Desk::editing(boxes());
 	let before = desk.file();
 	desk.click(250.0, 50.0, NONE);
-	desk.down(250.0, -24.0, NONE);
-	desk.move_to(324.0, 50.0, NONE);
+	desk.down(310.0, -10.0, NONE);
+	desk.move_to(310.0, 110.0, NONE);
 	assert_eq!(desk.number("b", "rotation"), -90.0);
 	desk.key("Escape", NONE);
 	assert_eq!(desk.file(), before);

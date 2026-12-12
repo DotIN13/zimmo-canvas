@@ -10,9 +10,9 @@ import { Bubbles } from "./agents/Bubbles.tsx";
 import { Notices } from "./chrome/Chrome.tsx";
 import { Launcher } from "./chrome/Launcher.tsx";
 import { overlay } from "./core/actions.ts";
-import { deck, desktopName } from "./core/deck.ts";
+import { deck } from "./core/deck.ts";
 import { lingering } from "./core/motion.ts";
-import { Desktop } from "./desk/Desktop.tsx";
+import { Journey } from "./desk/Journey.tsx";
 import { FirstRun } from "./desk/FirstRun.tsx";
 import { Windows } from "./desk/Windows.tsx";
 import { guardPinch } from "../bridge/pinch.ts";
@@ -22,8 +22,8 @@ function Shell() {
 	const launcher = lingering(() => { const now = overlay(); return now?.kind === "launcher" ? now : null; });
 	return (
 		<Show when={deck.ready} fallback={<div class="z-splash"><span class="z-spinner" /> {deck.online ? "Opening the deck" : "Reaching ZimmoCanvas"}</div>}>
-			{/* keyed by the canvas's name: another desktop is another stage, with its own engine */}
-			<For each={[desktopName()]}>{(name) => <Desktop canvas={name} />}</For>
+			{/* Home's desktop, and the canvas's laid over it: going in changes who draws, never what is seen */}
+			<Journey />
 			<Windows />
 			<Bubbles />
 			<Notices />

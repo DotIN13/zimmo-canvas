@@ -6,6 +6,7 @@
 // sends its changes to the core and brings the core's in, and hands the shell what the engine
 // says happened.
 
+import { cursorCss } from "./cursors.ts";
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { MousePointerClick } from "lucide";
 import { socket, deck, call, notice, noteOwnChange, said } from "../core/deck.ts";
@@ -33,12 +34,20 @@ export interface StageHandle {
 	selection(): string[];
 	/** Where the one selected card or app is on the screen, each frame it moved; null for any other selection. */
 	selectionBox(): Box | null;
+	/** True once every part of the view has been drawn: a stage still starting up shows bare ground. */
+	whole(): boolean;
 }
 
 export interface StageProps {
 	canvas: string;
 	mode: Mode;
 	tool: Tool;
+	/** True for the canvas in front: only it takes the pointer, the wheel and the keys. */
+	front: boolean;
+	/** True while it should draw nothing: a canvas kept after it was left, or Home under a canvas. */
+	asleep?: boolean;
+	/** While another canvas is in front: the camera that shows what that one shows, each frame (C.7). */
+	follow?(): Camera | null;
 	/** Where the camera starts; left out, the canvas is fitted. */
 	camera?: Camera;
 	onReady(handle: StageHandle): void;
@@ -47,11 +56,8 @@ export interface StageProps {
 	onCamera(camera: Camera): void;
 	/** The link tool was let go over nothing: the shell asks what to link to. */
 	onLinkTarget(item: string): void;
-	/** A portal was entered (Home), or the canvas was zoomed out of. */
-	onEnter?(canvas: string, from: Box): void;
 	/** The cards, apps and portals on the canvas changed. */
 	onHosts?(): void;
-	onLeave?(): void;
 }
 
 /** A text item being edited in place: the engine says where, the page gives a real field. */
@@ -85,11 +91,15 @@ export function Stage(props: StageProps) {
 	let world: World | undefined;
 	// real text under the pointer, made only when asked for (C.6)
 	let text: Text | undefined;
+	/** The cards and apps of the canvas in front are on the page; a canvas that is not in front shows their pictures (C.2, C.7). */
+	const giveHosts = () => { if (engine && world) world.setHosts(hostEntries(props.front ? engine.hostInfo().filter((host) => host.kind !== "portal") : [])); };
 
 	onSettled(() => {
 		const canvas = props.canvas;
 		let ended = false;
 		let raf = 0;
+		// whether the view has been drawn whole, as the engine last said
+		let whole = false;
 		const waiting: Uint8Array[] = [];
 		// the canvas as the core has it arrives as the first update; later ones are changes
 		const stopWatching = socket.watch(`#canvas/${canvas}`, { version: () => "", update: (bytes) => (engine ? engine.apply(bytes) : waiting.push(bytes)) });
@@ -151,7 +161,7 @@ export function Stage(props: StageProps) {
 			world = createWorld(layer, hostDeps);
 			world.setTheme(deck.theme);
 			world.setMode(props.mode);
-			world.setHosts(hostEntries(made.hostInfo().filter((host) => host.kind !== "portal")));
+			giveHosts();
 			text = createText(layer, made);
 			if (props.camera) made.setCamera(props.camera);
 			else made.command("zoom-fit", "{}");
@@ -179,6 +189,7 @@ export function Stage(props: StageProps) {
 				camera,
 				selection,
 				selectionBox,
+				whole: () => whole,
 			});
 			void markBroken();
 			raf = requestAnimationFrame(tick);
@@ -189,8 +200,12 @@ export function Stage(props: StageProps) {
 		let moving = false;
 		const tick = (now: number) => {
 			raf = requestAnimationFrame(tick);
-			if (!engine || !world) return;
+			if (!engine || !world || props.asleep) return;
+			// a canvas that is not in front shows what the one in front shows: its camera is that one's twin
+			const lead = props.follow?.();
+			if (lead) engine.setCamera(lead);
 			const out = engine.frame(now);
+			whole = out.whole;
 			const table = engine.hosts();
 			world.place(table);
 			if (selectedHost !== null) {
@@ -236,13 +251,11 @@ export function Stage(props: StageProps) {
 			else if ("open" in event) void openUrl(event.open);
 			else if ("mode" in event) props.onMode(event.mode);
 			else if ("tool" in event) props.onTool(event.tool);
-			else if ("cursor" in event) frame.style.cursor = event.cursor;
-			else if ("hostsChanged" in event) { world?.setHosts(hostEntries(engine!.hostInfo().filter((host) => host.kind !== "portal"))); findSelectedHost(); props.onHosts?.(); void markBroken(); }
+			else if ("cursor" in event) frame.style.cursor = cursorCss(event.cursor);
+			else if ("hostsChanged" in event) { giveHosts(); findSelectedHost(); props.onHosts?.(); void markBroken(); }
 			else if ("editText" in event) setEditing(event.editText);
 			else if ("linkTarget" in event) props.onLinkTarget(event.linkTarget.item);
 			else if ("entered" in event) world?.letIn(event.entered);
-			else if ("enter" in event) props.onEnter?.(event.enter, { x: 0, y: 0, width: frame.clientWidth, height: frame.clientHeight });
-			else if ("leave" in event) props.onLeave?.();
 			else if ("lost" in event) { setFailure(event.lost); setState("failed"); }
 		};
 
@@ -260,7 +273,15 @@ export function Stage(props: StageProps) {
 		let clicks = 1;
 		const countPress = createPressCounter();
 		const pointer = (type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel") => (event: PointerEvent) => {
-			if (!engine || (type === "pointerdown" && onHost(event.target))) return;
+			if (!engine || !props.front) return;
+			// inside a card or an app the press is the card's own: the engine is only told where the
+			// pointer is, so it lights the card and, on a press, selects it (C.8, hostPointer)
+			if (onHost(event.target)) {
+				if (type === "pointerdown" || type === "pointermove") {
+					engine.input({ type: "hostPointer", ...point(event), down: type === "pointerdown", shift: event.shiftKey, alt: event.altKey, meta: event.metaKey, ctrl: event.ctrlKey });
+				}
+				return;
+			}
 			if (props.mode === "browse" && event.pointerType !== "touch" && type === "pointermove" && event.buttons === 0) text?.pointerAt(point(event).x, point(event).y);
 			if (props.mode === "browse" && onText(event.target) && type !== "pointermove") return;
 			if (type === "pointerdown") {
@@ -277,7 +298,7 @@ export function Stage(props: StageProps) {
 			if (taken && type !== "pointermove") event.preventDefault();
 		};
 		const wheel = (event: WheelEvent) => {
-			if (!engine) return;
+			if (!engine || !props.front) return;
 			const zooming = event.ctrlKey || event.metaKey;
 			// a wheel over a card scrolls the card; a pinch or a held key always moves the canvas
 			// the element under the pointer inside the card, not the card's outer element the event is retargeted to
@@ -288,7 +309,7 @@ export function Stage(props: StageProps) {
 			engine.input({ type: "wheel", ...point(event), deltaX: event.deltaX * unit, deltaY: event.deltaY * unit, ctrl: event.ctrlKey, meta: event.metaKey, pinch: event.ctrlKey && !Number.isInteger(event.deltaY) });
 		};
 		const key = (type: "keydown" | "keyup") => (event: KeyboardEvent) => {
-			if (!engine || !world) return;
+			if (!engine || !world || !props.front) return;
 			// a card holding focus owns the keyboard, and so does any field of the shell
 			const target = event.target as Element | null;
 			const typing = target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -340,6 +361,7 @@ export function Stage(props: StageProps) {
 	// what the shell changes reaches the engine and the world
 	createEffect(() => props.mode, (mode) => { engine?.setMode(mode); world?.setMode(mode); if (mode === "browse") world?.letIn(null); else text?.clear(); });
 	createEffect(() => props.tool, (tool) => engine?.setTool(tool));
+	createEffect(() => props.front, giveHosts);
 	createEffect(() => deck.theme, (theme) => { engine?.setTheme(theme); world?.setTheme(theme); });
 	// agents at work here: their outlines and cursors (E.5)
 	createEffect(
@@ -355,10 +377,11 @@ export function Stage(props: StageProps) {
 		const stops = [
 			socket.on("card.changed", (data) => { const { url, files, version } = data as { url: string; files: string[]; version: string }; world?.cardChanged(url, files, version); }),
 			socket.on("state.changed", (data) => { const { url, keys, state, caller } = data as { url: string; keys: string[]; state: Record<string, never>; caller: never }; world?.stateChanged(url, keys, state, caller); }),
+			socket.on("open.changed", (data) => { const { url, version, caller } = data as { url: string; version: string; caller: never }; world?.openChanged(url, version, caller); }),
 			socket.on("control.request", (data) => {
-				const { request, url, control, args, page } = data as { request: string; url: string; control: string; args: Record<string, never>; page?: number };
+				const { request, url, control, args, page, caller } = data as { request: string; url: string; control: string; args: Record<string, never>; page?: number; caller?: never };
 				if (page !== socket.page() || !world) return;
-				world.runControl(url, control, args ?? {}, (fraction, message) => void call("control.report", { request, fraction, ...(message ? { message } : {}) }).catch(() => undefined)).then(
+				world.runControl(url, control, args ?? {}, (fraction, message) => void call("control.report", { request, fraction, ...(message ? { message } : {}) }).catch(() => undefined), caller).then(
 					(value) => void call("control.done", { request, ok: true, value: (value ?? null) as never }),
 					// not mounted on this canvas: a window of this page may have it, and answers instead
 					(error) => { if ((error as { code?: string }).code !== "not-found") void call("control.done", { request, ok: false, error: said(error) }); },

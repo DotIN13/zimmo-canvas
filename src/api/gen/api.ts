@@ -232,8 +232,8 @@ export interface Link {
 	href: Url;
 	/** Its label. */
 	label?: string;
-	/** How it is drawn. */
-	show?: "arrow" | "chip" | "none";
+	/** How it is drawn: a chip, or nothing (the item itself is the way to follow it). An arrow is an item of its own. */
+	show?: "chip" | "none";
 }
 
 /** What a URL points at. */
@@ -325,6 +325,32 @@ export interface Card {
 	};
 	/** How many times it is placed on canvases. */
 	placements?: number;
+}
+
+/** One item of a canvas as a box of its outline: [x, y, width, height, kind, hue]. */
+export type OutlineBox = [x: number, y: number, width: number, height: number, kind: "card" | "app" | "note" | "text" | "image" | "shape" | "frame" | "line", hue: number];
+
+/** A canvas as Home draws its tile: its window (everything drawn on it plus 5%, at least 1,600 by 1,000, shaped 16:10) and a box per item. */
+export interface Outline {
+	/** The canvas's name. */
+	canvas: string;
+	/** The canvas's version the outline was made from. */
+	version: string;
+	window: Box;
+	/** A box per item, two levels deep, in the order they are drawn. */
+	boxes: OutlineBox[];
+}
+
+/** What is put on the PDF: marks by id, fields (form values) by name, turns by page, gone (annotations of the PDF taken away) by object number. */
+export interface PdfState {
+	/** Each mark by its id (D.13's Mark). */
+	marks?: Record<string, unknown>;
+	/** Form values by the field's whole name. */
+	fields?: Record<string, unknown>;
+	/** Quarter turns added, in degrees, by the page's object number. */
+	turns?: Record<string, unknown>;
+	/** Annotations the PDF came with that were taken away, by object number. */
+	gone?: Record<string, unknown>;
 }
 
 /** Every call: its arguments and what it answers. */
@@ -444,6 +470,8 @@ export interface Calls {
 		/** The fields to set. */
 		set: Record<string, unknown>;
 	}; answer: void };
+	/** The outline of every canvas, which Home draws its tiles from: each canvas's window and a coloured box per item. outline.changed says when one was remade. */
+	"home.outlines": { args: Record<string, unknown>; answer: Outline[] };
 	/** Every card in the deck. */
 	"card.list": { args: Record<string, unknown>; answer: Card[] };
 	/** Make a card: its folder, its manifest and a first index.html. */
@@ -561,32 +589,56 @@ export interface Calls {
 	}; answer: void };
 	/** A card's or app's state, with its computed values. */
 	"state.read": { args: {
-		/** The card or app. */
+		/** The card or app, or an instance of one (its own state). */
 		url: Url;
 		/** A JSON pointer to one value. */
 		pointer?: string;
 	}; answer: Json };
-	/** Set one key of a card's or app's state. */
+	/** Set one key of a card's or app's state, or of one instance's (D.12): the URL says whose. */
 	"state.set": { args: {
-		/** The card or app. */
+		/** The card or app, or an instance of one. */
 		url: Url;
 		/** The key. */
 		key: string;
 		/** Its new value. */
 		value: Json;
+		/** Saved, kept and heard by other pages, but told to no agent: where the person left something. */
+		quiet?: boolean;
 	}; answer: {
 		/** The version after. */
 		version?: string;
 	} };
 	/** Remove one key of a card's or app's state. */
 	"state.delete": { args: {
-		/** The card or app. */
+		/** The card or app, or an instance of one. */
 		url: Url;
 		/** The key. */
 		key: string;
 	}; answer: {
 		/** The version after. */
 		version?: string;
+	} };
+	/** The instances of a card or app (D.12): each URL it was opened on, when it was last shown, and whether it shows now; newest first. */
+	"state.instances": { args: {
+		/** The card or app. */
+		url: Url;
+	}; answer: {
+		/** The URL it is opened on. */
+		open: string;
+		/** The instance's own URL. */
+		url: string;
+		/** When it was last shown, in epoch milliseconds. */
+		used?: number;
+		/** Whether a window or a page shows it now. */
+		shown?: boolean;
+	}[] };
+	/** Drops one instance's own state (D.12). */
+	"state.forget": { args: {
+		/** The instance: #app/<name>?open=<URL>. */
+		url: Url;
+	}; answer: {
+		/** Whether it had any. */
+		forgotten?: boolean;
 	} };
 	/** What a card or app exposes: its title, state, computed values and controls. */
 	"exposure.read": { args: {
@@ -675,7 +727,7 @@ export interface Calls {
 	"workspace.read": { args: Record<string, unknown>; answer: Json };
 	/** Change part of the workspace: a camera, the composer, whether agents are tucked. */
 	"workspace.update": { args: {
-		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { open, agent } }, { agents: { tucked } }. */
+		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { open, agent, line, thread } } (line false hides the open composer's status line; thread true opens the whole conversation above it), { agents: { tucked } }. */
 		set: Record<string, unknown>;
 	}; answer: void };
 	/** Switch to a canvas's desktop, or to Home. */
@@ -683,9 +735,9 @@ export interface Calls {
 		/** The canvas's name; "home" for Home. */
 		canvas: string;
 	}; answer: void };
-	/** Open an app or a card in a window; one already open on that desktop comes forward instead. */
+	/** Open an app or a card in a window, or a file in the app set for its kind (D.10); one already open on that desktop comes forward instead. */
 	"window.open": { args: {
-		/** The app or card. */
+		/** The app or card, an instance of one (#app/preview?open=<URL>), or a file's URL (#asset/… or file:///…). */
 		url: Url;
 		/** Left. */
 		x?: number;
@@ -697,6 +749,8 @@ export interface Calls {
 		height?: number;
 		/** A canvas's name, or "everywhere"; the desktop in front when left out. */
 		desktop?: string;
+		/** Put a new window behind the others, without focus; one already open stays where it is. */
+		behind?: boolean;
 	}; answer: Window };
 	/** Close a window. */
 	"window.close": { args: {
@@ -883,9 +937,9 @@ export interface Calls {
 		/** One line on what it is doing. */
 		status?: string;
 	}; answer: void };
-	/** Read a text file of the deck. */
+	/** Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10). */
 	"file.read": { args: {
-		/** A deck URL or a path inside the deck. */
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
 		url: string;
 	}; answer: {
 		/** Its text. */
@@ -903,9 +957,9 @@ export interface Calls {
 		/** A hash of it. */
 		hash?: string;
 	} };
-	/** The files in a folder of the deck. */
+	/** The files in a folder of the deck, or of this device by a file:/// URL. */
 	"file.list": { args: {
-		/** A path inside the deck. */
+		/** A path inside the deck, or a file:/// URL of a folder. */
 		path: string;
 	}; answer: {
 		/** Its name. */
@@ -943,6 +997,111 @@ export interface Calls {
 	}; answer: {
 		url?: Url;
 	} };
+	/** Opens a PDF for Preview (D.13): what it is, and what is put on it. The page then hears pdf.changed for its URL. */
+	"pdf.open": { args: {
+		/** The PDF: #asset/… or file:///…. */
+		url: string;
+	}; answer: {
+		/** Its name. */
+		title: string;
+		/** How many pages it has. */
+		pages?: number;
+		/** The file cannot be written: marks are kept here, beside it. */
+		readOnly?: boolean;
+		/** It asks for a password. */
+		locked?: boolean;
+		/** A locked PDF whose password is known here. */
+		opened?: boolean;
+		/** It carries a signature. */
+		signed?: boolean;
+		/** The history's version. */
+		version?: string;
+		/** The address of the PDF as it came, for the page to read. */
+		base?: string;
+		/** The size of the PDF as it came. */
+		bytes?: number;
+		state: PdfState;
+		/** How many times its pages were rewritten here (versions kept): a page that knew fewer reads the PDF again. */
+		versions?: number;
+	} };
+	/** Changes what is put on a PDF as one change: each key given is set, a null removes it. The core writes the file within 300 ms. */
+	"pdf.change": { args: {
+		/** The PDF. */
+		url: string;
+		set: PdfState;
+		/** The change in words: "Highlight added". */
+		summary?: string;
+	}; answer: {
+		/** The version after. */
+		version?: string;
+	} };
+	/** Hands the core the password that opened a locked PDF; it is kept in .zc/, never in the file, its state or its history. */
+	"pdf.unlock": { args: {
+		/** The PDF. */
+		url: string;
+		/** Its password. */
+		password: string;
+	}; answer: {
+		/** Whether it opens the PDF. */
+		opened?: boolean;
+	} };
+	/** The page rewrote the PDF's pages: these bytes are now the PDF as it came, and the old file is kept as a version. */
+	"pdf.rebase": { args: {
+		/** The PDF. */
+		url: string;
+		/** The new PDF, as base64. */
+		bytes: string;
+	}; answer: {
+		/** The version after. */
+		version?: string;
+		/** The number of the version the old file is kept as. */
+		kept?: number;
+	} };
+	/** Takes pages out as a PDF of their own, without what is put on them. */
+	"pdf.extract": { args: {
+		/** The PDF. */
+		url: string;
+		/** The pages, counted as they now stand, 1 for the first. */
+		pages: number[];
+		/** Where the new PDF goes: #asset/… or file:///…. */
+		newUrl: string;
+	}; answer: {
+		/** The new PDF. */
+		url?: string;
+	} };
+	/** The files a PDF was before its pages were rewritten, newest first. */
+	"pdf.versions": { args: {
+		/** The PDF. */
+		url: string;
+	}; answer: {
+		/** The version's number. */
+		number: number;
+		/** When it was kept, in epoch milliseconds. */
+		time?: number;
+		/** Its size. */
+		bytes?: number;
+		caller?: Caller;
+	}[] };
+	/** Puts a kept version of a PDF back; the file as it is now is kept as a version first. */
+	"pdf.restore": { args: {
+		/** The PDF. */
+		url: string;
+		/** The version's number. */
+		number: number;
+	}; answer: {
+		/** The version after. */
+		version?: string;
+	} };
+	/** The person's signature, as Preview keeps it in .zc/apps/preview/ (D.13): never in state, never exposed. Null when none was drawn. */
+	"signature.read": { args: Record<string, unknown>; answer: {
+		/** The signature, or null. */
+		signature?: unknown;
+	} };
+	/** Keeps the person's signature for Preview, or forgets it with null. Only the person, or Preview at the person's press. */
+	"signature.keep": { args: {
+		/** The signature; null or left out forgets it. */
+		signature?: unknown;
+	}; answer: void };
 	/** A picture of a canvas, an item of one or a card at a size, kept current. Until a newer one is drawn the last is answered with stale true, and picture.changed says when it is ready; with wait, the answer waits for it. An agent is given the picture itself, to look at what it made. */
 	"picture.get": { args: {
 		url: Url;
@@ -964,6 +1123,20 @@ export interface Calls {
 	} };
 	/** Every app, built in and the person's own. */
 	"app.list": { args: Record<string, unknown>; answer: App[] };
+	/** The apps that open a file, the one chosen for its kind first (D.10): "Open with". */
+	"app.openers": { args: {
+		/** The file's URL: #asset/… or file:///…. */
+		url: string;
+	}; answer: {
+		/** The app. */
+		app: string;
+		/** Its title. */
+		title: string;
+		/** The kind it calls the file. */
+		kind?: string;
+		/** Whether it is the one the file opens in. */
+		chosen: boolean;
+	}[] };
 	/** Stop and start a server app. */
 	"app.restart": { args: {
 		/** The app's name. */
@@ -1064,6 +1237,8 @@ export interface Events {
 		caller?: Caller;
 		/** The state after. */
 		state?: Json;
+		/** Set quietly: told to no agent (D.12). */
+		quiet?: boolean;
 	};
 	/** What a card or app exposes changed. */
 	"exposure.changed": {
@@ -1080,6 +1255,8 @@ export interface Events {
 		args?: Json;
 		/** The page asked to run it: the one that has the card or app running. Other pages leave it. */
 		page?: number;
+		/** Who asked for it: an agent's marks carry its name (D.13). */
+		caller?: Caller;
 	};
 	/** A running control says how far it has got. */
 	"control.progress": {
@@ -1172,6 +1349,27 @@ export interface Events {
 		/** Where it is served. */
 		picture?: string;
 	};
+	/** A canvas's outline was remade, at most every 500 ms for one canvas: the canvas changed, or the colour of a card on it did. */
+	"outline.changed": Outline;
+	/** What is put on a PDF changed, or the PDF was rewritten; pages showing it hear it. */
+	"pdf.changed": {
+		/** The PDF. */
+		url?: string;
+		state?: PdfState;
+		/** The version after. */
+		version?: string;
+		caller?: Caller;
+		/** The PDF itself was rewritten: read it again. */
+		rebased?: boolean;
+	};
+	/** A file an app or card is opened on changed (D.10): written by a page, an agent or another program. Every page showing an instance on it hears on("open"). */
+	"open.changed": {
+		/** The file's URL, as instances name it: #asset/… or file:///…. */
+		url?: string;
+		/** The file's history's version after. */
+		version?: string;
+		caller?: Caller;
+	};
 }
 
 export type CallName = keyof Calls;
@@ -1198,6 +1396,7 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"card.remove": "deck",
 	"state.set": "deck",
 	"state.delete": "deck",
+	"state.forget": "deck",
 	"link.repair": "document",
 	"agent.create": "deck",
 	"agent.update": "deck",
@@ -1206,5 +1405,9 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"file.write": "deck",
 	"file.move": "deck",
 	"file.remove": "deck",
-	"asset.put": "deck"
+	"asset.put": "deck",
+	"pdf.change": "deck",
+	"pdf.rebase": "deck",
+	"pdf.extract": "deck",
+	"pdf.restore": "deck"
 };

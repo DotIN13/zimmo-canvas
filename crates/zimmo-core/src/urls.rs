@@ -50,6 +50,8 @@ pub enum Url {
 
 impl Url {
 	pub fn parse(text: &str) -> Url {
+		// what an app or card is opened on comes last and is not part of what it names (D.10)
+		let text = split_open(text).0;
 		let Some(deck) = text.strip_prefix('#') else {
 			if text.contains("://") || text.starts_with("mailto:") {
 				return Url::Outside(text.to_string());
@@ -101,6 +103,33 @@ impl fmt::Display for Url {
 			Url::Asset(path) => write!(f, "#asset/{}", path.split('/').map(encode).collect::<Vec<_>>().join("/")),
 			Url::Agent(id) => write!(f, "#agent/{}", encode(id)),
 			Url::Outside(text) | Url::Relative(text) => f.write_str(text),
+		}
+	}
+}
+
+/// A URL and what it is opened on (D.10): "#app/preview?open=%23asset/a.pdf" is
+/// ("#app/preview", Some("#asset/a.pdf")). Only a deck URL is opened on something.
+pub fn split_open(text: &str) -> (&str, Option<String>) {
+	match text.strip_prefix('#').and_then(|_| text.split_once("?open=")) {
+		Some((base, open)) if !open.is_empty() => (base, Some(decode(open))),
+		Some((base, _)) => (base, None),
+		None => (text, None),
+	}
+}
+
+/// An instance's URL: a card or app opened on a URL, with #, ?, & and % in that URL written as %XX.
+pub fn with_open(base: &str, open: Option<&str>) -> String {
+	match open {
+		None => base.to_string(),
+		Some(open) => {
+			let mut out = format!("{base}?open=");
+			for c in open.chars() {
+				match c {
+					'#' | '?' | '&' | '%' => out.push_str(&format!("%{:02X}", c as u32)),
+					c => out.push(c),
+				}
+			}
+			out
 		}
 	}
 }
@@ -167,6 +196,19 @@ mod tests {
 		assert_eq!(Url::parse("#card/pricing/state/plan/tiers/0"), Url::Card { name: "pricing".into(), part: Some(Part::State("plan/tiers/0".into())) });
 		assert_eq!(Url::parse("#card/pricing/state/seats").whole().to_string(), "#card/pricing");
 		assert_eq!(Url::parse("file:///Volumes/Media/cut.mp4"), Url::Outside("file:///Volumes/Media/cut.mp4".into()));
+	}
+
+	#[test]
+	fn an_instance_names_its_app_and_what_it_is_opened_on() {
+		let url = "#app/preview?open=%23asset/launch/contract.pdf";
+		assert_eq!(split_open(url), ("#app/preview", Some("#asset/launch/contract.pdf".to_string())));
+		assert_eq!(Url::parse(url), Url::App { name: "preview".into(), part: None });
+		assert_eq!(with_open("#app/preview", Some("#asset/launch/contract.pdf")), url);
+		let outside = "file:///Users/me/a b&c.pdf";
+		assert_eq!(with_open("#app/preview", Some(outside)), "#app/preview?open=file:///Users/me/a b%26c.pdf");
+		assert_eq!(split_open(&with_open("#app/preview", Some(outside))).1.as_deref(), Some(outside));
+		assert_eq!(Url::parse("#app/documents/state/mode?open=file:///a.md"), Url::App { name: "documents".into(), part: Some(Part::State("mode".into())) });
+		assert_eq!(split_open("https://example.com/?open=x"), ("https://example.com/?open=x", None));
 	}
 
 	#[test]

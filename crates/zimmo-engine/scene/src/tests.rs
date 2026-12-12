@@ -276,37 +276,47 @@ fn linked() -> Document {
 	]}))
 }
 
+fn joined() -> Document {
+	doc(json!({"children":[
+		{"type":"rectangle","id":"a","x":0,"y":0,"width":100,"height":60},
+		{"type":"rectangle","id":"b","x":300,"y":0,"width":100,"height":60},
+		{"type":"text","id":"t","x":0,"y":300,"content":"Words"},
+		{"type":"path","id":"x","metadata":{"type":"arrow","start":{"item":"a"},"end":{"item":"b"},"label":"depends on"}}
+	]}))
+}
+
 #[test]
-fn a_link_to_an_item_here_is_an_arrow_between_their_nearest_sides() {
-	let d = linked();
+fn an_arrow_item_is_routed_between_the_facing_sides_and_drawn_as_routed() {
+	let d = joined();
 	let s = Scene::named("plan", &d, false, &Estimate);
-	assert_eq!(s.links.arrows.len(), 1);
-	let arrow = &s.links.arrows[0];
-	assert_eq!((arrow.from.as_str(), arrow.to.as_str(), arrow.href.as_str()), ("a", "b", "b"));
-	// from a's right side to b's left, level with both
-	assert_eq!(arrow.points, vec![[100.0, 30.0], [300.0, 30.0]]);
-	assert!(arrow.label_box.unwrap().contains(200.0, 30.0));
-	assert!(arrow.ink.contains(100.0, 30.0) && arrow.ink.contains(300.0, 30.0));
+	assert!(s.links.arrows.is_empty(), "links draw no arrows: an arrow is an item");
+	assert_eq!(s.arrows["x"].points, vec![[100.0, 30.0], [300.0, 30.0]]);
+	// the path was written nothing; it is drawn with the line baked into it
+	let (r, i) = s.find("x").unwrap();
+	let item = &s.roots[r].tree.items[i as usize];
+	assert_eq!(item.get("x"), Some(&json!(98.5)));
+	assert!(item.get("geometry").and_then(Value::as_str).unwrap().starts_with("M1.5 "));
+	// pressed along its line, not by the box round it
+	assert_eq!(s.pick_reaching(200.0, 34.0, 1.0, 6.0).map(|hit| hit.id), Some("x".into()));
+	assert_eq!(s.pick_reaching(200.0, 40.0, 1.0, 6.0).map(|hit| hit.id), None);
 }
 
 #[test]
 fn an_arrow_follows_both_items_as_they_move() {
-	let mut d = linked();
+	let mut d = joined();
 	let mut s = Scene::named("plan", &d, false, &Estimate);
 	let applied = d.apply(&[Change::Set { id: "b".into(), key: "y".into(), value: Some(json!(400)) }]).unwrap();
 	let updated = s.update(&d, Some(&applied), &Estimate);
-	// b is now below a: the arrow leaves a's bottom and meets b's top
-	assert_eq!(s.links.arrows[0].points, vec![[50.0, 60.0], [350.0, 400.0]]);
-	// what the arrow covered and covers is to be painted again, with b's own chip
-	assert!(updated.links.iter().any(|ink| ink.area.contains(200.0, 30.0) && ink.from == "a" && ink.to.as_deref() == Some("b")));
-	assert!(updated.links.iter().any(|ink| ink.area.contains(200.0, 230.0)));
-	// moving a moves the other end
+	// b is now below a: the arrow leaves a's bottom and meets b's top, in the same update
+	assert_eq!(s.arrows["x"].points, vec![[50.0, 60.0], [350.0, 400.0]]);
+	assert!(updated.roots.iter().any(|(h, _)| d.node(*h).is_some_and(|n| n.id == "x")), "the arrow's root is painted again");
 	let applied = d.apply(&[Change::Set { id: "a".into(), key: "x".into(), value: Some(json!(300)) }]).unwrap();
 	s.update(&d, Some(&applied), &Estimate);
-	assert_eq!(s.links.arrows[0].points, vec![[350.0, 60.0], [350.0, 400.0]]);
-	// an unrelated change repaints no link
+	assert_eq!(s.arrows["x"].points, vec![[350.0, 60.0], [350.0, 400.0]]);
+	// an unrelated change lays out no arrow again
 	let applied = d.apply(&[Change::Set { id: "t".into(), key: "y".into(), value: Some(json!(900)) }]).unwrap();
-	assert!(s.update(&d, Some(&applied), &Estimate).links.is_empty());
+	let updated = s.update(&d, Some(&applied), &Estimate);
+	assert!(!updated.roots.iter().any(|(h, _)| d.node(*h).is_some_and(|n| n.id == "x")));
 }
 
 #[test]
@@ -314,7 +324,7 @@ fn any_other_link_is_a_chip_at_the_items_top_right_corner() {
 	let d = linked();
 	let s = Scene::named("plan", &d, false, &Estimate);
 	let chips: Vec<(&str, &str, &str, bool)> = s.links.chips.iter().map(|c| (c.item.as_str(), c.href.as_str(), c.label.as_str(), c.missing)).collect();
-	assert_eq!(chips, vec![("a", "#card/pricing", "Pricing", false), ("a", "#item/plan/gone", "Gone", true), ("b", "#item/plan/a", "Back", false)]);
+	assert_eq!(chips, vec![("a", "b", "depends on", false), ("a", "#card/pricing", "Pricing", false), ("a", "#item/plan/gone", "Gone", true), ("b", "#item/plan/a", "Back", false)]);
 	let (first, second) = (s.links.chips[0].rect, s.links.chips[1].rect);
 	// on the top edge, in from the right, the second to the left of the first
 	assert_eq!(first.right(), 100.0 - links::CHIP_INSET);
@@ -322,7 +332,6 @@ fn any_other_link_is_a_chip_at_the_items_top_right_corner() {
 	assert_eq!(second.right(), first.x - links::CHIP_GAP);
 	// on another canvas the same hrefs name no item here: `b` alone is only a relative path
 	let elsewhere = Scene::named("other", &d, false, &Estimate);
-	assert_eq!(elsewhere.links.arrows.len(), 1, "an id alone is this canvas's whatever it is called");
 	assert!(elsewhere.links.chips.iter().all(|c| !c.missing));
 }
 
@@ -332,10 +341,8 @@ fn a_point_answers_which_href_it_is_on() {
 	let s = Scene::named("plan", &d, false, &Estimate);
 	let href = |x: f64, y: f64| s.href_at(x, y, 2.0, &Estimate).map(|hit| (hit.href, hit.item));
 	// a chip
-	let chip = s.links.chips[0].rect;
+	let chip = s.links.chips[1].rect;
 	assert_eq!(href(chip.cx(), chip.cy()), Some(("#card/pricing".into(), "a".into())));
-	// the arrow's line, and nothing a little off it
-	assert_eq!(href(150.0, 31.0), Some(("b".into(), "a".into())));
 	assert_eq!(href(150.0, 50.0), None);
 	// the link item
 	assert_eq!(href(10.0, 210.0), Some(("#canvas/launch-plan".into(), "l".into())));

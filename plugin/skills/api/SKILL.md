@@ -42,6 +42,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 |---|---|---|---|---|
 | `home.read` | Home's layout: the groups, and where each canvas's tile sits. | none | person, agent, card, app | none |
 | `home.update` | Move or regroup tiles on Home. | `item`, `set` | person, agent, card, app | deck |
+| `home.outlines` | The outline of every canvas, which Home draws its tiles from: each canvas's window and a coloured box per item. outline.changed says when one was remade. | none | person, agent, card, app | none |
 
 ## card
 
@@ -63,8 +64,10 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `state.read` | A card's or app's state, with its computed values. | `url`, `pointer?` | person, agent, card, app | none |
-| `state.set` | Set one key of a card's or app's state. | `url`, `key`, `value` | person, agent, card, app | deck |
+| `state.set` | Set one key of a card's or app's state, or of one instance's (D.12): the URL says whose. | `url`, `key`, `value`, `quiet?` | person, agent, card, app | deck |
 | `state.delete` | Remove one key of a card's or app's state. | `url`, `key` | person, agent, card, app | deck |
+| `state.instances` | The instances of a card or app (D.12): each URL it was opened on, when it was last shown, and whether it shows now; newest first. | `url` | person, agent, card, app | none |
+| `state.forget` | Drops one instance's own state (D.12). | `url` | person, agent, card, app | deck |
 
 ## exposure
 
@@ -113,7 +116,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `window.open` | Open an app or a card in a window; one already open on that desktop comes forward instead. | `url`, `x?`, `y?`, `width?`, `height?`, `desktop?` | person, agent, card, app | none |
+| `window.open` | Open an app or a card in a window, or a file in the app set for its kind (D.10); one already open on that desktop comes forward instead. | `url`, `x?`, `y?`, `width?`, `height?`, `desktop?`, `behind?` | person, agent, card, app | none |
 | `window.close` | Close a window. | `window` | person, agent, card, app | none |
 | `window.move` | Move or resize a window, or move it to another desktop. | `window`, `x?`, `y?`, `width?`, `height?`, `desktop?`, `everywhere?` | person, agent, card, app | none |
 | `window.focus` | Bring a window to the front. | `window` | person, agent, card, app | none |
@@ -158,9 +161,9 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `file.read` | Read a text file of the deck. | `url` | person, agent, card, app | none |
+| `file.read` | Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10). | `url` | person, agent, card, app | none |
 | `file.write` | Write a text file of the deck. A card's part written this way is taken into its history. | `url`, `content` | person, agent, card, app | deck |
-| `file.list` | The files in a folder of the deck. | `path` | person, agent, card, app | none |
+| `file.list` | The files in a folder of the deck, or of this device by a file:/// URL. | `path` | person, agent, card, app | none |
 | `file.move` | Move or rename a file of the deck. A moved asset leaves a line in .zc/moves.json, so URLs written before still resolve. | `url`, `to` | person, agent, card, app | deck |
 | `file.remove` | Move a file of the deck to the trash, where it waits 30 days. | `url` | person, agent, card, app | deck |
 
@@ -169,6 +172,25 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `asset.put` | Save a picture or another file into assets/, under a project. | `project?`, `name`, `base64` | person, agent, card, app | deck |
+
+## pdf
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `pdf.open` | Opens a PDF for Preview (D.13): what it is, and what is put on it. The page then hears pdf.changed for its URL. | `url` | person, agent, app | none |
+| `pdf.change` | Changes what is put on a PDF as one change: each key given is set, a null removes it. The core writes the file within 300 ms. | `url`, `set`, `summary?` | person, agent, app | deck |
+| `pdf.unlock` | Hands the core the password that opened a locked PDF; it is kept in .zc/, never in the file, its state or its history. | `url`, `password` | person, app | none |
+| `pdf.rebase` | The page rewrote the PDF's pages: these bytes are now the PDF as it came, and the old file is kept as a version. | `url`, `bytes` | person, app | deck |
+| `pdf.extract` | Takes pages out as a PDF of their own, without what is put on them. | `url`, `pages`, `newUrl` | person, agent, app | deck |
+| `pdf.versions` | The files a PDF was before its pages were rewritten, newest first. | `url` | person, agent, app | none |
+| `pdf.restore` | Puts a kept version of a PDF back; the file as it is now is kept as a version first. | `url`, `number` | person, app | deck |
+
+## signature
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `signature.read` | The person's signature, as Preview keeps it in .zc/apps/preview/ (D.13): never in state, never exposed. Null when none was drawn. | none | person, app | none |
+| `signature.keep` | Keeps the person's signature for Preview, or forgets it with null. Only the person, or Preview at the person's press. | `signature?` | person, app | none |
 
 ## picture
 
@@ -181,6 +203,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `app.list` | Every app, built in and the person's own. | none | person, agent, card, app | none |
+| `app.openers` | The apps that open a file, the one chosen for its kind first (D.10): "Open with". | `url` | person, agent, card, app | none |
 | `app.restart` | Stop and start a server app. | `app` | person, agent, card, app | none |
 | `app.logs` | The last lines a server app wrote. | `app`, `lines?` | person, agent, card, app | none |
 
@@ -221,3 +244,6 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `app.changed` | A server app's state changed. | everyone |
 | `settings.changed` | Settings changed. | the person |
 | `picture.changed` | A newer picture of a canvas, a card or a frame is ready. | everyone |
+| `outline.changed` | A canvas's outline was remade, at most every 500 ms for one canvas: the canvas changed, or the colour of a card on it did. | everyone |
+| `pdf.changed` | What is put on a PDF changed, or the PDF was rewritten; pages showing it hear it. | everyone |
+| `open.changed` | A file an app or card is opened on changed (D.10): written by a page, an agent or another program. Every page showing an instance on it hears on("open"). | everyone |

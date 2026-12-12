@@ -8,7 +8,8 @@
 //! What a frame is made of:
 //!
 //! - on the drawing canvas, under the cards: the canvas's ground, the tiles the worker painted
-//!   (`screen.rs`), each host's picture in its box, and whatever a drag has lifted, drawn live;
+//!   (`screen.rs`), each host's picture in its box (a portal's boxes, from its canvas's outline),
+//!   and whatever a drag has lifted, drawn live;
 //! - on the overlays canvas, over the cards: what the editor asks for (outlines, handles, guides),
 //!   agents at work, and the places a search found.
 //!
@@ -19,7 +20,7 @@ use crate::events::{self, of_editor};
 use crate::hosts::Hosts;
 use crate::mirror::{Mirror, Step};
 use crate::painter::{ICON_STROKE, built, captions_json, key_json, key_of};
-use crate::portals::{Crossing, Watch};
+use crate::portals;
 use crate::press::{Holds, Press};
 use crate::screen::Screen;
 use crate::scripts;
@@ -30,6 +31,7 @@ use engine_paint::hosts::{self as host_paint, Caption};
 use engine_paint::links::{self as link_paint, LinkLayer};
 use engine_paint::list::{Affine, Align, Clip, Color, DrawList, Op, Paint, Shape};
 use engine_paint::look::Look;
+use engine_paint::outline::{self, Outline, Place};
 use engine_paint::overlay::{paint_labels, paint_overlay};
 use engine_paint::painter::{Context, IconShape, draw_laid, paint_area};
 use engine_paint::tiles::{Key, scale_for};
@@ -62,6 +64,8 @@ pub struct FrameOut {
 	/// The camera or an animation is still moving, or tiles are still to come: keep asking for frames.
 	pub moving: bool,
 	pub hosts: usize,
+	/// Every tile the view needs at this camera is laid down: nothing it shows waits on the worker.
+	pub whole: bool,
 }
 
 /// A frame: what it did, and what to draw on the drawing canvas when anything changed.
@@ -137,12 +141,12 @@ pub struct Canvas {
 	/// Icons by key, for what a drag has lifted; and the words the page gave for hosts, by url.
 	icons: HashMap<String, IconShape>,
 	captions: HashMap<String, Caption>,
+	/// The outlines the page gave for the canvases portals point at, by the portal's url.
+	outlines: HashMap<String, Outline>,
 	/// The scripts a font file has been handed over for, and the ones the canvas's words still call
 	/// for (None: to be read again).
 	scripts_given: BTreeSet<String>,
 	scripts_wanted: Option<Vec<String>>,
-	/// What the person's zooming last came to: into a portal, or out of the canvas.
-	crossings: Watch,
 	/// A finger that is down and still, timed for a long press.
 	holds: Holds,
 	dirty: bool,
@@ -201,9 +205,9 @@ impl Canvas {
 			told_camera: None,
 			icons: HashMap::new(),
 			captions: HashMap::new(),
+			outlines: HashMap::new(),
 			scripts_given: BTreeSet::new(),
 			scripts_wanted: None,
-			crossings: Watch::default(),
 			holds: Holds::default(),
 			dirty: true,
 		};
@@ -291,12 +295,9 @@ impl Canvas {
 			// pan, and zoom about the pointer. Where the editor would have put the camera is set aside.
 			self.carry_out(Outcome { camera: None, ..outcome }, false);
 			self.stop_moving();
-			let (before, zooming) = (self.camera, modifiers.ctrl || modifiers.meta || *pinch);
+			let zooming = modifiers.ctrl || modifiers.meta || *pinch;
 			let next = self.feel.wheel(self.camera, *x, *y, *delta_x, *delta_y, zooming, *pinch);
 			self.move_camera(next);
-			if zooming {
-				self.crossed(before);
-			}
 			return true;
 		}
 		// a finger held still is a long press, which the engine times for the editor (`press.rs`)
@@ -316,10 +317,6 @@ impl Canvas {
 		let outcome = self.editor.input(&view, input);
 		let taken = outcome.taken;
 		self.carry_out(outcome, false);
-		// a pinch of two fingers is the editor's, and zooms as the wheel does
-		if self.camera.zoom != before.zoom {
-			self.crossed(before);
-		}
 		match input {
 			Input::PointerMove(pointer) => {
 				// a finger's pan is remembered, to coast on when it lets go
@@ -348,7 +345,7 @@ impl Canvas {
 		self.editor.mode()
 	}
 
-	/// Browse is the default.
+	/// Edit is the default (3.2): a canvas opens as a whiteboard.
 	pub fn set_mode(&mut self, mode: Mode) {
 		let outcome = self.editor.set_mode(mode);
 		self.carry_out(outcome, false);
@@ -396,6 +393,9 @@ impl Canvas {
 			}
 		}
 		if outcome.commit {
+			// an arrow is drawn as routed while the gesture runs; the change that ends it writes the
+			// line into the arrow's own fields (B.8), so the file says where every arrow is
+			self.bake_arrows();
 			let (read_again, refused) = self.mirror.commit(&self.caller, (self.clock)());
 			if let Some(why) = refused {
 				self.warnings.push(format!("The history refused a change, and the canvas is as it was before it: {why}"));
@@ -449,6 +449,25 @@ impl Canvas {
 		}
 	}
 
+	/// Writes into the document the line each arrow is drawn with, where the document does not say it yet.
+	fn bake_arrows(&mut self) {
+		let bakes: Vec<engine_edit::Edit> = self
+			.scene
+			.unbaked
+			.iter()
+			.flat_map(|(id, fields)| fields.iter().map(move |(key, value)| engine_edit::Edit::Set { id: id.clone(), key: (*key).to_owned(), value: Some(value.clone()) }))
+			.map(engine_edit::Edit::normalized)
+			.collect();
+		if bakes.is_empty() {
+			return;
+		}
+		match self.mirror.edit(&bakes) {
+			Ok(Some(step)) => self.changed(step),
+			Ok(None) => {}
+			Err(why) => self.warnings.push(format!("An arrow's line could not be written: {why}")),
+		}
+	}
+
 	/// The editor is dragging these items and no others. What it put down is drawn live until the
 	/// worker says its tiles are painted with it.
 	fn lift(&mut self, ids: HashSet<String>) {
@@ -464,20 +483,10 @@ impl Canvas {
 		self.dirty = true;
 	}
 
-	/// The person zoomed from `before` to where the camera is now: into a portal, or out of the
-	/// canvas, the page is told (`portals.rs`).
-	fn crossed(&mut self, before: Camera) {
-		match self.crossings.zoomed(&self.scene, before, self.camera, self.size.0, self.size.1, &self.feel) {
-			Some(Crossing::Enter(canvas)) => self.events.push(json!({ "enter": canvas })),
-			Some(Crossing::Leave) => self.events.push(json!({ "leave": true })),
-			None => {}
-		}
-	}
-
 	/// Whether top-level frames show their names: always on Home, where they name the groups, and
 	/// elsewhere in edit mode.
 	fn names(&self) -> bool {
-		self.name == crate::portals::HOME || self.editor.mode() == Mode::Edit
+		self.name == portals::HOME || self.editor.mode() == Mode::Edit
 	}
 
 	fn mute(&mut self, id: Option<String>) {
@@ -535,6 +544,19 @@ impl Canvas {
 		self.glide = None;
 	}
 
+	/// The least and the greatest zoom of this engine, in place of the rules' (`rules/devices.json`,
+	/// under "camera"); None is the rule again. The wheel, a pinch, the zoom commands and a camera
+	/// set from outside are all held to it, and the camera is brought within it at once. Numbers
+	/// that are not a range (none above zero, the least over the greatest) leave the rules'.
+	pub fn set_zoom_range(&mut self, least: Option<f64>, greatest: Option<f64>) {
+		let rules = Feel::rules();
+		let (least, greatest) = (least.unwrap_or(rules.min_zoom), greatest.unwrap_or(rules.max_zoom));
+		let range = if least > 0.0 && least <= greatest && greatest.is_finite() { (least, greatest) } else { (rules.min_zoom, rules.max_zoom) };
+		(self.feel.min_zoom, self.feel.max_zoom) = range;
+		self.editor.set_zoom_range(range.0, range.1);
+		self.move_camera(self.camera);
+	}
+
 	/// The canvas element's size in CSS pixels and the screen's pixel ratio.
 	pub fn resize(&mut self, width: f64, height: f64, pixel_ratio: f64) {
 		let (size, dpr) = ((width.max(1.0), height.max(1.0)), if pixel_ratio.is_finite() && pixel_ratio > 0.0 { pixel_ratio } else { 1.0 });
@@ -578,10 +600,14 @@ impl Canvas {
 		Value::Array(self.hosts.info().iter().map(|host| json!({ "host": host.host, "id": host.id, "kind": kind(host.kind), "url": host.url, "radii": host.radii })).collect())
 	}
 
-	/// The texture a host's picture goes in, for whoever holds the graphics card to fill.
-	pub fn put_picture(&mut self, url: &str, width: u32, height: u32) -> u32 {
+	/// The texture a host's picture goes in, for whoever holds the graphics card to fill. None for
+	/// a portal's url: a portal is drawn as boxes (`set_outline`) and shows no picture.
+	pub fn put_picture(&mut self, url: &str, width: u32, height: u32) -> Option<u32> {
+		if portals::names_canvas(url) {
+			return None;
+		}
 		self.dirty = true;
-		self.screen.put_host_picture(url, width, height)
+		Some(self.screen.put_host_picture(url, width, height))
 	}
 
 	pub fn drop_picture(&mut self, url: &str) {
@@ -605,6 +631,27 @@ impl Canvas {
 			self.scripts_wanted = None;
 			self.note_marks();
 		}
+	}
+
+	/// The outline of the canvas a portal points at, by the portal's url (`#canvas/<name>`): the
+	/// portal is drawn as its boxes from the next frame on. None takes it away, and the portal is
+	/// its canvas's bare ground again.
+	pub fn set_outline(&mut self, url: &str, outline: Option<Outline>) {
+		self.dirty |= match outline {
+			Some(outline) if self.outlines.get(url) == Some(&outline) => false,
+			Some(outline) => {
+				self.outlines.insert(url.to_owned(), outline);
+				true
+			}
+			None => self.outlines.remove(url).is_some(),
+		};
+	}
+
+	/// Where the window of a portal's canvas lies on this canvas, by the portal's url: its top-left
+	/// corner in this canvas's units, and how many of them one unit of that canvas takes. None
+	/// with no such portal here or no outline for it. It is where the boxes are painted.
+	pub fn portal_place(&self, url: &str) -> Option<Place> {
+		portals::place_of(&self.scene, &self.outlines, url)
 	}
 
 	/// An icon's paths, which the worker found: the page draws it in what a drag has lifted.
@@ -764,6 +811,10 @@ impl Canvas {
 		if let Some(pointer) = self.holds.due((self.clock)(), &Press::rules()) {
 			self.input(&Input::Hold { pointer });
 		}
+		// a drag near the screen's edge pans the canvas along, a step each frame (C.8)
+		if self.editor.gesture_active() {
+			self.input(&Input::Frame);
+		}
 		// a finger's pan since the last frame is the speed it would be thrown at
 		self.throw = (self.panned != (0.0, 0.0)).then(|| Coast { vx: self.panned.0 / elapsed.max(1.0), vy: self.panned.1 / elapsed.max(1.0) });
 		self.panned = (0.0, 0.0);
@@ -798,10 +849,15 @@ impl Canvas {
 			self.wanted = (want.to_bits(), now);
 		}
 		self.note_camera();
-		let waiting = !self.screen.covers(self.camera, self.size.0, self.size.1, want) || !self.landing.is_empty();
+		// The view is whole when the tiles it needs at the scale wanted are all held: this frame
+		// lays them down, or an earlier one did, since a tile that comes always asks for a frame.
+		// A canvas with nothing on it needs none.
+		let covered = self.screen.covers(self.camera, self.size.0, self.size.1, want);
+		let whole = covered || self.scene.extent().is_none();
+		let waiting = !covered || !self.landing.is_empty();
 		let moving = self.coast.is_some() || self.glide.is_some() || zooming || waiting || self.holds.waiting();
 		if !std::mem::take(&mut self.dirty) {
-			return Frame { out: FrameOut { drew: false, moving, hosts: self.hosts.count() }, drawing: None };
+			return Frame { out: FrameOut { drew: false, moving, hosts: self.hosts.count(), whole }, drawing: None };
 		}
 		let mut active = self.selection.clone();
 		active.extend(self.entered.clone());
@@ -811,7 +867,7 @@ impl Canvas {
 		if !gone.is_empty() {
 			self.notes.push(json!({ "type": "dropped", "tiles": gone.iter().map(key_json).collect::<Vec<_>>() }));
 		}
-		Frame { out: FrameOut { drew: true, moving, hosts: self.hosts.count() }, drawing: Some(drawing) }
+		Frame { out: FrameOut { drew: true, moving, hosts: self.hosts.count(), whole }, drawing: Some(drawing) }
 	}
 
 	/// Tells the worker where the page is looking, when that is not where it last said.
@@ -829,7 +885,8 @@ impl Canvas {
 		Mat([scale, 0.0, 0.0, scale, -self.camera.x * scale, -self.camera.y * scale])
 	}
 
-	/// The drawing canvas: the ground, the tiles, each host's picture, and what a drag has lifted.
+	/// The drawing canvas: the ground, the tiles, each host's picture or each portal's boxes, and
+	/// what a drag has lifted.
 	fn drawing(&mut self, want: f32, show_now: bool) -> DrawList {
 		let look = Look::of(self.dark);
 		let mut list = DrawList::new(Color::straight(look.desk, 1.0));
@@ -846,9 +903,15 @@ impl Canvas {
 		ctx.broken = Some(&self.broken);
 		ctx.icons = Some(&self.icons);
 		ctx.captions = Some(&self.captions);
+		ctx.outlines = Some(&self.outlines);
+		ctx.pixel = self.dpr as f32;
 		// what must show above the cards is drawn on the overlays canvas
 		ctx.links = LinkLayer::Under;
-		// each host's picture in its box, over the tile that holds its frame and under its page
+		// Each host's picture in its box, over the tile that holds its frame and under its page. A
+		// portal's boxes are drawn the same way, now and at the camera's own scale, so they stay
+		// sharp through a zoom into the tile, whatever tiles the worker has painted of Home.
+		let pixels = self.pixels();
+		let seen = [0.0, 0.0, pixels.0 as f32, pixels.1 as f32];
 		let mut covers: Vec<(Clip, HashSet<String>)> = Vec::new();
 		for (root_index, index) in self.scene.hosts() {
 			let root = &self.scene.roots[root_index as usize];
@@ -856,12 +919,18 @@ impl Canvas {
 			if !placed.visible || !root.bounds[index as usize].meets(&window) || lifted_with(root, index, &live) {
 				continue;
 			}
-			let Some((kind, held)) = host_of(item).and_then(|host| Some((host.kind, picture(&host.url)?))) else { continue };
-			// a portal's picture stops above its foot, where its title is
+			let Some(host) = host_of(item) else { continue };
 			let whole = host_paint::shape_of(&ctx, item, &placed.theme, placed.rect.w, placed.rect.h);
-			let shape = host_paint::picture_shape(whole, host_paint::foot_of(Some(kind), placed.rect.h));
 			let place = target.then(&root.world[index as usize]);
-			host_paint::picture(shape, Affine(place.0.map(|v| v as f32)), held.0, (held.1, held.2), 1.0, &mut list.ops);
+			if host.kind == HostKind::Portal {
+				// a portal's boxes stop above its foot, where its title is; its ground is in the tile
+				let Some(outline) = self.outlines.get(&host.url) else { continue };
+				let area = host_paint::picture_shape(whole, host_paint::foot_of(Some(host.kind), placed.rect.h));
+				outline::paint(outline, self.dark, area, Affine(place.0.map(|v| v as f32)), self.dpr as f32, Some(seen), &mut list.ops);
+			} else {
+				let Some(held) = picture(&host.url) else { continue };
+				host_paint::picture(whole, Affine(place.0.map(|v| v as f32)), held.0, (held.1, held.2), 1.0, &mut list.ops);
+			}
 			// what is drawn after it and lies over it is in the tiles beneath the picture: painted again over it
 			let over = crate::hosts::covering(&self.scene, (root_index, index), &root.bounds[index as usize]);
 			if !over.is_empty() {
@@ -928,6 +997,8 @@ impl Canvas {
 			for (clip, over) in &covers {
 				let mut only = Context::new(&self.scene, &none, &no_image).with_text(&self.text, atlas);
 				only.broken = Some(&self.broken);
+				only.outlines = Some(&self.outlines);
+				only.pixel = self.dpr as f32;
 				only.links = LinkLayer::Under;
 				only.only = Some(over);
 				list.ops.push(Op::PushClip(clip.clone()));
@@ -1090,6 +1161,8 @@ pub fn input_of(event: &Value) -> Option<Input> {
 		"wheel" => Input::Wheel { x: number("x"), y: number("y"), delta_x: number("deltaX"), delta_y: number("deltaY"), modifiers, pinch: flag("pinch") },
 		"keydown" => Input::KeyDown { key: words("key"), code: words("code"), modifiers },
 		"keyup" => Input::KeyUp { key: words("key"), code: words("code"), modifiers },
+		// the pointer inside a card or an app, which has it in both modes (C.8)
+		"hostPointer" => Input::HostPointer { x: number("x"), y: number("y"), down: flag("down"), modifiers },
 		_ => return None,
 	})
 }

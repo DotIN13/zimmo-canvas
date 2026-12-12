@@ -7,8 +7,8 @@
 //! drawn when its scope closes, over its children, as pen.dev draws it. The arrows and chips of
 //! the canvas's links go over the items (`links.rs`).
 //!
-//! A card, an app or a portal is drawn as its frame with its picture inside (`hosts.rs`); the page
-//! places the live thing over the same box.
+//! A card or an app is drawn as its frame with its picture inside, and a portal as its frame with
+//! its canvas's boxes inside (`hosts.rs`); the page places the live thing over the same box.
 
 use engine_scene::hosts::is_framed;
 use engine_scene::layout::{self, TextStyle};
@@ -95,6 +95,11 @@ pub struct Context<'a> {
 	pub host_picture: Option<&'a dyn Fn(&str) -> Option<(u32, u32, u32)>>,
 	/// What the page has said of a host, by its url: a portal's title and when it changed.
 	pub captions: Option<&'a std::collections::HashMap<String, crate::hosts::Caption>>,
+	/// The outlines of the canvases portals point at, by the portal's url (`#canvas/<name>`): a
+	/// portal with one is drawn as its boxes (`outline.rs`).
+	pub outlines: Option<&'a std::collections::HashMap<String, crate::outline::Outline>>,
+	/// How many target pixels a screen pixel takes, for marks a set number of screen pixels wide.
+	pub pixel: f32,
 	/// Which of the canvas's links this painter draws (`links.rs`).
 	pub links: LinkLayer,
 	/// The colours of the scheme the canvas is shown in.
@@ -122,6 +127,8 @@ impl<'a> Context<'a> {
 			broken: None,
 			host_picture: None,
 			captions: None,
+			outlines: None,
+			pixel: 1.0,
 			links: LinkLayer::All,
 			look: Look::of(scene.dark),
 			glyph_area: Cell::new(None),

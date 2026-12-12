@@ -12,7 +12,8 @@ use crate::gesture::Gesture;
 use crate::items::{Found, find, parent_id, place_under, places, tops};
 use crate::pick::{frame_at, slot_in};
 use crate::snap::{Guide, SNAP_REACH, snap_targets, snapped_step};
-use crate::{Edit, Editor, Modifiers, Outcome, View};
+use crate::rules;
+use crate::{Camera, Edit, Editor, Modifiers, Outcome, Pointer, View};
 use engine_scene::Rect;
 use engine_scene::geometry::Mat;
 
@@ -27,6 +28,9 @@ struct MovedItem {
 	/// Its parent places it: it has no x and y to change.
 	flow: bool,
 	bounds: Rect,
+	/// An arrow's metadata as the move began: it moves as far as its ends allow, a free end going
+	/// along and a joined end staying with its item (C.8).
+	arrow: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// Where a release would put the moving items.
@@ -68,6 +72,11 @@ impl MoveDrag {
 		self.items.iter().map(|item| item.id.clone()).collect()
 	}
 
+	/// What a drop places: everything moved but arrows, which stay where they are in the order.
+	fn placed_ids(&self) -> Vec<String> {
+		self.items.iter().filter(|item| item.arrow.is_none()).map(|item| item.id.clone()).collect()
+	}
+
 	/// The boxes that follow the pointer for the items that do not move until the release.
 	pub fn ghosts(&self) -> Vec<Rect> {
 		self.items.iter().filter(|item| item.flow).map(|item| shifted(&item.bounds, self.step)).collect()
@@ -93,6 +102,7 @@ impl Editor {
 				into_parent: found.parent().map_or(Mat::IDENTITY, |parent| inverse(&parent.world())),
 				flow: found.in_flow(),
 				bounds: found.bounds(),
+				arrow: crate::handles::is_arrow(found).then(|| view.document.get(found.id()).and_then(|node| node.get("metadata")).and_then(|m| m.as_object()).cloned()).flatten(),
 			})
 			.collect();
 		let originals: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
@@ -132,13 +142,29 @@ impl Editor {
 			if step.0.abs() >= step.1.abs() { step.1 = 0.0 } else { step.0 = 0.0 }
 		}
 		drag.guides.clear();
-		if drag.items.iter().any(|item| !item.flow) {
+		// an arrow's box is wherever its line runs: only items with a place of their own snap
+		if drag.items.iter().any(|item| !item.flow && item.arrow.is_none()) {
 			let snaps = !(modifiers.meta || modifiers.ctrl);
 			(step, drag.guides) = snapped_step(&drag.bounds, step, &drag.targets, SNAP_REACH * view.camera.pixel(), snaps);
 		}
 		let mut edits = Vec::new();
 		if step != drag.step {
 			for item in drag.items.iter().filter(|item| !item.flow) {
+				if let Some(meta) = &item.arrow {
+					let mut moved = meta.clone();
+					let mut any = false;
+					for key in ["start", "end"] {
+						let free = moved.get(key).filter(|end| end.get("item").is_none()).and_then(|end| Some((end.get("x")?.as_f64()?, end.get("y")?.as_f64()?)));
+						if let Some((x, y)) = free {
+							moved.insert(key.into(), serde_json::json!({ "x": number(x + step.0), "y": number(y + step.1) }));
+							any = true;
+						}
+					}
+					if any {
+						edits.push(Edit::Set { id: item.id.clone(), key: "metadata".into(), value: Some(serde_json::Value::Object(moved)) });
+					}
+					continue;
+				}
 				let (across, down) = step_through(&item.into_parent, step);
 				edits.push(Edit::Set { id: item.id.clone(), key: "x".into(), value: Some(number(item.x + across)) });
 				edits.push(Edit::Set { id: item.id.clone(), key: "y".into(), value: Some(number(item.y + down)) });
@@ -158,8 +184,8 @@ impl Editor {
 			let parent = drop.parent.as_deref().and_then(|id| find(view.scene, id));
 			let laid_out = parent.as_ref().is_some_and(|parent| parent.lays_out());
 			let parent_turn = parent.as_ref().map_or(0.0, |parent| turn_of(&parent.world()));
-			edits.extend(places(view.document, &drag.ids(), drop.parent.as_deref(), drop.index.unwrap_or(usize::MAX)));
-			for item in &drag.items {
+			edits.extend(places(view.document, &drag.placed_ids(), drop.parent.as_deref(), drop.index.unwrap_or(usize::MAX)));
+			for item in drag.items.iter().filter(|item| item.arrow.is_none()) {
 				let Some(now) = find(view.scene, &item.id) else { continue };
 				if parent_id(view.document, &item.id) == drop.parent {
 					// a new place in the same row or column: nothing else about it changes
@@ -184,6 +210,29 @@ impl Editor {
 			}
 		}
 		Outcome { taken: true, edits, commit: true, redraw: true, ..Outcome::default() }
+	}
+}
+
+impl Editor {
+	/// A frame was drawn while a gesture is in hand: within 32 px of the screen's edge a drag pans
+	/// the canvas along, up to 18 px a frame, faster nearer the edge, and carries on as if the
+	/// pointer had moved by as much over the canvas (C.8).
+	pub(crate) fn frame_tick(&mut self, view: &View) -> Outcome {
+		let drags = matches!(self.gesture, Gesture::Move(_) | Gesture::Marquee { .. } | Gesture::Resize(_) | Gesture::Arrow(_) | Gesture::End(_) | Gesture::Bend(_));
+		let Some(screen) = self.pointer.filter(|_| drags) else { return Outcome::passed() };
+		let speed = |gap: f64| {
+			if gap < rules::MOVE_EDGE_PAN_WITHIN { rules::MOVE_EDGE_PAN_MOST * (1.0 - gap.max(0.0) / rules::MOVE_EDGE_PAN_WITHIN) } else { 0.0 }
+		};
+		let across = speed(view.width - screen.0) - speed(screen.0);
+		let down = speed(view.height - screen.1) - speed(screen.1);
+		if across == 0.0 && down == 0.0 {
+			return Outcome::passed();
+		}
+		let camera = Camera { x: view.camera.x + across / view.camera.zoom, y: view.camera.y + down / view.camera.zoom, zoom: view.camera.zoom };
+		let moved = View { document: view.document, scene: view.scene, measure: view.measure, camera, width: view.width, height: view.height };
+		let pointer = Pointer { pointer: self.gesture_pointer, x: screen.0, y: screen.1, button: 0, clicks: 1, modifiers: self.last_modifiers, touch: false };
+		let outcome = self.pointer_move(&moved, &pointer);
+		Outcome { taken: true, camera: Some(camera), redraw: true, ..outcome }
 	}
 }
 

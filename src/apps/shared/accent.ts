@@ -13,6 +13,7 @@ export const APPS: Record<string, { icon: string; color: string }> = {
 	agents: { icon: "users", color: "#2563eb" },
 	settings: { icon: "settings", color: "#64748b" },
 	documents: { icon: "notebook-pen", color: "#0891b2" },
+	preview: { icon: "file-text", color: "#e0483e" },
 };
 
 type Rgb = [number, number, number];

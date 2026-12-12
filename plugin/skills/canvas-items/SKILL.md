@@ -35,7 +35,7 @@ A canvas is a tree of these items. canvas_insert takes one (with everything insi
 | `strokeLinejoin` | "miter" \| "round" \| "bevel" | The corners of an outline. |
 | `effect` | Effect \| Effect[] | Shadows and blur. |
 | `layoutPosition` | "absolute" | Leaves its parent's layout and sits at its own x, y. |
-| `links` | Link[] | Where it points: arrows to other items, chips that open things. |
+| `links` | Link[] | Where it points: chips that open things. An arrow between two items is an item of its own (a path whose metadata says what it joins), not a link. |
 | `reusable` | boolean | A component other items copy with a ref. |
 
 ## frame
@@ -90,17 +90,18 @@ A regular polygon in its box.
 
 ## path
 
-A shape from SVG path data, scaled to its box.
+A shape from SVG path data, scaled to its box. A path whose metadata is { type: "arrow", start, end } is an arrow: write its ends alone and the core draws its line into geometry, x, y, width and height, and keeps it following what it joins.
 
 | Field | Value | What it does |
 |---|---|---|
 | `geometry` | string | SVG path data, "M0 0L100 0". |
 | `viewBox` | [x, y, width, height] | The coordinates geometry is written in; its own bounds when left out. |
 | `fillRule` | "nonzero" \| "evenodd" | How overlaps fill. |
+| `metadata` | { type: "arrow", start: End, end: End, route?: "straight" \| "curved" \| "elbow", bend?: [dx, dy] \| number, heads?: "end" \| "both" \| "none", label?: string } | An arrow. End is { item, side?: "top" \| "right" \| "bottom" \| "left", along?: 0 to 1 } or a point { x, y }. An end with an item and no side leaves the side facing the other end. bend pulls a curve's middle by [dx, dy], or slides an elbow's turn (0 to 1). Its colour, width and dashes are stroke, strokeWidth and strokeDash. |
 
 ## line
 
-A straight line across its box, from the top-left corner to the bottom-right. For an arrow between two items use a link instead: it follows them.
+A straight line across its box, from the top-left corner to the bottom-right. For an arrow between two items use an arrow (a path with metadata type arrow): it follows them.
 
 
 ## text
@@ -286,13 +287,6 @@ A diagram of two labelled boxes joined by an arrow, laid out by frames so nothin
           ],
           "fill": "#eef2ff",
           "cornerRadius": 10,
-          "links": [
-            {
-              "href": "core",
-              "show": "arrow",
-              "label": "Loro update"
-            }
-          ],
           "children": [
             {
               "type": "text",
@@ -337,6 +331,22 @@ A diagram of two labelled boxes joined by an arrow, laid out by frames so nothin
           ]
         }
       ]
+    },
+    {
+      "type": "path",
+      "id": "page-to-core",
+      "layoutPosition": "absolute",
+      "stroke": "#64748b",
+      "metadata": {
+        "type": "arrow",
+        "start": {
+          "item": "page"
+        },
+        "end": {
+          "item": "core"
+        },
+        "label": "Loro update"
+      }
     }
   ]
 }

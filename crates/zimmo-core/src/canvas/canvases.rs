@@ -5,7 +5,7 @@
 //! is written out from it a second after changes settle. Everything that changes a canvas ends in
 //! one place, `Canvases::change`: an API call from an agent, an update from a page's engine, a file
 //! edited by hand (B.5). From there the pages watching are sent what they are missing, the link
-//! index is told, and the event goes out.
+//! index and the outline are told, and the event goes out.
 //!
 //! Home is a canvas too (B.3), named "home": its pen document is `home.pen` at the deck's root.
 
@@ -117,7 +117,9 @@ impl Canvases {
 					unwritten = Some(now());
 				}
 			}
-			return Ok(Open { history, unwritten, on_disk, watchers: HashSet::new() });
+			let mut open = Open { history, unwritten, on_disk, watchers: HashSet::new() };
+			arrows_in(&mut open, name)?;
+			return Ok(open);
 		}
 		let first = match (found_pen, name) {
 			(Some(document), _) => document,
@@ -128,7 +130,9 @@ impl Canvases {
 			(None, _) => return Err(ApiError::not_found(format!("the canvas {name}"))),
 		};
 		let history = CanvasHistory::create(&first, &meta(&by_file, "")).map_err(refused)?;
-		Ok(Open { history, unwritten: Some(0), on_disk, watchers: HashSet::new() })
+		let mut open = Open { history, unwritten: Some(0), on_disk, watchers: HashSet::new() };
+		arrows_in(&mut open, name)?;
+		Ok(open)
 	}
 
 	/// Runs something on a canvas, reading it into memory first when it is not there.
@@ -154,7 +158,8 @@ impl Canvases {
 	/// `caller`. The pages watching are sent it, and the rest of the core is told.
 	pub fn change(&self, core: &Core, name: &str, caller: &Caller, summary: &str, make: impl FnOnce(&Value) -> ApiResult<Vec<Edit>>) -> ApiResult<Vec<Edit>> {
 		let (edits, version, summary, pen) = self.with(core, name, |open| {
-			let edits = make(open.history.pen())?;
+			// an arrow moved by the change, or written with its ends alone, is baked with it (B.8)
+			let edits = super::arrows::with_baked(open.history.pen(), make(open.history.pen())?);
 			if edits.is_empty() {
 				return Ok((edits, String::new(), String::new(), Value::Null));
 			}
@@ -336,6 +341,7 @@ fn append(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 /// What the rest of the core is told after a canvas changed.
 fn changed(core: &Core, name: &str, caller: &Caller, version: &str, summary: &str, edits: &[Edit], pen: &Value) {
 	crate::canvas::links::reindex(core, name, pen);
+	crate::canvas::outlines::canvas_changed(core, name);
 	core.emit(
 		"canvas.changed",
 		// the page a change came from goes along, so that page can tell its own changes from another screen's
@@ -387,6 +393,21 @@ const PEN_TYPES: &[&str] = &[
 	"image",
 ];
 
+/// A canvas read into memory: the links an old file drew as arrows become arrow items, in one
+/// change named "arrows become items", and every arrow says the line it is drawn with (B.8).
+fn arrows_in(open: &mut Open, name: &str) -> ApiResult<()> {
+	let pen = open.history.pen().clone();
+	let upgrade = super::arrows::upgrade(&pen, name);
+	let summary = if upgrade.is_empty() { "" } else { super::arrows::UPGRADE };
+	let edits = if upgrade.is_empty() { super::arrows::bake(&pen) } else { super::arrows::with_baked(&pen, upgrade) };
+	if edits.is_empty() {
+		return Ok(());
+	}
+	open.history.edit(&edits, &meta(&Caller::core(), summary)).map_err(refused)?;
+	open.unwritten = Some(now());
+	Ok(())
+}
+
 /// An item must say what it is, in pen's own words or one of the two additions; its place and size
 /// are numbers; a card says which card and a link says where.
 fn check_item(item: &Value) -> ApiResult<()> {
@@ -407,12 +428,14 @@ fn check_item(item: &Value) -> ApiResult<()> {
 		return Err(ApiError::bad_args("a card item needs a url: \"#card/<name>\""));
 	}
 	if let Some(links) = fields.get("links") {
+		if links.as_array().is_some_and(|list| list.iter().any(|l| l.get("show").and_then(Value::as_str) == Some("arrow"))) {
+			return Err(ApiError::bad_args(super::arrows::ARROW_IS_AN_ITEM));
+		}
 		let fine = links.as_array().is_some_and(|list| {
-			list.iter()
-				.all(|l| l.get("href").and_then(Value::as_str).is_some() && l.get("show").is_none_or(|s| matches!(s.as_str(), Some("arrow" | "chip" | "none"))))
+			list.iter().all(|l| l.get("href").and_then(Value::as_str).is_some() && l.get("show").is_none_or(|s| matches!(s.as_str(), Some("chip" | "none"))))
 		});
 		if !fine {
-			return Err(ApiError::bad_args("links is a list of { href, label?, show?: \"arrow\" | \"chip\" | \"none\" }"));
+			return Err(ApiError::bad_args("links is a list of { href, label?, show?: \"chip\" | \"none\" }"));
 		}
 	}
 	for child in fields.get("children").and_then(Value::as_array).into_iter().flatten() {
@@ -616,6 +639,8 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		open.unwritten = Some(0);
 		Ok(())
 	})?;
+	// its tile is drawn from its outline (C.7), an empty window to start with
+	crate::canvas::outlines::canvas_changed(core, &name);
 	// its tile on Home (B.3): in the group asked for, else in New, after the tiles already there
 	let group_name = maybe(args, "group").unwrap_or("New");
 	core.canvases.change(core, HOME, caller, "", |home| {
@@ -698,6 +723,7 @@ fn remove(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		Ok(edits)
 	})?;
 	let _ = core.db.set_links(name, &[]);
+	core.db.forget_outlines(Some(name));
 	core.emit("deck.changed", json!({ "what": "canvases" }), None);
 	Ok(Value::Null)
 }

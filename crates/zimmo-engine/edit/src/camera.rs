@@ -11,6 +11,7 @@ use crate::items::find;
 use crate::{Camera, Editor, Modifiers, Outcome, View};
 use engine_scene::Rect;
 
+/// The least and the greatest zoom, until the engine's face says another (`Editor::set_zoom_range`).
 pub(crate) const MIN_ZOOM: f64 = 0.02;
 pub(crate) const MAX_ZOOM: f64 = 64.0;
 /// The room left round what a zoom to fit shows, in screen pixels.
@@ -39,18 +40,19 @@ impl Camera {
 		Rect { x: self.x, y: self.y, w: width / self.zoom, h: height / self.zoom }
 	}
 
-	/// This camera at another zoom, with the canvas point under a screen point staying under it.
-	pub(crate) fn zoomed_about(&self, screen: Point, zoom: f64) -> Camera {
-		let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+	/// This camera at another zoom, held to `range` (the least and the greatest there is), with the
+	/// canvas point under a screen point staying under it.
+	pub(crate) fn zoomed_about(&self, screen: Point, zoom: f64, range: (f64, f64)) -> Camera {
+		let zoom = zoom.max(range.0).min(range.1);
 		let (x, y) = self.to_canvas(screen);
 		Camera { x: x - screen.0 / zoom, y: y - screen.1 / zoom, zoom }
 	}
 
 	/// The camera that shows a box of the canvas whole in the middle of a screen, with a margin,
-	/// never closer than `most`.
-	pub(crate) fn showing(area: &Rect, width: f64, height: f64, margin: f64, most: f64) -> Camera {
+	/// never closer than `most` and never past `range`, the least and the greatest zoom there is.
+	pub(crate) fn showing(area: &Rect, width: f64, height: f64, margin: f64, most: f64, range: (f64, f64)) -> Camera {
 		let room = |side: f64| (side - margin * 2.0).max(40.0);
-		let zoom = (room(width) / area.w.max(1.0)).min(room(height) / area.h.max(1.0)).clamp(MIN_ZOOM, most);
+		let zoom = (room(width) / area.w.max(1.0)).min(room(height) / area.h.max(1.0)).min(most).max(range.0).min(range.1);
 		Camera { x: area.cx() - width / zoom / 2.0, y: area.cy() - height / zoom / 2.0, zoom }
 	}
 }
@@ -79,7 +81,7 @@ impl Editor {
 		let camera = if pinch || modifiers.meta || modifiers.ctrl {
 			// a mouse wheel's notch is a large number and a trackpad's pinch a small one: bound the step
 			let step = (-delta.1 * PINCH_RATE).clamp(-0.5, 0.5);
-			view.camera.zoomed_about(screen, view.camera.zoom * step.exp())
+			view.camera.zoomed_about(screen, view.camera.zoom * step.exp(), self.zoom_range)
 		} else {
 			// Shift turns an up and down wheel sideways, where the browser has not already
 			let (across, down) = if modifiers.shift && delta.0 == 0.0 { (delta.1, 0.0) } else { delta };
@@ -104,13 +106,13 @@ impl Editor {
 		let middle = (view.width / 2.0, view.height / 2.0);
 		let everything = || view.scene.extent();
 		let area = match zoom {
-			Zoom::Whole => return view.camera.zoomed_about(middle, 1.0),
-			Zoom::By(factor) => return view.camera.zoomed_about(middle, view.camera.zoom * factor),
+			Zoom::Whole => return view.camera.zoomed_about(middle, 1.0, self.zoom_range),
+			Zoom::By(factor) => return view.camera.zoomed_about(middle, view.camera.zoom * factor, self.zoom_range),
 			Zoom::Fit => everything(),
 			Zoom::Selection => self.selection_bounds(view).or_else(everything),
 		};
 		match area {
-			Some(area) => Camera::showing(&area, view.width, view.height, FIT_MARGIN, FIT_MOST),
+			Some(area) => Camera::showing(&area, view.width, view.height, FIT_MARGIN, FIT_MOST, self.zoom_range),
 			// an empty canvas: its corner in the middle of the screen
 			None => Camera { x: -middle.0, y: -middle.1, zoom: 1.0 },
 		}

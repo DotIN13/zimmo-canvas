@@ -39,6 +39,7 @@ pub fn router(core: Arc<Core>) -> Router {
 		.route("/app/{name}/{*path}", any(app))
 		.route("/outside", get(outside))
 		.route("/pictures/{name}", get(picture))
+		.route("/documents/{id}/base.pdf", get(document_base))
 		.route("/mcp", post(mcp::serve))
 		.route("/api/schema", get(|| async { ([(header::CONTENT_TYPE, "application/json")], crate::api::SCHEMA_JSON) }))
 		.with_state(core)
@@ -280,6 +281,19 @@ async fn outside(State(core): Shared, Query(query): Query<HashMap<String, String
 		return (StatusCode::FORBIDDEN, "No card lists that file").into_response();
 	}
 	file(FilePath::new(path), &headers).await
+}
+
+/// The PDF as it came, kept for a file opened in Preview (D.13): the page reads it from here,
+/// wherever the file itself is.
+async fn document_base(State(core): Shared, Path(id): Path<String>, headers: HeaderMap) -> Response {
+	if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+		return not_found("That file");
+	}
+	let found = crate::documents::folder(&core, &id).join("base.pdf");
+	if !found.is_file() {
+		return not_found("That file");
+	}
+	file(&found, &headers).await
 }
 
 async fn picture(State(core): Shared, Path(name): Path<String>, headers: HeaderMap) -> Response {

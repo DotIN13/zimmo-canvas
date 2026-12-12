@@ -7,11 +7,13 @@
 //! closes as one change. Escape, a cancelled pointer and a second finger take back what the
 //! gesture has done so far and leave the canvas as it found it.
 
+use crate::arrow::{ArrowDraft, BendDrag, EndDrag};
 use crate::camera::Zoom;
 use crate::drag::MoveDrag;
 use crate::draw::Draft;
 use crate::geometry::{Point, distance, inverse};
 use crate::items::{find, is_inside};
+use crate::rules;
 use crate::link::LinkDrag;
 use crate::pick::pick;
 use crate::resize::ResizeDrag;
@@ -20,8 +22,8 @@ use crate::turn::TurnDrag;
 use crate::{Camera, Editor, Event, Mode, Outcome, Pointer, Tool, View};
 
 /// How far a press may travel and still be a press, in screen pixels: a pointer's, and a finger's.
-const PRESS_TRAVEL: f64 = 3.0;
-const FINGER_TRAVEL: f64 = 8.0;
+const PRESS_TRAVEL: f64 = rules::TRAVEL_MOUSE;
+const FINGER_TRAVEL: f64 = rules::TRAVEL_FINGER;
 
 /// The gesture in hand.
 #[derive(Clone, Debug, Default)]
@@ -63,6 +65,12 @@ pub(crate) enum Gesture {
 	Pinch(Pinch),
 	Draw(Draft),
 	Link(LinkDrag),
+	/// A new arrow, out of a side dot or with the arrow tool.
+	Arrow(ArrowDraft),
+	/// An arrow's end, moved: it joins, or goes free.
+	End(EndDrag),
+	/// An arrow's middle, or the line of one joined at both ends: it bends.
+	Bend(BendDrag),
 }
 
 impl Gesture {
@@ -86,6 +94,9 @@ impl Gesture {
 			Gesture::Pinch(_) => "pinch",
 			Gesture::Draw(_) => "draw",
 			Gesture::Link(_) => "link",
+			Gesture::Arrow(_) => "draw",
+			Gesture::End(_) => "end",
+			Gesture::Bend(_) => "bend",
 		}
 	}
 
@@ -97,6 +108,8 @@ impl Gesture {
 			Gesture::Resize(drag) => drag.ids(),
 			Gesture::Turn(drag) => drag.ids(),
 			Gesture::Link(drag) => vec![drag.source.clone()],
+			Gesture::End(drag) => vec![drag.id.clone()],
+			Gesture::Bend(drag) => vec![drag.id.clone()],
 			_ => Vec::new(),
 		}
 	}
@@ -118,9 +131,6 @@ impl Editor {
 		}
 		self.gesture_pointer = pointer.pointer;
 		let canvas = view.camera.to_canvas(screen);
-		if self.over_entered_host(view, canvas) {
-			return Outcome::passed();
-		}
 		let hand = self.space_held || (self.mode == Mode::Edit && self.tool == Tool::Hand);
 		if pointer.button == 1 || (pointer.button == 0 && hand) {
 			return self.begin_pan(view, screen);
@@ -134,12 +144,21 @@ impl Editor {
 		// a press on the canvas takes the pointer back from a card, and ends typing as far as the editor knows
 		self.host = None;
 		self.typing = None;
+		self.press_bends = None;
+		// cards and apps stay live under every tool: a press inside one is the card's own
+		if self.tool != Tool::Select && matches!(self.under_at(view, screen, pointer.modifiers, pointer.touch), crate::target::Target::Host(_)) {
+			return self.select_down(view, pointer);
+		}
 		self.hover = None;
 		match self.tool {
 			Tool::Select if pointer.touch => self.finger_select_down(view, pointer),
 			Tool::Select => self.select_down(view, pointer),
 			Tool::Link => self.link_down(view, pointer),
 			Tool::Hand => self.begin_pan(view, screen),
+			Tool::Arrow => match self.tool_dot_at(view, screen) {
+				Some(crate::handles::Grab::Dot(id, side)) => self.begin_arrow(view, engine_scene::connectors::Joint::Item { id, side: Some(side), along: None }, canvas, true),
+				_ => self.arrow_down(view, canvas),
+			},
 			_ => self.draw_down(view, pointer),
 		}
 	}
@@ -172,7 +191,7 @@ impl Editor {
 	fn finger_select_down(&mut self, view: &View, pointer: &Pointer) -> Outcome {
 		let screen = (pointer.x, pointer.y);
 		let canvas = view.camera.to_canvas(screen);
-		if self.grab_at(view, screen, true).is_some() {
+		if self.handle_at(view, screen, true).is_some() {
 			return self.select_down(view, pointer);
 		}
 		// the ground of the frame gone into is empty canvas to its children
@@ -194,6 +213,7 @@ impl Editor {
 
 	pub(crate) fn pointer_move(&mut self, view: &View, pointer: &Pointer) -> Outcome {
 		let screen = (pointer.x, pointer.y);
+		self.last_modifiers = pointer.modifiers;
 		if pointer.touch {
 			if let Some(outcome) = self.finger_moved(pointer) {
 				return outcome;
@@ -204,7 +224,8 @@ impl Editor {
 		let canvas = view.camera.to_canvas(screen);
 		if !self.gesture.is_active() {
 			// nothing is held: in edit mode a pointer outlines what it is over
-			let hovers = !pointer.touch && self.mode == Mode::Edit && !self.over_entered_host(view, canvas);
+			let _ = canvas;
+			let hovers = !pointer.touch && self.mode == Mode::Edit;
 			return if hovers { self.hover_at(view, screen, pointer.modifiers) } else { Outcome::passed() };
 		}
 		if pointer.pointer != self.gesture_pointer {
@@ -224,6 +245,17 @@ impl Editor {
 				if distance(from, screen) < travel {
 					self.gesture = Gesture::Press { screen: from, canvas: start, id, narrow };
 					return Outcome::took();
+				}
+				// the line of an arrow joined at both ends bends; anything else moves
+				if let Some(arrow) = self.press_bends.take().filter(|arrow| *arrow == id) {
+					let outcome = self.begin_bend(arrow);
+					return match std::mem::take(&mut self.gesture) {
+						Gesture::Bend(drag) => {
+							let bent = self.bend_to(view, drag, canvas);
+							Outcome { edits: bent.edits, ..outcome }
+						}
+						_ => outcome,
+					};
 				}
 				let mut outcome = self.begin_move(view, start, pointer.modifiers);
 				if let Gesture::Move(drag) = std::mem::take(&mut self.gesture) {
@@ -255,6 +287,9 @@ impl Editor {
 			}
 			Gesture::Draw(draft) => self.draw_to(view, draft, canvas, pointer.modifiers),
 			Gesture::Link(drag) => self.link_to(view, drag, canvas, pointer.modifiers),
+			Gesture::Arrow(draft) => self.arrow_to(view, draft, canvas, pointer.modifiers),
+			Gesture::End(drag) => self.end_to(view, drag, canvas, pointer.modifiers),
+			Gesture::Bend(drag) => self.bend_to(view, drag, canvas),
 		}
 	}
 
@@ -306,6 +341,20 @@ impl Editor {
 					Gesture::Link(drag) => self.end_link(view, drag),
 					_ => Outcome::took(),
 				}
+			}
+			Gesture::Arrow(draft) => {
+				self.arrow_to(view, draft, canvas, pointer.modifiers);
+				match std::mem::take(&mut self.gesture) {
+					Gesture::Arrow(draft) => self.end_arrow(view, draft),
+					_ => Outcome::took(),
+				}
+			}
+			Gesture::End(drag) => self.end_end(view, drag, canvas, pointer.modifiers),
+			Gesture::Bend(drag) => {
+				let mut outcome = self.bend_to(view, drag, canvas);
+				self.gesture = Gesture::None;
+				outcome.commit = true;
+				outcome
 			}
 		}
 	}
@@ -372,7 +421,7 @@ impl Editor {
 				}
 				self.taken_back()
 			}
-			Gesture::Resize(_) | Gesture::Turn(_) => self.taken_back(),
+			Gesture::Resize(_) | Gesture::Turn(_) | Gesture::End(_) | Gesture::Bend(_) => self.taken_back(),
 			Gesture::Marquee { base, .. } => {
 				self.selection = base;
 				Outcome::redrawn()
@@ -388,8 +437,9 @@ impl Editor {
 		Outcome { edits: self.uncommitted.take_back(), abandon, ..Outcome::redrawn() }
 	}
 
-	/// Escape steps out of one thing at a time: a gesture, a card that has the pointer, a text
-	/// being typed in, a tool, the frame or group gone into, the selection, and last edit mode.
+	/// Escape steps out of one thing at a time: a gesture, the card that has the keyboard, a text
+	/// being typed in, a tool, the frame or group gone into, the selection. It never leaves edit
+	/// mode: E and the control do (C.8).
 	pub(crate) fn escape(&mut self, view: &View) -> Outcome {
 		if self.gesture.is_active() {
 			return self.cancel_gesture();
@@ -397,7 +447,11 @@ impl Editor {
 		if self.mode == Mode::Browse {
 			return Outcome::passed();
 		}
-		if self.host.take().is_some() || self.typing.take().is_some() {
+		if self.host.take().is_some() {
+			return Outcome::redrawn();
+		}
+		if self.typing.take().is_some() {
+			self.typing_field = Default::default();
 			return Outcome::redrawn();
 		}
 		if self.tool != Tool::Select {
@@ -413,7 +467,7 @@ impl Editor {
 			self.selection.clear();
 			return Outcome::redrawn();
 		}
-		self.change_mode(Mode::Browse)
+		Outcome::passed()
 	}
 
 	/// After a tool has made its item, the select tool is the tool again.

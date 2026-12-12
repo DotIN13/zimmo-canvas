@@ -84,7 +84,7 @@ fn the_engine_opens_with_the_cores_canvas_and_tells_the_worker_all_of_it() {
 	let core = core();
 	let mut canvas = open(&core);
 	assert_eq!(canvas.document().len(), 4);
-	assert_eq!(canvas.mode(), Mode::Browse, "browse is the default");
+	assert_eq!(canvas.mode(), Mode::Edit, "a canvas opens in edit mode (3.2)");
 	let notes = canvas.take_notes();
 	assert_eq!(kinds(&notes), ["document", "marks"]);
 	assert_eq!((notes[0]["dark"].clone(), notes[0]["generation"].clone()), (json!(false), json!(0)));
@@ -206,6 +206,58 @@ fn the_wheel_pans_and_zooms_about_the_pointer() {
 }
 
 #[test]
+fn the_page_can_say_another_range_for_the_zoom_and_everything_that_zooms_keeps_to_it() {
+	let mut canvas = open(&core());
+	let zoom_in = wheel(500.0, 350.0, 0.0, -400.0, true);
+	let zoom_out = wheel(500.0, 350.0, 0.0, 400.0, true);
+	// past the rules' greatest (8) and least (0.02), by the wheel and from outside
+	canvas.set_zoom_range(Some(0.001), Some(200.0));
+	for _ in 0..40 {
+		canvas.input(&zoom_in);
+	}
+	assert_eq!(canvas.camera().zoom, 200.0);
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 500.0 });
+	assert_eq!(canvas.camera().zoom, 200.0);
+	for _ in 0..80 {
+		canvas.input(&zoom_out);
+	}
+	assert_eq!(canvas.camera().zoom, 0.001);
+	// two fingers pinch within it as well: spread ten times as far apart from a zoom of 10
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 10.0 });
+	let finger = |pointer: u32, x: f64| Pointer { pointer, ..self::pointer(x, 350.0, true) };
+	canvas.input(&Input::PointerDown(finger(1, 490.0)));
+	canvas.input(&Input::PointerDown(finger(2, 510.0)));
+	canvas.input(&Input::PointerMove(finger(2, 690.0)));
+	assert_eq!(canvas.camera().zoom, 100.0, "past the editor's own 64");
+	canvas.input(&Input::PointerUp(finger(2, 690.0)));
+	canvas.input(&Input::PointerUp(finger(1, 490.0)));
+	// a narrower range brings the camera within it at once, and holds the commands
+	canvas.set_zoom_range(Some(0.5), Some(0.75));
+	assert_eq!(canvas.camera().zoom, 0.75);
+	canvas.command("zoom-100", &Value::Null).unwrap();
+	assert_eq!(canvas.camera().zoom, 0.75);
+	canvas.command("zoom-fit", &Value::Null).unwrap();
+	assert!((0.5..=0.75).contains(&canvas.camera().zoom));
+	// one side alone: the other is the rule's
+	canvas.set_zoom_range(None, Some(20.0));
+	for _ in 0..80 {
+		canvas.input(&zoom_out);
+	}
+	assert_eq!(canvas.camera().zoom, 0.02);
+	// none, and what is not a range: the rules' again
+	canvas.set_zoom_range(Some(5.0), Some(1.0));
+	for _ in 0..40 {
+		canvas.input(&zoom_in);
+	}
+	assert_eq!(canvas.camera().zoom, 8.0);
+	canvas.set_zoom_range(Some(0.001), Some(200.0));
+	canvas.set_zoom_range(None, None);
+	assert_eq!(canvas.camera().zoom, 8.0);
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 0.0001 });
+	assert_eq!(canvas.camera().zoom, 0.02);
+}
+
+#[test]
 fn a_zoom_wants_coarse_tiles_while_it_moves_and_exact_ones_at_rest() {
 	let mut canvas = open(&core());
 	canvas.frame(0.0);
@@ -233,7 +285,7 @@ fn a_frame_lays_the_tiles_then_the_hosts_pictures() {
 	}
 	// the first frame: nothing painted yet, so the ground alone, and more frames wanted
 	let first = canvas.frame(0.0);
-	assert_eq!(first.out, FrameOut { drew: true, moving: true, hosts: 2 });
+	assert_eq!(first.out, FrameOut { drew: true, moving: true, hosts: 2, whole: false });
 	let list = first.drawing.unwrap();
 	assert_eq!(list.clear, Color::straight(Look::of(false).desk, 1.0));
 	assert!(list.ops.is_empty());
@@ -241,13 +293,13 @@ fn a_frame_lays_the_tiles_then_the_hosts_pictures() {
 	feed(&mut painter, &mut canvas);
 	assert!(paint(&mut painter, &mut canvas) >= 2);
 	let second = canvas.frame(16.0);
-	assert_eq!(second.out, FrameOut { drew: true, moving: false, hosts: 2 });
+	assert_eq!(second.out, FrameOut { drew: true, moving: false, hosts: 2, whole: true });
 	let pictures = |list: &DrawList| list.ops.iter().filter(|op| matches!(op, Op::Picture { .. })).count();
 	assert_eq!(pictures(second.drawing.as_ref().unwrap()), 4, "1000 by 700 is two tiles by two");
 	// nothing changed: nothing is drawn, and the page may rest
-	assert_eq!(canvas.frame(32.0).out, FrameOut { drew: false, moving: false, hosts: 2 });
+	assert_eq!(canvas.frame(32.0).out, FrameOut { drew: false, moving: false, hosts: 2, whole: true });
 	// a host's picture is drawn in its box, in its corners, over the tiles
-	let texture = canvas.put_picture("#card/pricing", 640, 400);
+	let texture = canvas.put_picture("#card/pricing", 640, 400).unwrap();
 	let third = canvas.frame(48.0).drawing.unwrap();
 	let Some(Op::Shape { shape, transform, paint: Paint::Image { texture: drawn, .. }, .. }) = third.ops.last() else { panic!("{:?}", third.ops.last()) };
 	assert_eq!((*drawn, shape.w, shape.h, shape.radii, transform.0[4], transform.0[5]), (texture, 320.0, 200.0, [12.0; 4], 400.0, 120.0));
@@ -360,6 +412,7 @@ fn events_of(canvas: &mut Canvas, kinds: &[&str]) -> Vec<Value> {
 #[test]
 fn the_page_hears_which_text_the_pointer_rests_on_in_browse_mode() {
 	let mut canvas = open(&core());
+	canvas.set_mode(Mode::Browse);
 	let hover = ["textReady", "textGone"];
 	canvas.take_events();
 	canvas.input(&Input::PointerMove(pointer(60.0, 55.0, false)));
@@ -434,8 +487,8 @@ fn a_search_is_marked_and_the_camera_goes_to_the_match_shown() {
 fn agents_at_work_are_outlined_in_their_colour_with_their_name() {
 	let mut canvas = open(&core());
 	canvas.frame(0.0);
-	// at rest, only what must show above a card: the head of the arrow that ends on one
-	assert!(matches!(canvas.overlays().ops.as_slice(), [Op::Mesh { .. }]));
+	// at rest, nothing: no chip lies on a card, and a link is a chip, not an arrow
+	assert!(canvas.overlays().ops.is_empty());
 	canvas.set_presence(vec![Presence {
 		agent: "#agent/7f3c".into(),
 		name: "Atelier".into(),
@@ -756,58 +809,91 @@ fn a_portal_is_a_host_of_its_own_kind_drawn_with_its_title_and_what_the_page_say
 		painter.take(&note).unwrap();
 	}
 	assert_eq!(glyphs(&mut painter), 2, "the title and when it changed");
-	// its picture is drawn above its foot, in the tile's top corners only
-	let texture = canvas.put_picture("#canvas/launch-plan", 1280, 800);
-	let list = canvas.frame(16.0).drawing.unwrap();
-	let Some(Op::Shape { shape, paint: Paint::Image { texture: drawn, .. }, .. }) =
-		list.ops.iter().find(|op| matches!(op, Op::Shape { paint: Paint::Image { .. }, .. }))
-	else {
-		panic!()
-	};
-	assert_eq!((*drawn, shape.w, shape.h, shape.radii), (texture, 640.0, 400.0 - host_paint::PORTAL_FOOT as f32, [12.0, 12.0, 0.0, 0.0]));
-	// a portal is never mounted: it is a picture
+	// a portal shows no picture: one given for its url is not kept, and nothing is drawn of it
+	assert_eq!(canvas.put_picture("#canvas/launch-plan", 1280, 800), None);
+	assert!(canvas.frame(16.0).drawing.is_none(), "there is nothing new to draw");
+	assert_eq!(canvas.screen.host_picture("#canvas/launch-plan"), None);
+	// a portal is never mounted: the engine draws it
 	assert_eq!(canvas.hosts()[1], FAR);
 	canvas.set_caption("#canvas/launch-plan", None);
 	assert_eq!(canvas.take_notes().last().unwrap()["captions"], json!({}));
 }
 
 #[test]
-fn zooming_into_a_portal_enters_its_canvas_and_zooming_out_of_a_canvas_leaves_it() {
+fn a_portal_is_drawn_as_the_boxes_of_its_canvass_outline_where_its_place_says() {
 	let mut canvas = home();
+	let url = "#canvas/launch-plan";
+	let outline = |boxes: Value| Outline::from_json(&json!({ "window": { "x": -200, "y": 100, "width": 1600, "height": 1000 }, "boxes": boxes }));
+	let shapes = |list: &DrawList| list.ops.iter().filter(|op| matches!(op, Op::Shape { .. })).cloned().collect::<Vec<Op>>();
+	assert!(shapes(&canvas.frame(0.0).drawing.unwrap()).is_empty(), "no outline yet: its ground and its foot, which are in the tiles");
+	assert_eq!(canvas.portal_place(url), None);
+	canvas.set_outline(url, outline(json!([[0, 0, 16384, 13107, "note", 40], [32768, 32768, 16384, 16384, "card", -1]])));
+	// The tile is 640 by 400 with a foot of 36, so its picture area is 640 by 364: wider than the
+	// 16:10 window, which is as tall as the area with a band left and right.
+	let place = canvas.portal_place(url).unwrap();
+	assert!((place.scale - 0.364).abs() < 1e-12 && (place.x - 28.8).abs() < 1e-9 && place.y == 0.0, "{place:?}");
+	// drawn in the next frame, at the camera's own scale, cut to the area above the foot
+	let camera = Camera { x: -100.0, y: -50.0, zoom: 2.0 };
+	canvas.set_camera(camera);
+	let list = canvas.frame(16.0).drawing.unwrap();
+	let Some(Op::PushClip(cut)) = list.ops.first() else { panic!("{:?}", list.ops.first()) };
+	assert_eq!((cut.shape.w, cut.shape.h, cut.shape.radii), (640.0, 400.0 - host_paint::PORTAL_FOOT as f32, [12.0, 12.0, 0.0, 0.0]));
+	let drawn = shapes(&list);
+	assert_eq!(drawn.len(), 3, "a note, and a card with its stripe");
+	assert!(!drawn.iter().any(|op| matches!(op, Op::Shape { paint: Paint::Image { .. }, .. })));
+	// the box at the window's corner is painted where the place says that corner is
+	let Op::Shape { shape, transform, paint: Paint::Solid(colour), .. } = &drawn[0] else { panic!() };
+	let on_screen = (((place.x - camera.x) * camera.zoom) as f32, ((place.y - camera.y) * camera.zoom) as f32);
+	assert_eq!(transform.0[..4], [2.0, 0.0, 0.0, 2.0]);
+	assert!((transform.0[4] - on_screen.0).abs() < 1e-3 && (transform.0[5] - on_screen.1).abs() < 1e-3, "{transform:?} {on_screen:?}");
+	// and as large as its share of the window, at the place's scale
+	assert!((shape.w as f64 - 0.25 * 1600.0 * place.scale).abs() < 0.01 && (shape.h as f64 - 0.2 * 1000.0 * place.scale).abs() < 0.01, "{shape:?}");
+	assert_eq!(colour.0[..3], outline::oklch_to_srgb(0.77, 0.12, 40.0));
+	// the other scheme's colours without being given again
+	canvas.set_theme(true);
+	let dark = shapes(&canvas.frame(200.0).drawing.unwrap());
+	let Op::Shape { paint: Paint::Solid(colour), .. } = &dark[0] else { panic!() };
+	assert_eq!(colour.0[..3], outline::oklch_to_srgb(0.62, 0.12, 40.0));
+	// the same outline again changes nothing; none takes the boxes away
+	canvas.set_outline(url, outline(json!([[0, 0, 16384, 13107, "note", 40], [32768, 32768, 16384, 16384, "card", -1]])));
+	assert!(canvas.frame(216.0).drawing.is_none());
+	canvas.set_outline(url, None);
+	assert!(shapes(&canvas.frame(232.0).drawing.unwrap()).is_empty());
+	assert_eq!(canvas.portal_place(url), None);
+	// the engine says nothing of going in or coming out, however far the zoom goes: the page decides
 	canvas.take_events();
-	let crossings = |canvas: &mut Canvas| events_of(canvas, &["enter", "leave"]);
-	// the wheel, zooming about the middle of the first portal
-	canvas.set_camera(Camera { x: -280.0, y: -200.0, zoom: 1.0 });
-	for _ in 0..3 {
+	for _ in 0..12 {
 		canvas.input(&wheel(600.0, 400.0, 0.0, -400.0, true));
 	}
-	assert_eq!(crossings(&mut canvas), vec![json!({ "enter": "launch-plan" })], "once it fills most of the screen, and once only");
-	for _ in 0..3 {
-		canvas.input(&wheel(600.0, 400.0, 0.0, -400.0, true));
-	}
-	assert!(crossings(&mut canvas).is_empty());
-	// Home is never left, however far out
-	for _ in 0..30 {
-		canvas.input(&wheel(600.0, 400.0, 0.0, 400.0, true));
-	}
-	assert!(crossings(&mut canvas).is_empty());
-	// a camera set from outside enters nothing
-	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 1.9 });
-	assert!(crossings(&mut canvas).is_empty());
-	// any other canvas: zoomed out until everything on it is small, it is left
-	let mut plan = open(&core());
-	plan.take_events();
-	for _ in 0..2 {
-		plan.input(&wheel(500.0, 350.0, 0.0, 400.0, true));
-	}
-	assert!(crossings(&mut plan).is_empty(), "at {} it still fills more than a third", plan.camera().zoom);
-	for _ in 0..4 {
-		plan.input(&wheel(500.0, 350.0, 0.0, 400.0, true));
-	}
-	assert_eq!(crossings(&mut plan), vec![json!({ "leave": true })]);
-	// panning with the wheel crosses nothing
-	plan.input(&wheel(500.0, 350.0, 0.0, 400.0, false));
-	assert!(crossings(&mut plan).is_empty());
+	assert!(events_of(&mut canvas, &["enter", "leave"]).is_empty());
+}
+
+#[test]
+fn a_view_is_whole_once_the_tiles_it_needs_are_laid_down() {
+	let mut canvas = open(&core());
+	let mut painter = TilePainter::new("plan", &json!({ "children": [] }), false).unwrap();
+	assert!(!canvas.frame(0.0).out.whole, "nothing is painted yet");
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	assert!(canvas.frame(16.0).out.whole);
+	assert!(canvas.frame(32.0).out.whole, "and stays so while nothing changes");
+	// a jump to where nothing is painted: not whole until those tiles come, though nothing is drawn there
+	canvas.set_camera(Camera { x: 5000.0, y: 5000.0, zoom: 1.0 });
+	assert!(!canvas.frame(48.0).out.whole);
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	assert!(canvas.frame(64.0).out.whole);
+	// a zoom wants another level of tiles: the old one stretched stands in, and is not the view whole
+	canvas.set_camera(Camera { x: 5000.0, y: 5000.0, zoom: 2.0 });
+	assert!(!canvas.frame(80.0).out.whole);
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	assert!(canvas.frame(96.0).out.whole);
+	// a canvas with nothing on it is whole at once
+	let empty = CanvasHistory::create(&json!({ "version": "2.26", "children": [] }), &Meta { time: 1, ..Meta::default() }).unwrap();
+	let mut canvas = Canvas::new("new", fonts(), false, &empty.export_all(), Box::new(|| NOW)).unwrap();
+	canvas.resize(1000.0, 700.0, 1.0);
+	assert!(canvas.frame(0.0).out.whole);
 }
 
 // ---- joined to the editor (docs/EDITOR.md)
@@ -959,6 +1045,8 @@ fn frame_names_show_in_edit_mode_and_always_on_home() {
 			.filter_map(|op| if let Op::Glyphs { quads, color, .. } = op { Some((quads[0].x, quads[0].y, quads[0].h, *color)) } else { None })
 			.collect::<Vec<_>>()
 	};
+	assert_eq!(names(&mut canvas).len(), 1, "edit mode, as a canvas opens: the frame's name");
+	canvas.set_mode(Mode::Browse);
 	assert!(names(&mut canvas).is_empty(), "browse mode, on a canvas that is not Home: no names");
 	canvas.set_mode(Mode::Edit);
 	let shown = names(&mut canvas);
@@ -978,7 +1066,7 @@ fn frame_names_show_in_edit_mode_and_always_on_home() {
 }
 
 #[test]
-fn chips_on_cards_and_arrow_heads_into_them_are_drawn_over_the_cards() {
+fn chips_on_cards_are_drawn_over_the_cards() {
 	let mut core = core();
 	core.edit(
 		&[Edit::Set { id: "card".into(), key: "links".into(), value: Some(json!([{ "href": "#canvas/roadmap" }])) }],
@@ -989,7 +1077,7 @@ fn chips_on_cards_and_arrow_heads_into_them_are_drawn_over_the_cards() {
 	let mut painter = TilePainter::new("plan", &json!({ "children": [] }), false).unwrap();
 	canvas.frame(0.0);
 	feed(&mut painter, &mut canvas);
-	// the tiles, under the cards: the arrow's line (one mesh), but neither its head nor the card's chip
+	// the tiles, under the cards: no arrow (a link is a chip) and not the card's chip
 	let mut meshes = 0;
 	let mut keys = Vec::new();
 	painter.paint(64, &mut |key, list, _| {
@@ -998,11 +1086,11 @@ fn chips_on_cards_and_arrow_heads_into_them_are_drawn_over_the_cards() {
 		}
 		keys.push(key);
 	});
-	assert_eq!(meshes, 1);
-	// the overlays, over the cards: that head, and the chip (its paper and its line)
+	assert_eq!(meshes, 0);
+	// the overlays, over the cards: the card's chip (its paper and its line)
 	let over = canvas.overlays();
-	assert_eq!(over.ops.iter().filter(|op| matches!(op, Op::Mesh { .. })).count(), 1);
-	let chip = canvas.scene().links.chips[0].rect;
+	assert_eq!(over.ops.iter().filter(|op| matches!(op, Op::Mesh { .. })).count(), 0);
+	let chip = canvas.scene().links.chips.iter().find(|chip| chip.item == "card").unwrap().rect;
 	assert!(
 		over.ops.iter().any(|op| matches!(op, Op::Shape { shape, transform, stroke: None, .. } if shape.w == chip.w as f32 && transform.0[4] == chip.x as f32)),
 		"{chip:?}"
@@ -1026,4 +1114,37 @@ fn a_hosts_corners_are_its_cornerradius_or_twelve() {
 	assert_eq!(radii("round"), Some(json!([28.0, 28.0, 28.0, 28.0])));
 	assert_eq!(radii("some"), Some(json!([16.0, 16.0, 0.0, 0.0])));
 	assert_eq!(radii("plain"), Some(json!([12.0, 12.0, 12.0, 12.0])), "12 when it says nothing, as its frame is drawn");
+}
+
+#[test]
+fn an_arrow_follows_a_drag_in_the_same_frame_and_its_line_is_written_with_the_change() {
+	let mut core = core();
+	core.edit(
+		&[Edit::Insert {
+			id: "feeds".into(),
+			parent: None,
+			index: 4,
+			fields: json!({ "type": "path", "metadata": { "type": "arrow", "start": { "item": "box" }, "end": { "item": "title" } } }).as_object().unwrap().clone(),
+		}],
+		&Meta { time: 9, kind: "canvas".into(), ..Meta::default() },
+	)
+	.unwrap();
+	let mut canvas = open(&core);
+	canvas.take_notes();
+	// the arrow was written with no line: it is drawn routed, from box's top to the title's foot
+	let line = canvas.scene().arrows["feeds"].points.clone();
+	assert_eq!(line.len(), 2);
+	// a drag of the box: the arrow is lifted with it, and follows in the same frame
+	canvas.input(&Input::PointerDown(pointer(140.0, 170.0, false)));
+	canvas.input(&Input::PointerMove(pointer(140.0, 175.0, false)));
+	let moved = canvas.input(&Input::PointerMove(pointer(240.0, 270.0, false)));
+	assert!(moved);
+	assert!(canvas.lifted.contains("feeds"), "drawn live with the box");
+	assert_ne!(canvas.scene().arrows["feeds"].points, line, "routed again from the box where it is now");
+	canvas.input(&Input::PointerUp(pointer(240.0, 270.0, false)));
+	// the change that ended the drag wrote the line it drew into the arrow
+	let doc = canvas.document().to_json();
+	let arrow = doc["children"].as_array().unwrap().iter().find(|item| item["id"] == "feeds").unwrap();
+	assert_eq!(arrow["geometry"], json!(canvas.scene().arrows["feeds"].shape.geometry));
+	assert!(canvas.scene().unbaked.is_empty());
 }

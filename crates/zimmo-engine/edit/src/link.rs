@@ -99,8 +99,16 @@ impl Editor {
 		let mut outcome = Outcome::redrawn();
 		match &drag.target {
 			Some(target) => {
-				outcome.edits.extend(link_edit(view, &drag.source, &href_to(view, target), None, Some("arrow")));
-				outcome.commit = true;
+				// dragged to another item, the link tool draws an arrow between them (7.1)
+				let joint = |id: &str| engine_scene::connectors::Joint::Item { id: id.to_string(), side: None, along: None };
+				let draft = crate::arrow::ArrowDraft {
+					start: joint(&drag.source),
+					now: drag.now,
+					dragged: true,
+					join: Some(crate::arrow::Join { item: target.clone(), joint: joint(target) }),
+					by_tool: true,
+				};
+				return self.end_arrow(view, draft);
 			}
 			None => outcome.events.push(Event::LinkTarget { item: drag.source.clone(), x: drag.now.0, y: drag.now.1 }),
 		}

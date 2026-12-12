@@ -88,7 +88,7 @@ impl Editor {
 			return Some(Outcome::took());
 		};
 		// the canvas point that was between the fingers stays between them, at the new zoom
-		let zoom = (pinch.camera.zoom * distance(first, second).max(1.0) / pinch.spread).clamp(crate::camera::MIN_ZOOM, crate::camera::MAX_ZOOM);
+		let zoom = (pinch.camera.zoom * distance(first, second).max(1.0) / pinch.spread).max(self.zoom_range.0).min(self.zoom_range.1);
 		let held = pinch.camera.to_canvas(pinch.middle);
 		let middle = between(first, second);
 		let camera = Camera { x: held.0 - middle.0 / zoom, y: held.1 - middle.1 / zoom, zoom };

@@ -16,10 +16,12 @@ mod unapply;
 
 pub mod canvas;
 pub mod card;
+pub mod file;
 pub mod log;
 pub mod pen;
 
 pub use canvas::CanvasHistory;
-pub use card::{CardHistory, FileChange, Include};
+pub use card::{CardHistory, FileChange, Include, Opened};
+pub use file::FileHistory;
 pub use log::{HistoryError, Meta, Revision};
 pub use pen::Edit;

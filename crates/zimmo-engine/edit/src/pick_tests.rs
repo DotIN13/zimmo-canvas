@@ -17,8 +17,8 @@ fn a_press_takes_the_top_level_item_unless_the_person_has_gone_in() {
 	assert_eq!(path_at(&view, (50.0, 450.0)), Some(vec!["page".to_string(), "in".to_string()]));
 	assert_eq!(pick(&view, None, (50.0, 450.0), false).as_deref(), Some("page"));
 	assert_eq!(pick(&view, Some("page"), (50.0, 450.0), false).as_deref(), Some("in"));
-	// the frame's own ground, from inside it, is the frame
-	assert_eq!(pick(&view, Some("page"), (250.0, 650.0), false).as_deref(), Some("page"));
+	// the frame's own ground, from inside it, is ground: no item (target.rs names it as the ground of `page`)
+	assert_eq!(pick(&view, Some("page"), (250.0, 650.0), false), None);
 	// outside the frame gone into, a press takes top-level items again
 	assert_eq!(pick(&view, Some("page"), (50.0, 50.0), false).as_deref(), Some("a"));
 	assert_eq!(pick(&view, None, (50.0, 450.0), true).as_deref(), Some("in"));

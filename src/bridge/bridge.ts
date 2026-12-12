@@ -6,7 +6,7 @@
 // until the card or app asks for one, and all of them go when it is taken down.
 
 import type { Answer, Args, CallName, Caller, Json, Url } from "../api/gen/api.ts";
-import type { Bridge, BridgeControl, BridgeDeps, Control, ControlArg, Exposed, Exposure, MakeBridge, State, View } from "./face.ts";
+import type { Bridge, BridgeControl, BridgeDeps, Control, ControlArg, Exposed, Exposure, Instance, InstanceStart, MakeBridge, State, View } from "./face.ts";
 import { browserOutbox } from "./outbox.ts";
 import { makeStores, type StateMember, type Stores } from "./state.ts";
 
@@ -44,7 +44,7 @@ export interface BridgeParts {
 type ControlDescription = { label: string; args: Record<string, ControlArg>; progress: boolean };
 
 export function makeBridgeWith(parts: BridgeParts) {
-	return (self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>): { bridge: Bridge; control: BridgeControl } => {
+	return (self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>, opened?: InstanceStart): { bridge: Bridge; control: BridgeControl } => {
 		const caller = { kind: self.startsWith("#app/") ? ("app" as const) : ("card" as const), url: self };
 		const abort = new AbortController();
 		let disposed = false;
@@ -52,6 +52,8 @@ export function makeBridgeWith(parts: BridgeParts) {
 		const view: View = { theme: deps.theme(), width: host.width, height: host.height, active: false, awake: true };
 		const viewListeners = new Set<(view: View, changed: (keyof View)[]) => void>();
 		const stateListeners = new Set<(keys: string[], caller: Caller) => void>();
+		const instanceListeners = new Set<(keys: string[], caller: Caller) => void>();
+		const openListeners = new Set<(version: string, caller: Caller) => void>();
 		let listened = false;
 
 		let exposed: Exposed = {};
@@ -93,6 +95,47 @@ export function makeBridgeWith(parts: BridgeParts) {
 			all: () => store.all(),
 		};
 
+		// ---- what it is opened on, and that instance's own state (D.10, D.12)
+		const open = opened ? instanceOpen(opened.url) : null;
+		let instanceFace: State = stateFace;
+		let instanceStore: ReturnType<Stores["join"]> | undefined;
+		const instanceMember: StateMember = {
+			changed(keys, changer) {
+				if (disposed) return;
+				for (const listener of [...instanceListeners]) guarded(() => listener(keys, changer));
+				exposureChanged();
+			},
+		};
+		if (opened && open) {
+			// a set made quietly says so to the core: saved and heard, told to no agent
+			const quiet = new Set<string>();
+			const joined = parts.stores.join(opened.url, instanceMember, (name, args) => deps.call(name, quiet.has(args.key) ? { ...args, quiet: true } : args, caller), opened.state);
+			instanceStore = joined;
+			instanceFace = {
+				get: <T extends Json = Json>(key: string) => joined.get(key) as T | undefined,
+				set(key, value, options) {
+					let plain: Json;
+					try {
+						plain = plainJson(key, value);
+					} catch (error) {
+						return Promise.reject(error);
+					}
+					if (options?.quiet) quiet.add(key);
+					const saved = joined.set(instanceMember, key, plain).finally(() => quiet.delete(key));
+					exposureChanged();
+					return saved;
+				},
+				delete(key) {
+					const saved = joined.remove(instanceMember, key);
+					exposureChanged();
+					return saved;
+				},
+				keys: () => joined.keys(),
+				all: () => joined.all(),
+			};
+		}
+		const instance: Instance = { url: opened && open ? opened.url : self, open, state: instanceFace };
+
 		// ---- drawing loops: one frame request for all of them, and none while asleep
 		const draws = new Set<(time: number) => void>();
 		let frameId: number | undefined;
@@ -118,12 +161,18 @@ export function makeBridgeWith(parts: BridgeParts) {
 			frameId = undefined;
 		};
 
-		const on = (event: "view" | "state", fn: unknown): (() => void) => {
-			if (event !== "view" && event !== "state") throw new TypeError(`There is no "${String(event)}" event: listen for "view" or "state".`);
+		const on = (event: "view" | "state" | "instance" | "open", fn: unknown): (() => void) => {
+			if (event !== "view" && event !== "state" && event !== "instance" && event !== "open") throw new TypeError(`There is no "${String(event)}" event: listen for "view", "state", "instance" or "open".`);
 			if (typeof fn !== "function") throw new TypeError("A listener must be a function.");
 			if (disposed) return () => undefined;
-			const listeners = (event === "view" ? viewListeners : stateListeners) as Set<unknown>;
-			if (event === "state") listened = true;
+			if (event === "open") {
+				const listener = fn as (version: string, caller: Caller) => void;
+				openListeners.add(listener);
+				return () => void openListeners.delete(listener);
+			}
+			// opened on nothing, the instance's state is the app's own: "instance" hears what "state" hears
+			const listeners = (event === "view" ? viewListeners : event === "instance" && instanceStore ? instanceListeners : stateListeners) as Set<unknown>;
+			if (event !== "view") listened = true;
 			listeners.add(fn);
 			return () => void listeners.delete(fn);
 		};
@@ -159,6 +208,7 @@ export function makeBridgeWith(parts: BridgeParts) {
 			},
 			file: (name) => deps.fileUrl(self, name),
 			state: stateFace,
+			instance,
 		};
 
 		const control: BridgeControl = {
@@ -178,15 +228,22 @@ export function makeBridgeWith(parts: BridgeParts) {
 			stateChanged(keys, after, changer) {
 				if (!disposed) store.taken(keys, after, changer);
 			},
+			instanceChanged(keys, after, changer) {
+				if (!disposed) (instanceStore ?? store).taken(keys, after, changer);
+			},
+			openChanged(version, changer) {
+				if (disposed || !open) return;
+				for (const listener of [...openListeners]) guarded(() => listener(version, changer));
+			},
 			listensForState: () => listened,
-			async runControl(name, args, report) {
+			async runControl(name, args, report, asker) {
 				const run = disposed ? undefined : exposed.controls?.[name];
 				const description = controls[name];
 				if (!run || !description) throw new BridgeError("not-found", `It has no control named "${name}".`);
 				const filled = checkArgs(description.args, args);
 				let value: Json | void;
 				try {
-					value = await run.run(filled, report);
+					value = await run.run(filled, report, asker);
 				} catch (error) {
 					throw new BridgeError("control-failed", messageOf(error));
 				}
@@ -210,7 +267,10 @@ export function makeBridgeWith(parts: BridgeParts) {
 				draws.clear();
 				viewListeners.clear();
 				stateListeners.clear();
+				instanceListeners.clear();
+				openListeners.clear();
 				store.leave(member);
+				instanceStore?.leave(instanceMember);
 				abort.abort();
 			},
 		};
@@ -229,7 +289,26 @@ function ofPage() {
 	return page;
 }
 
-export const makeBridge = ((self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>) => ofPage().make(self, host, deps, state)) satisfies MakeBridge;
+export const makeBridge = ((self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>, instance?: InstanceStart) => ofPage().make(self, host, deps, state, instance)) satisfies MakeBridge;
+
+/** What an instance's URL is opened on (D.10): "#app/preview?open=%23asset/a.pdf" is "#asset/a.pdf"; null for none. */
+export function instanceOpen(url: string): string | null {
+	const at = url.startsWith("#") ? url.indexOf("?open=") : -1;
+	if (at < 0) return null;
+	const open = url.slice(at + 6);
+	return open ? decodeURIComponent(open) : null;
+}
+
+/** An instance's URL: a card or app opened on a URL, with #, ?, & and % in it written as %XX (D.10). */
+export function instanceUrl(self: string, open: string | null | undefined): string {
+	return open ? `${self}?open=${open.replace(/[#?&%]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` : self;
+}
+
+/** The card or app an instance's URL names: "#app/preview?open=…" is "#app/preview". */
+export function instanceSelf(url: string): string {
+	const at = url.startsWith("#") ? url.indexOf("?open=") : -1;
+	return at < 0 ? url : url.slice(0, at);
+}
 
 /** Resolves once state changes left waiting by an earlier visit are read: a host waits for it before a card's or app's code runs. */
 export function waitingStateRead(): Promise<void> {
@@ -267,6 +346,13 @@ export function checkArgs(described: Record<string, ControlArg>, given: Record<s
 		}
 		if ((arg.type === "text" || arg.type === "file") && typeof value !== "string") throw new BridgeError("bad-args", `"${label}" must be text.`);
 		if (arg.type === "switch" && typeof value !== "boolean") throw new BridgeError("bad-args", `"${label}" must be true or false.`);
+		if (arg.type === "list") {
+			// one value alone stands for a list of one
+			const list = Array.isArray(value) ? value : [value];
+			const of = arg.of === "number" ? "number" : "string";
+			if (list.some((item) => typeof item !== of || (of === "number" && !Number.isFinite(item as number)))) throw new BridgeError("bad-args", `"${label}" must be a list of ${arg.of === "number" ? "numbers" : "words"}.`);
+			filled[name] = list;
+		}
 	}
 	return filled;
 }

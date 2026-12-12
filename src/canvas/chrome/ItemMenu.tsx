@@ -33,7 +33,7 @@ export function ItemMenu(props: { stage: StageHandle; at: MenuAt; leaving?: bool
 						[ArrowDownToLine, "Send to back", run("send-to-back"), "⌥["],
 						...(selected().length > 1 ? ([[Group, "Group", run("group"), "⌘G"]] as Line[]) : ([[Ungroup, "Ungroup", run("ungroup"), "⇧⌘G"]] as Line[])),
 						null,
-						[Link, "Link to", () => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "arrow" }, pick: (href, how) => props.stage.command("link", { href, ...how }) })],
+						[Link, "Link to", () => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { href, ...how }) })],
 						...(host() ? ([[Maximize2, "Open in a window", () => void openWindow(host()!.url)]] as Line[]) : []),
 						null,
 						[Trash2, "Delete", run("delete"), "⌫"],

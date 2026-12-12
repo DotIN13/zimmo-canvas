@@ -10,7 +10,7 @@
 // a starting word shows; if it fails, the error shows with a button that restarts it.
 
 import type { Json, Url } from "../api/gen/api.ts";
-import { BridgeError, makeBridge, messageOf, waitingStateRead, type BridgeHost } from "./bridge.ts";
+import { BridgeError, instanceOpen, instanceSelf, makeBridge, messageOf, waitingStateRead, type BridgeHost } from "./bridge.ts";
 import type { Bridge, BridgeControl, BridgeDeps, View } from "./face.ts";
 import { makeReporter } from "./report.ts";
 import { readState } from "./state.ts";
@@ -22,7 +22,7 @@ export const WANTED = "zimmo-wanted";
 
 /** What mounting an app needs of the browser, so a test can stand in for each. */
 export interface AppParts {
-	makeBridge(self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>): { bridge: Bridge; control: BridgeControl };
+	makeBridge(self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>, instance?: { url: Url; state: Record<string, Json> }): { bridge: Bridge; control: BridgeControl };
 	/** The iframe an app is shown in. */
 	makeFrame(): HTMLIFrameElement;
 	/** Resolves once state changes left waiting by an earlier visit are read. */
@@ -37,10 +37,14 @@ export interface AppParts {
 
 export function mountAppWith(parts: AppParts): MountApp {
 	return (element, url, deps) => {
-		const name = url.replace(/^#app\//, "");
-		const caller = { kind: "app" as const, url };
-		// The app's folder: where its index.html is served, without the file's name.
-		const address = new URL(deps.fileUrl(url, "index.html"), document.baseURI).href.replace(/index\.html$/, "");
+		// an app opened on something (D.10): the app is `self`, the window's URL is the instance's
+		const self = instanceSelf(url);
+		const open = instanceOpen(url);
+		const name = self.replace(/^#app\//, "");
+		const caller = { kind: "app" as const, url: self };
+		// The app's folder: where its index.html is served, without the file's name; an instance says what it is opened on.
+		const folder = new URL(deps.fileUrl(self, "index.html"), document.baseURI).href.replace(/index\.html$/, "");
+		const address = open ? `${folder}?open=${encodeURIComponent(open)}` : folder;
 
 		const frame = document.createElement("div");
 		frame.className = "zimmo-app";
@@ -55,8 +59,9 @@ export function mountAppWith(parts: AppParts): MountApp {
 		const chrome = makeChrome(frame, view.theme);
 		/** The bridge of the page the iframe shows now. */
 		let current: { bridge: Bridge; control: BridgeControl; document: object } | undefined;
-		/** The app's state while no page holds it. */
+		/** The app's state while no page holds it, and the instance's own. */
 		let state: Record<string, Json> | undefined;
+		let instanceState: Record<string, Json> = {};
 		let title = name;
 		let turn = 0;
 		let disposed = false;
@@ -79,10 +84,11 @@ export function mountAppWith(parts: AppParts): MountApp {
 			if (!page || current?.document === page.document) return;
 			// A new page in the iframe: the bridge of the page before ends, and this one starts with the state as it was.
 			const kept = current ? current.bridge.state.all() : state!;
+			const keptInstance = current ? current.bridge.instance.state.all() : instanceState;
 			current?.control.dispose();
 			if (!view.width) view.width = frame.clientWidth;
 			if (!view.height) view.height = frame.clientHeight;
-			const made = parts.makeBridge(url, { width: view.width, height: view.height, exposureChanged: () => reporter.changed() }, deps, kept);
+			const made = parts.makeBridge(self, { width: view.width, height: view.height, exposureChanged: () => reporter.changed() }, deps, kept, open ? { url, state: keptInstance } : undefined);
 			made.control.setView({ theme: view.theme, active: view.active, awake: view.awake });
 			current = { ...made, document: page.document };
 			page.window.zimmo = made.bridge;
@@ -104,7 +110,7 @@ export function mountAppWith(parts: AppParts): MountApp {
 			const stale = () => disposed || mine !== turn;
 			try {
 				await parts.stateRead();
-				const info = await deps.app(url);
+				const info = await deps.app(self);
 				if (stale()) return;
 				title = info.title || name;
 				iframe.title = title;
@@ -118,7 +124,8 @@ export function mountAppWith(parts: AppParts): MountApp {
 					}
 					if (now.status !== "running") return failed(now.error || WORDS.appSlow);
 				}
-				if (!current) state = await readState((callName, args) => deps.call(callName, args, caller), url);
+				if (!current) state = await readState((callName, args) => deps.call(callName, args, caller), self);
+				if (!current && open) instanceState = await readState((callName, args) => deps.call(callName, args, caller), url);
 				if (stale()) return;
 				iframe.src = address;
 			} catch (error) {
@@ -134,7 +141,7 @@ export function mountAppWith(parts: AppParts): MountApp {
 				await new Promise((resolve) => setTimeout(resolve, wait));
 				waited += wait;
 				if (stale()) return { status: "stopped" };
-				const info = await deps.app(url);
+				const info = await deps.app(self);
 				if (info.status === "running" || info.status === "failed") return info;
 				if (waited >= parts.ask.giveUp) return { status: "failed", error: WORDS.appSlow };
 				wait = Math.min(wait * 1.5, parts.ask.longest);
@@ -169,14 +176,23 @@ export function mountAppWith(parts: AppParts): MountApp {
 			// An app has no parts the page loads piece by piece: a change to it loads its page again.
 			refresh: () => void begin(),
 			restyle: () => undefined,
-			stateChanged(keys, after, changer) {
+			stateChanged(keys, after, changer, about) {
+				// a change heard under the instance's URL is its own state's; under the app's, the app's (D.12)
+				if (open && about === url) {
+					if (current) current.control.instanceChanged(keys, after, changer);
+					else instanceState = after;
+					return;
+				}
 				if (current) current.control.stateChanged(keys, after, changer);
 				else if (state) state = after;
 			},
-			async runControl(controlName, args, report) {
+			openChanged(version, changer) {
+				current?.control.openChanged(version, changer);
+			},
+			async runControl(controlName, args, report, asker) {
 				if (!current) await started;
 				if (!current) throw new BridgeError("not-found", "This app is not running, so it has no controls to run.");
-				return current.control.runControl(controlName, args, report);
+				return current.control.runControl(controlName, args, report, asker);
 			},
 			holdsFocus: () => document.activeElement === iframe,
 			contentHeight() {

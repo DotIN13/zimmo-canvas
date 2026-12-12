@@ -72,3 +72,12 @@ test("how a control sits in its row: a button, a few words to press, or fields u
 	expect(rowKind(control({ plan: ["Solo", "Team"], seats: { type: "number" } }))).toEqual({ kind: "fields" });
 	expect(rowKind(control({ seats: { type: "number" } }))).toEqual({ kind: "fields" });
 });
+
+test("a list argument is typed as values with commas between (D.7)", () => {
+	const pages = { type: "list" as const, of: "number" as const, label: "Pages" };
+	expect(controlsOf({ controls: { turn: { label: "Turn", args: { pages } } } })[0]!.args[0]!.arg).toEqual(pages);
+	expect(readArg("pages", pages, "2, 3,5")).toEqual({ value: [2, 3, 5] });
+	expect(readArg("pages", pages, "2, x").error).toMatch(/numbers with commas/);
+	expect(readArg("tags", { type: "list", of: "text" }, "a, b")).toEqual({ value: ["a", "b"] });
+	expect(startValue({ ...pages, default: [1, 2] })).toBe("1, 2");
+});

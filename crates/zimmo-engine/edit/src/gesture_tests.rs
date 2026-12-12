@@ -1,7 +1,7 @@
 //! The gesture machine as a whole: what begins, what ends, and what is taken back.
 
 use crate::desk::{Desk, META, NONE, boxes};
-use crate::{Event, Input, Mode, Pointer, Tool};
+use crate::{Event, Input, Mode, Outcome, Pointer, Tool};
 use engine_doc::Change;
 use engine_scene::layout::Estimate;
 use serde_json::json;
@@ -28,8 +28,9 @@ fn each_press_begins_the_gesture_its_place_and_tool_call_for() {
 	assert_eq!(begins(&mut desk, 700.0, 50.0), "marquee");
 	desk.click(250.0, 50.0, NONE);
 	assert_eq!(begins(&mut desk, 300.0, 100.0), "resize");
-	assert_eq!(begins(&mut desk, 250.0, -24.0), "turn");
-	assert_eq!(begins(&mut desk, 320.0, 50.0), "link");
+	assert_eq!(begins(&mut desk, 305.0, 50.0), "resize");
+	assert_eq!(begins(&mut desk, 310.0, -10.0), "turn");
+	assert_eq!(begins(&mut desk, 314.0, 50.0), "draw");
 	for (tool, name) in [
 		(Tool::Hand, "pan"),
 		(Tool::Frame, "draw"),
@@ -71,38 +72,38 @@ fn escape_steps_out_of_one_thing_at_a_time() {
 	desk.key("Escape", NONE);
 	assert!(desk.selection().is_empty());
 	assert_eq!(desk.editor.mode(), Mode::Edit);
-	// and last edit mode itself
-	desk.key("Escape", NONE);
-	assert_eq!(desk.editor.mode(), Mode::Browse);
+	// and never edit mode itself (C.8)
+	assert!(!desk.key("Escape", NONE).taken);
+	assert_eq!(desk.editor.mode(), Mode::Edit);
 	assert_eq!(desk.changes, 0);
 }
 
+/// The pointer inside a card, as the page reports it.
+fn inside(desk: &mut Desk, x: f64, y: f64, down: bool) -> Outcome {
+	desk.input(Input::HostPointer { x, y, down, modifiers: NONE })
+}
+
 #[test]
-fn a_double_press_on_a_card_gives_it_the_pointer_and_the_keyboard_until_escape() {
+fn a_press_inside_a_card_is_the_card_s_own_and_selects_it_and_gives_it_the_keyboard_until_escape() {
 	let mut desk = Desk::editing(hosts());
-	// one press: the card is an object to move
-	desk.drag((250.0, 200.0), (250.0, 260.0), META);
-	assert_eq!(desk.number("pricing", "y"), 160.0);
 	desk.take_events();
-	desk.double_click(250.0, 260.0);
+	// the pointer over it lights it, and its tab shows
+	assert!(!inside(&mut desk, 250.0, 200.0, false).taken);
+	assert!(desk.overlay().paths.iter().any(|outline| outline.kind == "hover"));
+	assert!(desk.overlay().labels.iter().any(|tab| tab.kind == "tab" && tab.text == "Pricing"));
+	// a press inside: the card's own, and it selects the card
+	let press = inside(&mut desk, 250.0, 200.0, true);
+	assert!(!press.taken, "the card takes the press");
 	assert_eq!(desk.selection(), ["pricing"]);
 	assert!(desk.take_events().contains(&Event::Entered(Some("pricing".into()))));
-	// now its own buttons work: presses, moves, the wheel and the keys on it are not the editor's
-	assert!(!desk.down(250.0, 260.0, NONE).taken);
-	assert!(!desk.move_to(260.0, 300.0, NONE).taken);
-	assert!(!desk.up(260.0, 300.0, NONE).taken);
-	assert!(!desk.input(Input::Wheel { x: 250.0, y: 260.0, delta_x: 0.0, delta_y: 40.0, modifiers: NONE, pinch: false }).taken);
+	// the keyboard is the card's: the keys on it are not the editor's
 	assert!(!desk.key("Backspace", NONE).taken);
 	assert!(!desk.key("v", NONE).taken);
 	assert!(desk.has("pricing"));
-	assert_eq!(desk.number("pricing", "y"), 160.0);
-	// it is outlined, with no handles to catch the pointer
+	// a card is resized by its corners only: it has four round handles and no turn
 	let overlay = desk.overlay();
-	assert!(overlay.boxes.iter().any(|outline| outline.kind == "selection") && overlay.dots.is_empty());
-	// the wheel beside it still pans
-	assert!(desk.input(Input::Wheel { x: 900.0, y: 700.0, delta_x: 0.0, delta_y: 40.0, modifiers: NONE, pinch: false }).taken);
-	desk.camera = crate::Camera { x: 0.0, y: 0.0, zoom: 1.0 };
-	// Escape ends it, and the card stays selected
+	assert_eq!(overlay.dots.iter().filter(|dot| dot.kind == "handle").count(), 4);
+	// Escape gives the keyboard back, and the card stays selected
 	assert!(desk.key("Escape", NONE).taken);
 	assert!(desk.take_events().contains(&Event::Entered(None)));
 	assert_eq!(desk.selection(), ["pricing"]);
@@ -111,14 +112,37 @@ fn a_double_press_on_a_card_gives_it_the_pointer_and_the_keyboard_until_escape()
 }
 
 #[test]
-fn a_press_on_the_canvas_takes_the_pointer_back_from_a_card() {
+fn a_card_is_picked_up_by_its_tab_or_its_edge_and_resized_by_its_corners() {
 	let mut desk = Desk::editing(hosts());
-	desk.double_click(650.0, 200.0);
+	// its tab, 24 px tall and 4 px above its top left corner (100, 100)
+	desk.drag((110.0, 84.0), (110.0, 144.0), META);
+	assert_eq!((desk.number("pricing", "x"), desk.number("pricing", "y")), (100.0, 160.0));
+	assert_eq!(desk.selection(), ["pricing"]);
+	// its edge, within 6 px outside its box: selected, the edge still moves it and does not resize it
+	desk.drag((403.0, 300.0), (423.0, 300.0), META);
+	assert_eq!((desk.number("pricing", "x"), desk.number("pricing", "width")), (120.0, 300.0));
+	// its corner resizes it
+	desk.drag((420.0, 360.0), (380.0, 320.0), META);
+	assert_eq!((desk.number("pricing", "width"), desk.number("pricing", "height")), (260.0, 160.0));
+	// just outside a corner it does not turn
+	desk.down(428.0, 368.0, NONE);
+	assert_ne!(desk.gesture(), "turn");
+	desk.key("Escape", NONE);
+	// a double press on its tab opens it in a window
+	desk.take_events();
+	desk.double_click(130.0, 144.0);
+	assert!(desk.take_events().contains(&Event::Open("#card/pricing".into())));
+}
+
+#[test]
+fn a_press_on_the_canvas_takes_the_keyboard_back_from_a_card() {
+	let mut desk = Desk::editing(hosts());
+	inside(&mut desk, 650.0, 200.0, true);
 	assert!(desk.take_events().contains(&Event::Entered(Some("notes".into()))));
 	desk.click(550.0, 450.0, NONE);
 	assert_eq!(desk.selection(), ["plain"]);
 	assert!(desk.take_events().contains(&Event::Entered(None)));
-	// a portal has no page of its own: two presses open its canvas
+	// a portal has no page of its own: it is a solid item, and two presses open its canvas
 	desk.double_click(250.0, 500.0);
 	assert!(desk.take_events().contains(&Event::Open("#canvas/launch".into())));
 	assert_eq!(desk.selection(), ["door"]);
@@ -272,19 +296,18 @@ fn a_gesture_commits_once_and_a_gesture_with_no_edits_not_at_all() {
 }
 
 #[test]
-fn a_card_inside_a_frame_gives_the_pointer_back_before_the_frame_is_named_again() {
+fn a_card_on_a_region_is_pressed_directly_and_gives_the_keyboard_back_on_escape() {
 	let mut desk = Desk::editing(json!({"children":[
 		{"type":"frame","id":"board","layout":"none","x":0,"y":0,"width":600,"height":400,"children":[
 			{"type":"card","id":"pricing","url":"#card/pricing","x":100,"y":100,"width":300,"height":200}
 		]}
 	]}));
 	let entered = |desk: &mut Desk| desk.take_events().into_iter().filter(|event| matches!(event, Event::Entered(_))).collect::<Vec<_>>();
-	desk.double_click(250.0, 200.0);
+	desk.take_events();
+	inside(&mut desk, 250.0, 200.0, true);
 	assert_eq!(desk.selection(), ["pricing"]);
-	assert_eq!(entered(&mut desk), [Event::Entered(Some("board".into()))], "two presses go into the frame");
-	desk.double_click(250.0, 200.0);
-	assert_eq!(entered(&mut desk), [Event::Entered(Some("pricing".into()))], "two more into the card");
+	assert_eq!(entered(&mut desk), [Event::Entered(Some("pricing".into()))], "a region is seen through: nothing to go into first");
 	desk.key("Escape", NONE);
-	assert_eq!(entered(&mut desk), [Event::Entered(None), Event::Entered(Some("board".into()))]);
+	assert_eq!(entered(&mut desk), [Event::Entered(None)]);
 	assert_eq!(desk.selection(), ["pricing"]);
 }

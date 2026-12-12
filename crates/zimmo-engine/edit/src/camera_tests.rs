@@ -65,6 +65,41 @@ fn the_zoom_stays_within_its_limits() {
 }
 
 #[test]
+fn the_engines_face_can_say_another_range_for_the_zoom() {
+	let mut desk = Desk::new(boxes());
+	desk.editor.set_zoom_range(0.001, 500.0);
+	for _ in 0..200 {
+		desk.input(wheel(400.0, 300.0, 0.0, -500.0, NONE, true));
+	}
+	assert_eq!(desk.camera.zoom, 500.0);
+	for _ in 0..400 {
+		desk.input(wheel(400.0, 300.0, 0.0, 500.0, NONE, true));
+	}
+	assert_eq!(desk.camera.zoom, 0.001);
+	// two fingers pinch within it too: spread ten times as far apart from a zoom of 100
+	desk.camera = Camera { x: 0.0, y: 0.0, zoom: 100.0 };
+	desk.input(Input::PointerDown(Desk::finger(1, 490.0, 300.0)));
+	desk.input(Input::PointerDown(Desk::finger(2, 510.0, 300.0)));
+	desk.input(Input::PointerMove(Desk::finger(2, 690.0, 300.0)));
+	assert_eq!(desk.camera.zoom, 500.0);
+	desk.input(Input::PointerUp(Desk::finger(2, 690.0, 300.0)));
+	desk.input(Input::PointerUp(Desk::finger(1, 490.0, 300.0)));
+	// a narrow range holds the commands: a fit that would be 0.96 stops at the greatest, and
+	// 100 percent at the least
+	desk.editor.set_zoom_range(0.5, 0.75);
+	desk.command("zoom-fit", json!({})).unwrap();
+	assert_eq!(desk.camera.zoom, 0.75);
+	desk.editor.set_zoom_range(2.0, 4.0);
+	desk.command("zoom-100", json!({})).unwrap();
+	assert_eq!(desk.camera.zoom, 2.0);
+	// what is not a range is not taken
+	desk.editor.set_zoom_range(3.0, 1.0);
+	desk.editor.set_zoom_range(f64::NAN, 1.0);
+	desk.command("zoom-out", json!({})).unwrap();
+	assert_eq!(desk.camera.zoom, 2.0);
+}
+
+#[test]
 fn the_space_bar_makes_the_pointer_a_hand_in_both_modes() {
 	for mut desk in [Desk::new(boxes()), Desk::editing(boxes())] {
 		assert!(desk.key(" ", NONE).taken);

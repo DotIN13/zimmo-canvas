@@ -26,7 +26,7 @@ fn follows(desk: &mut Desk) -> Vec<Event> {
 fn nothing_moves_when_pressed_and_nothing_is_selected() {
 	let mut desk = Desk::new(boxes());
 	let before = desk.file();
-	assert_eq!(desk.editor.mode(), Mode::Browse, "a canvas opens in browse mode");
+	assert_eq!(desk.editor.mode(), Mode::Browse, "the desk opens it in browse mode");
 	let press = desk.down(50.0, 50.0, NONE);
 	assert!(!press.taken, "a press on a drawing is left to the shell, which makes its text real for selecting");
 	assert!(!desk.move_to(50.0, 250.0, NONE).taken);
@@ -66,11 +66,8 @@ fn a_press_on_a_chip_follows_its_link_on_release() {
 }
 
 #[test]
-fn an_arrow_a_link_item_and_linked_words_follow_too() {
+fn a_link_item_and_linked_words_follow_too() {
 	let mut desk = Desk::new(linked());
-	// the arrow from plan to budget crosses the gap between them
-	desk.click(350.0, 50.0, NONE);
-	assert_eq!(follows(&mut desk), [Event::Follow("budget".into())]);
 	desk.click(10.0, 310.0, NONE);
 	assert_eq!(follows(&mut desk), [Event::Follow("https://pen.dev/docs".into())]);
 	// "See " is four letters of 11: the linked words start at 44
@@ -139,7 +136,7 @@ fn the_cursor_points_over_what_can_be_followed() {
 }
 
 #[test]
-fn e_turns_edit_mode_on_and_escape_turns_it_off() {
+fn e_turns_edit_mode_on_and_off_and_escape_never_leaves_it() {
 	let mut desk = Desk::new(boxes());
 	let on = desk.key("e", NONE);
 	assert!(on.taken && on.redraw);
@@ -148,12 +145,15 @@ fn e_turns_edit_mode_on_and_escape_turns_it_off() {
 	desk.click(50.0, 50.0, NONE);
 	assert_eq!(desk.selection(), ["a"]);
 	desk.take_events();
-	// Escape steps out of the selection first, then out of edit mode
+	// Escape steps out of the selection, and then of nothing: it never leaves edit mode (C.8)
 	desk.key("Escape", NONE);
 	assert!(desk.selection().is_empty());
 	assert_eq!(desk.editor.mode(), Mode::Edit);
 	desk.take_events();
-	assert!(desk.key("Escape", NONE).taken);
+	assert!(!desk.key("Escape", NONE).taken);
+	assert_eq!(desk.editor.mode(), Mode::Edit);
+	// E does
+	assert!(desk.key("e", NONE).taken);
 	assert_eq!(desk.editor.mode(), Mode::Browse);
 	assert_eq!(desk.take_events(), [Event::Mode(Mode::Browse)]);
 	// Command E is someone else's key

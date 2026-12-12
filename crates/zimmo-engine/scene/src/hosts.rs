@@ -16,7 +16,7 @@ pub const HOST_LINE: f64 = 1.0;
 pub enum HostKind {
 	Card,
 	App,
-	/// A card item pointing at a canvas: its picture, and the way into it.
+	/// A card item pointing at a canvas: its tile on Home, and the way into it.
 	Portal,
 }
 
@@ -39,7 +39,14 @@ pub fn host_of(item: &Item) -> Option<Host> {
 			Some(name) => (HostKind::Portal, format!("#canvas/{name}")),
 			None => (HostKind::Card, named(url, "card", "cards").map_or_else(|| url.to_owned(), |name| format!("#card/{name}"))),
 		},
-		"browser" => (HostKind::App, format!("#app/{}", named(url, "app", "apps")?)),
+		"browser" => {
+			// an app opened on something keeps what it is opened on (D.10): "#app/preview?open=%23asset/a.pdf"
+			let (app, open) = url.split_once("?open=").map_or((url, None), |(app, open)| (app, Some(open)));
+			let name = named(app, "app", "apps")?;
+			let title = title_of(&format!("#app/{name}"));
+			let url = open.map_or_else(|| format!("#app/{name}"), |open| format!("#app/{name}?open={open}"));
+			return Some(Host { kind: HostKind::App, url, title });
+		}
 		_ => return None,
 	};
 	let title = if url.is_empty() { "Card".to_owned() } else { title_of(&url) };
@@ -90,5 +97,8 @@ mod tests {
 		}
 		assert_eq!(host_of(&item(json!({ "type": "browser", "url": "https://pen.dev" }))), None);
 		assert_eq!(host_of(&item(json!({ "type": "rectangle", "url": "#app/notes" }))), None);
+		// opened on a file, it stays opened on it
+		let pdf = host_of(&item(json!({ "type": "browser", "url": "#app/preview?open=%23asset/papers/a.pdf" }))).unwrap();
+		assert_eq!((pdf.url.as_str(), pdf.title.as_str()), ("#app/preview?open=%23asset/papers/a.pdf", "Preview"));
 	}
 }

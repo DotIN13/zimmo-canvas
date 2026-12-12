@@ -24,6 +24,9 @@ pub fn read(core: &Core) -> Value {
 		"screenReader": false,
 		"agents": { "sandbox": false },
 		"firstRun": { "done": false },
+		// which app opens each kind of file, and the folders of this device apps list files from (3.13, D.10)
+		"openWith": {},
+		"places": [],
 	});
 	if let Some(found) = fs::read(file(core)).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object) {
 		merge(&mut settings, &found);

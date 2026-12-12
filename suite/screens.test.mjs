@@ -76,19 +76,25 @@ test("D.9 a card's code changed by an agent refreshes it with its state as it wa
 	await until(async () => (await inCard("#count").textContent()) === "20 seats now", 6000, "the card refreshed with its state kept");
 });
 
-test("3.2 edit: the control and the E key turn it on, tools appear, a press selects, Escape turns it off", async () => {
-	await page.click(".z-seg button:nth-child(2)");
+test("3.2 edit: a canvas opens in edit mode with its tools; a press inside a card selects it; Escape never leaves, E does", async () => {
+	// edit by default: the tools are there with nothing switched on (3.2, C.8)
 	await page.waitForSelector(".z-tool-row");
 	// select, hand, frame, text, note, shape, arrow, link, card, and insert (spec 3.2)
 	assert.equal(await page.locator(".z-tool").count(), 10);
-	// in edit mode a card is an object: a press selects it
+	// a card stays live, and a press inside it also selects it
 	const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
 	await page.mouse.click(card.x + card.width / 2, card.y + card.height / 2);
 	await page.waitForSelector(".z-item-bar");
 	assert.match(await page.textContent(".z-item-bar"), /State and controls/);
-	await page.keyboard.press("Escape");
-	await page.keyboard.press("Escape");
+	// Escape steps out of one thing at a time, and never out of edit mode
+	for (let presses = 0; presses < 4; presses++) await page.keyboard.press("Escape");
+	assert.ok((await page.locator(".z-tool-row").count()) > 0, "still edit mode");
+	// E switches to browse mode, and back
+	await page.keyboard.press("e");
 	await page.waitForSelector(".z-tool-row", { state: "detached" });
+	await page.keyboard.press("e");
+	await page.waitForSelector(".z-tool-row");
+	await editOff();
 });
 
 test("3.2 edit: a drawn rectangle is one change at the core, typed words another, and undo takes one back", async () => {
@@ -96,10 +102,13 @@ test("3.2 edit: a drawn rectangle is one change at the core, typed words another
 	const before = await count();
 	await page.click(".z-seg button:nth-child(2)");
 	await page.keyboard.press("r");
-	await page.mouse.move(700, 500);
+	// clear of the card: a card is live under every tool and takes a press inside it (C.8)
+	const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
+	const left = card.x + card.width + 60;
+	await page.mouse.move(left, 500);
 	await page.mouse.down();
-	await page.mouse.move(760, 540, { steps: 5 });
-	await page.mouse.move(860, 600, { steps: 5 });
+	await page.mouse.move(left + 60, 540, { steps: 5 });
+	await page.mouse.move(left + 160, 600, { steps: 5 });
 	await page.mouse.up();
 	await until(async () => (await me.call("canvas.read", { canvas: "launch-plan" })).children.some((item) => item.type === "rectangle"), 4000, "the rectangle at the core");
 	assert.equal(await count(), before + 1, "one drag is one change");
@@ -107,8 +116,9 @@ test("3.2 edit: a drawn rectangle is one change at the core, typed words another
 	assert.ok(drawn.width > 20 && drawn.height > 10, "it has the size it was dragged to, in canvas units");
 	// the text tool: a field in place, and the words go back once
 	await page.keyboard.press("t");
-	await page.mouse.click(700, 660);
-	await page.waitForSelector(".z-stage-field");
+	await page.mouse.click(left, 660);
+	// Home's stage lies under the canvas's, with a field of its own: the one meant is the desktop's in front
+	await page.waitForSelector(".z-desktop-front .z-stage-field");
 	await page.keyboard.type("Typed by the check");
 	await page.keyboard.press("Escape");
 	await until(async () => (await me.call("canvas.read", { canvas: "launch-plan" })).children.some((item) => item.content === "Typed by the check"), 4000, "the typed words at the core");
@@ -116,8 +126,7 @@ test("3.2 edit: a drawn rectangle is one change at the core, typed words another
 	await page.keyboard.press("Escape");
 	await page.keyboard.press("Meta+z");
 	await until(async () => !(await me.call("canvas.read", { canvas: "launch-plan" })).children.some((item) => item.content === "Typed by the check"), 4000, "the undo at the core");
-	await page.keyboard.press("Escape");
-	await page.keyboard.press("Escape");
+	await editOff();
 });
 
 test("3.2 find: the bar on the find key counts what is drawn", async () => {
@@ -187,11 +196,12 @@ const editOn = async () => {
 	await page.waitForSelector(".z-tool-row");
 };
 const editOff = async () => {
-	// Escape steps out of one thing at a time: a panel, the selection, and last edit mode itself
-	for (let presses = 0; presses < 5 && (await page.locator(".z-tools:not(.z-leaving)").count()) > 0; presses++) {
+	// Escape steps out of one thing at a time (a panel, the selection) but never out of edit mode: the control does (C.8)
+	for (let presses = 0; presses < 3; presses++) {
 		await page.keyboard.press("Escape");
 		await page.waitForTimeout(80);
 	}
+	await page.click(".z-seg button:nth-child(1)");
 	await page.waitForSelector(".z-tool-row", { state: "detached" });
 };
 const closeWindows = async () => {
@@ -269,7 +279,7 @@ test("3.2 edit: the selected card's bar sits just above it, and follows it", asy
 });
 
 test("3.9 a link's details on selecting its item: label, both ends, how it shows, follow, remove", async () => {
-	await me.call("canvas.insert", { canvas: "launch-plan", item: { type: "rectangle", id: "box", name: "Box", x: 460, y: 90, width: 90, height: 60, fill: "#e3ecff", links: [{ href: "#item/launch-plan/title", label: "reads", show: "arrow" }, { href: "#card/old-sheet", label: "Old sheet", show: "chip" }] } });
+	await me.call("canvas.insert", { canvas: "launch-plan", item: { type: "rectangle", id: "box", name: "Box", x: 460, y: 90, width: 90, height: 60, fill: "#e3ecff", links: [{ href: "#item/launch-plan/title", label: "reads" }, { href: "#card/old-sheet", label: "Old sheet", show: "chip" }] } });
 	await editOn();
 	const at = await onScreen(505, 120);
 	await page.mouse.click(at.x, at.y);
@@ -282,8 +292,8 @@ test("3.9 a link's details on selecting its item: label, both ends, how it shows
 	await page.fill(".z-link-details input", "explains");
 	await page.keyboard.press("Enter");
 	await until(async () => (await me.call("link.outgoing", { item: "#item/launch-plan/box" })).some((link) => link.label === "explains"), 4000, "the new label at the core");
-	await page.click(".z-link-details .z-seg button:has-text('Chip')");
-	await until(async () => (await me.call("link.outgoing", { item: "#item/launch-plan/box" })).some((link) => link.label === "explains" && link.show === "chip"), 4000, "the link shown as a chip at the core");
+	await page.click(".z-link-details .z-seg button:has-text('Hidden')");
+	await until(async () => (await me.call("link.outgoing", { item: "#item/launch-plan/box" })).some((link) => link.label === "explains" && link.show === "none"), 4000, "the link hidden at the core");
 	await page.click(".z-link-details button:has-text('Remove')");
 	await until(async () => (await me.call("link.outgoing", { item: "#item/launch-plan/box" })).length === 1, 4000, "the link removed at the core");
 });
@@ -315,7 +325,7 @@ test("3.9 choosing a link's target takes a label and how it shows", async () => 
 	await page.mouse.move(from.x + 60, from.y + 150, { steps: 4 });
 	await page.mouse.up();
 	await page.waitForSelector(".z-launcher-link input");
-	assert.equal(await page.locator(".z-launcher-link-fields .z-seg button").count(), 3, "arrow, chip or hidden");
+	assert.equal(await page.locator(".z-launcher-link-fields .z-seg button").count(), 2, "chip or hidden: an arrow is an item of its own");
 	await page.keyboard.type("launch plan");
 	await page.waitForSelector(".z-launcher-row.z-on strong:text-is('Launch plan')");
 	await page.fill(".z-launcher-link-fields input", "belongs to");
@@ -405,9 +415,145 @@ test("3.5 the composer: a subject left out and another added, @name to change ag
 	await page.click(".z-conversation-head .z-icon-button[aria-pressed]");
 	await page.waitForSelector(".z-conversation-line");
 	await page.click(".z-conversation-line-button");
-	await page.click(".z-conversation-head .z-icon-button[title^='Fold']");
+	// the thread's head hides the conversation and its line together; the composer stays, and a button in it brings the line back
+	await page.click(".z-conversation-head .z-icon-button[title^='Hide']");
 	await page.waitForSelector(".z-conversation", { state: "detached" });
+	assert.equal(await page.isVisible(".z-conversation-line"), false);
 	assert.ok(await page.isVisible(".z-composer-field"));
+	await page.click(".z-composer-line-show");
+	await page.waitForSelector(".z-conversation-line");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-composer-folded");
+});
+
+test("3.5 the composer's status: folded it reads what the agent is doing, open its line is there unless hidden", async () => {
+	// folded and at rest: the placeholder
+	await page.waitForSelector(".z-composer-folded .z-composer-ask:not(.z-composer-doing):has-text('Ask Bo about')");
+	// its laid out size: the way in scales it for a moment, which a box on the screen would measure
+	const laidOut = () => page.locator(".z-composer-folded").evaluate((control) => [control.offsetWidth, control.offsetHeight]);
+	const atRest = await laidOut();
+	await page.click(".z-composer-folded");
+	await page.waitForSelector(".z-composer-field");
+	await page.keyboard.type("slow, take your time");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-conversation-line[data-status='working']");
+	await page.keyboard.press("Escape");
+	// folded while the agent works: what it is doing stands in the placeholder's place, changing as the work does, in a control of the same size
+	await page.waitForSelector(".z-composer-folded .z-composer-doing:has-text('Thinking it over')");
+	assert.deepEqual(await laidOut(), atRest, "the folded control keeps its size");
+	await page.waitForSelector(".z-composer-folded .z-composer-doing:has-text('Writing it back')");
+	// the work over: the placeholder again
+	await page.waitForSelector(".z-composer-folded .z-composer-ask:not(.z-composer-doing)", { timeout: 10_000 });
+	// folded while the agent asks: the question
+	await page.click(".z-composer-folded");
+	await page.keyboard.type("ask first");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-conversation-line[data-status='asking']:has-text('Bo asks: Shall I say it back?')");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-composer-folded .z-composer-doing:has-text('Bo asks: Shall I say it back?')");
+	// open, the line is hidden by its own button, and stays hidden: the answer, the reply and a new message do not bring it back
+	await page.click(".z-composer-folded");
+	await page.click(".z-conversation-line-hide");
+	await page.waitForSelector(".z-conversation-line", { state: "detached" });
+	await page.waitForSelector(".z-composer-line-show[data-status='asking'] .z-composer-line-dot");
+	await until(async () => (await me.call("workspace.read")).composer.line === false, 5_000, "the hidden line kept in the workspace");
+	const asked = (await me.call("agent.events", { agent: (await me.call("agent.list")).find((agent) => agent.name === "Bo").id })).findLast((event) => event.kind === "ask");
+	await me.call("agent.answer", { agent: (await me.call("agent.list")).find((agent) => agent.name === "Bo").id, ask: asked.data.ask, value: "Yes" });
+	await page.waitForSelector(".z-composer-line-show[data-status='idle']", { timeout: 10_000 });
+	await page.click(".z-composer-field");
+	await page.keyboard.type("hello again");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-composer-line-show[data-status='working']");
+	await page.waitForSelector(".z-composer-line-show[data-status='idle']", { timeout: 10_000 });
+	assert.equal(await page.isVisible(".z-conversation-line"), false, "a new message does not bring a hidden line back");
+	// shown again by the button in the composer, and kept so
+	await page.click(".z-composer-line-show");
+	await page.waitForSelector(".z-conversation-line:has-text('It was about')");
+	await until(async () => (await me.call("workspace.read")).composer.line === true, 5_000, "the shown line kept in the workspace");
+	// an agent nothing was said to yet still has its line: it says the agent is ready
+	await me.call("agent.create", { name: "Cy", runtime: "echo" });
+	await page.click(".z-composer-field");
+	await page.keyboard.type("@c");
+	await page.waitForSelector(".z-mentions .z-menu-item:has-text('Cy')");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-conversation-line[data-status='resting']:has-text('Cy is ready')");
+	await page.keyboard.type("@b");
+	await page.waitForSelector(".z-mentions .z-menu-item:has-text('Bo')");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-conversation-line:has-text('It was about')");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-composer-folded");
+});
+
+test("3.5 folding the composer takes its status line with it: they shrink into the folded control as one piece", async () => {
+	await page.click(".z-composer-folded");
+	await page.waitForSelector(".z-conversation-line");
+	await page.waitForTimeout(400);
+	// at rest the line is a tab the panel carries: where the two overlap, the panel is in front and the line's lower edge is behind it
+	const inFront = await page.evaluate(() => {
+		const [line, panel] = [document.querySelector(".z-conversation-line").getBoundingClientRect(), document.querySelector(".z-composer").getBoundingClientRect()];
+		// the line's lower edge reaches just under the panel's top border, which is drawn across it
+		const overlap = line.bottom - panel.top;
+		const hit = document.elementFromPoint(line.left + line.width / 2, panel.top + overlap / 2);
+		return { overlap, panel: !!hit?.closest(".z-composer"), line: !!hit?.closest(".z-conversation-line") };
+	});
+	assert.ok(inFront.overlap > 0, `the line reaches ${inFront.overlap} px under the panel's top edge`);
+	assert.deepEqual([inFront.panel, inFront.line], [true, false], "where they overlap, the panel is in front of the line");
+	// the way out lasts 140 ms: held for a second here, so it can be looked at
+	await page.evaluate(() => {
+		window.__timeout = window.setTimeout;
+		window.setTimeout = (run, ms, ...rest) => window.__timeout(run, ms === 140 ? 1200 : ms, ...rest);
+	});
+	await page.keyboard.press("Escape");
+	const leaving = await page.waitForSelector(".z-composer-stack.z-leaving");
+	const seen = await leaving.evaluate((stack) => {
+		const [line, panel] = [stack.querySelector(".z-conversation-line"), stack.querySelector(".z-composer")];
+		const moving = (element) => element.getAnimations().filter((one) => one.playState === "running").map((one) => one.animationName);
+		return { stack: getComputedStyle(stack).animationName, line: line ? moving(line) : null, panel: moving(panel) };
+	});
+	await page.evaluate(() => { window.setTimeout = window.__timeout; });
+	assert.equal(seen.stack, "z-composer-shrink", "what holds the panel and the line shrinks into the folded control");
+	assert.deepEqual([seen.line, seen.panel], [[], []], "the line and the panel have no way out of their own: they go as one piece");
+	await page.waitForSelector(".z-composer-stack", { state: "detached" });
+	await page.waitForSelector(".z-composer-folded");
+});
+
+test("3.5 and 3.6 an update about an agent changes words in place: the open conversation stays, and the bubbles glide only when one changes size", async () => {
+	const bo = (await me.call("agent.list")).find((agent) => agent.name === "Bo");
+	await page.click(".z-composer-folded");
+	await page.waitForSelector(".z-conversation-line");
+	assert.match(await page.textContent(".z-to"), /Bo/);
+	await page.click(".z-conversation-line-button");
+	await page.waitForSelector(".z-conversation .z-conversation-head");
+	await page.waitForTimeout(400);
+	// a mark on the open conversation, and a count of every glide a bubble starts
+	await page.evaluate(() => {
+		document.querySelector(".z-conversation").dataset.kept = "yes";
+		window.__glides = 0;
+		window.__counting = setInterval(() => {
+			for (const slot of document.querySelectorAll(".z-bubble-slot")) for (const playing of slot.getAnimations()) if (playing.id === "glide" && !playing.__counted) { playing.__counted = true; window.__glides += 1; }
+		}, 20);
+	});
+	// the narrator's way: the agent's story is told step by step, and the agent itself is changed; no bubble changes size
+	for (let step = 1; step <= 4; step += 1) {
+		await me.call("progress.update", { agent: bo.id, changes: [{ addStep: { id: 100 + step, title: `Told step ${step}`, status: "done" } }] });
+		await page.waitForTimeout(150);
+	}
+	await me.call("agent.update", { agent: bo.id, set: { brief: "Says things back" } });
+	await page.waitForTimeout(300);
+	assert.equal(await page.evaluate(() => document.querySelector(".z-conversation")?.dataset.kept), "yes", "the open conversation was not taken off the page and put back");
+	assert.equal(await page.evaluate(() => window.__glides), 0, "no bubble glided: none changed size");
+	// a turn of work: its lines arrive in the open conversation, which stays; the bubbles glide for the bubble opening and for it closing, no more
+	await me.call("agent.send", { agent: bo.id, message: "slow, once more" });
+	await page.waitForSelector(".z-did-title:has-text('Writing it back')");
+	await until(async () => (await me.call("agent.list")).find((agent) => agent.id === bo.id).status === "idle", 10_000, "Bo at rest again");
+	await page.waitForTimeout(400);
+	const [glides, bubbles] = [await page.evaluate(() => { clearInterval(window.__counting); return window.__glides; }), await page.locator(".z-bubble-slot").count()];
+	assert.ok(glides <= 2 * bubbles, `${glides} glides for ${bubbles} bubbles: at most one each as the bubble opens and one each as it closes`);
+	assert.equal(await page.evaluate(() => document.querySelector(".z-conversation")?.dataset.kept), "yes", "the conversation stayed open through the turn");
+	await page.click(".z-conversation-head .z-icon-button[aria-pressed]");
+	await page.waitForSelector(".z-conversation-line");
+	await page.click(".z-composer-field");
 	await page.keyboard.press("Escape");
 	await page.waitForSelector(".z-composer-folded");
 });
@@ -430,6 +576,8 @@ test("3.6 bubbles: pinned open, dragged to another place, and a press opens the 
 	assert.equal((await me.call("workspace.read")).agents.pinned, true);
 	await page.click(".z-bubble-tools .z-icon-button:first-child");
 	await page.waitForSelector(".z-bubble-slot.z-bubble-quiet");
+	// the bubbles glide to their places as they shrink: measured once they rest, as a person would press what they see
+	await page.waitForFunction(() => ![...document.querySelectorAll(".z-bubble-slot")].some((slot) => slot.getAnimations({ subtree: true }).some((playing) => playing.playState === "running" && (playing.id === "glide" || playing.transitionProperty))));
 	// dragged by any bubble, the stack stays where it is let go
 	const dot = await page.locator(".z-bubble-quiet .z-bubble-dot").first().boundingBox();
 	await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
@@ -448,6 +596,57 @@ test("3.6 bubbles: pinned open, dragged to another place, and a press opens the 
 	// a double press on the controls puts the stack back at its edge
 	await page.dblclick(".z-bubble-tools", { position: { x: 54, y: 2 } });
 	await until(async () => (await me.call("workspace.read")).agents.place == null, 4000, "the stack back at the edge");
+});
+
+test("3.11 a window left off this screen is drawn on it, and 3.7 the Progress app's Conversation opens the whole conversation", async () => {
+	const bo = (await me.call("agent.list")).find((agent) => agent.name === "Bo");
+	const kept = async () => (await me.call("window.list")).find((window) => window.url === "#app/progress");
+	// a window kept where this screen does not reach, as one opened on a wider screen is
+	await me.call("state.set", { url: "#app/progress", key: "agent", value: `#agent/${bo.id}` });
+	await me.call("window.open", { url: "#app/progress", x: 1910, y: 187, width: 740, height: 560 });
+	const frame = page.locator(".z-window[data-url='#app/progress']");
+	await frame.waitFor();
+	// where it is laid out: the way in scales it for a moment, which a box on the screen would measure
+	const laidOut = () => frame.evaluate((element) => ({ x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }));
+	const drawn = await laidOut();
+	const screen = page.viewportSize();
+	assert.ok(drawn.x >= 0 && drawn.x + drawn.width <= screen.width, `the window is drawn wholly on the screen, at ${drawn.x}`);
+	assert.equal(Math.round(drawn.y), 187, "at the height it was left at");
+	assert.equal((await kept()).x, 1910, "the place it was left at is kept");
+	// pressed without being moved, it still is where it was left
+	await page.mouse.click(drawn.x + 300, drawn.y + 20);
+	assert.equal((await kept()).x, 1910);
+	// Conversation opens the whole conversation with the story's agent above the composer; Talk only points the composer at it
+	const app = page.frameLocator(".z-window[data-url='#app/progress'] iframe");
+	await app.getByRole("button", { name: "Conversation" }).click();
+	await page.waitForSelector(".z-conversation .z-conversation-head:has-text('Bo')");
+	await page.waitForSelector(".z-said");
+	assert.equal((await me.call("workspace.read")).composer.thread, true);
+	await page.click(".z-conversation-head .z-icon-button[aria-pressed]");
+	await page.waitForSelector(".z-conversation-line");
+	await until(async () => (await me.call("workspace.read")).composer.thread === false, 4000, "the conversation back to its line, kept in the workspace");
+	await app.getByRole("button", { name: "Talk" }).click();
+	await page.waitForTimeout(300);
+	assert.equal(await page.isVisible(".z-conversation .z-conversation-head"), false, "Talk does not open the whole conversation");
+	// with the line hidden, Conversation shows it again and opens the thread
+	await page.click(".z-conversation-line-hide");
+	await page.waitForSelector(".z-conversation-line", { state: "detached" });
+	await app.getByRole("button", { name: "Conversation" }).click();
+	await page.waitForSelector(".z-conversation .z-conversation-head:has-text('Bo')");
+	await page.click(".z-conversation-head .z-icon-button[aria-pressed]");
+	await page.waitForSelector(".z-conversation-line");
+	// dragged by its top row, the window is kept where it was dropped: from where it was drawn, not from where it was left
+	await page.mouse.move(drawn.x + 300, drawn.y + 20);
+	await page.mouse.down();
+	await page.mouse.move(drawn.x + 200, drawn.y + 60, { steps: 6 });
+	await page.mouse.up();
+	await until(async () => Math.abs((await kept()).x - (drawn.x - 100)) < 3, 4000, "the window kept where it was dropped");
+	const dropped = await laidOut();
+	assert.ok(Math.abs(dropped.x - (drawn.x - 100)) < 3 && Math.abs(dropped.y - (drawn.y + 40)) < 3, "and drawn there");
+	await closeWindows();
+	await page.click(".z-composer-field");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-composer-folded");
 });
 
 test("3.2 a change made elsewhere to the canvas in front is said, with who made it", async () => {
@@ -477,6 +676,48 @@ test("3.16 Home shows a tile for each canvas, and its name leads back there", as
 	await page.click(".z-desktop-name");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
 	await page.waitForSelector(".z-home-new");
+});
+
+test("C.7 zooming into a tile goes into its canvas over Home, zooming out comes back, and it can be done again", async () => {
+	// the core keeps an outline of each canvas, and Home draws its tiles from them
+	const outlines = await me.call("home.outlines");
+	assert.ok(outlines.find((outline) => outline.canvas === "launch-plan")?.boxes.length >= 2, "an outline of the canvas, a box an item");
+	const front = () => page.evaluate(() => document.querySelector(".z-desktop-front .z-stage")?.dataset.canvas);
+	const pinch = async (at, direction, done) => {
+		await page.mouse.move(at.x, at.y);
+		await page.keyboard.down("Control");
+		try {
+			await until(async () => { await page.mouse.wheel(0, direction * 10); await new Promise((wait) => setTimeout(wait, 40)); return done(); }, 12_000, direction < 0 ? "the canvas in front" : "Home in front");
+		} finally {
+			await page.keyboard.up("Control");
+		}
+	};
+	// the last tile of the group stands just before the place for a new one
+	const place = await (await page.waitForSelector(".z-home-new-tile")).boundingBox();
+	await pinch({ x: place.x - place.width * (40 / 300) - place.width / 2, y: place.y + place.height * 0.4 }, -1, async () => (await front()) !== "home");
+	const canvas = await front();
+	await until(async () => (await me.call("workspace.read")).desktop === `#canvas/${canvas}`, 3000, "the core told which desktop is in front");
+	// Home was not thrown away: it lies under the canvas, asleep
+	await page.waitForSelector(".z-desktop-home.z-desktop-asleep", { state: "attached" });
+	assert.equal((await page.textContent(".z-desktop-name")).trim() === "Home", false);
+	const middle = { x: 640, y: 400 };
+	await pinch(middle, 1, async () => (await front()) === "home");
+	await until(async () => (await me.call("workspace.read")).desktop === "#canvas/home", 3000, "the core told Home is in front");
+	// the canvas keeps its stage a while, and Home stands at its twin: zooming straight in goes in again
+	assert.equal(await page.locator(`.z-desktop:not(.z-desktop-home) .z-stage[data-canvas="${canvas}"]`).count(), 1);
+	await pinch(middle, -1, async () => (await front()) === canvas);
+	await page.click(".z-desktop-name");
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
+	// the whole of Home in view and at rest, for the checks that follow
+	await page.click(".z-zoom .z-icon-button[title^='Zoom to fit']");
+	let last = await (await page.waitForSelector(".z-home-new-tile")).boundingBox();
+	await until(async () => {
+		await new Promise((wait) => setTimeout(wait, 150));
+		const now = await page.locator(".z-home-new-tile").boundingBox();
+		const still = now && Math.abs(now.x - last.x) < 0.5 && Math.abs(now.width - last.width) < 0.5;
+		last = now ?? last;
+		return still;
+	}, 5000, "Home at rest");
 });
 
 test("3.16 Home: each group says how many canvases it holds, and a double press on empty space makes one there", async () => {
@@ -524,10 +765,12 @@ test("3.16 open anything on Home flies to the canvas's tile, then goes in", asyn
 	await page.waitForSelector(".z-launcher input");
 	await page.keyboard.type("launch plan 2");
 	await page.waitForSelector(".z-launcher-row.z-on strong:text-is('Launch plan 2')");
-	const before = (await me.call("workspace.read")).home.camera;
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Launch plan 2"));
-	await until(async () => { const camera = (await me.call("workspace.read")).home.camera; return camera && camera.zoom !== before?.zoom; }, 4000, "Home's camera left at the tile");
+	// renamed, the canvas keeps its name: only its title is "Launch plan 2"
+	await until(async () => (await me.call("workspace.read")).desktop === "#canvas/launch-plan", 3000, "the core told which desktop is in front");
+	// Home's camera flew to the tile and the canvas was laid over it: Home is still on the page, under it
+	await page.waitForSelector(".z-desktop-home.z-desktop-asleep", { state: "attached" });
 });
 
 test("3.15 on a phone the same screen fits: agents tucked, words folded to icons, tools by the thumb, the inspector a sheet", async () => {

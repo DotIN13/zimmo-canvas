@@ -6,7 +6,7 @@
 //! own, and a text may hold linked words as markdown, `[words](href)`. This file reads all four
 //! and works out where the arrows and chips go; `paint` draws them and `Scene::href_at` picks them.
 
-use crate::arrows::{self, End, Pt, Route};
+use crate::arrows::Pt;
 use crate::layout::{Measure, TextStyle};
 use crate::tree::Item;
 use crate::values::Props;
@@ -269,10 +269,7 @@ impl Drawn {
 					}
 					let target = item_named(&link.href, canvas);
 					let found = target.and_then(|id| boxes.get(id).map(|place| (id, *place))).filter(|(id, _)| *id != item.id);
-					if let (Some((to, (rect, to_at))), true) = (found, link.show != Some(Show::Chip)) {
-						drawn.arrows.push(arrow(item, own, own_at, to, rect, to_at, &link, &style, measure));
-						continue;
-					}
+					// an arrow between two items is an item of its own now (connectors.rs): a link is a chip
 					// an href written as `#item/<this canvas>/<id>` whose item is gone is known to be broken
 					let missing = found.is_none() && link.href.starts_with("#item/") && target.is_some();
 					let label = clipped(link.label.clone().unwrap_or_else(|| title_of(&link.href)));
@@ -314,35 +311,6 @@ pub struct LinkInk {
 	pub area: Rect,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn arrow(item: &Item, own: Rect, from_at: (u32, u32), to: &str, rect: Rect, to_at: (u32, u32), link: &Link, style: &TextStyle, measure: &dyn Measure) -> Arrow {
-	let points = arrows::points(End::facing(own), End::facing(rect), Route::Straight, None);
-	let head = arrows::head_size(ARROW_STROKE);
-	let mut ink = points.iter().fold(None::<Rect>, |all, point| {
-		let dot = Rect { x: point[0] - head, y: point[1] - head, w: head * 2.0, h: head * 2.0 };
-		Some(all.map_or(dot, |all| all.union(&dot)))
-	});
-	let label_box = link.label.as_ref().map(|label| {
-		let (width, height) = measure.measure(label, style, None, item);
-		let (first, last) = (points[0], points[points.len() - 1]);
-		let (middle_x, middle_y) = ((first[0] + last[0]) / 2.0, (first[1] + last[1]) / 2.0);
-		Rect { x: middle_x - width / 2.0 - 6.0, y: middle_y - height / 2.0 - 2.0, w: width + 12.0, h: height + 4.0 }
-	});
-	if let Some(label_box) = &label_box {
-		ink = ink.map(|all| all.union(label_box));
-	}
-	Arrow {
-		from: item.id.clone(),
-		to: to.to_owned(),
-		from_at,
-		to_at,
-		href: link.href.clone(),
-		label: link.label.clone(),
-		points,
-		label_box,
-		ink: ink.unwrap_or(own),
-	}
-}
 
 /// How near a point is to a line through `points`, in the points' own units.
 pub fn distance_to_line(points: &[Pt], x: f64, y: f64) -> f64 {

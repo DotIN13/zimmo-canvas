@@ -5,11 +5,14 @@
 //
 // Where a window is belongs to the core's workspace. A drag is shown from the page at once and
 // told to the core when it ends, so moving a window never waits on a call. A minimized window
-// stays on the page, hidden, so what runs in it goes on and it comes back as it was.
+// stays on the page, hidden, so what runs in it goes on and it comes back as it was. A window left
+// where this screen does not reach is drawn within the screen (reach.ts); the place it was left at
+// is kept until the person moves it.
 
 import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import { Check, Maximize2, Minus, PanelTop, Pin, RotateCw, SlidersHorizontal, SquareArrowOutUpRight, X } from "lucide";
 import { mountApp } from "../../bridge/app-host.ts";
+import { instanceOpen, instanceSelf } from "../../bridge/bridge.ts";
 import { mountCard } from "../../bridge/card.ts";
 import type { Mounted } from "../../bridge/host-face.ts";
 import { needOf } from "../../bridge/refresh.ts";
@@ -20,6 +23,7 @@ import { attempt, call, canvasName, deck, said, setDeck, socket, windowsInFront,
 import { Icon } from "../core/Icon.tsx";
 import { glideFrom, placeOf, shrinkInto } from "../core/motion.ts";
 import { phone } from "../device/device.ts";
+import { withinReach } from "./reach.ts";
 
 type Placed = StoredWindow & { desktop: string };
 
@@ -27,6 +31,9 @@ type Placed = StoredWindow & { desktop: string };
 export const [frontWindow, setFrontWindow] = createSignal<string | null>(null);
 
 function titleOf(url: string): string {
+	// an app opened on a file is that file's window (D.10): its name, beside the app's icon
+	const open = instanceOpen(url);
+	if (open) return decodeURIComponent(open.split(/[/#]/).filter(Boolean).pop() ?? open);
 	const name = decodeURIComponent(url.replace(/^#(card|app)\//, ""));
 	if (url.startsWith("#app/")) return deck.apps.find((app) => app.name === name)?.title ?? name;
 	return deck.cards.find((card) => card.name === name)?.title ?? name;
@@ -39,6 +46,9 @@ function changeLocally(id: string, change: (window: StoredWindow) => void) {
 		if (found) change(found);
 	});
 }
+
+/** The size of the screen the windows are drawn on: the browser's window, followed as it is resized. */
+const [screen, setScreen] = createSignal({ width: window.innerWidth, height: window.innerHeight });
 
 /** Where a window coming back from the minimized row starts from: the box of the chip that was pressed. */
 const comingFrom = new Map<string, DOMRect>();
@@ -63,11 +73,14 @@ export function Windows() {
 			event.preventDefault();
 			focus(lowest.id);
 		};
+		const resized = () => setScreen({ width: window.innerWidth, height: window.innerHeight });
 		window.addEventListener("keydown", cycle);
-		return () => window.removeEventListener("keydown", cycle);
+		window.addEventListener("resize", resized);
+		return () => { window.removeEventListener("keydown", cycle); window.removeEventListener("resize", resized); };
 	});
 	// a window that opens in front, or was in front when the page loaded, is what the composer is about
-	createEffect(() => deck.workspace.desktops[deck.workspace.desktop]?.focus ?? null, (id) => { if (id) setFrontWindow(id); });
+	const focused = createMemo(() => deck.workspace.desktops[deck.workspace.desktop]?.focus ?? null);
+	createEffect(focused, (id) => { if (id) setFrontWindow(id); });
 	const restore = (id: string, chip: HTMLElement) => {
 		comingFrom.set(id, chip.getBoundingClientRect());
 		changeLocally(id, (window) => (window.mode = "open"));
@@ -117,6 +130,8 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	let frame!: HTMLDivElement;
 	const [closing, setClosing] = createSignal(false);
 	const [dragging, setDragging] = createSignal(false);
+	// true once a drag has moved the window: from then on it is drawn where the drag puts it
+	const [moved, setMoved] = createSignal(false);
 	const [snap, setSnap] = createSignal<{ x: number; y: number; width: number; height: number } | null>(null);
 	const [appState, setAppState] = createSignal<{ status?: string; error?: string }>({});
 	const [failed, setFailed] = createSignal<string | null>(null);
@@ -130,6 +145,11 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	const hidden = () => props.window.mode === "minimized";
 	const sheet = () => phone() && sheetApp(props.window.url);
 	const full = () => !sheet() && (props.window.mode === "full" || phone());
+	/** Where the window is drawn: where it was left, or within the screen when that is out of reach (3.11). */
+	const drawnAt = createMemo(() => {
+		const left = { x: props.window.x, y: props.window.y, width: props.window.width, height: props.window.height };
+		return moved() ? { x: left.x, y: left.y } : withinReach(left, screen(), rules.windows);
+	});
 	let mounted: Mounted | undefined;
 
 	onSettled(() => {
@@ -146,12 +166,16 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 			}),
 			socket.on("state.changed", (data) => {
 				const changed = data as { url: string; keys: string[]; state: Record<string, never>; caller: never };
-				if (changed.url === url) made.stateChanged(changed.keys, changed.state, changed.caller);
+				if (changed.url === url || changed.url === instanceSelf(url)) made.stateChanged(changed.keys, changed.state, changed.caller, changed.url);
+			}),
+			socket.on("open.changed", (data) => {
+				const changed = data as { url: string; version: string; caller: never };
+				if (changed.url === instanceOpen(url)) made.openChanged?.(changed.version, changed.caller);
 			}),
 			socket.on("control.request", (data) => {
-				const asked = data as { request: string; url: string; control: string; args: Record<string, never>; page?: number };
+				const asked = data as { request: string; url: string; control: string; args: Record<string, never>; page?: number; caller?: never };
 				if (asked.url !== url || asked.page !== socket.page()) return;
-				made.runControl(asked.control, asked.args ?? {}, (fraction, message) => void call("control.report", { request: asked.request, fraction, ...(message ? { message } : {}) }).catch(() => undefined)).then(
+				made.runControl(asked.control, asked.args ?? {}, (fraction, message) => void call("control.report", { request: asked.request, fraction, ...(message ? { message } : {}) }).catch(() => undefined), asked.caller).then(
 					(value) => void call("control.done", { request: asked.request, ok: true, value: (value ?? null) as never }),
 					(error) => void call("control.done", { request: asked.request, ok: false, error: said(error) }),
 				);
@@ -215,15 +239,19 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 		focus(props.window.id);
 		if (sheet()) return pull(event);
 		if (props.window.mode === "full" || phone()) return;
-		const start = { x: event.clientX, y: event.clientY, left: props.window.x, top: props.window.y, width: props.window.width, height: props.window.height };
+		// from where it is drawn: a window brought within reach is dragged from there, not from where it was left
+		const start = { x: event.clientX, y: event.clientY, left: drawnAt().x, top: drawnAt().y, width: props.window.width, height: props.window.height };
 		const target = event.currentTarget as HTMLElement;
 		target.setPointerCapture(event.pointerId);
 		setDragging(true);
 		// where the drag has put it: kept here, since the store reads as it was until it has flushed
 		let box = { x: start.left, y: start.top, width: start.width, height: start.height };
 		let into: ReturnType<typeof snapBox> = null;
+		let dragged = false;
 		const move = (moved: PointerEvent) => {
 			const [dx, dy] = [moved.clientX - start.x, moved.clientY - start.y];
+			dragged = true;
+			setMoved(true);
 			box = { x: start.left, y: start.top, width: start.width, height: start.height };
 			if (edge === "move") {
 				box.x = start.left + dx;
@@ -250,6 +278,9 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 			target.removeEventListener("pointermove", move);
 			setDragging(false);
 			setSnap(null);
+			setMoved(false);
+			// pressed and let go without moving: it stays where it was left
+			if (!dragged) return;
 			const final = into ?? box;
 			const first = placeOf(frame);
 			changeLocally(props.window.id, (window) => Object.assign(window, final));
@@ -294,7 +325,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 		window.addEventListener("pointerdown", away, true);
 		return () => window.removeEventListener("pointerdown", away, true);
 	});
-	const place = () => (full() || sheet() ? { "z-index": props.window.z, ...(pulled() ? { transform: `translateY(${pulled()}px)`, transition: "none" } : {}) } : { left: `${props.window.x}px`, top: `${props.window.y}px`, width: `${props.window.width}px`, height: `${props.window.height}px`, "z-index": props.window.z });
+	const place = () => (full() || sheet() ? { "z-index": props.window.z, ...(pulled() ? { transform: `translateY(${pulled()}px)`, transition: "none" } : {}) } : { left: `${drawnAt().x}px`, top: `${drawnAt().y}px`, width: `${props.window.width}px`, height: `${props.window.height}px`, "z-index": props.window.z });
 	return (
 		<>
 			{/* where it would land, under the window being dragged and over the others */}
