@@ -382,11 +382,16 @@ export interface Calls {
 		/** The new title. */
 		title: string;
 	}; answer: Canvas };
-	/** Move a whole canvas to the trash, where it waits 30 days. To take an item off a canvas, use canvas.delete. */
+	/** Move a whole canvas to the trash, where it waits 30 days (canvas.untrash brings it back). To take an item off a canvas, use canvas.delete. */
 	"canvas.remove": { args: {
 		/** The canvas's name. */
 		canvas: string;
 	}; answer: void };
+	/** Bring a canvas trashed with canvas.remove back out of the trash, with its history, its tile back where it stood on Home (in New when its group is gone). The last one trashed under that name comes back. */
+	"canvas.untrash": { args: {
+		/** The canvas's name, as it was before it was trashed. */
+		canvas: string;
+	}; answer: Canvas };
 	/** A canvas's items as a pen tree, or one item of it. */
 	"canvas.read": { args: {
 		/** The canvas's name. */
@@ -937,6 +942,118 @@ export interface Calls {
 		/** One line on what it is doing. */
 		status?: string;
 	}; answer: void };
+	/** Open a markdown file as a document (D.11): its words and where it stands. A file over 8 MB or not text is refused; one that cannot be written is readOnly. The file is watched from now on; its words are kept in a history the pages share, reached with document.sync, and a change made while the core was not looking comes in there as edits to review. */
+	"document.open": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+	}; answer: {
+		/** Its URL as kept: #asset/… or file:///… */
+		url?: string;
+		/** Where it is on this device. */
+		path?: string;
+		/** Its file name. */
+		title?: string;
+		/** It cannot be written. */
+		readOnly?: boolean;
+		/** Its words. */
+		content?: string;
+		/** A hash of them. */
+		hash?: string;
+		/** The words as last kept, when the file changed since. */
+		before?: string;
+		/** Who made that change: an agent's caller, or the file. */
+		by?: Json;
+	} };
+	/** A page's typing merged into the document's shared Loro history (D.11) and written to its file, and what the page is missing answered as pieces in the order they happened: each a Loro update, with by set when it was a write the pages did not make (an agent's or another program's), to show as edits to review. Two windows typing at once merge here. */
+	"document.sync": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+		/** The base64 of a Loro update: what the page typed since it last synced. */
+		update?: string;
+		/** The base64 of the page's version vector, after its update; empty for a page that has nothing yet. */
+		version?: string;
+	}; answer: {
+		pieces?: {
+			/** The base64 of a Loro update. */
+			update?: string;
+			/** Who made it, when the pages did not; null for a page's own typing. */
+			by?: Json;
+		}[];
+		/** The base64 of the history's version vector. */
+		version?: string;
+		/** A hash of the text. */
+		hash?: string;
+		/** The file cannot be written. */
+		readOnly?: boolean;
+		/** The file is not there any more. */
+		gone?: boolean;
+	} };
+	/** Put a document's words, whole, into its shared history as the caller and write its file (made again when it was gone). An agent's write is marked with its name, so open pages show it as edits to review. A version is kept once writing has paused for a second. */
+	"document.write": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+		/** All of its words. */
+		content: string;
+	}; answer: {
+		/** A hash of what was written. */
+		hash?: string;
+	} };
+	/** A version of a document, or its file as it is now with who made it so. Given the hash already held, an unchanged file answers same. */
+	"document.read": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+		/** A version's number, from document.history. */
+		version?: number;
+		/** The hash already held. */
+		hash?: string;
+	}; answer: {
+		/** The words. */
+		content?: string;
+		/** A hash of them. */
+		hash?: string;
+		/** Unchanged since the hash given. */
+		same?: boolean;
+		/** Who made the file as it is: an agent's caller, the person's, or the file. */
+		by?: Json;
+		/** It cannot be written. */
+		readOnly?: boolean;
+	} };
+	/** The versions kept of a document, newest first: one when typing pauses for a second, and one on each side of a write from outside or a version put back. */
+	"document.history": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+	}; answer: {
+		version?: number;
+		time?: number;
+		caller?: Json;
+		why?: string;
+		/** Words added since the version before. */
+		added?: number;
+		/** Words taken out. */
+		removed?: number;
+	}[] };
+	/** Put a version of a document back, as one write by the caller, kept as versions on both sides. */
+	"document.restore": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+		/** The version's number. */
+		version: number;
+	}; answer: {
+		/** The version kept after. */
+		version?: number;
+	} };
+	/** Say that the person accepted or rejected an agent's edit to a document. The agent is told once its edits there have stood settled for three seconds: accepted so many, rejected so many. */
+	"document.settle": { args: {
+		/** A deck URL, a path inside the deck, or a file:/// URL. */
+		url: string;
+		/** The agent whose edit it was. */
+		agent: string;
+		/** Accepted, or rejected. */
+		accept: boolean;
+	}; answer: {
+		/** The agent will be told. */
+		told?: boolean;
+	} };
 	/** Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10). */
 	"file.read": { args: {
 		/** A deck URL, a path inside the deck, or a file:/// URL. */
@@ -1152,7 +1269,7 @@ export interface Calls {
 		/** The lines. */
 		text?: string;
 	} };
-	/** The person's settings: theme, language, shortcuts, sync, screen reader support. */
+	/** The person's settings: theme, accent colour, language, shortcuts, sync, screen reader support. */
 	"settings.read": { args: Record<string, unknown>; answer: Json };
 	/** Change settings. */
 	"settings.update": { args: {
@@ -1382,6 +1499,7 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"canvas.create": "deck",
 	"canvas.rename": "deck",
 	"canvas.remove": "deck",
+	"canvas.untrash": "deck",
 	"canvas.insert": "document",
 	"canvas.update": "document",
 	"canvas.delete": "document",
@@ -1402,6 +1520,9 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"agent.update": "deck",
 	"agent.reset": "deck",
 	"agent.remove": "deck",
+	"document.sync": "deck",
+	"document.write": "deck",
+	"document.restore": "deck",
 	"file.write": "deck",
 	"file.move": "deck",
 	"file.remove": "deck",

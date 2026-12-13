@@ -216,6 +216,13 @@ Not covered, and so different from Decks:
   app's own code runs, and when the iframe has loaded, for a page that never loaded `/zimmo.js`.
 - Each page the iframe shows gets a bridge of its own, started with the state as it was; the
   bridge of the page before is taken down.
+- **Open here** (D.10): an app asks to be opened on another URL, or on nothing, where it is, with
+  a `zimmo-open-here` event (detail `{ open }`) on its iframe element, which bubbles. On a canvas
+  the stage takes it (`Stage.tsx`) and sets the item's `url` to the new instance with the editor's
+  `set` command, one change to undo; the world then mounts the new instance. In a window
+  `Windows.tsx` takes it, opens a window on the new instance at the same place and size, and closes
+  the old one. Nothing takes it in a plain tab, and the app does what it chose instead
+  (`openHere(zimmo, open, otherwise)` in `src/apps/shared/app.ts`).
 - `Mounted.refresh` loads the app again; the shell can call it when `app.changed` says so.
   `Mounted.restyle` does nothing.
 - An app takes no pointer while the camera moves because the world turns the pointer off on the

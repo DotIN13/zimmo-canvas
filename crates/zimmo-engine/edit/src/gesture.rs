@@ -13,10 +13,10 @@ use crate::drag::MoveDrag;
 use crate::draw::Draft;
 use crate::geometry::{Point, distance, inverse};
 use crate::items::{find, is_inside};
-use crate::rules;
 use crate::link::LinkDrag;
 use crate::pick::pick;
 use crate::resize::ResizeDrag;
+use crate::rules;
 use crate::touch::Pinch;
 use crate::turn::TurnDrag;
 use crate::{Camera, Editor, Event, Mode, Outcome, Pointer, Tool, View};
@@ -145,10 +145,7 @@ impl Editor {
 		self.host = None;
 		self.typing = None;
 		self.press_bends = None;
-		// cards and apps stay live under every tool: a press inside one is the card's own
-		if self.tool != Tool::Select && matches!(self.under_at(view, screen, pointer.modifiers, pointer.touch), crate::target::Target::Host(_)) {
-			return self.select_down(view, pointer);
-		}
+		self.press_activates = None;
 		self.hover = None;
 		match self.tool {
 			Tool::Select if pointer.touch => self.finger_select_down(view, pointer),
@@ -156,7 +153,9 @@ impl Editor {
 			Tool::Link => self.link_down(view, pointer),
 			Tool::Hand => self.begin_pan(view, screen),
 			Tool::Arrow => match self.tool_dot_at(view, screen) {
-				Some(crate::handles::Grab::Dot(id, side)) => self.begin_arrow(view, engine_scene::connectors::Joint::Item { id, side: Some(side), along: None }, canvas, true),
+				Some(crate::handles::Grab::Dot(id, side)) => {
+					self.begin_arrow(view, engine_scene::connectors::Joint::Item { id, side: Some(side), along: None }, canvas, true)
+				}
 				_ => self.arrow_down(view, canvas),
 			},
 			_ => self.draw_down(view, pointer),
@@ -170,7 +169,7 @@ impl Editor {
 			return Outcome::passed();
 		}
 		let mut redraw = false;
-		if let Some(id) = pick(view, self.scope.as_deref(), canvas, false).filter(|id| !self.selection.contains(id)) {
+		if let Some(id) = pick(view, canvas).filter(|id| !self.selection.contains(id)) {
 			self.select(view, vec![id]);
 			redraw = true;
 		}
@@ -194,16 +193,15 @@ impl Editor {
 		if self.handle_at(view, screen, true).is_some() {
 			return self.select_down(view, pointer);
 		}
-		// the ground of the frame gone into is empty canvas to its children
-		let id = pick(view, self.scope.as_deref(), canvas, false).filter(|id| self.scope.as_deref() != Some(id.as_str()));
+		let id = pick(view, canvas);
 		if pointer.clicks >= 2
-			&& let Some(outcome) = id.as_deref().and_then(|id| self.enter(view, id, canvas))
+			&& let Some(outcome) = id.as_deref().and_then(|id| self.enter(view, id))
 		{
 			return outcome;
 		}
 		let on_selection = |id: &String| self.selection.contains(id) || self.selection.iter().any(|selected| is_inside(view.document, id, selected));
 		match id {
-			Some(id) if on_selection(&id) => self.press_on_item(view, id, screen, canvas, pointer.modifiers, false),
+			Some(id) if on_selection(&id) => self.press_on_item(view, id, screen, canvas, pointer.modifiers),
 			id => {
 				self.gesture = Gesture::Finger { screen, camera: view.camera, id, follow: None };
 				Outcome::took()
@@ -315,14 +313,19 @@ impl Editor {
 			}
 			Gesture::Press { id, narrow, .. } => {
 				if narrow {
-					self.select(view, vec![id]);
+					self.select(view, vec![id.clone()]);
+				}
+				// a double click on a card or an app makes it active, and does nothing more (C.8)
+				if self.press_activates.take().is_some_and(|card| card == id) {
+					self.select(view, vec![id.clone()]);
+					self.host = Some(id);
 				}
 				Outcome::redrawn()
 			}
 			Gesture::Finger { id, follow, .. } => self.tapped(view, id, follow),
 			Gesture::Move(drag) => self.end_move(view, drag),
 			Gesture::Marquee { .. } => {
-				self.follow_scope(view);
+				self.follow_host();
 				Outcome::redrawn()
 			}
 			Gesture::Resize(_) | Gesture::Turn(_) => Outcome { commit: true, ..Outcome::redrawn() },
@@ -369,7 +372,6 @@ impl Editor {
 			Some(id) => self.select(view, vec![id]),
 			None => {
 				self.selection.clear();
-				self.scope = None;
 			}
 		}
 		Outcome::redrawn()
@@ -392,7 +394,6 @@ impl Editor {
 			}
 			None => {
 				self.selection.clear();
-				self.scope = None;
 				self.gesture = Gesture::Marquee { start: canvas, now: canvas, base: Vec::new() };
 			}
 		}
@@ -438,9 +439,9 @@ impl Editor {
 	}
 
 	/// Escape steps out of one thing at a time: a gesture, the card that has the keyboard, a text
-	/// being typed in, a tool, the frame or group gone into, the selection. It never leaves edit
+	/// being typed in, a tool, the selection. It never leaves edit
 	/// mode: E and the control do (C.8).
-	pub(crate) fn escape(&mut self, view: &View) -> Outcome {
+	pub(crate) fn escape(&mut self, _view: &View) -> Outcome {
 		if self.gesture.is_active() {
 			return self.cancel_gesture();
 		}
@@ -458,10 +459,6 @@ impl Editor {
 			let mut outcome = Outcome::redrawn();
 			self.back_to_select(&mut outcome);
 			return outcome;
-		}
-		if let Some(scope) = self.scope.take() {
-			self.select(view, vec![scope]);
-			return Outcome::redrawn();
 		}
 		if !self.selection.is_empty() {
 			self.selection.clear();

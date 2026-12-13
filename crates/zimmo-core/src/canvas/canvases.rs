@@ -112,10 +112,10 @@ impl Canvases {
 		if let Ok(bytes) = fs::read(&history_file) {
 			let mut history = CanvasHistory::load(&bytes).map_err(refused)?;
 			let mut unwritten = None;
-			if let Some(found) = &found_pen {
-				if !history.take_in(found, &meta(&by_file, "")).map_err(refused)?.is_empty() {
-					unwritten = Some(now());
-				}
+			if let Some(found) = &found_pen
+				&& !history.take_in(found, &meta(&by_file, "")).map_err(refused)?.is_empty()
+			{
+				unwritten = Some(now());
 			}
 			let mut open = Open { history, unwritten, on_disk, watchers: HashSet::new() };
 			arrows_in(&mut open, name)?;
@@ -521,7 +521,10 @@ fn fresh_ids(item: &mut Value, taken: &mut HashSet<String>) {
 /// its layout keeps it.
 fn keep_places(item: &mut Value) {
 	let Some(fields) = item.as_object_mut() else { return };
-	let placed = fields.get("children").and_then(Value::as_array).is_some_and(|children| children.iter().any(|child| child.get("x").is_some() || child.get("y").is_some()));
+	let placed = fields
+		.get("children")
+		.and_then(Value::as_array)
+		.is_some_and(|children| children.iter().any(|child| child.get("x").is_some() || child.get("y").is_some()));
 	if fields.get("type").and_then(Value::as_str) == Some("frame") && !fields.contains_key("layout") && placed {
 		fields.insert("layout".to_string(), Value::String("none".to_string()));
 	}
@@ -572,6 +575,7 @@ pub fn bind(table: &mut Table) {
 	table.now("canvas.create", create);
 	table.now("canvas.rename", rename);
 	table.now("canvas.remove", remove);
+	table.now("canvas.untrash", untrash);
 	table.now("canvas.read", read);
 	table.now("canvas.insert", insert);
 	table.now("canvas.update", update);
@@ -642,7 +646,71 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	// its tile is drawn from its outline (C.7), an empty window to start with
 	crate::canvas::outlines::canvas_changed(core, &name);
 	// its tile on Home (B.3): in the group asked for, else in New, after the tiles already there
-	let group_name = maybe(args, "group").unwrap_or("New");
+	place_tile(core, caller, &name, maybe(args, "group").unwrap_or("New"))?;
+	core.emit("deck.changed", json!({ "what": "canvases" }), None);
+	Ok(listed(core, &name, &core.canvases.pen(core, HOME)?))
+}
+
+/// Puts a canvas's tile on Home (B.3): in the group named, made when there is none, after the
+/// tiles already there; the group grows to hold it and the groups to its right make room.
+/// The file in a trashed canvas's folder that says where its tile stood on Home.
+const TILE_KEPT: &str = "home-tile.json";
+
+/// Brings the canvas trashed last under a name back out of the trash, with its history, and its
+/// tile back where it stood on Home (or in New when its group is gone).
+fn untrash(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
+	let name = text(args, "canvas");
+	if name.is_empty() || name == HOME {
+		return Err(ApiError::bad_args("name the canvas to bring back"));
+	}
+	if core.canvases.exists(core, name) {
+		return Err(ApiError::taken(format!("a canvas called {name}: rename or trash it first")));
+	}
+	let trash = core.deck.own().join("trash");
+	let newest = fs::read_dir(&trash)
+		.ok()
+		.into_iter()
+		.flatten()
+		.flatten()
+		.filter_map(|entry| {
+			let file = entry.file_name().to_str()?.to_string();
+			let (time, rest) = file.split_once('-')?;
+			(rest == name && entry.path().join("canvas.pen").is_file()).then(|| (time.parse::<u64>().unwrap_or(0), entry.path()))
+		})
+		.max_by_key(|(time, _)| *time)
+		.map(|(_, path)| path)
+		.ok_or_else(|| ApiError::not_found(format!("the canvas {name} in the trash")))?;
+	let folder = core.deck.canvases().join(name);
+	fs::rename(&newest, &folder)?;
+	let stood: Option<Value> = fs::read(folder.join(TILE_KEPT)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+	let _ = fs::remove_file(folder.join(TILE_KEPT));
+	crate::canvas::outlines::canvas_changed(core, name);
+	let group_id = stood.as_ref().and_then(|s| s.get("group")).and_then(Value::as_str).map(str::to_string);
+	let home = core.canvases.pen(core, HOME)?;
+	let group_there = group_id.as_deref().is_some_and(|id| pen::find(&home, id).is_some());
+	match (stood, group_there) {
+		(Some(stood), true) => {
+			let group = group_id.unwrap_or_default();
+			core.canvases.change(core, HOME, caller, "", |home| {
+				let mut tile = stood["tile"].clone();
+				let mut taken = HashSet::new();
+				ids_in(home, &mut taken);
+				if tile.get("id").and_then(Value::as_str).is_none_or(|id| taken.contains(id)) {
+					tile["id"] = json!(format!("p-{name}"));
+				}
+				let at = pen::find(home, &group).and_then(|g| g.get("children")).and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+				let mut edits = vec![];
+				inserts(&tile, Some(&group), at, &mut edits);
+				Ok(edits)
+			})?;
+		}
+		(stood, _) => place_tile(core, caller, name, stood.as_ref().and_then(|s| s.get("groupName")).and_then(Value::as_str).unwrap_or("New"))?,
+	}
+	core.emit("deck.changed", json!({ "what": "canvases" }), None);
+	Ok(listed(core, name, &core.canvases.pen(core, HOME)?))
+}
+
+fn place_tile(core: &Arc<Core>, caller: &Caller, name: &str, group_name: &str) -> ApiResult<()> {
 	core.canvases.change(core, HOME, caller, "", |home| {
 		let groups = home.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
 		let found = groups.iter().find(|g| g.get("name").and_then(Value::as_str) == Some(group_name)).and_then(|g| g.get("id").and_then(Value::as_str)).map(str::to_string);
@@ -683,8 +751,7 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		inserts(&tile, Some(&group), tiles, &mut edits);
 		Ok(edits)
 	})?;
-	core.emit("deck.changed", json!({ "what": "canvases" }), None);
-	Ok(listed(core, &name, &core.canvases.pen(core, HOME)?))
+	Ok(())
 }
 
 fn rename(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
@@ -708,9 +775,18 @@ fn remove(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	}
 	core.canvases.write_out(core, true);
 	core.canvases.open.lock().remove(name);
+	// where its tile stood goes into the trash with it, so canvas.untrash puts it back there
+	let portal = format!("#canvas/{name}");
+	let home = core.canvases.pen(core, HOME)?;
+	let stood = home.get("children").and_then(Value::as_array).into_iter().flatten().find_map(|group| {
+		let tile = group.get("children").and_then(Value::as_array)?.iter().find(|tile| tile.get("url").and_then(Value::as_str) == Some(portal.as_str()))?;
+		Some(json!({ "group": group.get("id"), "groupName": group.get("name"), "tile": tile }))
+	});
+	if let Some(stood) = stood {
+		fs::write(core.deck.canvases().join(name).join(TILE_KEPT), pretty(&stood))?;
+	}
 	core.deck.trash(&core.deck.canvases().join(name))?;
 	// its tile on Home goes with it
-	let portal = format!("#canvas/{name}");
 	core.canvases.change(core, HOME, caller, "", |home| {
 		let mut edits = vec![];
 		for group in home.get("children").and_then(Value::as_array).into_iter().flatten() {

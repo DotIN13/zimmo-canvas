@@ -30,6 +30,9 @@ const BOARD = [
 	] },
 	{ type: "card", id: "live", name: "Counter", url: "#card/counter", x: 840, y: 260, width: 220, height: 150 },
 	{ type: "link", id: "chip", x: 40, y: 520, width: 170, height: 34, href: "#canvas/elsewhere" },
+	{ type: "frame", id: "panel", x: 260, y: 500, width: 160, height: 100, fill: "#e8e2f4", layout: "none", children: [
+		{ type: "rectangle", id: "p1", x: 10, y: 10, width: 60, height: 60, fill: "#b9a7dd" },
+	] },
 	{ type: "path", id: "a-auto", metadata: { type: "arrow", start: { item: "box" }, end: { item: "oval" } } },
 	{ type: "path", id: "a-free", metadata: { type: "arrow", start: { item: "note", side: "bottom" }, end: { x: 610, y: 220 } } },
 ];
@@ -101,15 +104,6 @@ async function drag(from, to, keys = []) {
 }
 const ground = () => press(1000, 620);
 
-test("the rules file holds both tables of C.8", () => {
-	assert.deepEqual(rules.handleRows.map((row) => row.row), ["corner", "side", "turn", "dot", "end", "middle"]);
-	assert.deepEqual(rules.pointerRows.map((row) => row.row), ["solid", "region", "ground", "arrow", "inside", "card", "chip"]);
-});
-
-test("a canvas opens in edit mode, with its tools", async () => {
-	assert.ok(await page.isVisible(".z-desktop-front .z-tool-row") || (await page.locator(".z-tool-row").count()) > 0, "the tools show with nothing switched on");
-});
-
 test("solid: a press selects it and the same press, moved, drags it", async () => {
 	await drag([335, 125], [335, 175], ["Meta"]);
 	await until(async () => (await item("oval")).y === 130, 4000, "the oval moved at the core");
@@ -119,16 +113,43 @@ test("solid: a press selects it and the same press, moved, drags it", async () =
 	assert.ok(arrow.width > 0);
 });
 
+test("solid: a press takes what it touches, however deep; Command drags it with snapping off", async () => {
+	// p1 sits on a filled frame: a drag on it moves p1 alone, inside the frame
+	await drag([300, 540], [360, 540]);
+	await until(async () => (await item("p1")).x > 50, 4000, "the child moved, not the frame round it");
+	assert.equal((await item("panel")).x, 260);
+	const child = await item("p1");
+	// with Command held from the press it is still the child, moved exactly: nothing snaps
+	await drag([260 + child.x + 30, 500 + child.y + 30], [260 + child.x + 37, 500 + child.y + 33], ["Meta"]);
+	await until(async () => (await item("p1")).x === child.x + 7, 4000, "the child moved 7 with snapping off");
+	assert.equal((await item("p1")).y, child.y + 3);
+	assert.deepEqual([(await item("panel")).x, (await item("panel")).y], [260, 500]);
+});
+
 test("corner: a corner handle resizes", async () => {
 	await press(115, 125);
 	await drag([190, 170], [220, 190], ["Meta"]);
 	await until(async () => (await item("box")).width === 180, 4000, "the box resized");
 });
 
-test("side: an edge of the selection resizes that side", async () => {
-	await press(115, 125);
-	await drag([223, 135], [243, 135], ["Meta"]);
-	await until(async () => (await item("box")).width === 200, 4000, "its right edge moved");
+test("side: an edge of the selection resizes that side, and so does the handle in its middle", async () => {
+	{
+		await press(115, 125);
+		await drag([223, 135], [243, 135], ["Meta"]);
+		await until(async () => (await item("box")).width === 200, 4000, "its right edge moved");
+	}
+	// the handle in the middle of the top edge moves that side alone; taken back, so the box is as the checks after expect
+	{
+		await ground();
+		const box = await item("box");
+		await press(box.x + box.width / 2, box.y + box.height / 2);
+		await page.waitForTimeout(rules.doublePress.ms + 100);
+		await drag([box.x + box.width / 2, box.y], [box.x + box.width / 2, box.y - 20], ["Meta"]);
+		await until(async () => (await item("box")).height === box.height + 20, 4000, "the top edge moved up");
+		assert.equal((await item("box")).width, box.width, "and only it");
+		await page.keyboard.press("Meta+z");
+		await until(async () => (await item("box")).height === box.height, 4000, "taken back");
+	}
 });
 
 test("turn: just outside a corner turns", async () => {
@@ -141,9 +162,11 @@ test("turn: just outside a corner turns", async () => {
 });
 
 test("dot: a drag from a side dot draws an arrow out of that side", async () => {
+	// the note's left side: its bottom side has an arrow leaving it, so no dot shows there
 	await press(610, 120);
-	await drag([610, 184], [508, 336]);
-	await until(async () => (await me.call("canvas.read", { canvas: "board" })).children.some((one) => one.metadata?.start?.item === "note" && one.metadata?.start?.side === "bottom" && one.id !== "a-free"), 4000, "a new arrow out of the note's bottom side");
+	await page.waitForTimeout(rules.doublePress.ms + 100);
+	await drag([560 - rules.look.dot.out, 120], [508, 336]);
+	await until(async () => (await me.call("canvas.read", { canvas: "board" })).children.some((one) => one.metadata?.start?.item === "note" && one.metadata?.start?.side === "left"), 4000, "a new arrow out of the note's left side");
 	await page.keyboard.press("Escape");
 });
 
@@ -207,19 +230,43 @@ test("ground: a double press on empty canvas starts a text there", async () => {
 	await until(async () => (await me.call("canvas.read", { canvas: "board" })).children.some((one) => one.content === "Started by a double press"), 4000, "the text at the core");
 });
 
-test("inside: a card's button works at once and the press selects the card", async () => {
+test("inside: one click selects a card, a double click only makes it active, and the next click is its own", async () => {
 	const button = page.locator(".z-desktop-front .z-stage-hosts .zimmo-card-host").locator("#more");
-	await button.click();
+	// in edit mode one click on a card selects it; a double click makes it active, its second click passed on
+	const at = await button.boundingBox();
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+	await page.waitForTimeout(rules.doublePress.ms + 100);
+	assert.equal(await page.locator(".z-desktop-front .z-stage-hosts .zimmo-card-host").locator("#count").textContent(), "0", "one click did not reach it");
+	await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
+	await page.waitForTimeout(300);
+	assert.equal(await page.locator(".z-desktop-front .z-stage-hosts .zimmo-card-host").locator("#count").textContent(), "0", "the double click only made it active");
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
 	await until(async () => (await page.locator(".z-desktop-front .z-stage-hosts .zimmo-card-host").locator("#count").textContent()) === "1", 3000, "counted");
 	await page.waitForSelector(".z-item-bar:not(.z-arrow-bar)");
 	assert.match(await page.textContent(".z-item-bar:not(.z-arrow-bar)"), /State and controls/, "the card is selected: its bar shows");
 });
 
-test("card: its tab picks it up and moves it", async () => {
-	await ground();
-	const live = await item("live");
-	await drag([live.x + 10, live.y - 14], [live.x - 10, live.y - 34], ["Meta"]);
-	await until(async () => (await item("live")).x === live.x - 20, 4000, "the card moved by its tab");
+test("card: in edit mode a drag inside it moves it, its side resizes it, a right click opens the canvas's menu, and its tab picks it up", async () => {
+	{
+		await ground();
+		const live = await item("live");
+		await drag([live.x + 60, live.y + 100], [live.x + 80, live.y + 110], ["Meta"]);
+		await until(async () => (await item("live")).x === live.x + 20, 4000, "moved by a drag inside it");
+		const moved = await item("live");
+		await drag([moved.x + moved.width, moved.y + 60], [moved.x + moved.width + 30, moved.y + 60], ["Meta"]);
+		await until(async () => (await item("live")).width > moved.width + 20, 4000, `its right side resized it (was ${moved.width})`).catch(async (error) => { throw new Error(`${error.message}: now ${JSON.stringify(await item("live"))}`); });
+		const [x, y] = await screen(moved.x + 40, moved.y + 100);
+		await page.mouse.click(x, y, { button: "right" });
+		await page.waitForSelector(".z-desktop-front .z-menu");
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("Escape");
+	}
+	{
+		await ground();
+		const live = await item("live");
+		await drag([live.x + 10, live.y - 14], [live.x - 10, live.y - 34], ["Meta"]);
+		await until(async () => (await item("live")).x === live.x - 20, 4000, "the card moved by its tab");
+	}
 });
 
 test("chip: a double press follows it", async () => {
@@ -236,17 +283,55 @@ test("chip: a double press follows it", async () => {
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Board"));
 });
 
-test("Escape never leaves edit mode; E does, and in browse mode nothing moves", async () => {
+test("Escape never leaves edit mode; E does, in browse mode nothing moves, and the canvas keeps the mode it was left in", async () => {
 	await ground();
 	for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
 	assert.ok((await page.locator(".z-tool-row").count()) > 0, "still edit mode");
 	await page.keyboard.press("e");
 	await page.waitForSelector(".z-tool-row", { state: "detached" });
+	await until(async () => (await me.call("workspace.read")).desktops["#canvas/board"]?.mode === "browse", 4000, "kept in the workspace");
 	const before = (await item("note")).x;
 	await drag([610, 120], [700, 120]);
 	assert.equal((await item("note")).x, before, "nothing moved");
 	await page.keyboard.press("e");
 	await page.waitForSelector(".z-tool-row");
+	await until(async () => (await me.call("workspace.read")).desktops["#canvas/board"]?.mode === "edit", 4000, "and back");
+});
+
+test("under any tool but select a card takes no pointer: the hand pans across it, a shape draws over it", async () => {
+	await ground();
+	const before = await page.locator(".z-desktop-front .z-stage-hosts .zimmo-host").boundingBox();
+	await page.keyboard.press("h");
+	const [x, y] = [before.x + before.width / 2, before.y + before.height / 2];
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x - 60, y, { steps: 6 });
+	await page.mouse.up();
+	const after = await page.locator(".z-desktop-front .z-stage-hosts .zimmo-host").boundingBox();
+	assert.ok(after.x < before.x - 40, "the canvas moved under the hand");
+	await page.keyboard.press("r");
+	const box = after;
+	await page.mouse.move(box.x + 20, box.y + 20);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 60, box.y + 50, { steps: 4 });
+	await page.mouse.move(box.x + 100, box.y + 80, { steps: 4 });
+	await page.mouse.up();
+	await until(async () => (await me.call("canvas.read", { canvas: "board" })).children.some((one) => one.type === "rectangle" && one.id !== "box"), 4000, "a rectangle drawn over the card");
+	await page.keyboard.press("Meta+z");
+	await page.keyboard.press("v");
+});
+
+test("a side dot let go on nothing asks what to link to, and links", async () => {
+	await ground();
+	const box = await item("box");
+	await press(box.x + box.width / 2, box.y + box.height / 2);
+	await page.waitForTimeout(rules.doublePress.ms + 100);
+	await drag([box.x + box.width / 2, box.y - rules.look.dot.out], [box.x + box.width / 2, box.y - 120]);
+	await page.waitForSelector(".z-launcher input");
+	await page.keyboard.type("elsewhere");
+	await page.waitForSelector(".z-launcher-row.z-on strong:text('Elsewhere')");
+	await page.keyboard.press("Enter");
+	await until(async () => ((await item("box")).links ?? []).some((link) => link.href === "#canvas/elsewhere"), 4000, "a link to the other canvas on the box");
 });
 
 test("the page said nothing went wrong", () => {

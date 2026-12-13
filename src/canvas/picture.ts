@@ -20,6 +20,7 @@ const mounted = mountCard(element, url, {
 	call: (name, args, caller) => socket.call(name, args, caller),
 	fileUrl: fileAddress,
 	theme: () => theme,
+	accent: () => null,
 	async card(card) {
 		const read = (await socket.call("card.read", { url: card })) as { manifest: never; state?: never; codeVersion?: string; version?: string };
 		return { manifest: read.manifest, state: (read.state ?? {}) as never, version: read.codeVersion ?? read.version ?? "" };

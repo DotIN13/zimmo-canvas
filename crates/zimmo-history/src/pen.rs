@@ -167,7 +167,7 @@ fn children_of<'a>(document: &'a mut Value, parent: Option<&str>) -> Option<&'a 
 	}
 }
 
-fn find_mut<'a>(children: &'a mut Vec<Value>, id: &str) -> Option<&'a mut Value> {
+fn find_mut<'a>(children: &'a mut [Value], id: &str) -> Option<&'a mut Value> {
 	if let Some(at) = children.iter().position(|c| id_of(c) == Some(id)) {
 		return children.get_mut(at);
 	}
@@ -341,10 +341,10 @@ pub fn diff(before: &Value, after: &Value) -> Vec<Edit> {
 
 	// kept items that changed parent move out before anything is removed, so none is lost with what held it
 	for id in &order {
-		if let (Some(old), new) = (was.get(id), &becomes[id]) {
-			if old.parent != new.parent {
-				push(Edit::Place { id: id.clone(), parent: new.parent.clone(), index: new.index }, &mut work, &mut edits);
-			}
+		if let (Some(old), new) = (was.get(id), &becomes[id])
+			&& old.parent != new.parent
+		{
+			push(Edit::Place { id: id.clone(), parent: new.parent.clone(), index: new.index }, &mut work, &mut edits);
 		}
 	}
 

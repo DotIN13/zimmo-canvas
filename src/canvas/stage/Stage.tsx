@@ -18,6 +18,8 @@ import { loadFonts } from "./fonts.ts";
 import { createPressCounter } from "./presses.ts";
 import { createText, type Text } from "./text.ts";
 import { createWorld, hostEntries, type World } from "./world.ts";
+import { OPEN_HERE } from "../../bridge/app-host.ts";
+import { instanceSelf, instanceUrl } from "../../bridge/bridge.ts";
 
 /** What the shell may ask of the canvas in front. */
 export interface StageHandle {
@@ -159,8 +161,19 @@ export function Stage(props: StageProps) {
 			made.setMode(props.mode);
 			made.setTool(props.tool);
 			world = createWorld(layer, hostDeps);
+			// an app on the canvas asked to be opened on another file, or on nothing, where it is
+			// (D.10): its item takes the instance's URL, one change the person can undo
+			layer.addEventListener(OPEN_HERE, (event) => {
+				const id = (event.target as Element).closest<HTMLElement>(".zimmo-host")?.dataset.item;
+				const now = id ? made.hostInfo().find((info) => info.id === id)?.url : undefined;
+				if (!id || !now) return;
+				event.preventDefault();
+				const next = instanceUrl(instanceSelf(now), (event as CustomEvent<{ open: string | null }>).detail?.open ?? null);
+				if (next !== now) made.command("set", JSON.stringify({ ids: [id], fields: { url: next } }));
+			});
 			world.setTheme(deck.theme);
 			world.setMode(props.mode);
+			world.setTool(props.tool);
 			giveHosts();
 			text = createText(layer, made);
 			if (props.camera) made.setCamera(props.camera);
@@ -272,6 +285,8 @@ export function Stage(props: StageProps) {
 		/** How many presses the one held now makes: a release and the moves of a press carry the same count. */
 		let clicks = 1;
 		const countPress = createPressCounter();
+		/** A mouse press in browse mode that is selecting words (C.6): its moves and release go to the text too. */
+		let selecting = false;
 		const pointer = (type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel") => (event: PointerEvent) => {
 			if (!engine || !props.front) return;
 			// inside a card or an app the press is the card's own: the engine is only told where the
@@ -283,6 +298,21 @@ export function Stage(props: StageProps) {
 				return;
 			}
 			if (props.mode === "browse" && event.pointerType !== "touch" && type === "pointermove" && event.buttons === 0) text?.pointerAt(point(event).x, point(event).y);
+			// browse, with a mouse: selecting words is followed by the text (C.6), from wherever the press began
+			if (selecting) {
+				if (type === "pointermove") text?.drag(event);
+				else if (type === "pointerup" || type === "pointercancel") (selecting = false), text?.release();
+			}
+			const mouseSelects = props.mode === "browse" && event.pointerType !== "touch" && event.button === 0 && type === "pointerdown" && !!text;
+			if (mouseSelects && onText(event.target)) {
+				// on the words themselves: the text selects, and the browser does not start its own
+				event.preventDefault();
+				frame.setPointerCapture(event.pointerId);
+				clicks = event.detail || countPress(point(event).x, point(event).y, event.timeStamp, false);
+				selecting = true;
+				text!.press(event, clicks);
+				return;
+			}
 			if (props.mode === "browse" && onText(event.target) && type !== "pointermove") return;
 			if (type === "pointerdown") {
 				if (editing() && event.target !== field) endEditing();
@@ -296,6 +326,12 @@ export function Stage(props: StageProps) {
 			if (type === "pointerdown") clicks = event.detail || countPress(at.x, at.y, event.timeStamp, event.pointerType === "touch");
 			const taken = engine.input({ type, pointer: event.pointerId, ...at, button: event.button, clicks, shift: event.shiftKey, alt: event.altKey, meta: event.metaKey, ctrl: event.ctrlKey, touch: event.pointerType === "touch" });
 			if (taken && type !== "pointermove") event.preventDefault();
+			// a press no link or portal took, beside the words or on empty canvas: selecting starts there
+			if (mouseSelects && !taken) {
+				event.preventDefault();
+				selecting = true;
+				text!.press(event, clicks);
+			}
 		};
 		const wheel = (event: WheelEvent) => {
 			if (!engine || !props.front) return;
@@ -328,7 +364,8 @@ export function Stage(props: StageProps) {
 		frame.addEventListener("pointercancel", pointer("pointercancel"), on);
 		frame.addEventListener("pointerleave", () => text?.pointerLeft(), on);
 		frame.addEventListener("wheel", wheel, { signal: stop.signal, passive: false });
-		frame.addEventListener("contextmenu", (event) => { if (!onHost(event.target)) event.preventDefault(); }, on);
+		// in edit mode a secondary press on a card, active or not, opens the canvas's menu for it (C.8)
+		frame.addEventListener("contextmenu", (event) => { if (props.mode === "edit" || !onHost(event.target)) event.preventDefault(); }, on);
 		window.addEventListener("keydown", key("keydown"), on);
 		window.addEventListener("keyup", key("keyup"), on);
 		// Safari's own pinch would zoom the whole page
@@ -360,9 +397,10 @@ export function Stage(props: StageProps) {
 
 	// what the shell changes reaches the engine and the world
 	createEffect(() => props.mode, (mode) => { engine?.setMode(mode); world?.setMode(mode); if (mode === "browse") world?.letIn(null); else text?.clear(); });
-	createEffect(() => props.tool, (tool) => engine?.setTool(tool));
+	createEffect(() => props.tool, (tool) => { engine?.setTool(tool); world?.setTool(tool); });
 	createEffect(() => props.front, giveHosts);
 	createEffect(() => deck.theme, (theme) => { engine?.setTheme(theme); world?.setTheme(theme); });
+	createEffect(() => deck.settings.accent ?? null, (accent) => world?.setAccent(accent));
 	// agents at work here: their outlines and cursors (E.5)
 	createEffect(
 		() => Object.values(deck.marks).filter((mark) => mark.canvas === props.canvas).map((mark) => {

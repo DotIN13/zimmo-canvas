@@ -39,6 +39,9 @@ export function Journey() {
 		view,
 		remembered: (name) => deck.workspace.desktops[canvasUrl(name)]?.camera,
 		reducedMotion,
+		// zooming alone into a canvas and back out to Home is an experimental setting, off by default (3.13, C.7);
+		// a press on a tile, open anything, a link and the way Home fly in and out either way
+		crosses: () => deck.settings.experimental?.zoomCrossing === true,
 		changed: () => {
 			setTurn((count) => count + 1);
 			// those still on the page keep their order, so the one laid over another stays over it

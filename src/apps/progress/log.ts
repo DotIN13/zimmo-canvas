@@ -56,5 +56,3 @@ export function logLines(events: { kind: string; author?: string; time: number; 
 	return lines;
 }
 
-/** The word a line starts with, by its kind. */
-export const LOG_WORD: Record<LogLine["kind"], string> = { you: "You", said: "Said", did: "Did", asked: "Asked", changed: "Changed" };

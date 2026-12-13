@@ -214,16 +214,16 @@ impl Editor {
 		if items.is_empty() || !items.iter().all(|item| item.get("type").is_some_and(Value::is_string)) {
 			return Err("That is not something a canvas can paste".into());
 		}
-		// where they go: into the frame gone into, or the one frame selected, or the top level. A
+		// where they go: into the one frame selected, or beside the one item selected, or the top level. A
 		// frame pasted while it is itself still selected goes beside itself, not into itself.
 		let is_frame = |id: &String| view.document.get(id).is_some_and(|node| node.kind() == "frame");
 		let is_copied = |id: &String| items.iter().any(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()));
 		let from = args.get("parent").and_then(Value::as_str).map(str::to_string);
-		let parent_id_of_paste = self.scope.clone().filter(is_frame).or_else(|| match self.selection.as_slice() {
+		let parent_id_of_paste = match self.selection.as_slice() {
 			[one] if is_frame(one) && !is_copied(one) => Some(one.clone()),
 			[one] => parent_id(view.document, one).filter(is_frame),
 			_ => None,
-		});
+		};
 		let parent: Option<Found> = parent_id_of_paste.as_deref().and_then(|id| find(view.scene, id));
 		let boxed = args
 			.get("box")
@@ -261,7 +261,6 @@ impl Editor {
 			made.extend(inserts(&item, parent_id_of_paste.as_deref(), usize::MAX, &mut edits));
 		}
 		self.selection = made.clone();
-		self.scope = parent_id_of_paste;
 		self.host = None;
 		Ok((Outcome { edits, commit: true, ..Outcome::redrawn() }, json!({ "ids": made })))
 	}
@@ -297,7 +296,6 @@ impl Editor {
 		};
 		if args.get("select").and_then(Value::as_bool) != Some(false) {
 			self.selection = vec![id.clone()];
-			self.scope = parent_id_of_item;
 			self.host = None;
 		}
 		Ok((Outcome { edits, commit: true, ..Outcome::redrawn() }, json!({ "id": id })))

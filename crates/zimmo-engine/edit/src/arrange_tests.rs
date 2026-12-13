@@ -37,10 +37,9 @@ fn a_group_inside_a_frame_is_made_in_the_frame() {
 	assert_eq!(desk.ids(Some("page")), [group.as_str()]);
 	assert_eq!((desk.number(&group, "x"), desk.number(&group, "y")), (20.0, 20.0));
 	assert_eq!(desk.bounds("in").y, 420.0);
-	// presses still pick inside the page: the group is one press away
-	desk.click(700.0, 700.0, NONE);
-	desk.double_click(50.0, 450.0);
-	assert_eq!(desk.selection(), [group.as_str()]);
+	// a press takes what it touches inside the group
+	desk.click(50.0, 450.0, NONE);
+	assert_eq!(desk.selection(), ["in"]);
 }
 
 #[test]
@@ -200,14 +199,11 @@ fn delete_removes_the_selection_and_what_is_in_it() {
 }
 
 #[test]
-fn deleting_the_frame_gone_into_leaves_it() {
+fn deleting_a_frame_pressed_on_its_fill() {
 	let mut desk = Desk::editing(boxes());
-	// two presses on the page's own ground go into it and leave it selected
-	desk.double_click(250.0, 650.0);
+	desk.click(250.0, 650.0, NONE);
 	assert_eq!(desk.selection(), ["page"]);
-	assert!(desk.take_events().contains(&crate::Event::Entered(Some("page".into()))));
 	desk.command("delete", json!({})).unwrap();
-	assert!(desk.take_events().contains(&crate::Event::Entered(None)));
 	assert_eq!(desk.ids(None), ["a", "b", "c"]);
 	desk.click(50.0, 50.0, NONE);
 	assert_eq!(desk.selection(), ["a"]);

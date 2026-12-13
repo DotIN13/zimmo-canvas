@@ -7,6 +7,8 @@
 //!   map, in one history.
 //! - `log`: what both share: who made each change (kept in Loro's own commit messages), the list
 //!   of revisions, versions to read back at, names for versions, and the file's framing.
+//! - `text`: a document's text (D.11) as one merging LoroText, with what each page is missing
+//!   answered as pieces, a write from outside marked with who made it.
 //! - `pen`: a pen document as plain JSON: items by id, and the edits that turn one document into
 //!   another.
 //! - `unapply`: taking one change back out of a state that has moved on since.
@@ -19,9 +21,11 @@ pub mod card;
 pub mod file;
 pub mod log;
 pub mod pen;
+pub mod text;
 
 pub use canvas::CanvasHistory;
 pub use card::{CardHistory, FileChange, Include, Opened};
 pub use file::FileHistory;
 pub use log::{HistoryError, Meta, Revision};
 pub use pen::Edit;
+pub use text::{TextHistory, TextPiece};

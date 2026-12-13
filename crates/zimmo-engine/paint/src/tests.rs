@@ -517,3 +517,25 @@ fn what_must_show_above_a_card_is_left_to_the_overlays() {
 	crate::links::paint(&ctx, &AROUND, &engine_scene::geometry::Mat::IDENTITY, &mut over);
 	assert_eq!(kinds(&DrawList { clear: Color::TRANSPARENT, ops: over }), vec!["shape", "stroke"]);
 }
+
+#[test]
+fn an_arrow_s_label_is_drawn_on_the_middle_of_its_line_on_the_ground() {
+	let (_, s) = scene(json!({ "children": [
+		{ "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60, "fill": "#eee" },
+		{ "type": "rectangle", "id": "b", "x": 300, "y": 0, "width": 100, "height": 60, "fill": "#eee" },
+		{ "type": "path", "id": "x", "stroke": "#64748b", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" }, "label": "leads to" } }
+	] }));
+	let skip = HashSet::new();
+	let text = fonts();
+	let atlas = std::cell::RefCell::new(engine_text::atlas::Atlas::new());
+	let ctx = Context::new(&s, &skip, &no_images).with_text(&text, &atlas);
+	let list = paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT);
+	// the two boxes, the line, then the patch of ground and the words on it
+	let kinds = kinds(&list);
+	let line = kinds.iter().position(|kind| *kind == "mesh").unwrap();
+	assert_eq!(&kinds[line + 1..line + 3], ["shape", "glyphs"], "{kinds:?}");
+	let Op::Shape { shape, transform, paint: Paint::Solid(ground), .. } = &list.ops[line + 1] else { panic!() };
+	assert_eq!(*ground, Color::straight(crate::look::Look::of(false).desk, 1.0));
+	let middle = transform.0[4] + shape.w / 2.0 + AROUND.x as f32;
+	assert!((middle - 200.0).abs() < 1.0, "centred on the line's middle: {middle}");
+}

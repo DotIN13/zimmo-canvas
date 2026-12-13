@@ -1,4 +1,5 @@
-//! The person's settings (spec 3.13): theme, language, shortcuts, sync, screen reader support.
+//! The person's settings (spec 3.13): theme, language, shortcuts, sync, screen reader support,
+//! and experimental features, each off until switched on.
 //! One file per person, `.zc/people/<person>/settings.json`; the last writer wins.
 
 use crate::api::Caller;
@@ -18,12 +19,16 @@ fn file(core: &Core) -> PathBuf {
 pub fn read(core: &Core) -> Value {
 	let mut settings = json!({
 		"theme": "system",
+		// the colour every app, card and the page use, "#rrggbb"; null while each app keeps its own (3.13)
+		"accent": null,
 		"language": "en",
 		"shortcuts": {},
 		"sync": { "on": false, "server": null },
 		"screenReader": false,
 		"agents": { "sandbox": false },
 		"firstRun": { "done": false },
+		// features still being tried, each off until the person switches it on (3.13)
+		"experimental": { "zoomCrossing": false },
 		// which app opens each kind of file, and the folders of this device apps list files from (3.13, D.10)
 		"openWith": {},
 		"places": [],
@@ -46,6 +51,12 @@ fn update(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	merge(&mut settings, &args["set"]);
 	if !matches!(settings["theme"].as_str(), Some("light" | "dark" | "system")) {
 		return Err(crate::api::ApiError::bad_args("theme is \"light\", \"dark\" or \"system\""));
+	}
+	let accent = &settings["accent"];
+	if !accent.is_null()
+		&& !accent.as_str().is_some_and(|color| color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit()))
+	{
+		return Err(crate::api::ApiError::bad_args("accent is a colour as \"#rrggbb\", or null for each app's own"));
 	}
 	// where the deck is belongs to how the core was started, not to the file
 	let mut kept = settings.clone();

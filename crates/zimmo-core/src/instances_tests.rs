@@ -5,7 +5,8 @@ use std::sync::Arc;
 /// Two apps that open PDFs, as their app.json says (D.10).
 async fn with_openers(core: &Arc<crate::Core>) {
 	for (name, title) in [("preview", "Preview"), ("reader", "Reader")] {
-		let manifest = json!({ "title": title, "kind": "static", "opens": [{ "kind": "pdf", "extensions": ["pdf"] }], "window": { "width": 900, "height": 700 } });
+		let manifest =
+			json!({ "title": title, "kind": "static", "opens": [{ "kind": "pdf", "extensions": ["pdf"] }], "window": { "width": 900, "height": 700 } });
 		call(core, "file.write", json!({ "url": format!("apps/{name}/app.json"), "content": manifest.to_string() })).await;
 		call(core, "file.write", json!({ "url": format!("apps/{name}/index.html"), "content": "<p>app</p>" })).await;
 	}
@@ -19,7 +20,10 @@ async fn a_file_opens_in_the_app_for_its_kind_one_window_per_file() {
 	let core = &scratch.core;
 	with_openers(core).await;
 	let openers = call(core, "app.openers", json!({ "url": "#asset/papers/a.pdf" })).await;
-	assert_eq!(openers.as_array().unwrap().iter().map(|o| (o["app"].as_str().unwrap(), o["chosen"].as_bool().unwrap())).collect::<Vec<_>>(), vec![("#app/preview", true), ("#app/reader", false)]);
+	assert_eq!(
+		openers.as_array().unwrap().iter().map(|o| (o["app"].as_str().unwrap(), o["chosen"].as_bool().unwrap())).collect::<Vec<_>>(),
+		vec![("#app/preview", true), ("#app/reader", false)]
+	);
 	let a = call(core, "window.open", json!({ "url": "#asset/papers/a.pdf" })).await;
 	assert_eq!(a["url"], "#app/preview?open=%23asset/papers/a.pdf");
 	assert_eq!(a["width"], json!(900.0), "the app's own first size");
@@ -52,7 +56,11 @@ async fn each_instance_has_its_own_state_and_shares_the_apps() {
 	call(core, "state.set", json!({ "url": b, "key": "page", "value": 1, "quiet": true })).await;
 	assert_eq!(call(core, "state.read", json!({ "url": a })).await, json!({ "page": 3 }));
 	assert_eq!(call(core, "state.read", json!({ "url": "#app/preview/state/page?open=%23asset/papers/a.pdf" })).await, json!(3));
-	assert_eq!(call(core, "state.read", json!({ "url": "#app/preview" })).await, json!({ "tools": { "pen": { "color": "#1f2430" } } }), "the app's own holds no instance's");
+	assert_eq!(
+		call(core, "state.read", json!({ "url": "#app/preview" })).await,
+		json!({ "tools": { "pen": { "color": "#1f2430" } } }),
+		"the app's own holds no instance's"
+	);
 	// each change is heard under its own URL
 	let mut urls = vec![];
 	while let Ok(event) = heard.try_recv() {

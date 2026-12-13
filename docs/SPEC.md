@@ -1,6 +1,6 @@
 # ZimmoCanvas: the spec
 
-Version 0.17, 2026-12-12. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
+Version 0.39, 2026-12-12. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
 
 ## 1. What it is
 
@@ -32,12 +32,13 @@ What each screen must hold and do. How they look is left to the designer: the on
 Always there, on every screen:
 
 - **The desktop's canvas**: its name, which opens Home (3.16) to switch desktops; a canvas an agent is changing shows that agent's colour.
-- **Windows** (3.3) of this desktop, over everything else.
+- **Windows** (3.3) of this desktop, over the canvas.
 - **Browse or edit**: which mode the canvas is in, and the control that switches it (3.2).
 - **Open anything** (3.4) and its key (⌘K).
 - **Light and dark**, and **the person's menu** (accounts, settings, sign out).
 - **Floating agents** (3.6).
 - **The composer** (3.5), folded or open.
+- **What draws over what**, bottom to top: the canvas (with the bars on its selection), apps (the windows), the composer, the agents' indicators (3.6), then the floating controls (the canvas's name, browse or edit, the tools, open anything, light and dark, the person's button, zoom and new canvas) and the menus they open. The launcher, find, an item's menu and notices come above them all. A window filling the screen (full screen, or any window but a sheet on a phone) hides the floating controls and the indicators while it is open, as full screen on a Mac hides the menu bar, so its own top row is never under them.
 - The frame's words and controls are interface, never text to select, and a pinch over them zooms nothing: the browser's page itself never zooms, only the canvas does.
 
 ### 3.2 The desktop: a canvas in the background
@@ -46,10 +47,10 @@ Always there, on every screen:
 - **Edit, by default**: a canvas opens as a whiteboard, with nothing to switch on first. Its tools: select, hand, frame, text, note, shape, arrow, link, card (place an HTML card), insert (picture, file, app, document; files are saved in assets/). The current tool is clear.
 - **Hover**: what a press would take lights up before the press: an item's own outline (round on a round item, along the line of an arrow), a handle under the pointer, a region's name. What lights up is what the press takes, and the cursor says what the press will do.
 - **Press and drag**: a press selects on the way down, drawn in that same frame, and the same press, moved, drags: nothing is pressed once to select and again to move. Shift adds an item or takes it out. A drag from empty canvas draws a marquee that takes what it touches. A drag near the edge of the screen pans the canvas along.
-- **What a press takes**: the solid thing under the pointer, whole: a shape, a text, a note, a picture, an arrow, a link chip, a group, and a frame that has a fill or lays out what is in it (a drawing an agent made, a drawn card). A double press goes in, to the part under the pointer or to type. A frame with no fill that lays out nothing is a **region**, an outline round things: what is on it is pressed directly, its ground is the canvas's own (a marquee starts there), and the region is picked up by its name or its edge.
-- **Cards and apps stay live**: their buttons, inputs, links and text work at once, in both modes, and a press inside one also selects it. A card or an app is picked up by its tab (its name, above its top left corner, shown while it is hovered or selected) or by its edge, and resized by its corners. A card longer than its box scrolls inside it; a swipe it cannot take (past its end, or across a card that scrolls only up and down) pans the canvas.
-- **Arrows**: an arrow is an item of its own (7.3). A press on its line selects it, with a handle on each end and one in the middle. Dragging an end joins it to the item it is dropped on (to the side it is dropped near, or to whichever side faces the other end when dropped in the middle) or leaves it free on the canvas; dragging the middle bends the line; a double press types its label. A selected item shows a dot outside each of its sides, and a drag from one draws an arrow out of that side. An arrow follows the items it joins as they move.
-- **The selection**: a 1.5 px outline in the accent colour with four round handles on its corners; its edges resize too, and a drag from just outside a corner turns it. Its size shows only while it is resized. Several items have an outline each and one box round them all. A small bar floats by the selection with what can be done to it; for an arrow: straight, curved or elbow, its heads, dashed, flip, its label. No glow and no shadow. Agents' edits in progress show in their colour with their cursor and name, in both modes.
+- **What a press takes**: what the pointer touches, the topmost item drawn there, however deep it sits in groups and frames: a shape inside a group, the label on a button, a frame's own fill where nothing is on it. Hover lights the same item, so nothing is selected outside-in and nothing has to be gone into first; no key changes it, and Command held through a drag moves the touched item with snapping off. A double press types into words. A frame with no fill that lays out nothing is a **region**, an outline round things: its ground is the canvas's own (a marquee starts there), and the region is picked up by its name or its edge.
+- **Cards and apps, live when asked**: in browse mode their buttons, inputs, links and text work at once. In edit mode a card or an app is an object like any other: a press selects it, a drag inside it or on its tab (its name, above its top left corner, shown while it is hovered or selected) moves it, and its corners and sides resize it. A double click on it makes it active, and does nothing more: from the next click its content takes the pointer and the keyboard, until Escape or a press on the canvas. A secondary press on it opens the canvas's menu for it. A card longer than its box scrolls inside it; a swipe it cannot take (past its end, or across a card that scrolls only up and down) pans the canvas.
+- **Arrows**: an arrow is an item of its own (7.3). A press on its line selects it, with a handle on each end and one in the middle. Dragging an end joins it to the item it is dropped on (to the side it is dropped near, or to whichever side faces the other end when dropped in the middle) or leaves it free on the canvas; dragging the middle bends the line; a double press types its label. A selected item shows a link handle outside each of its four sides; a drag from one draws an arrow out of that side, or, let go on nothing, asks what to link to. An arrow follows the items it joins as they move.
+- **The selection**: a 1.5 px outline in the accent colour with four small square handles on its corners and four link handles outside the middle of its sides; its sides resize too, and a drag from just outside a corner turns it. Its size shows only while it is resized. Several items have an outline each and one box round them all. A small bar floats by the selection with what can be done to it; for an arrow: straight, curved or elbow, its heads, dashed, flip, its label. No glow and no shadow. Agents' edits in progress show in their colour with their cursor and name, in both modes.
 - **Typing**: a double press on a text, a note or a frame holding only words types in it, as Enter does with one selected; a double press on empty canvas starts a text there.
 - **Browse, when asked**: one control or the E key switches the canvas to browse mode and back, and each canvas remembers which it was in. In browse mode it reads like a page: text in drawings can be selected and copied, link chips and text links follow with one press, nothing moves when pressed, and there are no outlines or handles.
 - **On a card or app**: a way into its inspector (3.8) and to open it in a window, in both modes.
@@ -141,7 +142,10 @@ Always there, on every screen:
 
 ### 3.13 Settings
 
-- Theme (light, dark, follow the system), language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, and the places on this device that apps list files from.
+- Theme (light, dark, follow the system), the accent colour, language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, and the places on this device that apps list files from.
+- **Accent colour**: the colour every app uses for what is chosen or primary (the chosen row, the primary button, a bar that fills), chosen from a row of swatches beside the theme: each app's own (the default), eight colours, or any colour picked. Chosen, it replaces each app's own colour in every app at once, and the page's own accent (the shell's chosen controls, and cards, which take their tokens from the page) follows it; set back to each app's own, every app has its own colour again. Each app's icon keeps its own colour, so apps can still be told apart. Shades are worked out from the one colour so that words on it and in it read in light and in dark. Kept as `accent` in the settings, "#rrggbb" or null; anything else is refused. The canvas's selection outline, drawn by the engine, keeps its own blue for now.
+- **Places**: folders of this device that Documents and Preview list beside the deck's own files, added by typing a folder's whole path (checked that it can be read) and taken out with a press. A file there is opened where it is and written back there.
+- **Experimental**: features still being tried, each off until the person switches it on (`experimental` in the settings). For now one: zoom into and out of canvases (C.7).
 - An app like any other, opening as a window (3.17).
 
 ### 3.14 First run and empty states
@@ -159,8 +163,12 @@ The first screen, and the place zooming out always leads back to. Home is itself
 
 - **Far out**: groups of canvases (a project, a client, a year) as labelled regions, each with how many canvases it holds and where work happened lately; agents at work show as their faces over the group.
 - **Middle**: each canvas as a tile: its title, coloured boxes standing for what is on it, when it was last changed and by whom, the agents working in it, and its links to other canvases drawn between the tiles. A box sits where its item sits and keeps the item's own hue, muted; an item with no colour of its own is a grey box. No picture of a canvas is made for Home.
-- **Close**: the tile and the canvas share one space, so zooming in changes who draws and never what is seen. The boxes grow with the tile; once it covers half the screen the canvas starts up unseen, and at four fifths it fades in exactly over its boxes and becomes the desktop in front: its tools appear, with its own windows. Nothing moves and no frame is empty. Zooming out until the canvas covers under two fifths of the screen, or one key, comes back to Home at the same place, the canvas shrinking into its tile (C.7).
+- **Close**: the tile and the canvas share one space, so zooming in changes who draws and never what is seen. The boxes grow with the tile; once it covers half the screen the canvas starts up unseen, and at four fifths it fades in exactly over its boxes and becomes the desktop in front: its tools appear, with its own windows. Nothing moves and no frame is empty. Zooming out until the canvas covers under two fifths of the screen, or one key, comes back to Home at the same place, the canvas shrinking into its tile (C.7). Going in and out by zooming alone is an experimental setting, off by default (3.13): with it off, a press on a tile, open anything, a link or the Home button still flies in and out, and zooming stays on the side it began.
 - **Arranging**: drag tiles and groups where you want them; new canvas by drawing or double-pressing empty space; sort a group by recent or by name; pin a canvas to the top of its group.
+- **Making, renaming and trashing a canvas**:
+  - *Make*: the New canvas place at the end of each group, a double press on empty space, New canvas in the person's menu and in open anything. The canvas made comes in front with its title field open in the top row, "Untitled canvas" selected, so its name is typed at once; Enter keeps it, Escape keeps "Untitled canvas". One made with a title already (first run, open anything with words typed) is not asked.
+  - *Rename*: Rename this canvas in the person's menu opens the same field in the top row. On Home, each tile has a menu, from its ⋯ button (in the tile's top right corner with its pin to the left, both shown while the tile is hovered or its menu is open) or a secondary press on it: Open, Rename, Move to the trash. Rename there types over the title in a field just above the tile, and Home stays in front. A canvas's name and every URL to it stay; only its title changes.
+  - *Trash*: Move this canvas to the trash in the person's menu, or Move to the trash in its tile's menu. Nothing is asked first: the canvas waits in the trash 30 days, and a notice says so with Undo for ten seconds, which brings it back with its history and its tile where it stood (in New when its group is gone). From inside the canvas, Home comes forward; a canvas trashed on another screen while it is in front here does the same. Home itself cannot be trashed.
 - **Finding**: open anything (3.4), a press on a tile and a link all fly the same way in: Home's camera to the canvas's tile, and on to the view last left there, so the person sees where it lives.
 - Cards and apps not placed on any canvas sit on a shelf region of their own.
 - States: first run (one empty group and a hint to make a canvas), a canvas being changed by an agent (its boxes change as it happens), a canvas still starting up when it is reached (its boxes hold the screen until it has drawn).
@@ -180,36 +188,39 @@ ZimmoCanvas's own tools are apps, built on the same bridge as anyone's, so they 
 
 ### 3.18 Documents
 
-A built-in app for writing. It opens real files where they are: a markdown file in the deck's assets, or anywhere on this device. Each document has a window of its own, and the same document can sit on a canvas. Markdown is the one kind for now; Word and Google Docs come later through the same door (section 9).
+A built-in app for writing. It opens real files where they are: a markdown file in the deck's assets, or anywhere on this device. A document is always Documents opened on its file, `#app/documents?open=<URL>`, a window or a canvas item of its own (D.10); the app opened on nothing is the list of files. A file picked in the list opens where the list is: that window, or that item on a canvas, becomes Documents opened on the file, the list kept open beside it, the same way Preview's library opens a PDF (3.19, D.10). Markdown is the one kind for now; Word and Google Docs come later through the same door (section 9).
 
-- **The library** (the app opened on nothing): the places documents live (the deck's assets, by project, and any folder of this device the person adds), recent documents, search by name, and new document. Pressing a document opens it in its own window.
-- **A document's window**: its name in the title bar, with where it lives one press away, and the page. Nothing else at rest.
+- **The files** (the sidebar's first tab): the places documents live, the deck's assets and each folder of this device added in Settings, under Places (3.13), as small tabs over the list; the folder shown, step by step back up; its markdown files, newest change and size beside each; and a field to start a new document by its title. Recent documents and search by name are designed and not built.
+- **A document's top row**: the sidebar button, its name and where it lives, read only when it is, and how saving stands (a quiet word with a dot: saved, saving, not saved with why); then formatted or plain markdown, find, and a menu to rename it or move it to the trash. Nothing else at rest.
+- **One sidebar**: the files, the outline (the headings, a press goes to one) and the versions, as three tabs at its top, the one shown kept in the app's state. A sidebar button at the start of the document's top row, or `⌘\`, slides it closed so the page has the whole window, and slides it back, quickly (120 ms). With no document open the files always show, and the outline and versions say there is no document; in a narrow window the sidebar and the page take turns instead, with a way back.
+- **The sidebar as wide as it is dragged**: a divider at its edge sets its width (180 to 480 px); at its narrowest its three tabs still fit, and nothing in it scrolls sideways. A divider is a hairline that takes no room, lit in the accent under the pointer; a double press puts its width back, and the arrow keys move it. The width is the app's own state, so every Documents window has it. In a narrow window there is no divider.
 - **Written as it reads**: one pane, typed into directly, showing the document formatted. The markdown marks of the piece the caret is in show while it is there (the `**` round bold words, the `#` of a heading) and fold away when it leaves. Headings, lists, tasks that tick, quotes, code in its colours, tables, pictures, links, footnotes and maths are drawn in place. A switch shows the whole file as plain markdown.
 - **Nothing jumps when a piece turns editable**: putting the caret in a piece takes away nothing that was drawn and moves nothing down the page. Short marks show in place on the caret's own line, and a heading's `#` hangs in the margin, so its words stay put. A picture, an equation and a footnote stay drawn, and their markdown shows in a strip that floats just under them, with the caret in it, while what is drawn follows the typing. A link's words are typed in place and its address in the strip. A table is edited as a table, cell by cell. One press on any of these opens it, and so does walking the caret into it with the arrow keys.
 - **A press only places the caret**: a press between two lines, beside a line or under the last one puts the caret at the nearest place the text already has. It never makes a new line or an empty paragraph, as Decks's documents did. A line is made by typing, with Enter, and by nothing else.
-- **The file is the truth**: every keystroke reaches the file within a tenth of a second, and there is no save. The app never rewrites markdown the person did not touch, so the file stays as its writers wrote it.
-- **Agents' edits**: an agent edits the file with its own tools, and its edit lands at once. The words it put in are tinted in its colour, the words it took out stay, struck through, and a mark in the margin shows whose edit it is. Each edit has accept and reject, by pointer or key; a count at the top steps through them, and takes or refuses them all. Accepting keeps the words and clears the marks; rejecting puts the old words back; typing inside an edit accepts it. The agent is told what was accepted and what was refused.
-- **Other writers**: a change to the file by another program (an editor, git) arrives the same way, as an edit to review, said to be from outside.
-- **Talking about it**: with a document's window in front, the composer's agent is given the file's path, its outline, the words selected and the edits waiting, and changes the file itself.
-- **A side panel**, on demand: the outline (its headings), and the document's versions, any of which can be looked at and put back.
-- **Find** on ⌘F, in this document.
-- **On a canvas**: a document dropped or placed on a canvas is the same app there, at the size given, scrolling inside its box.
-- States: a new empty document (a hint to start typing), a file that is gone (says so, and offers to write it again where it was), a file that cannot be written (read only, said in the title bar), a file too large or not text (not opened, with why), a file changed while it was closed (the change arrives as an edit to review).
+- **The file is the truth, and there is no save**: what is typed goes into the document's text, which the core shares with every window and item of that document as one Loro history (D.11); it reaches the core within a moment, and the core writes the file from it. Two windows typing at once merge, each seeing the other's words come in. The app never rewrites markdown the person did not touch, so the file stays as its writers wrote it.
+- **Agents' edits**: an agent edits the file with its own tools (or document.write), and its edit lands at once, in every window open on the document. The words it put in are tinted in its colour, the words it took out stay, struck through, and a mark in the margin shows whose edit it is; a chip on the edit under the pointer or caret says its name, with accept and reject. A bar over the page counts the edits waiting and from whom, steps through them, and takes or refuses them all. Accepting keeps the words and clears the marks; rejecting puts the old words back; typing inside an edit accepts it. The agent is told what was accepted and what was refused.
+- **Other writers**: a change to the file by another program (an editor, git) arrives the same way, as an edit to review, said to be from another program.
+- **Talking about it**: with a document's window in front, the composer's message is about it, and its agent is given what Documents exposes (D.6): the file's title and path, its outline, the words selected, the edits waiting, whether it is read only and how many words it has. The agent can go to a heading or find in it, and changes the file itself.
+- **Versions** in the sidebar: one kept when typing pauses for a second and on both sides of every write from outside, each with who and why; any can be looked at and put back.
+- **Find and replace** on ⌘F, in this document, in a bar at the top of the page drawn in the app's own kit: the words to find with how many matches and which one is selected (the first from the caret on is selected as they are typed), the way through them (Enter, Shift Enter), match case, a pattern and whole words as three small switches, and a second row opened on demand to replace one or all. Escape closes it.
+- **On a canvas**: a markdown file dropped or inserted on a canvas becomes Documents opened on it there (`#app/documents?open=…`), live, at the size given, scrolling inside its box, its sidebar folded. Documents placed from edit mode is the list, and a file picked there turns that item into Documents opened on it. Renaming the open file moves the window or item to the new name; trashing it goes back to the list.
+- States: a new empty document (a hint to start typing), a file that is gone (a bar says so, and offers to write it again where it was), a file that cannot be written (read only, said in the top row; nothing is saved), a file too large (over 8 MB) or not text (not opened, with why), a file changed while it was closed (the first window to open it shows the change as edits to review).
 
 ### 3.19 Preview
 
 A built-in app for PDFs, carried from ZimmoOS's Preview: a reader, and the place to mark a PDF up, fill it in, sign it and rearrange its pages. It opens the real file where it is, in the deck's assets or anywhere on this device, and each PDF has a window of its own (section 9).
 
-- **The library** (the app opened on nothing): the same places Documents lists, showing their PDFs, and recent ones. Pressing a PDF opens it in its own window.
-- **A PDF's window**: its pages in a column, scrolled and zoomed (fit the width, fit a page, a pinch); its name, the page being read and the tools in a row of the app's own, under the window's title bar. Words select and copy, links work, and the PDF's own outline is one press away.
+- **The library** (the app opened on nothing): the same places Documents lists (the deck's assets and the folders of this device added in Settings, under Places, 3.13), showing their PDFs, and recent ones. Pressing a PDF opens it where the library is, as Documents does: that window, or that item on a canvas (Preview placed from edit mode), becomes Preview opened on the PDF. Open another PDF, in its ⋯ menu, goes back to the library in the same place.
+- **A PDF's window**: its pages in a column, scrolled and zoomed (fit the width, fit a page, a pinch); its name, the page being read and the tools in a row of the app's own, under the window's title bar. Words select and copy, links work, and the PDF's own outline is one press away. A selection starts anywhere: a drag from a page's margin, from between lines or from between pages selects from the words nearest where it started, and above a page's words counts as their start, below them as their end; the highlighter, underline and strike take words the same way.
 - **Marks on words**: highlight, underline and strike through, by selecting words and pressing the mark, or by picking the mark and dragging over words.
 - **Marks anywhere**: a pen, a box, an oval, a line, an arrow, typed words, and a sticky note that holds a comment. Each tool keeps the colour and width it was last used with.
-- **A mark is an object**: what a press would take lights up, a press selects it and the same press moves it, with round handles to resize, as on a canvas (3.2). Selected, it can be recoloured, given a comment, or removed. A mark the PDF came with can be picked up and changed the same way.
+- **A mark is an object**: what a press would take lights up, a press selects it and the same press moves it, with handles to resize, as on a canvas (3.2). Selected, it can be recoloured, given a comment, or removed. A mark the PDF came with can be picked up and changed the same way.
 - **Basic edits**: fill in a form's fields; write words anywhere on a page; sign, with a signature drawn once and kept; turn pages; remove them; move them by dragging their small pictures; add a blank page; add the pages of another PDF; take pages out as a PDF of their own.
 - **The file is the truth**: there is no save. Every mark is written into the file as a real PDF annotation, so any other reader shows it, and the PDF itself is kept as it came: a signature it carries stays valid. Changing its pages is the one thing that rewrites it; Preview asks first when the PDF is signed.
-- **A side panel**, on demand: the pages as small pictures, the outline, and every mark with who made it and its comment; pressing one goes to it. The PDF's versions are there too, and any can be put back.
+- **A side panel**, on demand: the pages as small pictures, the outline, and every mark with who made it and its comment; pressing one goes to it. The PDF's versions are there too, and any can be put back. Its button starts the top row, before the PDF's name, as Documents' sidebar button does, drawn in ink while the panel is open.
 - **Agents**: an agent reads a PDF's words, finds in it and lists its marks, and can mark a passage by quoting it, leave a note, write on a page, fill a field and change pages. Its marks carry its name and colour, and one press removes all of one agent's. Only the person signs.
 - **Find** on ⌘F, across the whole PDF.
+- **On a canvas**: a PDF dropped or inserted on a canvas becomes Preview opened on it there (`#app/preview?open=…`), live, a page tall, as an item to move and resize; its window is one press away (Open in a window).
 - States: a PDF that asks for a password (asked once, then remembered on this device), a file that is gone, a file that cannot be written (read only: marks are kept beside it and said to be), a PDF that cannot be read (says why), a very large PDF (pages are drawn as they come near).
 - Left out: rewriting the PDF's own words, blacking words out for good, signing with a certificate, and reading words out of a scan.
 
@@ -253,7 +264,7 @@ Cards stay HTML, CSS, JS and JSX: what agents write best. No Python, no Go, no s
 
 ### 5.2 The stack
 
-The parts the program is built from, at the versions its Cargo.toml and package.json name. The last column says where each was used before; three were new here: notify, jsonschema and oxc; CodeMirror and Loro's JavaScript build come with Documents (3.18); pdf.js, pdf-lib and lopdf with Preview (3.19).
+The parts the program is built from, at the versions its Cargo.toml and package.json name. The last column says where each was used before; three were new here: notify, jsonschema and oxc; CodeMirror, Loro's JavaScript build and KaTeX come with Documents (3.18); pdf.js, pdf-lib and lopdf with Preview (3.19).
 
 | Part | Where | Version | Its job | Used before in |
 |---|---|---|---|---|
@@ -275,7 +286,8 @@ The parts the program is built from, at the versions its Cargo.toml and package.
 | Plain CSS kit | Shell | ZimmoOS's | One set of colours and sizes for shell, cards and apps | ZimmoOS |
 | Playwright | Shell | 1.62 | Checks in a real browser, one per screen | both |
 | CodeMirror | Documents | 6 | The page a document is typed into: the file's own characters, with what is drawn laid over them | new with Documents |
-| loro-crdt | Documents | 1 | Loro's JavaScript build: a document's text in the page, merged as the core merges it | new with Documents |
+| loro-crdt | Documents | 1.20 | Loro's JavaScript build (its WebAssembly fetched once, beside the page): a document's text in the page, merged as the core merges it with the same Loro | new with Documents |
+| KaTeX | Documents | 0.16 | Maths drawn in place, as MathML | new with Documents |
 | pdf.js | Preview | 6 | Drawing a PDF's pages, its words, links and form fields | ZimmoOS |
 | pdf-lib | Preview | 1 | Rewriting a PDF's pages: remove, move, add, take out | ZimmoOS |
 | lopdf | Core | 0.47 | Writing marks into a PDF as an update at its end, and reading them back | ZimmoOS |
@@ -293,7 +305,7 @@ The parts the program is built from, at the versions its Cargo.toml and package.
 zimmo-canvas/                 one Cargo workspace, one npm package
   api/                        zimmo.api.json, every call and event; canvas.schema.json; bridge.schema.json
   crates/
-    zimmo-history/            histories on Loro, for canvases and cards
+    zimmo-history/            histories on Loro, for canvases, cards, files and documents' texts
     zimmo-engine/             doc, scene, text, paint, render, gpu (the drawing); edit (the editor);
                               web, its face in the page; shot, its face inside the core
     zimmo-core/               the core, as a library: a file per group of calls, canvas/, agents/
@@ -348,7 +360,7 @@ crates/zimmo-engine/
   edit/src/
     target.rs           new. What is under the pointer and what a press there would do, as
                         one answer. Hover, the cursor and the press all read it
-    pick.rs             which item a point means: solid things whole, regions seen through
+    pick.rs             which item a point means: what it touches, regions seen through
     handles.rs          new, out of select.rs. The box round a selection: corners, edges,
                         turn zones, side dots
     select.rs           the selection: a press, Shift, the marquee
@@ -359,7 +371,7 @@ crates/zimmo-engine/
     drag.rs             moving: arrows follow, free ends move along, the screen's edge pans
     link.rs             links as chips: the link tool, the link and unlink edits
     gesture.rs          the gesture machine, with two new gestures: end and bend
-    overlay.rs          what to paint: hover by shape, round handles, an arrow's handles
+    overlay.rs          what to paint: hover by shape, square handles, an arrow's handles
     gen/rules.rs        generated from rules/editing.json: every number of C.8
   paint/src/overlay.rs  how each kind of the overlay looks
   web/src/              the face: hostPointer, and the cursors' names
@@ -394,9 +406,9 @@ Detailed designs: A.2 The API schema, A.3 Who is calling, A.4 The WebSocket (app
 - **Lays out and measures** with pen's rules (flex and absolute), the same in the page and in the core.
 - **Draws** with wgpu on WebGPU (WebGL 2 as fallback): tiles, crisp text at any zoom, images (PNG, JPEG, WebP, GIF and SVG) decoded off the main thread; an SVG, which a worker cannot read, is drawn by the page and handed back.
 - **Picks and snaps** from its own spatial index.
-- **Edits by default**: a canvas opens in edit mode (3.2). In browse mode the engine follows links on one press and paints no outlines. In both modes cards and apps take the pointer directly.
+- **Edits by default**: a canvas opens in edit mode (3.2). In browse mode the engine follows links on one press and paints no outlines. In browse mode cards and apps take the pointer directly; in edit mode only the one a double click made active does.
 - **Text on demand**: no copy of the text sits in the page. Real see-through text is made only for the item under the pointer, so the browser does the selecting and copying; find is ZimmoCanvas's own, drawn by the engine; a reading copy for screen readers is made when asked for (C.6).
-- **Runs the editor in edit mode**: hover, select, move, resize, turn, draw, join with arrows, link, group, align, undo. Gestures go straight to the engine, which works out once what is under the pointer, so the hover outline, the cursor and the press always agree. It paints its own overlays in the frame of the input that changed them: hover outlines that follow an item's shape, selection outlines, round handles, guides, an arrow's handles. The shell only reads a settled selection (C.8).
+- **Runs the editor in edit mode**: hover, select, move, resize, turn, draw, join with arrows, link, group, align, undo. Gestures go straight to the engine, which works out once what is under the pointer, so the hover outline, the cursor and the press always agree. It paints its own overlays in the frame of the input that changed them: hover outlines that follow an item's shape, selection outlines, square handles, guides, an arrow's handles. The shell only reads a settled selection (C.8).
 - **Routes arrows**: an arrow item is routed at every layout from what it joins, so it follows in the same frame, and the line it drew is written back into its path with the same change (B.8).
 - **Places DOM**: each card's shadow root and each app's iframe gets a transform from the engine once per frame, so they move with the canvas without lag, and its corners from its item's `cornerRadius` (12 when it sets none), the same as its frame is drawn with.
 - **Keeps the layers in order**: the drawing canvas, the cards and apps, then the overlays canvas. What is drawn after a card and lies over it is painted again on the overlays canvas, cut to the card's box, so it shows over the live card while the card keeps the pointer.
@@ -473,7 +485,7 @@ Detailed designs: D.1 The bridge, D.3 A card's folder, D.4 The card's state, D.8
 - A server app is started by the core on demand and stopped when idle; its data lives in its folder.
 - **Built responsive**: an app works in a window from 280 by 180 to the whole screen, on a canvas, on a phone (its window fills the screen) and in a plain browser tab.
 - Framed in ZimmoCanvas, a pinch over an app zooms nothing; in a tab of its own the browser may zoom it.
-- **Opened on something**: an app can be opened on a URL: a file, a card, anything (`#app/documents?open=<URL>`). Each thing an app is opened on is an **instance** of it with a URL of its own, so it has its own window, can be linked to, and can sit on a canvas. Opened on nothing, the app is its plain self.
+- **Opened on something**: an app can be opened on a URL: a file, a card, anything (`#app/documents?open=<URL>`). Each thing an app is opened on is an **instance** of it with a URL of its own, so it has its own window, can be linked to, and can sit on a canvas. Opened on nothing, the app is its plain self. An app can open itself on something else in the place it is (open here): its window, or its item on a canvas, becomes that instance.
 - **Says what it opens**: `app.json` lists the kinds of file an app opens. Opening a file's URL, from a link, the launcher, a drop or an agent, opens the app set for its kind on that file. Settings keeps which app that is; until the person chooses, it is the first app that opens the kind.
 - **Three places for a value**: the app's own state, one for the whole app, shared by every instance (a preference: the type size); each instance's own state, one for each thing the app is opened on, the same wherever that instance shows (a choice made for this file: formatted or plain, where it was left); and the page's own memory, for what only one open page needs (the caret as it moves), which is not saved. The first two are kept in the app's one history, keyed by the URL opened on, and are saved, exposed, undone and told to an agent alike. Two windows on two files share only the app's own state; a window and a canvas placement of the same file share the instance's too (D.12).
 - **Files anywhere on this device** are read and written through the API by their `file:///` URL, as the deck's own are by theirs. There is no sandbox (principle 2), and a file outside the deck is never copied into it.
@@ -544,7 +556,7 @@ Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on 
 
 ## 13. What is built
 
-The program runs from its own repository, and answers 89 API calls and 21 events as the API schema lists them (77 and 19 on the running program, until what was built on 2026-12-12 is put on it). Each of the 38 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and all but D.11 built: 19 are built, 17 partly, 2 not. What was built on 2026-12-12 (B.8, C.8, D.10, D.12, D.13) is in the repository's working tree: not committed, and not on the running program yet. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
+The program runs from its own repository, and answers 97 API calls and 21 events as the API schema lists them (all of them on the running program since 2026-12-12). Each of the 38 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished: 23 are built, 14 partly, 1 not. What was built on 2026-12-12 (B.8, C.8, D.10, D.12, D.13) is on the repository's dev branch, and the later steps (0.18 to 0.39) in its working tree; all of it runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
 
 | | Design | State | What is missing |
 |---|---|---|---|
@@ -554,7 +566,7 @@ The program runs from its own repository, and answers 89 API calls and 21 events
 | A.4 | The WebSocket | Built | |
 | B.1 | The pen schema, with two additions | Built |  |
 | B.2 | Links | Built |  |
-| B.3 | Home's layout | Partly | The restore button on the tile of a deleted canvas |
+| B.3 | Home's layout | Built | |
 | B.4 | Canvas history | Partly | Folding history older than 90 days: histories only grow |
 | B.5 | Changes from outside | Built | |
 | B.6 | The deck on disk | Partly | The upgrade from a Decks deck; emptying the trash after 30 days |
@@ -563,11 +575,11 @@ The program runs from its own repository, and answers 89 API calls and 21 events
 | C.1 | The engine boundary | Built | Nothing. The build added calls the design does not list yet (tool, command, resize, theme), noted in DECISIONS.md |
 | C.2 | Placing cards and apps | Built |  |
 | C.3 | Pictures | Partly | Pictures of apps. A card's picture needs Chrome, or a browser like it, on this machine |
-| C.4 | Workspace state | Partly | The mode each canvas was left in is not kept after it is closed |
+| C.4 | Workspace state | Built |  |
 | C.5 | Windows | Built |  |
 | C.6 | Text on demand | Built | |
 | C.7 | Going into a canvas | Partly | The rule for a device where two engines cannot draw together. A replaced image file, or an app's changed colour, reaches its boxes only at the canvas's next change |
-| C.8 | Editing on the canvas | Partly | A long press inside a card does not pick it up; cards are still live under the drawing tools; the corners of a small box do not give way to its edges |
+| C.8 | Editing on the canvas | Built |  |
 | D.1 | The bridge | Built |  |
 | D.2 | The bridge in an app | Built | |
 | D.3 | A card's folder | Partly | The upgrade of Decks cards; saying which outside file is missing |
@@ -578,7 +590,7 @@ The program runs from its own repository, and answers 89 API calls and 21 events
 | D.8 | Card history | Partly | Folding versions older than 90 days |
 | D.9 | Refreshing a card | Built | |
 | D.10 | Instances | Partly | The Inspector and History opening on what they show; a card opened on something; dropping an instance's state once its file is gone; a moved file carrying its state |
-| D.11 | Documents | Not built | The Documents app there is lists the deck's markdown files and edits one beside a preview, saving whole files and showing an outside change as a line diff. The shared history, writing as it reads, edits to review in place, versions and files outside the deck are not built |
+| D.11 | Documents | Built | Two ways it differs from the design: a page sends its Loro updates with the document.sync call (at once after typing, and every 400 ms) rather than as binary frames on the socket, since an app's bridge has no binary channel; and edits waiting to review are not kept when every window of the document closes with them unsettled (their words stay in the text, as accepted) |
 | D.12 | Instance state | Partly | Restoring one instance's state; undoing an agent's turn in it; telling the last editor; the state written out to read |
 | D.13 | Preview | Built | |
 | E.1 | Agent records | Built | |
@@ -686,6 +698,28 @@ Each is the person's to decide. A question its design has since answered is no l
 - 2026-12-12: Eleven points settled after the Documents mockup was fixed and the Preview mockup built. Documents: a link's words are typed in place and only its address is in the strip; the strip goes above a piece when there is no room under it; left and right walk into any piece, up and down into one with a line to itself; in a table a typed pipe is written escaped, Enter on the last row leaves the table and Command Enter adds a row. Preview: controls count pages as they now stand; a mark on words is not moved or resized; changing pages is the one thing that rewrites the PDF and breaks a signature it carries, so Preview asks first; recolouring a mark is not a use of its tool; after a shape, words or a note the tool is select again, while the pen stays in hand; form values are written with NeedAppearances. Version 0.15. (Inkwell and Folio, the agents that built the mockups; the person: "you decide and let it know.")
 - 2026-12-12: Whiteboard editing (B.8, C.8) and Preview with instances and instance state (D.10, D.12, D.13) are built in the repository's working tree, by Sketch and Folio, not committed and not on the running program; section 13 says what each still lacks. Settled from their reports: Home opens in browse mode; on a small box the corners give way so its edges can be taken; cards and apps are live under the select tool only, so a drawing tool can draw over one. A control's run is told who asked, and a control's argument may be a list. A mark's place is counted in the page's points from the corner of its crop box. An agent's page change to a signed PDF puts the question to the person. The signature is kept by the core, in the app's own folder under .zc. Whether an app's tools may share the window's top row is open (15). Version 0.16. (The person: "ask folio to implement it, match the style of the app built in apps"; "I'll ask sketch to implement.")
 - 2026-12-12: A page showing an instance hears when what it is opened on changes (the bridge's on("open")), and Preview keeps no copy of a PDF's history in the page: it sends each change to the core and reads again when it hears. This replaces the shared history D.13 first described, and the clock Preview was built with. The improvements to Preview go ahead: adding another PDF's pages, taking several pages out at once, the signature kept by the core, a list as a control's argument, and character maps for Chinese, Japanese and Korean. (The person: "go ahead with your plan for the improvements.")
+- 2026-12-12: The selection's handles go back to small squares, 8 px, as they were before the whiteboard, and there are eight again: a corner each and the middle of each edge (none on an edge under 32 px on the screen; a card or an app keeps its four corners). A joined arrow end is the square stood on its corner. A drag from a side dot let go on nothing asks what to link to, as the link handle did. Also settled for the build: an arrow's label is drawn on its line, and a region with no stroke shows a faint outline in edit mode. The side dots are four link handles, as the link handle looked (the accent at 55%, 20 px out), always all four. Version 0.18. (The person: "add: 8 resize handles for objects; feature: give me back the link to feature on outreach handles; fix: I want the original square handle styles"; "implement all on the card".)
+- 2026-12-12: Back to four corner handles, with the four link handles and the sides resizing, a card's too. In edit mode a card or an app is pressed and dragged as an item; only a click (a press let go in place) makes it active, its content then taking that click, the pointer and the keyboard; a secondary press on it opens the canvas's menu. Version 0.19. (The person: "let's go back to 4 corner handles, 4 link handles, then in edit mode, drag on card/item moves it, only click on card activates and interact with its content, right click on card show right click menu"; "then four sides are used to resize as well, not drag".)
+- 2026-12-12: The spec brought up to what is built of Documents and Preview: 3.18's window, files, saving through the shared Loro text, agents' edits and what an agent reads; D.11's history, review, versions, telling agents, exposure and controls, state and code, with what was designed and not built said as such; Preview's places and its place on a canvas (3.19, D.13). (The person: "make sure the spec is updated for our documents updates including loro and agent controls, and also preview updates".)
+- 2026-12-12: The checks were gone through: overlapping ones merged (the card's bars, the top row, the person's menu, a canvas's mode, an edge and its middle handle, a card's drag and tab, a PDF placed on a canvas, picking in place in Preview and Documents, the two socket test files), ones that only repeated others removed, and ones for finished, steady features made smaller (a race checked three times, not ten; a long PDF of 60 pages, not 150; going into a canvas by zooming once, not twice). The composer's fold no longer reads animations mid-flight, which was not steady. 127 live checks became 115. One real race was found and fixed on the way: a control could reach a page that had loaded but not yet offered its controls (D.6). Version 0.39. (The person: "merge similar tests and checks, remove unused or duplicates, reduce ones that are not actively changing or stable".)
+- 2026-12-12: Selecting drawn text on the canvas in browse mode is smooth and starts anywhere: with a mouse, a press on words, beside them or on empty canvas, with no rest first, and a drag make the lines of what the drag sweeps at once, and select from the words nearest the press to the words nearest the pointer; two presses take a word, three a line (C.6). A finger keeps the browser's own. Version 0.38. (The person: "canvas text selection on vector items is not smooth enough, it should also allow starting anywhere".)
+- 2026-12-12: In Preview a selection of words starts anywhere, not only on a word: a drag from a margin, between lines or between pages selects from the nearest words (src/apps/preview/textpick.ts follows it, since only the words themselves are selectable to the browser). The marks on words take it too; a press on a link or a field still does what it does. Version 0.37. (The person: "text selections should be able to start anywhere in preview".)
+- 2026-12-12: A card or an app is told how large it is shown (`view.scale`, D.1): 1 in a window, the canvas's zoom on a canvas, told when the canvas comes to rest. Preview draws its pages at that scale, so a PDF on a canvas zoomed in stays sharp rather than a stretched picture. Version 0.36. (The person: "pdf doesn't always stay crispy, do we need to expose viewport/zoom change for apps in bridge?")
+- 2026-12-12: Preview's side panel button moved to the start of its top row, as in Documents, and drawn the same way while open. Documents' sidebar no longer shows two sideways scrollbars when dragged narrow: its tabs fit 180 px, and neither it nor its lists scroll sideways. Version 0.35. (The person: "move sidebar toggle to left on preview app, just like in document app"; "I got double horizontal scrollbars in the sidebar of documents app when I set it to a low width, please fix".)
+- 2026-12-12: What draws over what is fixed, bottom to top: canvas, apps, composer, the agents' indicators, then the floating controls and their menus, so the person's menu is never under an agent's bubble or a window. A window filling the screen hides the controls and the indicators while it is open. Version 0.34. (The person: "the user dropdown menu in canvas view top right should draw on top of the agent indicators. it should be canvas -> apps -> composer -> indicator -> floating ui controls (and their dropdowns)".)
+- 2026-12-12: An accent colour in Settings, beside the theme: each app's own (the default), eight colours or any colour picked. Chosen, every app uses it for what is chosen or primary instead of its own colour, and the page's accent and cards follow; app icons keep their own colours. It reaches each app in its view (`view.accent`, D.1), like the theme, so a change shows at once. Kept as settings.accent, "#rrggbb" or null. Version 0.33. (The person: "allow setting an accent color so all apps use that".)
+- 2026-12-12: Preview and Documents open what is picked in their lists in place, one way for both (open here, D.10): the window or the canvas item becomes the app opened on that file, with no new window. Preview placed from edit mode no longer opens a window for each PDF chosen in its library. Documents' own window is now the list only: a document is always Documents opened on its file, and the app no longer keeps which file its window shows. Version 0.32. (The person: "I added the preview from edit mode, then it shows file browser, then I click and it opens in window, I actually want it to open in place like documents do"; "reuse this open file procedure for both document and preview app".)
+- 2026-12-12: A file an app opens, dropped or inserted on a canvas, becomes that app opened on it there, live, rather than a link chip: a PDF Preview, markdown Documents (which now says in app.json that it opens .md and .markdown). Several files dropped at once stand side by side. A file no app opens is a link chip as before. Version 0.30. (The person: "the preview doesn't open pdfs on canvas, but only in window?")
+- 2026-12-12: A document's text is one Loro history the core shares with every window of it (zimmo_history::TextHistory, text.loro): a window sends what it types as Loro updates with the new call document.sync, at once and every 400 ms, and gets back what it is missing as pieces in order, so two windows typing at once merge and the core writes the file from the merged text. A write from outside is taken into the history marked with its writer, and shown as edits to review by the windows open when it came, or by the first to open after a change made while closed. An agent reads the open document's title, path, outline, selection, waiting edits and word count, and can go to a heading or find (zimmo.expose, D.6). Version 0.29. (The person: "the shared Loro text history ... Also not built is what an agent can read of an open document, fix these as well".)
+- 2026-12-12: Documents polished: the list of files and the outline and versions panel are one sidebar with three tabs, and find and replace is a bar drawn in the app's own kit rather than CodeMirror's, with a count of matches, switches for case, patterns and whole words, and replace on demand; the edit chips and how saving stands match the kit too. Version 0.28. (The person: "polish the ui, merge the side panels into one, and make sure the panel and find replace follow the app ui style".)
+- 2026-12-12: The rest of Documents built (3.18, D.11) but the shared Loro history: places of this device listed beside the deck's files (added in Settings, under Places), the outline and versions in a side panel with any version put back, find on Command F, a write from outside named for the agent whose runtime wrote it or for another program, the agent told what the person settled, a file changed while closed opened with that change to review, and the read only, gone, too large and not text states. New calls document.open, write, read, history, restore and settle; the versions are text files beside the PDFs'. Version 0.27. (The person: "continue to finish all not built you listed".)
+- 2026-12-12: Documents redone as designed (3.18): one page written as it reads, on CodeMirror 6 with the marks, strip and tables carried from the mockup the person tried, and a switch to plain markdown; it saves itself a tenth of a second after the last key and has no Save button; a write from outside lands on the page as edits to review in place, cut to whole words, accepted or rejected one at a time or all at once. The beside-the-words preview and its divider are gone with it. Version 0.26. (The person: "redesign the documents app, I need the wysiwyg markdown editor as we had in zimmo os and decks, and auto save".)
+- 2026-12-12: In Documents every column is as wide as the person drags it: the list of files and the split between the words and their preview, each by a divider, kept in the app's state; the list folds in 120 ms instead of 260. Version 0.25. (The person: "for the documents app, make all columns and sidebars adjustable width, and speed up the sidebar animations".)
+- 2026-12-12: Making, renaming and trashing a canvas designed and built (3.16). A canvas made opens with its title field ready to type its name. Each tile on Home has a menu (its ⋯ button, or a secondary press): Open, Rename in place, Move to the trash. Trashing asks nothing and offers Undo, which brings the canvas back with its history and its tile where it stood, by a new call, canvas.untrash. This replaces the broken tile with a restore button B.3 had planned. Version 0.24. (The person: "design canvas add delete and rename, add to spec and implement".)
+- 2026-12-12: Documents' list of files folds away and back, by a sidebar button at the start of the document's top row or `⌘\`, kept in the app's state for every window; it always shows with no document open. Version 0.23. (The person: "documents app should have collapsable sidebar, add spec and implement".)
+- 2026-12-12: Zooming alone no longer goes into a canvas or back out to Home unless the person switches it on, under a new Experimental section of Settings (`experimental.zoomCrossing`, off by default); a press on a tile, open anything, a link and the way Home still fly in and out. Version 0.22. (The person: "can you disable the zoom in enter and zoom out exit for now?"; "add it to experimental settings".)
+- 2026-12-12: Hover and press take what they touch, however deep, not the top-level item first (no nested, outside-in selection): a press on a shape inside a group or a frame takes that shape, a press on a filled frame's bare fill takes the frame. Command or Control no longer changes what a press takes; held through a drag it turns snapping off, so a child is dragged exactly. Nothing is gone into: the double press that went in now only types into words, and Escape no longer steps out of a frame. A marquee takes top-level items. Version 0.21. (The person: "in the editor, it should hover and click to select based on contact, not figma style nested selection"; "don't do command->move frame, instead, drag a child with snapping off by holding Command".)
+- 2026-12-12: A card or an app in edit mode is made active by a double click, not a click: one click selects it, as any item. Over items and cards the cursor is the default one, and the closed hand while dragging. The double click only activates: no click reaches the card until the next one. Version 0.20. (The person: "double click to activate"; "cursor default to default cursor, single click select the card and other items alike, cursor still default, when drag use drag hand cursor, then double click activates and allow interacting with card".)
 
 ## Appendix: detailed APIs and data
 
@@ -921,7 +955,7 @@ table links ( source, href, label, show, arrow )   // arrow: the arrow item's id
 ```
 
 - A group is a frame; a canvas tile is a portal (a card item pointing at #canvas/…).
-- A canvas made anywhere else gets a portal in "New"; a deleted one leaves a broken tile with a restore button.
+- A canvas made anywhere else gets a portal in "New". A trashed one takes its tile with it, and notes where it stood inside its folder (home-tile.json), so canvas.untrash puts it back there; a tile whose canvas is gone some other way says so.
 - "Shelf" holds cards and apps on no canvas, kept by the core.
 
 #### B.4 Canvas history
@@ -1188,9 +1222,13 @@ pointer rests on a text item, or a finger touches it
                  engine.textLines(item) → its lines, from the engine's own layout
                  the page makes one see-through element per line, in the cards'
                  layer, stretched to the engine's width
-press and drag   the browser selects: a word, a line, the phone's handles and menu
+press and drag   with a mouse, anywhere a link or a portal does not take it (on
+                 words, beside them, on empty canvas), at once with no rest:
                  engine.textBetween(startPoint, endPoint) → the items the drag
-                 sweeps, made in reading order
+                 sweeps, made at once in reading order; the selection runs from
+                 the place in their words nearest the press to the one nearest
+                 the pointer. Two presses take a word, three a line
+                 with a finger, the browser's own: a long press, the handles, the menu
 copy             engine.textRange(item, offset, length): words from the document
 pointer leaves   removed after 2 s, when nothing in them is selected
 find, on ⌘F      engine.find(query) → matches the engine draws and flies to;
@@ -1207,6 +1245,7 @@ measured in headless Chromium: browser work per moved frame,
 ```
 
 - Nothing is made at rest, so panning and zooming cost what they cost with no text at all.
+- With a mouse the selecting is the page's own (src/canvas/stage/text.ts): the browser would start a selection only on lines already made, so a quick press on a text, or one beside it, selected nothing. A press on empty canvas lets a selection go.
 - The elements live in the cards' layer and move by its one transform; nothing is written per frame.
 - Copy takes the words from the document, so a wrapped line is not a line break.
 - At most 400 lines are made at once; past that, and for Select all, the engine draws the highlight as plain boxes, as it does for find, and Copy still works.
@@ -1218,7 +1257,7 @@ measured in headless Chromium: browser work per moved frame,
 
 #### C.7 Going into a canvas
 
-*Protocol, section 6.* One unbroken zoom between Home and a canvas. The two share one space: the window a tile shows, the twin cameras, the outline Home draws a tile from as coloured boxes, the stages by how much of the view the tile covers, and the colour of a box.
+*Protocol, section 6.* One unbroken zoom between Home and a canvas. Crossing by zooming alone is behind the experimental setting `experimental.zoomCrossing`, off by default (3.13); the flights (a press on a tile, open anything, a link, the way Home) run either way. The two share one space: the window a tile shows, the twin cameras, the outline Home draws a tile from as coloured boxes, the stages by how much of the view the tile covers, and the colour of a box.
 
 ```
 // one space: a tile shows the canvas's whole window, scaled
@@ -1279,41 +1318,43 @@ a handle is under it     shows             a drag from it
 a corner handle          the handle fills  resizes
 an edge of the selection a resize cursor   resizes that side
 just outside a corner    a turn cursor     turns
-a side dot               the dot grows     draws an arrow out of that side
+a link handle            the handle fills  draws an arrow out of that side, or
+                                           a link when let go on nothing
 an arrow's end handle    the handle fills  moves the end: it joins, or goes free
 an arrow's middle handle the handle fills  bends the line; a double press straightens
 
 the pointer is over   lights up       a press         a drag           a double press
-a solid item          its outline     selects it      moves it         goes in: a part,
-                                                                       or its words
+an item, however deep its outline     selects it      moves it         types in its words
 a region's name, edge its outline     selects it      moves it, and    renames it
                                                       what is on it
 a region's ground,    nothing         clears the      a marquee        a text starts
   or empty canvas                     selection                        there
 an arrow's line       the line        selects it      moves free ends, types its label
                                                       or bends it
-inside a card or app  outline and tab the card's own, the card's own   the card's own
-                                      and selects it
-a card's tab or edge  outline and tab selects it      moves it         opens a window
+inside a card or app  outline and tab selects it      moves it         makes it active
+inside the active one nothing more    the card's own  the card's own   the card's own
+a card's tab          outline and tab selects it      moves it         opens a window
 a link chip           its outline     selects it      moves it         follows it
 ```
 
 - One answer: the engine works out once what the pointer is over, and the hover outline, the cursor and the press all read that answer. What lights up is what a press takes.
-- Solid, so taken whole: a shape, a text, a note, a picture, an arrow, a link chip, a group, a copy of a component, and a frame with a fill or a layout. A region is a frame with no fill and layout none. Command or Control takes the deepest item straight away.
+- By contact: hover and press take the topmost item drawn under the pointer, however deep it sits in groups and frames. A filled frame is taken by its fill where nothing is drawn on it; the gap between a group's children is no item; a region's ground is no item (a region is a frame with no fill and layout none). A copy of a component is one item: a press on any part of it takes the copy. No key changes what is taken: Command or Control held through a drag only turns snapping off, so a child is dragged exactly. Nothing is gone into, so a double press on an item only types into its words (a text, a note, or a frame or group that holds only words).
 - A press selects at pointer down, and its outline is painted in the frame that handled it. Until the pointer has travelled 3 px (8 for a finger) it is a press; after that, a drag. Shift adds an item or takes it out. A press on one of several selected items narrows to it on release, unless it moved.
-- A marquee takes what it touches, and an arrow when it crosses its line; a region only when it lies wholly inside. Shift adds to what was selected.
+- A marquee takes the top-level items it touches, and an arrow when it crosses its line; a region, or a frame with things in it, only when it lies wholly inside, and what is on a region on its own. Shift adds to what was selected.
+- Over an item, a card, a chip or a line the cursor is the default one, and a press there selects it alike; while something is dragged it is the closed hand. A handle shows the cursor of what it does (resize, turn, a crosshair to draw).
 - Moving snaps edges and centres within 6 px and shows a guide; Shift keeps to one axis, Option carries a copy, Command turns snapping off. Within 32 px of the screen's edge the canvas pans, up to 18 px a frame, faster nearer the edge. Dropped on a region or on a frame that takes drops, the items become its children.
-- The look, in screen pixels: hover is 2 px at 60% of the accent and follows the item's shape; the selection is 1.5 px, square to its box; of several, 1 px each and 1.5 px round them all. Handles are round, 10 across, the ground's colour inside a 1.5 px accent ring, and filled with the accent under the pointer. Side dots are 8 across, solid accent, 14 outside the middle of each side, for one selected item that is not an arrow, and for the item under the arrow tool, which keeps them while the pointer is within reach of one; a dot under the pointer grows to 12. The selection's handles are painted under the select tool only. The size tag shows only during a resize. No glow, no shadow.
+- The look, in screen pixels: hover is 2 px at 60% of the accent and follows the item's shape; the selection is 1.5 px, square to its box; of several, 1 px each and 1.5 px round them all. Handles are small squares, 8 across, the ground's colour inside a 1 px accent line, and filled with the accent under the pointer: one at each corner, and none on the sides, which resize when taken (6 px reach) as a card's do. An arrow's free end is the square, its joined end the square stood on its corner. Link handles are four squares 8 across, the accent at 55%, 20 outside the middle of each side, always all four, for one selected item that is not an arrow, and for the item under the arrow tool, which keeps them while the pointer is within reach of one; the one under the pointer is the whole accent and grows to 12. The selection's handles are painted under the select tool only. The size tag shows only during a resize. No glow, no shadow.
 - On a box under 32 px on a side the corners' reach shrinks to a quarter of that side, 3 px at least, so its edges can still be taken.
-- Cards and apps are live under the select tool only. With any other tool in hand they take no pointer, so the hand pans across one and a drawing tool draws over one.
+- A drag from a link handle let go on another item draws an arrow to it, as above. Let go on nothing, it asks what to link to (the launcher, as the link handle did): an item of this canvas chosen there gets an arrow, anything else becomes a link chip on the item; nothing chosen, nothing is made.
+- In edit mode a card or an app takes the pointer only once a double click has made it active, and under the select tool only: with any other tool in hand the hand pans across one and a drawing tool draws over one. A secondary press on a card or an app, active or not, selects it and opens the canvas's menu for it.
 - Home opens in browse mode, where a press on a tile goes in; E switches it to edit mode to arrange its tiles.
-- Reach: a handle 8 px, an arrow's line 6, the selection's edge 6, a region's edge 6, a card's edge 6 outside its box, turning from 8 to 22 px outside a corner. A finger reaches twice as far.
+- Reach: a handle 8 px, an arrow's line 6, the selection's edge 6, a region's edge 6, turning from 8 to 22 px outside a corner. A finger reaches twice as far.
 - A double press is two presses within 400 ms and 6 px, and is judged by what the first press was on. The first press on an arrow's line selects it and may bring its middle handle up under the pointer: the second still types the label.
-- An arrow's end, dropped within 12 px of an item's edge, joins that side at the place along it, snapping to the side's middle within 10 px; dropped deeper inside the item it joins with no side, and leaves whichever side faces the other end. Dropped anywhere else, or with Command held, it is a free point. While an end is dragged the item under it is outlined and the middles of its four sides are marked. A joined end's handle is filled, a free one's is a ring. A region is joined only within 12 px of its edge, since its inside is ground; a turned item is joined by the upright box round it.
+- An arrow's end, dropped within 12 px of an item's edge, joins that side at the place along it, snapping to the side's middle within 10 px; dropped deeper inside the item it joins with no side, and leaves whichever side faces the other end. Dropped anywhere else, or with Command held, it is a free point. While an end is dragged the item under it is outlined and the middles of its four sides are marked. A joined end's handle is a square stood on its corner, a free one's a square. A region is joined only within 12 px of its edge, since its inside is ground; a turned item is joined by the upright box round it.
 - An arrow's middle handle curves a straight arrow (bend [dx, dy]) or slides an elbow's turn (bend 0 to 1); a double press on it takes the bend away. An elbow with no turn to slide (its ends meet in one corner, or line up) shows no middle handle. Dragging the line itself moves the arrow as far as its ends allow: a free end goes with the pointer, a joined end stays. With both ends joined, the drag bends it.
 - An arrow moved with a selection moves as far as its ends allow: a free end goes along, a joined end stays with its item. An item removed leaves each arrow it joined a free end where it was.
-- A card or an app has the pointer inside its box in both modes. The page reports it (hostPointer), and the engine lights and selects the card without taking the press. The keyboard is the card's from a press inside until Escape or a press on the canvas. While a gesture is in hand no card or app takes the pointer. A card or an app is resized by its corners only: its edge moves it, and it does not turn. Its tab, 24 px tall and 4 px above its top left corner, can be pressed whether or not it shows: reaching it shows it.
-- Escape steps out of one thing at a time: the gesture in hand, the card that has the keyboard, the text typed in, the tool, the item gone into, the selection. It never leaves edit mode: E and the control do (3.2).
+- A card or an app is pressed as an item: the press selects it and a drag moves it; a double press, its second press let go where it began (within 3 px), makes it active and nothing more: the page gives it the pointer, and its content takes the clicks after. The active card has the keyboard and the pointer until Escape or a press on the canvas; the page reports where the pointer is inside it (hostPointer). While a gesture is in hand no card or app takes the pointer. A card or an app is resized by its corners and its sides, and does not turn. Its tab, 24 px tall and 4 px above its top left corner, can be pressed whether or not it shows: reaching it shows it.
+- Escape steps out of one thing at a time: the gesture in hand, the card that has the keyboard, the text typed in, the tool, the selection. It never leaves edit mode: E and the control do (3.2).
 - A finger: a tap selects, a drag on the selection moves it, a long press of 500 ms picks up what is under it, a card too; any other drag pans, and two fingers pan and pinch.
 - A region's name is 14 px type in a row 20 px tall, 4 px above its top left corner.
 - Browse mode has none of this and paints no overlay.
@@ -1345,7 +1386,7 @@ interface Bridge {
   state: State                       // saved values that matter (section 8): exposed, told to an agent
   readonly instance: Instance        // what it is opened on, with state of its own for that (D.10)
 }
-interface View { theme: "light" | "dark"; width: number; height: number; active: boolean; awake: boolean }
+interface View { theme: "light" | "dark"; accent: string | null; scale: number; width: number; height: number; active: boolean; awake: boolean }
 interface Instance { url: Url; open: Url | null; state: State }
 
 // a card's module:  export default function (zimmo: Bridge) { … }
@@ -1354,7 +1395,7 @@ interface Instance { url: Url; open: Url | null; state: State }
 
 - Eleven members, each doing one thing: who it is (self), what it is opened on (instance), how it is shown (view, on), when it ends (signal), its place in the page (root, cards only), and five things it can do (call, expose, frame, file, state). Anything else a card keeps is a file in its folder, written with call("file.write").
 - call is the only way to act: opening a window is call("window.open", { url }); a web URL opens in the browser, never a method of its own. CallName, Args and Answer are generated from the API schema, so a wrong call fails to compile.
-- view holds everything that changes how it is shown; one "view" event says what changed. on and frame give back a function that stops them, and both stop by themselves when signal aborts.
+- view holds everything that changes how it is shown; one "view" event says what changed. accent is the colour the person chose in Settings ("#rrggbb", 3.13), null while each app keeps its own; a built-in app takes it at once (shared/accent.ts), and an app of the deck may. scale is how large it is shown, in screen pixels per CSS pixel of its own beyond the screen's density: 1 in a window, the canvas's zoom on a canvas (worked out from the matrix that places it), told once the canvas is still and never during a pan or a zoom. A card or an app that draws pixels of its own (a canvas, a picture made to size) draws them at scale times devicePixelRatio to stay sharp; words and the rest of the page the browser keeps sharp by itself. on and frame give back a function that stops them, and both stop by themselves when signal aborts.
 - expose gives back the handle that says the state changed, so a card that exposes nothing never sees changed.
 - Decks cards run through a small adapter in the page that gives them the old card object (card.root, card.on("theme"), card.active) on top of this bridge; it is not part of the bridge.
 - Written down in api/bridge.schema.json with card.json and app.json; the bridge skill is generated from it, and the generator fails when its members differ from src/bridge/face.ts or a manifest field is one the core never reads.
@@ -1463,7 +1504,7 @@ cards/pricing/state.json    the current state, written out for people and git
   "window": { "width": 420, "height": 560 },   // its window's first size
   "opens": [{ "kind": "markdown", "extensions": ["md", "markdown"] }],   // files it opens
   "icon": "book-open",          // a lucide icon's name
-  "color": "#0891b2" }
+  "color": "#0891b2" }           // its own accent, until the person chooses one for every app (3.13)
 ```
 
 - A server app listens on PORT on 127.0.0.1; the core proxies /app/<name>/ to it and starts it on the first request.
@@ -1497,6 +1538,7 @@ event control.progress { url, control, fraction, message }
 - A card's state is what it saved (section 8); computed() adds values worked out from it, plain JSON, read on demand and after changed().
 - A control answers when run resolves; with progress it may report as it goes. run is handed three things: the arguments, the report function, and who asked (the person, an agent, a card or an app), so what it makes can carry their name.
 - Cards and apps answer the same calls, through their bridge.
+- A control asked for while the page offers none yet (it has loaded, but offers its controls a moment later, as Preview does once its PDF is open) waits for them, up to 15 s; once it offers some, a name it does not offer is not there at once.
 
 #### D.7 The controls descriptor
 
@@ -1587,7 +1629,7 @@ a refresh: signal aborts → the module runs again with a new bridge;
 
 ```
 // an instance: an app (or a card) and the URL it is opened on
-#app/documents                                  opened on nothing: its library
+#app/documents                                  opened on nothing: its list of files
 #app/documents?open=%23asset/launch/brief.md    on a file of the deck
 #app/documents?open=file:///Users/me/todo.md    on a file elsewhere on this device
 #app/inspector?open=%23card/pricing             on a card
@@ -1618,49 +1660,53 @@ call window.open { url: "file:///Users/me/todo.md" }
 - A card is opened on something the same way (#card/chart?open=…). Placements of it opened on different things are different instances, each with its own state; two placements opened on the same thing still share everything.
 - file.read, file.write and file.list take file:/// URLs as well as the deck's own: anywhere on this device, with no sandbox (principle 2). A file outside the deck is never copied in and never synced.
 - The Inspector opens on the card or app it shows, and History on what it lists, so each has a window per subject.
+- Open here: an app asks to be opened on another URL, or on nothing, where it is, by an event on its iframe element (`zimmo-open-here`, with `{ open }`; shared/app.ts openHere). It bubbles to what holds the app. On a canvas, the stage sets the item's url to the new instance, one change the person can undo. In a window, the window is opened again on the new instance at the same place and size, and the old one closes. A page in a plain browser tab is held by nothing, and does what the app says instead: Preview opens a window, Documents opens the file in the page. Preview's library and Documents' list of files both open what is picked this way, and nothing else does.
 
 #### D.11 Documents
 
 *API, section 9.* A file opened as a document: its text in a history the page and the core share, every keystroke written to the file, a write from outside taken in as edits to review, accept and reject, versions. And the page it is typed into.
 
 ```
-// calls and events
-document.open    { url }   → { title, readOnly, version, review: ReviewEdit[] }
-                           // then the page watches the file's URL, as a canvas (A.4)
-document.settle  { url, edit: string | "all", accept: boolean }   // person, app only
-document.history { url }   → { version, time, caller, words }[]
-document.read    { url, version }   → { content }
-document.restore { url, version }
-event document.review   { url, review: ReviewEdit[] }      // the edits waiting changed
-event document.reviewed { url, edit, accept, caller }
-← binary: [1 byte kind][2 bytes length][the file's URL][Loro update bytes]
+// calls, as built
+document.open    { url }   → { url, path, title, readOnly, content, hash }   // then the file is watched
+document.sync    { url, update?, version }   → { pieces: { update, by? }[], version, hash, readOnly, gone }
+                           // update, version: base64 of a Loro update and of the page's version vector;
+                           // each piece one change in order, by set for a write from outside (to review)
+document.write   { url, content }   → { hash }       // whole words in as the caller; an agent's marked
+document.read    { url, version? , hash? }   → { content, hash, by, readOnly } | { same: true }
+document.history { url }   → { version, time, caller, why, added, removed }[]
+document.restore { url, version }   → { version }    // person, app only
+document.settle  { url, agent, accept }   → { told }  // person, app only
+// designed, not built: event document.review, event document.reviewed, and the binary frames
+// ← binary: [1 byte kind][2 bytes length][the file's URL][Loro update bytes]   (document.sync instead)
 ReviewEdit = { id, caller, turn?, time, start, end,     // where it is, in characters
                added: string, removed: string }         // words put in, words taken out
 
 // kept by the core for each file, in the deck
 .zc/documents/<id>/doc.json    { url, path, opened, hash }     // id: a hash of the path
-.zc/documents/<id>/doc.loro    the text's history, and the edits waiting
+.zc/documents/<id>/text.loro   the text's history the pages share (zimmo_history::TextHistory)
+.zc/documents/<id>/versions/<n>.md, texts.json   the versions, with when, by whom and why
 
 // told to the agent whose edits were settled, gathered over 3 s
 "The person went through your edits to todo.md: accepted 2, rejected 1."
 ```
 
-- The text lives in a Loro history that the core and the page both hold. The page (CodeMirror 6, bound to Loro's JavaScript build) sends its changes as Loro updates; the core applies them and writes the file within 100 ms. Two pages typing in one document merge as canvases do.
+- The text lives in a Loro history that the core and every page of the document hold: one LoroText, "text" (zimmo_history::TextHistory, `text.loro`). The page (CodeMirror 6 over a replica in Loro's JavaScript build, shared-text.ts) puts each change the person makes into its replica as the smallest change from what it held, and sends what the core lacks with document.sync, 40 ms after typing and every 400 ms; the core merges it and writes the file from the merged text at once. Two pages typing in one document merge. What a page lacks comes back as pieces in the order they happened: another page's typing, merged into the page quietly; a write from outside, marked with its writer and laid over the page as edits to review.
 - The file is the truth, and the app never reformats it. The page edits the markdown's own characters; what is drawn is laid over them: marks folded away except round the caret, headings sized, pictures, tables and maths drawn in place.
-- A write to the file that the core did not make is compared word by word with the history, a mark of punctuation counting as a word of its own, and taken in with who made it: the agent whose turn wrote it (B.5), else "outside". It is in the file and on the page at once, and each run of changed words is a ReviewEdit.
+- A write to the file that the core did not make is noticed by the watcher and taken into the history as one change with who made it: the agent whose runtime said it wrote the file (B.5), else another program. The page compares the text before and after it line by line, and each run of changed lines, narrowed to the whole words that changed (a mark of punctuation counting as a word of its own), is a ReviewEdit (outside.ts). An outside piece keeps its writer for the pages open when it came, and for the first page to get it when none was (a change made while the document was closed); a page opened later gets it as part of the text, already reviewed.
 - Turning a piece editable moves nothing down the page. With the caret in a picture, an equation, a table, a heading, a list item, a quote or code, the content is exactly as tall as it was and the point pressed is still over the piece pressed. With the caret in bold, italic, code or struck words their marks show in place, so that paragraph alone may wrap again, by one line at most.
 - By kind. Bold, italic, inline code, strike: the marks show in place, in a quiet colour. A heading: its # marks hang in the left margin. A list item, a task, a quote: the mark takes the slot its bullet, box or bar had. A picture, an equation (in a line or on a line of its own), a footnote: it stays drawn, and its markdown shows in a strip that floats just under it, over the text below and out of the flow, or just above it when there is no room under it in the window; what is drawn follows the typing; Escape, Enter or leaving closes the strip. A link: its words are typed in place, and the strip holds its address alone. A table stays a table: a press puts the caret in the cell pressed, Tab goes to the next cell, Enter to the row below (on the last row it leaves the table), Command Enter adds a row under the caret's, a typed pipe is written as \| so the cell stays one cell, and its pipes never show. Code: its fence lines keep their height, showing the fence or the language's name.
 - Entering is one press on the piece, or the caret walked into it with the arrow keys: left and right enter any piece, up and down enter one that has a line to itself. It opens with the caret at about the place pressed (across an equation, by how far along it the press was). Nothing drawn is ever replaced by its source in formatted mode; the plain markdown switch is where the whole file shows as written.
 - A press never changes the text. Between two blocks, in a margin or under the last line, it puts the caret at the nearest place the text already has; no line and no paragraph is made by pressing. Only keys, a paste, a drop of words and a tick on a task change the file.
-- A ReviewEdit's place is kept as cursors in the history, so it stays on its words while the text round it changes.
+- A ReviewEdit's place is kept in the page's editor and mapped through every change, so it stays on its words while the text round it changes. Edits still waiting when every page of the document closes are not kept: their words stay in the text, as accepted (the design kept them as cursors in the history).
 - Accept forgets the edit. Reject puts the removed words back and takes the added ones out, as one ordinary change by the person. Typing inside an edit's added words accepts it; an edit that only took words out is accepted by typing at its place; typing at an edit's edge leaves it waiting. The keys: Command Enter accepts the edit the caret is in, Command Backspace rejects it, Option ] and Option [ step to the next and the one before. Only the person, or the app at the person's press, may settle: an agent cannot accept its own edits.
-- The agent is told once every edit of its turn in that file is settled, or when the document's last window closes with some settled; edits still waiting are not reported.
-- A version is kept when typing pauses for a second, and on both sides of every write from outside. The History app lists them, and document.restore puts one back as one change by the person. Edits still waiting whose words the version put back does not have are dropped as rejected, and their agent is told; the rest stay waiting.
-- The file is watched while any instance has it open, wherever it is. One changed while it was closed is taken in at the next open, as edits to review.
+- The agent is told once its edits in that file have stood settled for three seconds (document.settle, gathered by agent and file); edits still waiting are not reported.
+- A version is kept when typing pauses for a second, and on both sides of every write from outside or version put back, as text (`versions/<n>.md`, with when, by whom and why in `texts.json`). The sidebar's Versions tab lists them with words added and taken out, shows one, and puts it back as one change by the person; document.restore does the same for an agent or the History app. Edits still waiting that the version put back covers are rejected, and their agent is told; the rest stay waiting.
+- The file is watched from its first open until the core stops, wherever it is. One changed while the core was not looking is taken in when its history is next read, as a change by whoever wrote it, which the first page to open it shows as edits to review.
 - A file over 8 MB, or not text, is not opened as a document. One that cannot be written opens read only.
-- Exposed (D.6): the title, the path, the outline, the words selected, how many edits wait. Controls: go to a heading, find.
-- The app's own state: the page's width and type size. Recent documents are not kept: they are read from state.instances (D.12), newest used first, so opening a document changes no state. The places it lists (folders of this device the person added) are a setting, shared with every app that opens files (D.13). An instance's state: where the caret and the scroll were, plain markdown or formatted, the side panel.
-- Where the code goes: crates/zimmo-history gains a text history; crates/zimmo-core/src/documents.rs holds the calls, the review and the watching of the files; src/apps/documents/ is library.ts, page.ts (the editor), marks.ts (what is folded and what is drawn), review.ts and versions.ts; src/bridge gains instance; urls.rs, windows.rs and apps.rs learn ?open= and opens.
+- Exposed (D.6), through zimmo.expose, for the composer's agent with the window in front and for any agent by exposure.read: the title, the path, the outline (each heading's level and words), the words selected (up to 4,000 characters), how many edits wait, whether it is read only, and how many words it has. Controls, by control.run: go_to { heading } goes to the first heading starting with those words and answers it; find { words } opens the find bar on the words, selects the next match and answers how many there are.
+- The app's own state, shared by its windows: which of the sidebar's tabs shows, how wide it is, and formatted or plain markdown. Whether the sidebar is folded is each document's own (its instance's state): folded for a file dropped or followed from a link, open for one picked in the list, which sets it before it opens the file there. The places it lists (folders of this device the person added) are a setting, shared with every app that opens files (3.13, D.13). Designed and not built: the page's width and type size, recent documents from state.instances, and where the caret and scroll were left.
+- Where the code is: crates/zimmo-history/src/text.rs (the text history); crates/zimmo-core/src/documents.rs (the calls, the versions, the watching of the files, telling agents); src/apps/documents/ is main.ts (the window), files.ts (places and paths), shared-text.ts (the page's Loro replica), outside.ts (writes from outside as edits), panel.ts (outline and versions), find.ts (find and replace), and editor/ (editor.js, marks.js for what is folded and drawn, strip.js, review.js, carried from the mockup).
 
 #### D.12 Instance state
 
@@ -1755,7 +1801,7 @@ add_blank_page { before }
 - Marks, form values and turns live in a Loro history the core keeps for the file. The page does not hold a copy: it sends each change with pdf.change, the core merges it key by key and writes the file within 300 ms, and every page showing that PDF hears on("open") at once and reads it again. So two pages, or the person and an agent, marking one PDF see each other without waiting.
 - Changing pages (remove, move, add, take out) rewrites the PDF. The page does it, with pdf-lib, and hands the core the new bytes; the old file is kept as a version first. A mark names its page by the page's own number inside the PDF, so it stays on its page when pages move. This is the one case where the PDF as it came is changed: a signature the PDF carried no longer holds, and Preview says so and asks before the first page change to a signed PDF.
 - An annotation the PDF came with is drawn by pdf.js. A press on one picks it up: it is taken away and a mark like it put in its place in one change, so it can be moved, recoloured and removed as any mark.
-- Marks are picked up as items on a canvas are (C.8): what a press would take lights up, a press selects and the same press moves, and the selection has round handles. A mark on words (highlight, underline, strike) is selected, recoloured, given a comment and removed, but not moved or resized: it belongs to its words. A note moves and does not resize.
+- Marks are picked up as items on a canvas are (C.8): what a press would take lights up, a press selects and the same press moves, and the selection has the canvas's handles. A mark on words (highlight, underline, strike) is selected, recoloured, given a comment and removed, but not moved or resized: it belongs to its words. A note moves and does not resize.
 - After a shape, typed words or a note is made, the tool in hand is select again and the new mark is selected. The pen and the marks on words stay in hand until Escape or another tool.
 - A tool's colour and width are remembered when a mark is made with it, or when they are chosen with the tool in hand. Recolouring a mark that exists is not a use of the tool.
 - Who made a mark is kept. An agent's marks show its colour in the list, one press removes all of one agent's, and undoing its turn takes them back. They are not reviewed one by one as a document's edits are: a mark changes none of the PDF's own content.
@@ -1769,8 +1815,11 @@ add_blank_page { before }
 - A locked PDF: Preview hands the core the password that opened it. The core keeps it in .zc/, never in the file, its state or its history, and writes the update enciphered with the PDF's own key. Until a locked PDF has been opened here nothing is added to it.
 - A PDF that cannot be written keeps its marks in its history and shows them here; other readers do not see them, and Preview says so.
 - Typed words are written in Helvetica when they are Western, and in a font readers stand in for themselves when they are Chinese, Japanese or Korean.
-- Pages are drawn by pdf.js in the app's page, only those near the window. In ZimmoOS a 43 MB PDF showed its first page in 365 ms, and a mark took 40 to 100 ms.
-- Where the code goes: crates/zimmo-core/src/pdf.rs holds the file's form (reading the line back, writing the update, with lopdf) and the calls; documents.rs shares the history for each file and its watching; src/apps/preview/ is engine.ts, view.ts, model.ts, marks.ts, links.ts, pages.ts, find.ts, side.ts, controls.ts and main.ts, carried from ZimmoOS's Preview.
+- Pages are drawn by pdf.js in the app's page, only those near the window, at the zoom times how large the app is shown (view.scale, D.1) times the screen's pixel density, so a PDF on a canvas zoomed in stays sharp; no page holds more than 16 million pixels. In ZimmoOS a 43 MB PDF showed its first page in 365 ms, and a mark took 40 to 100 ms.
+- On a canvas: a PDF dropped or inserted on a canvas is placed as pen's `browser` item on `#app/preview?open=<URL>`, 560 by 760, live: the page there is an instance like a window's, hears a change to the file at once (open.changed) and takes control.run like one. A file whose kind no app opens stays a link chip. Several files dropped at once stand side by side.
+- The library opens a PDF picked in it where it is (open here, D.10): on a canvas its item's url becomes `#app/preview?open=<URL>`, in a window the window does; Open another PDF, in the ⋯ menu, opens it on nothing again in the same place. In a plain browser tab a PDF picked opens a window.
+- The places the library lists are settings.places: file:/// URLs of folders added in Settings, under Places (3.13), each checked to be readable when added, shared with Documents.
+- Where the code goes: crates/zimmo-core/src/pdf.rs holds the file's form (reading the line back, writing the update, with lopdf) and the calls; documents.rs shares the history for each file and its watching; src/apps/preview/ is engine.ts, view.ts, model.ts, marks.ts, links.ts, pages.ts, adding.ts (another PDF's pages), find.ts, side.ts, controls.ts, library.ts and main.ts, carried from ZimmoOS's Preview.
 
 ### E. Agents
 

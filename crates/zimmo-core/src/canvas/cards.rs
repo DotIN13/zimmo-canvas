@@ -156,10 +156,10 @@ fn parts_on_disk(core: &Core, name: &str) -> BTreeMap<String, String> {
 	let mut found = BTreeMap::new();
 	for part in parts(&manifest(core, name)) {
 		let file = folder.join(&part);
-		if fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= LARGEST_PART) {
-			if let Ok(text) = fs::read_to_string(&file) {
-				found.insert(part, text);
-			}
+		if fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= LARGEST_PART)
+			&& let Ok(text) = fs::read_to_string(&file)
+		{
+			found.insert(part, text);
 		}
 	}
 	found
@@ -355,10 +355,8 @@ fn persist(core: &Core, holder: &Url, open: &mut Open) -> ApiResult<()> {
 		let state = open.history.state();
 		let out = folder(core, name).join("state.json");
 		let text = pretty(&Value::Object(state.clone()));
-		if !state.is_empty() || out.exists() {
-			if fs::read_to_string(&out).ok().as_deref() != Some(text.as_str()) {
-				fs::write(&out, text)?;
-			}
+		if (!state.is_empty() || out.exists()) && fs::read_to_string(&out).ok().as_deref() != Some(text.as_str()) {
+			fs::write(&out, text)?;
 		}
 	}
 	Ok(())

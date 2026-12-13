@@ -138,7 +138,7 @@ impl Editor {
 	/// A press with a drawing tool.
 	pub(crate) fn draw_down(&mut self, view: &View, pointer: &Pointer) -> Outcome {
 		let start = view.camera.to_canvas((pointer.x, pointer.y));
-		let source = if self.tool == Tool::Arrow { pick(view, self.scope.as_deref(), start, false) } else { None };
+		let source = if self.tool == Tool::Arrow { pick(view, start) } else { None };
 		self.hover = None;
 		self.gesture = Gesture::Draw(Draft {
 			tool: self.tool,
@@ -159,7 +159,7 @@ impl Editor {
 		draft.modifiers = modifiers;
 		draft.dragged |= distance(draft.start, canvas) * view.camera.zoom >= DRAG_START;
 		if draft.source.is_some() {
-			draft.target = pick(view, self.scope.as_deref(), canvas, false).filter(|target| Some(target) != draft.source.as_ref());
+			draft.target = pick(view, canvas).filter(|target| Some(target) != draft.source.as_ref());
 		}
 		self.gesture = Gesture::Draw(draft);
 		Outcome::redrawn()
@@ -238,7 +238,6 @@ impl Editor {
 		outcome.edits.push(Edit::Insert { id: id.clone(), parent: draft.parent.clone(), index: usize::MAX, fields: item });
 		// the item is in the document once this edit is applied; it is the selection from now on
 		self.selection = vec![id.clone()];
-		self.scope = draft.parent.clone();
 		self.host = None;
 		match typed {
 			// the item and the words typed into it are one change: it closes when the field gives them back

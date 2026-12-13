@@ -145,7 +145,9 @@ impl Desk {
 				.scene
 				.unbaked
 				.iter()
-				.flat_map(|(id, fields)| fields.iter().map(move |(key, value)| Edit::Set { id: id.clone(), key: (*key).to_owned(), value: Some(value.clone()) }))
+				.flat_map(|(id, fields)| {
+					fields.iter().map(move |(key, value)| Edit::Set { id: id.clone(), key: (*key).to_owned(), value: Some(value.clone()) })
+				})
 				.map(Edit::normalized)
 				.collect();
 			if !bakes.is_empty() {
@@ -287,8 +289,13 @@ impl Desk {
 
 	/// The one answer under a screen point (target.rs).
 	pub fn target(&self, x: f64, y: f64) -> crate::target::Target {
+		self.target_with(x, y, NONE)
+	}
+
+	/// The one answer under a screen point with these keys held.
+	pub fn target_with(&self, x: f64, y: f64, modifiers: crate::Modifiers) -> crate::target::Target {
 		let view = View { document: &self.document, scene: &self.scene, measure: &Estimate, camera: self.camera, width: self.width, height: self.height };
-		self.editor.target_at(&view, (x, y), NONE, false)
+		self.editor.target_at(&view, (x, y), modifiers, false)
 	}
 
 	pub fn selection(&self) -> Vec<&str> {

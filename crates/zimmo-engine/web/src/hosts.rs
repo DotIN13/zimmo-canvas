@@ -18,7 +18,7 @@
 
 use crate::camera::{Camera, view};
 use engine_scene::Scene;
-use engine_scene::hosts::{HostKind, host_of, HOST_RADIUS};
+use engine_scene::hosts::{HOST_RADIUS, HostKind, host_of};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -289,7 +289,9 @@ mod tests {
 	fn what_is_drawn_over_a_host_is_found_and_the_host_stays_live() {
 		let note = json!({ "type": "note", "id": "over", "x": 150, "y": 50, "width": 120, "content": "on top" });
 		let behind = json!({ "type": "note", "id": "under", "x": 150, "y": 50, "width": 120, "content": "beneath" });
-		let s = scene(json!([behind, card("a", 100.0, 50.0), note, card("b", 500.0, 50.0), card("c", 520.0, 60.0), { "type": "frame", "id": "empty", "x": 0, "y": 0, "width": 900, "height": 400 }]));
+		let s = scene(
+			json!([behind, card("a", 100.0, 50.0), note, card("b", 500.0, 50.0), card("c", 520.0, 60.0), { "type": "frame", "id": "empty", "x": 0, "y": 0, "width": 900, "height": 400 }]),
+		);
 		let over = |id: &str| {
 			let (root, index) = s.hosts().find(|&(root, index)| s.roots[root as usize].tree.items[index as usize].id == id).unwrap();
 			covering(&s, (root, index), &s.roots[root as usize].bounds[index as usize])
@@ -433,7 +435,7 @@ mod tests {
 			),
 			(engine_doc::Change::Remove { id: "b".into() }, true),
 		] {
-			let applied = document.apply(&[change.clone()]).unwrap();
+			let applied = document.apply(std::slice::from_ref(&change)).unwrap();
 			s.update(&document, Some(&applied), &Estimate);
 			assert_eq!(hosts.read(&s), changes, "{change:?}");
 		}

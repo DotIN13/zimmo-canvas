@@ -5743,6 +5743,7 @@ dependencies = [
  "image",
  "jsonschema",
  "lopdf",
+ "loro",
  "mime_guess",
  "notify",
  "oxc",

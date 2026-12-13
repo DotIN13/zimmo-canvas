@@ -11,7 +11,7 @@ html, body { height: 100%; }
 /* an app's words are its interface, not text to select by a stray drag or a double press; what is
    there to read or copy (fields, documents, code, a step's lines, a diff) still selects */
 body { user-select: none; -webkit-user-select: none; }
-input, textarea, select, [contenteditable], pre, code, .d-read, .d-write, .p-step-lines, .y-preview, .y-detail, .a-diff { user-select: text; -webkit-user-select: text; }
+input, textarea, select, [contenteditable], pre, code, .p-step-lines, .y-preview, .y-detail, .a-diff { user-select: text; -webkit-user-select: text; }
 body { overflow: hidden; }
 /* an app is a sheet of paper in its window, whatever the page behind it is */
 #app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--z-paper); }
@@ -57,12 +57,21 @@ body { overflow: hidden; }
 .a-page { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
 .a-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px 16px; flex: none; min-width: 0; }
 .a-side-foot { margin-top: auto; padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+/* a divider between two panes, dragged to change their widths: a hairline with a wider reach, taking no room */
+.a-divider { position: relative; flex: none; width: 0; z-index: 2; outline: none; touch-action: none; }
+.a-divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; }
+.a-divider::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--a-ink, var(--z-accent)); opacity: 0; transition: opacity var(--z-fast); pointer-events: none; }
+.a-divider:hover::after, .a-divider:focus-visible::after, .a-divider-on::after { opacity: 1; }
+/* while one is dragged the whole page shows the resize cursor and nothing is selected or animated */
+:root.a-dividing, :root.a-dividing * { cursor: col-resize !important; user-select: none; -webkit-user-select: none; transition: none !important; }
+:root.a-dividing iframe { pointer-events: none; }
 /* the way back to the list is for the narrow window only, where the list and the page take turns */
-.a-back { display: none; }
+:root .a-back { display: none; }
 @media (max-width: 599px) {
 	.a-split[data-show] .a-side { width: 100%; border-right: 0; }
 	.a-split[data-show="main"] .a-side, .a-split[data-show="side"] .a-main { display: none; }
 	:root .a-back { display: inline-grid; margin-left: -8px; }
+	.a-divider { display: none; }
 	.a-page { padding: 16px; }
 	.a-foot { padding: 12px 16px 16px; }
 }

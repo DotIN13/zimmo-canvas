@@ -7,7 +7,6 @@ pub const REACH_HANDLE: f64 = 8.0;
 pub const REACH_LINE: f64 = 6.0;
 pub const REACH_SELECTION_EDGE: f64 = 6.0;
 pub const REACH_REGION_EDGE: f64 = 6.0;
-pub const REACH_CARD_EDGE: f64 = 6.0;
 pub const REACH_TURN_FROM: f64 = 8.0;
 pub const REACH_TURN_TO: f64 = 22.0;
 pub const REACH_FINGER: f64 = 2.0;
@@ -19,10 +18,10 @@ pub const LOOK_HOVER_OPACITY: f64 = 0.6;
 pub const LOOK_SELECTION_WIDTH: f64 = 1.5;
 pub const LOOK_SELECTION_EACH: f64 = 1.0;
 pub const LOOK_SELECTION_AROUND: f64 = 1.5;
-pub const LOOK_HANDLE_SIZE: f64 = 10.0;
-pub const LOOK_HANDLE_RING: f64 = 1.5;
+pub const LOOK_HANDLE_SIZE: f64 = 8.0;
+pub const LOOK_HANDLE_LINE: f64 = 1.0;
 pub const LOOK_DOT_SIZE: f64 = 8.0;
-pub const LOOK_DOT_OUT: f64 = 14.0;
+pub const LOOK_DOT_OUT: f64 = 20.0;
 pub const LOOK_DOT_GROWN: f64 = 12.0;
 pub const LOOK_TAB_HEIGHT: f64 = 24.0;
 pub const LOOK_TAB_GAP: f64 = 4.0;
@@ -36,6 +35,9 @@ pub const JOIN_MIDDLE: f64 = 10.0;
 pub const MOVE_SNAP: f64 = 6.0;
 pub const MOVE_EDGE_PAN_WITHIN: f64 = 32.0;
 pub const MOVE_EDGE_PAN_MOST: f64 = 18.0;
+pub const SMALL_BOX_UNDER: f64 = 32.0;
+pub const SMALL_BOX_SHARE: f64 = 0.25;
+pub const SMALL_BOX_LEAST: f64 = 3.0;
 
 /// One row of C.8's tables: what the pointer is over, what lights up, and what a press, a drag
 /// and a double press there do.
@@ -55,21 +57,22 @@ pub const HANDLE_ROWS: [Row; 6] = [
 	Row { row: "corner", over: "a corner handle", shows: Some("the handle fills"), press: None, drag: Some("resize"), double: None, cursor: "resize" },
 	Row { row: "side", over: "an edge of the selection", shows: Some("a resize cursor"), press: None, drag: Some("resize"), double: None, cursor: "resize" },
 	Row { row: "turn", over: "just outside a corner", shows: Some("a turn cursor"), press: None, drag: Some("turn"), double: None, cursor: "turn" },
-	Row { row: "dot", over: "a side dot", shows: Some("the dot grows"), press: None, drag: Some("draw"), double: None, cursor: "crosshair" },
+	Row { row: "dot", over: "a link handle", shows: Some("the handle fills"), press: None, drag: Some("draw, or link when let go on nothing"), double: None, cursor: "crosshair" },
 	Row { row: "end", over: "an arrow's end handle", shows: Some("the handle fills"), press: None, drag: Some("end"), double: None, cursor: "crosshair" },
 	Row { row: "middle", over: "an arrow's middle handle", shows: Some("the handle fills"), press: None, drag: Some("bend"), double: Some("straighten"), cursor: "move" },
 ];
 
 /// The second table: what the pointer is over when no handle is.
-pub const POINTER_ROWS: [Row; 7] = [
-	Row { row: "solid", over: "a solid item", shows: Some("outline"), press: Some("select"), drag: Some("move"), double: Some("in"), cursor: "move" },
-	Row { row: "region", over: "a region's name, edge", shows: Some("outline"), press: Some("select"), drag: Some("move"), double: Some("rename"), cursor: "move" },
+pub const POINTER_ROWS: [Row; 8] = [
+	Row { row: "solid", over: "an item, however deep: what the pointer touches", shows: Some("outline"), press: Some("select"), drag: Some("move"), double: Some("type in its words"), cursor: "default" },
+	Row { row: "region", over: "a region's name, edge", shows: Some("outline"), press: Some("select"), drag: Some("move"), double: Some("rename"), cursor: "default" },
 	Row { row: "ground", over: "a region's ground, or empty canvas", shows: Some("nothing"), press: Some("clear"), drag: Some("marquee"), double: Some("text"), cursor: "default" },
-	Row { row: "arrow", over: "an arrow's line", shows: Some("line"), press: Some("select"), drag: Some("move, or bend when joined at both ends"), double: Some("label"), cursor: "move" },
-	Row { row: "inside", over: "inside a card or app", shows: Some("outline and tab"), press: Some("the card's own, and selects it"), drag: Some("the card's own"), double: Some("the card's own"), cursor: "auto" },
-	Row { row: "card", over: "a card's tab or edge", shows: Some("outline and tab"), press: Some("select"), drag: Some("move"), double: Some("window"), cursor: "move" },
-	Row { row: "chip", over: "a link chip", shows: Some("outline"), press: Some("select"), drag: Some("move"), double: Some("follow"), cursor: "move" },
+	Row { row: "arrow", over: "an arrow's line", shows: Some("line"), press: Some("select"), drag: Some("move, or bend when joined at both ends"), double: Some("label"), cursor: "default" },
+	Row { row: "inside", over: "inside a card or app", shows: Some("outline and tab"), press: Some("select"), drag: Some("move"), double: Some("make it active, and no more"), cursor: "default" },
+	Row { row: "active", over: "inside the active card or app", shows: Some("nothing more"), press: Some("the card's own"), drag: Some("the card's own"), double: Some("the card's own"), cursor: "auto" },
+	Row { row: "card", over: "a card's tab", shows: Some("outline and tab"), press: Some("select"), drag: Some("move"), double: Some("window"), cursor: "default" },
+	Row { row: "chip", over: "a link chip", shows: Some("outline"), press: Some("select"), drag: Some("move"), double: Some("follow"), cursor: "default" },
 ];
 
 /// What Escape steps out of, one at a time, in order.
-pub const ESCAPE: [&str; 6] = ["gesture", "card", "typing", "tool", "entered", "selection"];
+pub const ESCAPE: [&str; 5] = ["gesture", "card", "typing", "tool", "selection"];

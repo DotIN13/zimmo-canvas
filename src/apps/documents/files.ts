@@ -1,9 +1,24 @@
 // The paths and names the Documents app works with: which files are markdown, a folder's entries
-// in the order shown, the steps from the top folder down to where the person is, and the file name
-// a new document's title becomes. No page in it.
+// in the order shown, the steps from a place's top folder down to where the person is, and the file
+// name a new document's title becomes. No page in it.
+//
+// A place is a top folder the app never goes above: the deck's assets, and each folder of this
+// device the person added in Settings (a file:/// URL, 3.13).
 
-/** The folder the Documents app starts in and never goes above: the deck's assets. */
+/** The folder the Documents app starts in: the deck's assets. */
 export const TOP = "assets";
+
+/** The place a path is in: the longest of the places it starts with, else the deck's assets. */
+export function rootOf(path: string, roots: string[] = [TOP]): string {
+	const bare = (root: string) => root.replace(/\/+$/, "");
+	return [...roots].sort((a, b) => b.length - a.length).find((root) => path === bare(root) || path.startsWith(`${bare(root)}/`)) ?? TOP;
+}
+
+/** A place's name as shown: "Documents" for the deck's assets, else its folder's own name. */
+export function placeName(root: string): string {
+	if (root === TOP) return "Documents";
+	return decodeURIComponent(root.replace(/^file:\/\//, "").split("/").filter(Boolean).pop() ?? root);
+}
 
 export interface Entry {
 	name: string;
@@ -17,19 +32,26 @@ export const isMarkdown = (name: string): boolean => /\.(md|markdown)$/i.test(na
 
 export const join = (folder: string, name: string): string => `${folder.replace(/\/+$/, "")}/${name}`;
 
-/** The folder a path is in; the top folder is its own parent. */
-export function parent(path: string): string {
+/** The folder a path is in; a place's top folder is its own parent. */
+export function parent(path: string, roots: string[] = [TOP]): string {
+	const root = rootOf(path, roots).replace(/\/+$/, "");
 	const cut = path.replace(/\/+$/, "").lastIndexOf("/");
-	return cut < TOP.length ? TOP : path.slice(0, cut);
+	return cut < root.length ? root : path.slice(0, cut);
 }
 
 /** The last part of a path. */
 export const lastPart = (path: string): string => path.replace(/\/+$/, "").split("/").pop() ?? path;
 
-/** The steps from the top folder down to a folder, each with the path it leads to. */
-export function crumbs(folder: string): { name: string; path: string }[] {
-	const parts = folder.replace(/\/+$/, "").split("/");
-	return parts.map((name, index) => ({ name: index === 0 ? "Documents" : name, path: parts.slice(0, index + 1).join("/") }));
+/** The steps from a place's top folder down to a folder, each with the path it leads to. */
+export function crumbs(folder: string, roots: string[] = [TOP]): { name: string; path: string }[] {
+	const root = rootOf(folder, roots).replace(/\/+$/, "");
+	const steps = [{ name: placeName(root), path: root }];
+	let at = root;
+	for (const part of folder.slice(root.length).split("/").filter(Boolean)) {
+		at = `${at}/${part}`;
+		steps.push({ name: decodeURIComponent(part), path: at });
+	}
+	return steps;
 }
 
 /** A folder's entries as shown: folders first, then files, each by name; hidden files left out. */

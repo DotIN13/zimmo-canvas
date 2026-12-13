@@ -78,7 +78,7 @@ impl Vars {
 					Some(want) => want.iter().all(|(axis, v)| v.as_str().is_some_and(|v| theme.get(axis) == Some(v))),
 				};
 				// The most specific entry that fits: a themed match beats the plain default.
-				let themed = entries.iter().filter(|e| e.get("theme").is_some() && fits(e)).last();
+				let themed = entries.iter().rfind(|e| e.get("theme").is_some() && fits(e));
 				let plain = entries.iter().find(|e| e.get("theme").is_none());
 				themed.or(plain).or(entries.first()).and_then(|e| e.get("value"))?
 			}

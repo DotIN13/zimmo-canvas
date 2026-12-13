@@ -37,6 +37,8 @@ mod turn;
 mod uncommitted;
 
 /// Every number and row of C.8, generated from rules/editing.json by tools/gen-rules.mjs.
+// written by a tool, as it writes it: not formatted
+#[rustfmt::skip]
 #[path = "gen/rules.rs"]
 pub mod rules;
 
@@ -262,8 +264,6 @@ pub struct Editor {
 	mode: Mode,
 	tool: Tool,
 	selection: Vec<String>,
-	/// The frame or group the person has gone into: presses pick among its children.
-	scope: Option<String>,
 	/// The card or app that has the pointer and the keyboard until Escape.
 	host: Option<String>,
 	/// What is under the pointer in edit mode: the one answer, which lights it (target.rs).
@@ -274,6 +274,8 @@ pub struct Editor {
 	last_press: Option<target::Target>,
 	/// The arrow joined at both ends whose line was pressed: a drag from the press bends it.
 	press_bends: Option<String>,
+	/// The card or app whose inside was pressed: let go in place, it becomes active.
+	press_activates: Option<String>,
 	/// The modifiers of the last pointer event, for a drag carried on by the edge of the screen.
 	last_modifiers: Modifiers,
 	gesture: gesture::Gesture,
@@ -307,12 +309,12 @@ impl Default for Editor {
 			mode: Mode::default(),
 			tool: Tool::default(),
 			selection: Vec::new(),
-			scope: None,
 			host: None,
 			hover: None,
 			tool_item: None,
 			last_press: None,
 			press_bends: None,
+			press_activates: None,
 			last_modifiers: Modifiers::default(),
 			gesture: gesture::Gesture::None,
 			gesture_pointer: 0,
@@ -420,7 +422,7 @@ impl Editor {
 			self.hover = None;
 			changed = true;
 		}
-		for held in [&mut self.scope, &mut self.host, &mut self.tool_item, &mut self.typing] {
+		for held in [&mut self.host, &mut self.tool_item, &mut self.typing] {
 			if held.as_ref().is_some_and(|id| !here(id)) {
 				*held = None;
 				changed = true;
@@ -451,7 +453,6 @@ impl Editor {
 		self.mode = mode;
 		self.fingers.clear();
 		self.selection.clear();
-		self.scope = None;
 		self.host = None;
 		self.hover = None;
 		self.typing = None;
@@ -502,7 +503,11 @@ impl Editor {
 				.arrows
 				.keys()
 				.filter(|id| !outcome.lifted.contains(id))
-				.filter(|id| handles::spec_of(view, id).is_some_and(|spec| [spec.start.item(), spec.end.item()].into_iter().flatten().any(|end| outcome.lifted.iter().any(|lifted| lifted == end))))
+				.filter(|id| {
+					handles::spec_of(view, id).is_some_and(|spec| {
+						[spec.start.item(), spec.end.item()].into_iter().flatten().any(|end| outcome.lifted.iter().any(|lifted| lifted == end))
+					})
+				})
 				.cloned()
 				.collect();
 			outcome.lifted.extend(joined);
@@ -512,7 +517,7 @@ impl Editor {
 			self.told.selection = self.selection.clone();
 			outcome.events.push(Event::Selection(self.selection.clone()));
 		}
-		let entered = self.host.clone().or_else(|| self.scope.clone());
+		let entered = self.host.clone();
 		if entered != self.told.entered {
 			// a card gives the pointer back on None, even when the person is still inside a frame
 			if self.told.entered_host && entered.is_some() {
@@ -536,10 +541,10 @@ impl Editor {
 		match &self.gesture {
 			Gesture::Pan { .. } | Gesture::Pinch(_) => return "grabbing",
 			Gesture::Turn(_) => return "turn",
-			Gesture::Move(_) => return "move",
+			// while something is dragged, the closed hand (C.8)
+			Gesture::Move(_) | Gesture::Bend(_) => return "grabbing",
 			Gesture::Resize(drag) => return drag.handle().cursor(),
 			Gesture::Draw(_) | Gesture::Link(_) | Gesture::Arrow(_) | Gesture::End(_) => return "crosshair",
-			Gesture::Bend(_) => return "move",
 			_ => {}
 		}
 		if self.space_held {

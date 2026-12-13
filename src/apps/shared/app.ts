@@ -57,4 +57,23 @@ export async function openUrl(zimmo: Bridge, url: string): Promise<void> {
 }
 
 /** The id in an agent's URL: "#agent/7f3c" is "7f3c". */
+/**
+ * Opens this app on a file where the app is now (D.10), or on nothing with null: on a canvas the
+ * item becomes that instance, in a window the window does. Preview and Documents both open what
+ * is picked in their lists this way. Nothing holds a page in a plain tab: `otherwise` runs then,
+ * and by default the instance opens in a window.
+ */
+export function openHere(zimmo: Bridge, open: string | null, otherwise?: () => void): void {
+	const taken = window.frameElement?.dispatchEvent(new CustomEvent("zimmo-open-here", { detail: { open }, bubbles: true, cancelable: true })) === false;
+	if (taken) return;
+	if (otherwise) otherwise();
+	else void zimmo.call("window.open", { url: open ?? zimmo.self }).catch(() => undefined);
+}
+
+/** A file's URL from the deck path it is listed under: "assets/papers/a.pdf" is "#asset/papers/a.pdf"; a file:/// URL is itself. */
+export function fileUrl(path: string): string {
+	if (path.startsWith("file://")) return path;
+	return `#asset/${path.replace(/^assets\//, "").split("/").map(encodeURIComponent).join("/")}`;
+}
+
 export const agentId = (url: string): string => url.replace(/^#agent\//, "");

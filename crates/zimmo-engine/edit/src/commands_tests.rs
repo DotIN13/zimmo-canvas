@@ -96,15 +96,12 @@ fn set_refuses_what_is_not_a_field() {
 fn select_and_select_all() {
 	let mut desk = Desk::editing(boxes());
 	assert_eq!(desk.command("select-all", json!({})).unwrap(), json!({ "ids": ["a", "b", "c", "page"] }));
-	// selecting something inside a frame goes into the frame: its siblings are a press away
-	desk.take_events();
 	desk.command("select", json!({ "ids": ["in"] })).unwrap();
-	assert!(desk.take_events().contains(&Event::Entered(Some("page".into()))));
+	assert_eq!(desk.selection(), ["in"]);
 	desk.click(120.0, 430.0, NONE);
 	assert_eq!(desk.selection(), ["title"]);
-	// selecting nothing comes back out
 	desk.command("select", json!({ "ids": [] })).unwrap();
-	assert!(desk.take_events().contains(&Event::Entered(None)));
+	assert!(desk.selection().is_empty());
 	assert!(desk.command("select", json!({})).is_err());
 }
 
@@ -151,7 +148,7 @@ fn enter_and_escape_by_name_do_what_the_keys_do() {
 	desk.command("enter", json!({})).unwrap();
 	assert_eq!(desk.selection(), ["in", "title"]);
 	desk.command("escape", json!({})).unwrap();
-	assert_eq!(desk.selection(), ["page"]);
+	assert!(desk.selection().is_empty());
 	let mut browsing = Desk::new(boxes());
 	assert!(browsing.command("enter", json!({})).is_err());
 }

@@ -88,6 +88,7 @@ export function cardPreview(zimmo: Bridge): CardPreview {
 				call: (name, args) => (onlyReads(name) ? (zimmo.call as (name: string, args: unknown) => Promise<unknown>)(name, args) : keptHere(name) ? Promise.resolve({}) : refused()),
 				fileUrl: fileAddress,
 				theme: () => zimmo.view.theme,
+				accent: () => zimmo.view.accent,
 				async card() {
 					const read = await zimmo.call("card.read", { url, version });
 					const manifest = (read.manifest ?? {}) as unknown as CardManifest;

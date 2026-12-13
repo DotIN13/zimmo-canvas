@@ -143,7 +143,10 @@ async fn a_camera_is_set_as_the_schema_says() {
 	call(core, "workspace.update", json!({ "set": { "camera": { "canvas": "plan", "x": 100, "y": -50, "zoom": 0.6 } } })).await;
 	let workspace = call(core, "workspace.read", json!({})).await;
 	assert_eq!(workspace["desktops"]["#canvas/plan"]["camera"], json!({ "x": 100.0, "y": -50.0, "zoom": 0.6 }));
-	let refused = core.call("workspace.update", json!({ "set": { "camera": { "canvas": "plan", "x": 1 } } }), core.person()).await.expect_err("a camera needs x, y and zoom");
+	let refused = core
+		.call("workspace.update", json!({ "set": { "camera": { "canvas": "plan", "x": 1 } } }), core.person())
+		.await
+		.expect_err("a camera needs x, y and zoom");
 	assert!(refused.message.contains("{ canvas, x, y, zoom }"), "{}", refused.message);
 }
 
@@ -152,7 +155,8 @@ async fn words_under_another_name_are_refused_with_the_name_pen_reads() {
 	let scratch = core();
 	let core = &scratch.core;
 	call(core, "canvas.create", json!({ "title": "Plan" })).await;
-	let said = |item: Value| async move { core.call("canvas.insert", json!({ "canvas": "plan", "item": item }), core.person()).await.expect_err("refused").message };
+	let said =
+		|item: Value| async move { core.call("canvas.insert", json!({ "canvas": "plan", "item": item }), core.person()).await.expect_err("refused").message };
 	assert!(said(json!({ "type": "text", "text": "Hello" })).await.contains("content"));
 	assert!(said(json!({ "type": "frame", "children": [{ "type": "rectangle", "text": "Box" }] })).await.contains("draws no words"));
 	assert!(said(json!({ "type": "rectangle", "radius": 8 })).await.contains("cornerRadius"));
@@ -171,6 +175,36 @@ async fn removing_a_canvas_while_naming_an_item_is_refused() {
 }
 
 #[tokio::test]
+async fn a_trashed_canvas_comes_back_with_its_history_and_its_tile_where_it_stood() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "One", "group": "Work" })).await;
+	call(core, "canvas.create", json!({ "title": "Plan", "group": "Work" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "rectangle", "id": "box", "x": 0, "y": 0, "width": 50, "height": 50 } })).await;
+	let tile_of = |home: &Value| {
+		home["children"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.find(|g| g["name"] == "Work")
+			.and_then(|g| g["children"].as_array().unwrap().iter().find(|t| t["url"] == "#canvas/plan"))
+			.cloned()
+	};
+	let before = tile_of(&call(core, "home.read", json!({})).await).expect("a tile in Work");
+	call(core, "canvas.remove", json!({ "canvas": "plan" })).await;
+	assert_eq!(call(core, "canvas.list", json!({})).await.as_array().map(Vec::len), Some(1));
+	assert!(tile_of(&call(core, "home.read", json!({})).await).is_none(), "its tile went with it");
+	let back = call(core, "canvas.untrash", json!({ "canvas": "plan" })).await;
+	assert_eq!((back["title"].as_str(), back["group"].as_str()), (Some("Plan"), Some("Work")));
+	let after = tile_of(&call(core, "home.read", json!({})).await).expect("its tile is back in Work");
+	assert_eq!((&after["x"], &after["y"]), (&before["x"], &before["y"]), "where it stood");
+	assert!(call(core, "canvas.read", json!({ "canvas": "plan" })).await["children"].as_array().unwrap().iter().any(|item| item["id"] == "box"));
+	assert!(!core.deck.canvases().join("plan").join("home-tile.json").exists(), "the note of where it stood is gone");
+	// nothing left in the trash under that name, and a name taken again is not overwritten
+	assert!(core.call("canvas.untrash", json!({ "canvas": "plan" }), core.person()).await.is_err());
+}
+
+#[tokio::test]
 async fn an_arrow_is_an_item_the_core_draws_and_a_link_shown_as_an_arrow_is_refused() {
 	let scratch = core();
 	let core = &scratch.core;
@@ -178,7 +212,12 @@ async fn an_arrow_is_an_item_the_core_draws_and_a_link_shown_as_an_arrow_is_refu
 	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60 } })).await;
 	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "rectangle", "id": "b", "x": 300, "y": 0, "width": 100, "height": 60 } })).await;
 	// an agent writes the ends alone; the core draws the line into the path, in pen's own fields
-	let arrow = call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "path", "id": "x", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } } })).await;
+	let arrow = call(
+		core,
+		"canvas.insert",
+		json!({ "canvas": "plan", "item": { "type": "path", "id": "x", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } } }),
+	)
+	.await;
 	assert_eq!((arrow["x"].clone(), arrow["stroke"].clone()), (json!(98.5), json!("#64748b")));
 	assert!(arrow["geometry"].as_str().unwrap().starts_with("M1.5 "));
 	// moving what it joins draws it again, with the same change
@@ -191,7 +230,8 @@ async fn an_arrow_is_an_item_the_core_draws_and_a_link_shown_as_an_arrow_is_refu
 	let incoming = call(core, "link.incoming", json!({ "url": "#item/plan/b" })).await;
 	assert!(incoming.to_string().contains("#item/plan/a"), "{incoming}");
 	// a link shown as an arrow is refused, with the arrow item's shape in the answer
-	let refused = core.call("canvas.update", json!({ "canvas": "plan", "item": "a", "set": { "links": [{ "href": "b", "show": "arrow" }] } }), core.person()).await;
+	let refused =
+		core.call("canvas.update", json!({ "canvas": "plan", "item": "a", "set": { "links": [{ "href": "b", "show": "arrow" }] } }), core.person()).await;
 	let why = format!("{refused:?}");
 	assert!(why.contains("\\\"type\\\": \\\"arrow\\\""), "{why}");
 }

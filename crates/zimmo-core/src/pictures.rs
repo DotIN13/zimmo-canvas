@@ -189,10 +189,10 @@ fn work(jobs: mpsc::Receiver<Job>) {
 						Some(&job.url),
 					);
 					// a card that names no colour takes its box's hue from its picture (C.7)
-					if let Url::Card { name, .. } = Url::parse(&job.url) {
-						if cards::color(core, &name).is_none() {
-							crate::canvas::outlines::card_changed(core, &name);
-						}
+					if let Url::Card { name, .. } = Url::parse(&job.url)
+						&& cards::color(core, &name).is_none()
+					{
+						crate::canvas::outlines::card_changed(core, &name);
 					}
 					thin(core);
 				}

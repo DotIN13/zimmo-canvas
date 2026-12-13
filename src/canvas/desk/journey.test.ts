@@ -84,7 +84,7 @@ function page() {
 	};
 	const stages = new Map<string, ReturnType<typeof stage>>([[HOME, stage({ x: 0, y: 0, zoom: 1 })]]);
 	const shown: string[] = [];
-	const world = { front: HOME, remembered: undefined as Camera | undefined, reducedMotion: false, changes: 0 };
+	const world = { front: HOME, remembered: undefined as Camera | undefined, reducedMotion: false, changes: 0, crosses: true };
 	const journey = createJourney({
 		front: () => world.front,
 		show: (name) => { world.front = name; shown.push(name); },
@@ -94,6 +94,7 @@ function page() {
 		view: () => VIEW,
 		remembered: () => world.remembered,
 		reducedMotion: () => world.reducedMotion,
+		crosses: () => world.crosses,
 		changed: () => void world.changes++,
 	});
 	/** Home's camera with the tile in the middle of the view, covering `share` of it by width. */
@@ -206,6 +207,40 @@ describe("coming out by zooming", () => {
 		journey.frame(248);
 		expect(covered(twinIn(home.state.camera, PLACE, WINDOW), WINDOW, VIEW)).toBeGreaterThan(ENTER);
 		expect(shown.at(-1)).toBe("plan");
+	});
+});
+
+describe("with zooming across switched off (the experimental setting)", () => {
+	it("zooming in on a tile goes into nothing, and a press on it still flies in", () => {
+		const { journey, stages, stage, shown, world, homeAt } = page();
+		world.crosses = false;
+		const home = stages.get(HOME)!;
+		stages.set("plan", stage(twinIn(homeAt(1.2), PLACE, WINDOW)));
+		home.state.camera = homeAt(1.2);
+		journey.frame(0);
+		journey.frame(16);
+		expect(covered(twinIn(home.state.camera, PLACE, WINDOW), WINDOW, VIEW)).toBeGreaterThan(ENTER);
+		expect(shown).toEqual([]);
+		expect(journey.canvases()).toEqual([]);
+		journey.flyInto("plan", 32);
+		journey.frame(32 + FLIGHT);
+		expect(shown).toEqual(["plan"]);
+	});
+
+	it("zooming far out of a canvas stays in it", () => {
+		const { journey, stages, stage, shown, world, homeAt } = page();
+		const home = stages.get(HOME)!;
+		home.state.camera = homeAt(1.2);
+		const plan = stage(twinIn(home.state.camera, PLACE, WINDOW));
+		stages.set("plan", plan);
+		journey.frame(0);
+		journey.frame(16);
+		expect(world.front).toBe("plan");
+		world.crosses = false;
+		journey.frame(200);
+		plan.state.camera = fitted(WINDOW, VIEW, 0.3);
+		journey.frame(216);
+		expect(shown).toEqual(["plan"]);
 	});
 });
 

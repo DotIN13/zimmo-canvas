@@ -143,6 +143,13 @@ impl SelectionBox {
 
 pub(crate) const SIDES: [Side; 4] = [Side::Top, Side::Right, Side::Bottom, Side::Left];
 
+/// How near a handle the pointer takes it: 8 px, but on a box under 32 px on a side a quarter of
+/// that side, 3 px at least, so its edges can still be taken (C.8).
+pub(crate) fn handle_reach(corners: &[Point; 4]) -> f64 {
+	let shortest = distance(corners[0], corners[1]).min(distance(corners[1], corners[2]));
+	if shortest < rules::SMALL_BOX_UNDER { (shortest * rules::SMALL_BOX_SHARE).clamp(rules::SMALL_BOX_LEAST, rules::REACH_HANDLE) } else { rules::REACH_HANDLE }
+}
+
 /// An arrow's three handles on the canvas: its two ends and its middle. An elbow with no turn to
 /// slide has no middle handle (C.8).
 pub(crate) fn arrow_handles(view: &View, id: &str) -> Option<(Point, Point, Option<Point>)> {
@@ -197,6 +204,11 @@ impl Editor {
 		SIDES.map(|side| (side, selection_box.outside(side, rules::LOOK_DOT_OUT * view.camera.pixel())))
 	}
 
+	/// The four link handles, one outside the middle of each side, always all four (C.8).
+	pub(crate) fn dots_shown(&self, view: &View, found: &Found) -> Vec<(Side, Point)> {
+		self.dots_of(view, found).to_vec()
+	}
+
 	/// The handle under a screen point, in the order of C.8's first table, or None.
 	pub(crate) fn handle_at(&self, view: &View, screen: Point, touch: bool) -> Option<Grab> {
 		if !self.shows_handles() {
@@ -219,14 +231,16 @@ impl Editor {
 		let selection_box = self.selection_box(view)?;
 		let host = one.as_ref().is_some_and(is_host);
 		let several_hold_a_host = self.selection.iter().filter_map(|id| find(view.scene, id)).any(|found| is_host(&found));
+		let corners = selection_box.corners.map(|corner| view.camera.to_screen(corner));
+		// on a small box the corners give way, so its edges can still be taken (C.8)
+		let reach = handle_reach(&corners);
 		for handle in Handle::CORNERS {
-			if near(selection_box.handle_point(handle), rules::REACH_HANDLE) {
+			if near(selection_box.handle_point(handle), reach) {
 				return Some(Grab::Resize(handle));
 			}
 		}
-		let corners = selection_box.corners.map(|corner| view.camera.to_screen(corner));
-		// a card is resized by its corners only: its edge picks it up
-		if !host {
+		// the sides resize, a card's too (C.8, 0.19)
+		{
 			for (at, handle) in Handle::EDGES.into_iter().enumerate() {
 				let (start, end) = (corners[at], corners[(at + 1) % 4]);
 				let (along_x, along_y) = (end.0 - start.0, end.1 - start.1);
@@ -235,7 +249,9 @@ impl Editor {
 					continue;
 				}
 				let share = ((screen.0 - start.0) * along_x + (screen.1 - start.1) * along_y) / length_squared;
-				if share > 0.0 && share < 1.0 && distance((start.0 + along_x * share, start.1 + along_y * share), screen) <= rules::REACH_SELECTION_EDGE * finger {
+				if share > 0.0
+					&& share < 1.0 && distance((start.0 + along_x * share, start.1 + along_y * share), screen) <= rules::REACH_SELECTION_EDGE * finger
+				{
 					return Some(Grab::Resize(handle));
 				}
 			}
@@ -264,7 +280,7 @@ impl Editor {
 		}
 		// the side dots of one selected item
 		if let Some(found) = one {
-			for (side, point) in self.dots_of(view, &found) {
+			for (side, point) in self.dots_shown(view, &found) {
 				if near(point, rules::REACH_HANDLE) {
 					return Some(Grab::Dot(found.id().to_string(), side));
 				}
@@ -276,7 +292,7 @@ impl Editor {
 	/// The side dot under a screen point among the dots of the item under the arrow tool.
 	pub(crate) fn tool_dot_at(&self, view: &View, screen: Point) -> Option<Grab> {
 		let found = self.tool_item.as_deref().and_then(|id| find(view.scene, id)).filter(|found| found.visible() && !is_arrow(found))?;
-		self.dots_of(view, &found)
+		self.dots_shown(view, &found)
 			.into_iter()
 			.find(|(_, point)| distance(view.camera.to_screen(*point), screen) <= rules::REACH_HANDLE)
 			.map(|(side, _)| Grab::Dot(found.id().to_string(), side))

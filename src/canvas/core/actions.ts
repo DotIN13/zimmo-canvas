@@ -148,11 +148,43 @@ export function setComposerThread(open: boolean) {
 	void attempt(call("workspace.update", { set: { composer: { thread: open } } }));
 }
 
-/** Makes a canvas and goes into it. `group` is the Home group its tile goes in; left out, the core puts it in "New". */
+/** The canvas whose title is being typed over in its top row: Rename starts it, and so does a canvas just made. Only that canvas's row shows the field. */
+export const [renaming, setRenaming] = createSignal<string | null>(null);
+
+/**
+ * Makes a canvas and goes into it, with its title field open to type its name over "Untitled
+ * canvas" (3.16). `group` is the Home group its tile goes in; left out, the core puts it in "New".
+ * A canvas given a title already (the first run, the launcher) is not asked again.
+ */
 export async function newCanvas(title = "Untitled canvas", group?: string) {
 	const made = await attempt(call("canvas.create", { title, ...(group ? { group } : {}) }));
-	if (made) showDesktop(made.name);
+	if (made) {
+		showDesktop(made.name);
+		if (title === "Untitled canvas") setRenaming(made.name);
+	}
 	return made;
+}
+
+/** Gives a canvas another title; its name and every URL stay (canvas.rename). */
+export function renameCanvas(canvas: string, title: string) {
+	const now = deck.canvases.find((one) => one.name === canvas)?.title ?? canvas;
+	if (title.trim() && title.trim() !== now) void attempt(call("canvas.rename", { canvas, title: title.trim() }));
+}
+
+/**
+ * Moves a canvas to the trash, where it waits 30 days: nothing is asked first, and a notice offers
+ * Undo, which brings it back with its tile where it stood (canvas.untrash). From inside it, Home
+ * comes forward.
+ */
+export async function trashCanvas(canvas: string) {
+	const title = deck.canvases.find((one) => one.name === canvas)?.title ?? canvas;
+	if (desktopName() === canvas) showDesktop(HOME);
+	try {
+		await call("canvas.remove", { canvas });
+	} catch (error) {
+		return notice(said(error));
+	}
+	notice(`Moved ${title} to the trash`, "info", { label: "Undo", run: () => void attempt(call("canvas.untrash", { canvas })) });
 }
 
 export async function newCard(title = "Untitled card") {
@@ -173,6 +205,7 @@ export const hostDeps: HostDeps = {
 	call: (name, args, caller) => socket.call(name, args, caller),
 	fileUrl: fileAddress,
 	theme: () => deck.theme,
+	accent: () => deck.settings.accent ?? null,
 	async card(url) {
 		const read = await call("card.read", { url });
 		return { manifest: read.manifest as never, state: (read.state ?? {}) as never, version: (read as { codeVersion?: string }).codeVersion ?? read.version ?? "" };

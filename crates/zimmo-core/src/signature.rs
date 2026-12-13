@@ -14,7 +14,6 @@ pub fn bind(table: &mut Table) {
 	table.now("signature.keep", keep);
 }
 
-
 fn signature_file(core: &Core) -> std::path::PathBuf {
 	core.deck.own().join("apps").join("preview").join("signature.json")
 }

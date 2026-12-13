@@ -83,18 +83,15 @@ impl Editor {
 				self.nudge(view, (step("x"), step("y")))
 			}
 			"select-all" => {
-				// everything a press could take: the children of the frame or group gone into, or the top level
+				// every top-level item, as a marquee over the whole canvas takes them
 				let everything = Rect { x: -1e12, y: -1e12, w: 2e12, h: 2e12 };
-				let ids = in_box(view, &everything, self.scope.as_deref());
+				let ids = in_box(view, &everything);
 				self.select(view, ids);
 				Ok((Outcome::redrawn(), json!({ "ids": self.selection })))
 			}
 			"select" => {
 				let Some(ids) = ids_in(args, "ids") else { return Err("select needs the ids to select".into()) };
 				self.select(view, ids);
-				if self.selection.is_empty() {
-					self.scope = None;
-				}
 				Ok((Outcome::redrawn(), json!({ "ids": self.selection })))
 			}
 			"cut" => self.cut(view),
@@ -112,6 +109,30 @@ impl Editor {
 				}
 				if text(args, "show") == Some("arrow") {
 					return Err(ARROW_IS_AN_ITEM.into());
+				}
+				// an item of this canvas named with no `show` is joined by an arrow, not a link (C.8: what a
+				// side dot let go on nothing asks for); with a `show` it is a link, a chip or hidden
+				let target = engine_scene::links::item_named(href, &view.scene.canvas)
+					.filter(|id| text(args, "show").is_none() && view.document.get(id).is_some() && *id != source)
+					.map(str::to_owned);
+				if let Some(target) = target {
+					let joint = |id: &str| engine_scene::connectors::Joint::Item { id: id.to_string(), side: None, along: None };
+					let draft = crate::arrow::ArrowDraft {
+						start: joint(&source),
+						now: (0.0, 0.0),
+						dragged: true,
+						join: Some(crate::arrow::Join { item: target.clone(), joint: joint(&target) }),
+						by_tool: true,
+					};
+					let mut outcome = self.end_arrow(view, draft);
+					let arrow = self.selection.first().cloned().unwrap_or_default();
+					if let Some(label) = text(args, "label").filter(|label| !label.trim().is_empty())
+						&& let Some(Edit::Insert { fields, .. }) = outcome.edits.iter_mut().find(|edit| matches!(edit, Edit::Insert { .. }))
+						&& let Some(meta) = fields.get_mut("metadata")
+					{
+						meta["label"] = json!(label.trim());
+					}
+					return Ok((outcome, json!({ "added": true, "arrow": arrow })));
 				}
 				let show = text(args, "show").filter(|show| matches!(*show, "chip" | "none"));
 				let edits: Vec<Edit> = link_edit(view, &source, href, text(args, "label"), show).into_iter().collect();

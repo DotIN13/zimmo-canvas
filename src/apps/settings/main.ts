@@ -1,5 +1,6 @@
 // Settings (spec 3.13): the theme, the language, the deck's folder, sync, the keyboard shortcuts as
-// a list to read, screen reader support, and whether agents work in a sandbox. Read with
+// a list to read, screen reader support, whether agents work in a sandbox, the places of this device
+// apps list files from (Documents, Preview), and experimental features. Read with
 // settings.read and changed with settings.update, one setting at a time, the moment it is set.
 //
 // The page is made once. What the core answers is then put into the controls that are there, so
@@ -10,11 +11,11 @@ import "../../look/kit.css";
 import "../shared/shared.css";
 import "./settings.css";
 
-import { Accessibility, Copy, FolderSync, Keyboard, Settings2, WandSparkles } from "lucide";
+import { Accessibility, Copy, FlaskConical, Folder, FolderSync, Keyboard, Settings2, Trash2, WandSparkles } from "lucide";
 import type { IconNode } from "lucide";
 import { useAccent } from "../shared/accent.ts";
 import { said, startApp } from "../shared/app.ts";
-import { choice, fieldRow, ICON, iconButton, keys, toggle } from "../shared/controls.ts";
+import { button, choice, fieldRow, ICON, iconButton, keys, toggle } from "../shared/controls.ts";
 import { copy, fill, h, icon, type Child } from "../shared/dom.ts";
 import { attempt, notice } from "../shared/panels.ts";
 import { whileAwake } from "../shared/poll.ts";
@@ -29,7 +30,20 @@ interface Settings {
 	sync: { on: boolean; server?: string | null };
 	screenReader: boolean;
 	agents: { sandbox: boolean };
+	experimental?: { zoomCrossing?: boolean };
+	/** The accent colour every app uses ("#rrggbb"); null while each app keeps its own (3.13). */
+	accent?: string | null;
+	/** Folders of this device apps list files from, as file:/// URLs (3.13, D.13). */
+	places?: string[];
 	deck: { folder: string; name: string };
+}
+
+/** A folder typed as a path, as the file:/// URL kept; null when it is not a whole path from the top. */
+export function placeOf(typed: string): string | null {
+	const trimmed = typed.trim().replace(/\/+$/, "");
+	if (trimmed.startsWith("file:///")) return trimmed;
+	if (!trimmed.startsWith("/") || trimmed.length < 2) return null;
+	return `file://${trimmed.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 const accent = useAccent("settings");
@@ -54,6 +68,31 @@ const theme = choice(
 	(value) => void set({ theme: value }),
 	"Theme",
 );
+// The accent colour: each app's own, one of a few, or any colour picked (3.13)
+const ACCENTS: { color: string; name: string }[] = [
+	{ color: "#2563eb", name: "Blue" },
+	{ color: "#7c5cf5", name: "Purple" },
+	{ color: "#db2777", name: "Pink" },
+	{ color: "#e0483e", name: "Red" },
+	{ color: "#e59a0c", name: "Orange" },
+	{ color: "#17a673", name: "Green" },
+	{ color: "#0891b2", name: "Teal" },
+	{ color: "#64748b", name: "Graphite" },
+];
+const swatch = (color: string | null, name: string) =>
+	h("button", { class: "s-swatch", type: "button", title: name, "aria-label": name, "aria-pressed": "false", "data-color": color ?? "", style: color ? `--s-color:${color}` : "", onclick: () => void set({ accent: color }) });
+const pickedColor = h("input", { class: "s-swatch-input", type: "color", value: "#2563eb", "aria-label": "Any colour", onchange: () => void set({ accent: pickedColor.value.toLowerCase() }) });
+const pickedSwatch = h("label", { class: "s-swatch s-swatch-any", title: "Any colour", "aria-pressed": "false" }, pickedColor);
+const accents = h("div", { class: "s-swatches", role: "group", "aria-label": "Accent colour" }, swatch(null, "Each app's own"), ACCENTS.map((one) => swatch(one.color, one.name)), pickedSwatch);
+function showAccent(now: string | null): void {
+	const known = ACCENTS.find((one) => one.color === now);
+	for (const button of accents.querySelectorAll<HTMLButtonElement>("button.s-swatch")) button.setAttribute("aria-pressed", String((button.dataset.color || null) === now));
+	pickedSwatch.setAttribute("aria-pressed", String(!!now && !known));
+	if (now && !known) {
+		pickedColor.value = now;
+		pickedSwatch.style.setProperty("--s-color", now);
+	} else pickedSwatch.style.removeProperty("--s-color");
+}
 const language = h("select", { class: "z-select", "aria-label": "Language", onchange: () => void set({ language: language.value }) }, h("option", { value: "en" }, "English"));
 const folders = [h("span", { class: "s-path a-mono" }), h("span", { class: "s-path a-mono" })];
 const name = h("span", null);
@@ -63,7 +102,27 @@ const reader = [0, 1].map(() => toggle("Screen reader support", false, (next) =>
 const readerSays = h("span", null);
 const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: next } }));
 const sandboxSays = h("span", null);
+const zoomCrossing = toggle("Zoom into and out of canvases", false, (next) => void set({ experimental: { zoomCrossing: next } }));
+const zoomCrossingSays = h("span", null);
 const shortcuts = h("div", { class: "a-fields" });
+let placesNow: string[] = [];
+const placeList = h("div", { class: "a-fields s-places" });
+const placeTyped = h("input", { class: "z-input", placeholder: "/Users/you/Notes", "aria-label": "A folder of this device", spellcheck: false });
+const placeSays = h("p", { class: "a-error", hidden: true });
+async function addPlace(): Promise<void> {
+	const place = placeOf(placeTyped.value);
+	placeSays.hidden = place !== null;
+	if (!place) return void (placeSays.textContent = "Type the folder's whole path, starting with /");
+	if (placesNow.includes(place)) return void (placeTyped.value = "");
+	const listed = await zimmo.call("file.list", { path: place }).catch((error: unknown) => error);
+	if (!Array.isArray(listed)) {
+		placeSays.hidden = false;
+		placeSays.textContent = `That folder could not be read: ${said(listed)}`;
+		return;
+	}
+	placeTyped.value = "";
+	await set({ places: [...placesNow, place] });
+}
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
 const general = h("div", { class: "a-fields" });
 
@@ -77,6 +136,7 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 				"div",
 				{ class: "a-fields" },
 				fieldRow("Theme", theme.element),
+				fieldRow("Accent colour", accents),
 				fieldRow("Language", language, "Only English for now"),
 				fieldRow("Deck folder", folders[0], copyFolder()),
 				fieldRow("Sync", toggle("Sync this deck", false, () => undefined, true).element, "Not built yet"),
@@ -109,6 +169,27 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 		body: [h("p", { class: "a-hint" }, "With the sandbox on, agents work inside the deck's folder only. With it off, they can reach the files of this Mac, as you can."), h("div", { class: "a-fields" }, fieldRow("Sandbox", sandbox.element, sandboxSays))],
 	},
 	{
+		id: "places",
+		title: "Places",
+		icon: Folder,
+		body: [
+			h("p", { class: "a-hint" }, "Folders of this device that Documents and Preview list beside the deck's own files. A file there is opened where it is, and written back there."),
+			placeList,
+			h("form", { class: "s-place-add", onsubmit: (event: SubmitEvent) => { event.preventDefault(); void addPlace(); } }, placeTyped, button("Add", null, { small: true, type: "submit" })),
+			placeSays,
+		],
+	},
+	{
+		id: "experimental",
+		title: "Experimental",
+		icon: FlaskConical,
+		body: [
+			h("p", { class: "a-hint" }, "Features still being tried. Each is off until you switch it on."),
+			h("div", { class: "a-fields" }, fieldRow("Zoom into and out of canvases", zoomCrossing.element, zoomCrossingSays)),
+			h("p", { class: "a-hint" }, "On Home, zooming in on a tile goes into its canvas, and zooming far out of a canvas comes back to Home. Off, a click on a tile, a link or the Home button still goes in and out."),
+		],
+	},
+	{
 		id: "accessibility",
 		title: "Accessibility",
 		icon: Accessibility,
@@ -139,6 +220,7 @@ showSection(chosen);
 /** Puts what the core answered into the controls that are there. */
 function apply(now: Settings): void {
 	theme.set(now.theme);
+	showAccent(now.accent ?? null);
 	language.value = now.language;
 	for (const folder of folders) folder.textContent = now.deck.folder;
 	name.textContent = now.deck.name;
@@ -147,6 +229,19 @@ function apply(now: Settings): void {
 	readerSays.textContent = now.screenReader ? "On" : "Off";
 	sandbox.set(now.agents.sandbox);
 	sandboxSays.textContent = now.agents.sandbox ? "On" : "Off";
+	const nextPlaces = (now.places ?? []).filter((place) => typeof place === "string");
+	if (nextPlaces.join("\n") !== placesNow.join("\n") || !placeList.childElementCount) {
+		placesNow = nextPlaces;
+		fill(
+			placeList,
+			placesNow.length
+				? placesNow.map((place) => fieldRow(decodeURIComponent(place.replace(/^file:\/\//, "")), iconButton(Trash2, "Take this folder out of the places", () => void set({ places: placesNow.filter((one) => one !== place) }))))
+				: h("p", { class: "a-hint" }, "No folders yet."),
+		);
+	}
+	const crossing = now.experimental?.zoomCrossing === true;
+	zoomCrossing.set(crossing);
+	zoomCrossingSays.textContent = crossing ? "On" : "Off";
 	const shown = JSON.stringify(now.shortcuts);
 	if (shortcuts.dataset.shown === shown) return;
 	shortcuts.dataset.shown = shown;

@@ -35,6 +35,7 @@ export function fakeCore(answers: Record<string, (args: never) => unknown> = {})
 			},
 			fileUrl: (self, name) => `/${self.startsWith("#app/") ? "app" : "cards"}/${self.replace(/^#\w+\//, "")}/${name}`,
 			theme: () => "light",
+			accent: () => null,
 		} satisfies BridgeDeps as BridgeDeps,
 	};
 	return core;

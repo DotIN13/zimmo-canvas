@@ -72,12 +72,14 @@ async function standalone(): Promise<Bridge> {
 	const self = selfOfLocation(location.pathname);
 	if (!self) throw new BridgeError("not-found", "This page is not an app of the deck: its address is not under /app/.");
 
+	let accent: string | null = null;
 	const socket = openSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
 	const dark = window.matchMedia("(prefers-color-scheme: dark)");
 	const deps: BridgeDeps = {
 		call: (name, args, caller) => socket.call(name, args, caller),
 		fileUrl: fileAddress,
 		theme: () => (dark.matches ? "dark" : "light"),
+		accent: () => accent,
 	};
 	const callAsApp = (name: string, args: unknown) => socket.call(name, args, { kind: "app", url: self });
 	// a tab of an app opened on something says so in its address: /app/preview/?open=%23asset%2Fa.pdf (D.10)
@@ -85,6 +87,8 @@ async function standalone(): Promise<Bridge> {
 	const instance = instanceUrl(self, open);
 
 	await Promise.all([socket.up, waitingStateRead()]);
+	// the person's accent colour (3.13), read once: a tab of its own hears no settings
+	accent = ((await socket.call("settings.read", {}, { kind: "app", url: self }).catch(() => ({}))) as { accent?: string | null }).accent ?? null;
 	const state = await readState(callAsApp, self);
 	const instanceState = open ? await readState(callAsApp, instance) : {};
 

@@ -43,15 +43,15 @@ fn index(document: &Value) -> HashMap<String, Placed> {
 
 /// The list of children of an item (None: the document itself), to change.
 fn children_of<'a>(document: &'a mut Value, parent: Option<&str>) -> Option<&'a mut Vec<Value>> {
-	fn find<'a>(children: &'a mut Vec<Value>, id: &str) -> Option<&'a mut Value> {
+	fn find<'a>(children: &'a mut [Value], id: &str) -> Option<&'a mut Value> {
 		for child in children.iter_mut() {
 			if child.get("id").and_then(Value::as_str) == Some(id) {
 				return Some(child);
 			}
-			if let Some(inner) = child.get_mut("children").and_then(Value::as_array_mut) {
-				if let Some(found) = find(inner, id) {
-					return Some(found);
-				}
+			if let Some(inner) = child.get_mut("children").and_then(Value::as_array_mut)
+				&& let Some(found) = find(inner, id)
+			{
+				return Some(found);
 			}
 		}
 		None
@@ -68,7 +68,7 @@ fn children_of<'a>(document: &'a mut Value, parent: Option<&str>) -> Option<&'a 
 
 /// The item of that id, to change.
 fn find_mut<'a>(document: &'a mut Value, id: &str) -> Option<&'a mut Value> {
-	fn find<'a>(children: &'a mut Vec<Value>, id: &str) -> Option<&'a mut Value> {
+	fn find<'a>(children: &'a mut [Value], id: &str) -> Option<&'a mut Value> {
 		let at = children.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id));
 		if let Some(at) = at {
 			return children.get_mut(at);
@@ -202,10 +202,10 @@ pub fn from_pen(before: &Value, after: &Value, mut now: Value, clashes: &mut Vec
 			clashes.push(format!("{} could not be moved back: what held it is gone", named(&here.fields, id)));
 			continue;
 		}
-		if let Some(item) = take(&mut now, id, here.parent.as_deref()) {
-			if let Some(list) = children_of(&mut now, old.parent.as_deref()) {
-				list.insert(old.index.min(list.len()), item);
-			}
+		if let Some(item) = take(&mut now, id, here.parent.as_deref())
+			&& let Some(list) = children_of(&mut now, old.parent.as_deref())
+		{
+			list.insert(old.index.min(list.len()), item);
 		}
 	}
 

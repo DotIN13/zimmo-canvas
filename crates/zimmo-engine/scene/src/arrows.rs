@@ -267,10 +267,8 @@ pub fn shape(points: &[Pt], stroke: f64, route: Route, heads: Heads) -> Shape {
 pub fn head_points(points: &[Pt], head: f64) -> [Pt; 3] {
 	let tip = points[points.len() - 1];
 	let from = points[points.len() - 2];
-	let len = match (tip[0] - from[0]).hypot(tip[1] - from[1]) {
-		l if l == 0.0 => 1.0,
-		l => l,
-	};
+	let len = (tip[0] - from[0]).hypot(tip[1] - from[1]);
+	let len = if len == 0.0 { 1.0 } else { len };
 	let (ux, uy) = ((tip[0] - from[0]) / len, (tip[1] - from[1]) / len);
 	let back = [tip[0] - ux * head, tip[1] - uy * head];
 	let half = head * 0.6;

@@ -77,7 +77,10 @@ button.z-bar:active { transform: scale(0.97); }
 ::highlight(zimmo-find) { background: color-mix(in srgb, var(--z-amber) 55%, transparent); color: inherit; }
 
 /* ---- the top row: the desktop's name, browse or edit, open anything, theme and the person */
-.z-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 14px 16px; pointer-events: none; z-index: 3; }
+/* What draws over what, bottom to top: the canvas (its stage, and the bars on its selection), apps (.z-windows, 10),
+   the composer (20), the agents' indicators (.z-bubbles, 30), then the floating controls and their menus (40); the
+   launcher, find, the item menu and notices come above them all (50 to 60). */
+.z-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 14px 16px; pointer-events: none; z-index: 40; }
 .z-top > * { pointer-events: auto; }
 .z-desktop-name { gap: 8px; padding: 0 13px; min-width: 0; max-width: min(46vw, 420px); flex: 0 1 auto; font-weight: 600; }
 .z-pill-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -122,7 +125,7 @@ button.z-bar:active { transform: scale(0.97); }
 }
 
 /* ---- the tools of edit mode: in the middle of the top row, or by the thumb where that is too narrow */
-.z-tools { position: absolute; left: 0; right: 0; top: 14px; display: flex; justify-content: center; pointer-events: none; z-index: 3; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-tools { position: absolute; left: 0; right: 0; top: 14px; display: flex; justify-content: center; pointer-events: none; z-index: 40; animation: z-drop var(--z-calm) var(--z-ease) both; }
 .z-tools.z-leaving { animation: z-leave-up var(--z-fast) ease-in both; }
 @keyframes z-drop { from { opacity: 0; transform: translateY(-8px); } }
 .z-tool-row { pointer-events: auto; }
@@ -135,7 +138,7 @@ button.z-bar:active { transform: scale(0.97); }
 }
 
 /* ---- the corner: zoom, and on Home the new canvas */
-.z-corner { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; z-index: 2; }
+.z-corner { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; z-index: 40; }
 .z-zoom-level { min-width: 50px; height: var(--z-control); padding: 0 6px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--z-fast); }
 .z-zoom-level:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
 .z-home-new { gap: 7px; padding: 0 14px 0 11px; font-size: 13px; font-weight: 500; }
@@ -172,6 +175,8 @@ button.z-bar:active { transform: scale(0.97); }
 .z-notices { position: absolute; left: 0; right: 0; top: 64px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 60; }
 .z-notice { display: flex; align-items: flex-start; gap: 10px; max-width: min(560px, 90vw); padding: 9px 12px 9px 14px; border-radius: 12px; font-size: 13px; pointer-events: auto; user-select: text; -webkit-user-select: text; animation: z-drop var(--z-calm) var(--z-ease) both; }
 .z-notice .z-chip-x { margin: 0 -2px 0 0; }
+.z-notice-action { margin: -3px 0; padding: 2px 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--z-accent) 14%, transparent); color: var(--z-accent); font: inherit; font-weight: 600; cursor: pointer; transition: background var(--z-fast); }
+.z-notice-action:hover { background: color-mix(in srgb, var(--z-accent) 24%, transparent); }
 .z-notice-error { border-color: color-mix(in srgb, var(--z-red) 50%, transparent); }
 .z-notice.z-leaving { animation: z-leave-up var(--z-quick) ease-in both; }
 
@@ -237,6 +242,7 @@ button.z-bar:active { transform: scale(0.97); }
 
 /* ---- windows */
 .z-windows { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+.z-window-filling :is(.z-top, .z-tools, .z-corner, .z-bubbles) { visibility: hidden; }
 .z-window { position: absolute; display: flex; flex-direction: column; min-width: 280px; min-height: 180px; border-radius: var(--z-r-window); background: var(--z-paper); border: 1px solid var(--z-line); box-shadow: var(--z-shadow); overflow: hidden; pointer-events: auto; animation: z-window-in var(--z-calm) var(--z-ease) both; transition: box-shadow var(--z-quick); }
 .z-window-top { box-shadow: var(--z-shadow-window); }
 .z-window-full { inset: 0; width: auto; height: auto; border-radius: 0; border: 0; }
@@ -297,7 +303,7 @@ button.z-bar:active { transform: scale(0.97); }
 
 /* ---- agents along the edge. A bubble is two layers in one place: the face alone, and the pill
    with its name and line. Going idle fades the pill into the face. */
-.z-bubbles { position: absolute; right: 16px; top: 70px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; z-index: 4; pointer-events: none; touch-action: none; }
+.z-bubbles { position: absolute; right: 16px; top: 70px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; z-index: 30; pointer-events: none; touch-action: none; }
 .z-bubbles > * { pointer-events: auto; }
 .z-bubbles-dragging { transition: none; }
 .z-bubbles-dragging * { cursor: grabbing !important; }
@@ -448,9 +454,14 @@ button.z-bar:active { transform: scale(0.97); }
 .z-home-sort .z-home-sort-button { width: 26px; height: 26px; color: var(--z-muted); }
 .z-home-sort .z-menu { z-index: 30; left: 0; top: 30px; min-width: 170px; transform-origin: 0 0; font-size: 14px; color: var(--z-ink); }
 .z-home-tile-faces { transform: translate(calc(-100% - 8px), calc(-100% - 8px)); display: inline-flex; gap: 3px; padding: 3px; border-radius: 999px; background: var(--z-paper); box-shadow: 0 2px 6px rgb(0 0 0 / 0.14); animation: z-fade var(--z-calm) both; }
-.z-home-pin { transform: translate(calc(-100% - 6px), 6px); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--z-line); border-radius: 50%; background: var(--z-paper); color: var(--z-muted); box-shadow: 0 2px 6px rgb(0 0 0 / 0.1); pointer-events: auto; animation: z-fade var(--z-fast) both; transition: background var(--z-fast), color var(--z-fast); }
+.z-home-pin { transform: translate(calc(-200% - 12px), 6px); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--z-line); border-radius: 50%; background: var(--z-paper); color: var(--z-muted); box-shadow: 0 2px 6px rgb(0 0 0 / 0.1); pointer-events: auto; animation: z-fade var(--z-fast) both; transition: background var(--z-fast), color var(--z-fast); }
 .z-home-pin:hover { color: var(--z-ink); border-color: var(--z-line-strong); }
 .z-home-pin.z-on { background: var(--z-accent); border-color: var(--z-accent); color: var(--z-on-accent); }
+/* a tile's menu: its button sits in the tile's top right corner, the pin to its left, and the menu opens under it or at the pointer */
+.z-home-more { position: absolute; transform: translate(calc(-100% - 6px), 6px); display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid var(--z-line); border-radius: 50%; background: var(--z-paper); color: var(--z-muted); box-shadow: 0 2px 6px rgb(0 0 0 / 0.1); pointer-events: auto; animation: z-fade var(--z-fast) both; transition: color var(--z-fast); }
+.z-home-more:hover { color: var(--z-ink); border-color: var(--z-line-strong); }
+.z-home-tile-menu { z-index: 30; min-width: 190px; transform-origin: 0 0; font-size: 14px; color: var(--z-ink); pointer-events: auto; }
+.z-home-naming { position: absolute; transform: translateY(calc(-100% - 6px)); height: 34px; padding: 0 12px; border-radius: 10px; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 34px; color: var(--z-ink); outline: 2px solid var(--z-accent); pointer-events: auto; z-index: 30; }
 .z-home-new-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0; border: 1.5px dashed var(--z-faint); border-radius: 10px; background: none; color: var(--z-muted); font-size: 13px; font-weight: 500; pointer-events: auto; transition: background var(--z-fast), border-color var(--z-fast), color var(--z-fast); }
 .z-home-new-tile:hover { border-color: var(--z-accent); background: color-mix(in srgb, var(--z-accent) 7%, transparent); color: var(--z-accent); }
 .z-home-new-tile:active { background: color-mix(in srgb, var(--z-accent) 13%, transparent); }
@@ -494,6 +505,7 @@ button.z-bar:active { transform: scale(0.97); }
 	.z-conversation-line { height: 40px; }
 	.z-conversation-line .z-conversation-line-button { width: 36px; height: 36px; }
 	.z-home-layer .z-home-pin, .z-home-sort .z-home-sort-button { width: 34px; height: 34px; }
+	.z-home-layer .z-home-more { width: 34px; height: 34px; }
 }
 
 /* ---- less motion, when the person asked their system for it: nothing glides, grows or slides.

@@ -1050,7 +1050,7 @@
       "since": 1
     },
     "canvas.remove": {
-      "description": "Move a whole canvas to the trash, where it waits 30 days. To take an item off a canvas, use canvas.delete.",
+      "description": "Move a whole canvas to the trash, where it waits 30 days (canvas.untrash brings it back). To take an item off a canvas, use canvas.delete.",
       "args": {
         "type": "object",
         "properties": {
@@ -1062,6 +1062,32 @@
         "required": [
           "canvas"
         ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "canvas.untrash": {
+      "description": "Bring a canvas trashed with canvas.remove back out of the trash, with its history, its tile back where it stood on Home (in New when its group is gone). The last one trashed under that name comes back.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name, as it was before it was trashed."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Canvas"
       },
       "who": [
         "person",
@@ -3227,6 +3253,360 @@
       "changes": "none",
       "since": 1
     },
+    "document.open": {
+      "description": "Open a markdown file as a document (D.11): its words and where it stands. A file over 8 MB or not text is refused; one that cannot be written is readOnly. The file is watched from now on; its words are kept in a history the pages share, reached with document.sync, and a change made while the core was not looking comes in there as edits to review.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Its URL as kept: #asset/\u2026 or file:///\u2026"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it is on this device."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its file name."
+          },
+          "readOnly": {
+            "type": "boolean",
+            "description": "It cannot be written."
+          },
+          "content": {
+            "type": "string",
+            "description": "Its words."
+          },
+          "hash": {
+            "type": "string",
+            "description": "A hash of them."
+          },
+          "before": {
+            "type": "string",
+            "description": "The words as last kept, when the file changed since."
+          },
+          "by": {
+            "$ref": "#/types/Json",
+            "description": "Who made that change: an agent's caller, or the file."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "document.sync": {
+      "description": "A page's typing merged into the document's shared Loro history (D.11) and written to its file, and what the page is missing answered as pieces in the order they happened: each a Loro update, with by set when it was a write the pages did not make (an agent's or another program's), to show as edits to review. Two windows typing at once merge here.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          },
+          "update": {
+            "type": "string",
+            "description": "The base64 of a Loro update: what the page typed since it last synced."
+          },
+          "version": {
+            "type": "string",
+            "description": "The base64 of the page's version vector, after its update; empty for a page that has nothing yet."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "pieces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "update": {
+                  "type": "string",
+                  "description": "The base64 of a Loro update."
+                },
+                "by": {
+                  "$ref": "#/types/Json",
+                  "description": "Who made it, when the pages did not; null for a page's own typing."
+                }
+              },
+              "required": []
+            }
+          },
+          "version": {
+            "type": "string",
+            "description": "The base64 of the history's version vector."
+          },
+          "hash": {
+            "type": "string",
+            "description": "A hash of the text."
+          },
+          "readOnly": {
+            "type": "boolean",
+            "description": "The file cannot be written."
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The file is not there any more."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "document.write": {
+      "description": "Put a document's words, whole, into its shared history as the caller and write its file (made again when it was gone). An agent's write is marked with its name, so open pages show it as edits to review. A version is kept once writing has paused for a second.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          },
+          "content": {
+            "type": "string",
+            "description": "All of its words."
+          }
+        },
+        "required": [
+          "url",
+          "content"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "hash": {
+            "type": "string",
+            "description": "A hash of what was written."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "document.read": {
+      "description": "A version of a document, or its file as it is now with who made it so. Given the hash already held, an unchanged file answers same.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          },
+          "version": {
+            "type": "integer",
+            "description": "A version's number, from document.history."
+          },
+          "hash": {
+            "type": "string",
+            "description": "The hash already held."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The words."
+          },
+          "hash": {
+            "type": "string",
+            "description": "A hash of them."
+          },
+          "same": {
+            "type": "boolean",
+            "description": "Unchanged since the hash given."
+          },
+          "by": {
+            "$ref": "#/types/Json",
+            "description": "Who made the file as it is: an agent's caller, the person's, or the file."
+          },
+          "readOnly": {
+            "type": "boolean",
+            "description": "It cannot be written."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "document.history": {
+      "description": "The versions kept of a document, newest first: one when typing pauses for a second, and one on each side of a write from outside or a version put back.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "integer"
+            },
+            "time": {
+              "type": "integer"
+            },
+            "caller": {
+              "$ref": "#/types/Json"
+            },
+            "why": {
+              "type": "string"
+            },
+            "added": {
+              "type": "integer",
+              "description": "Words added since the version before."
+            },
+            "removed": {
+              "type": "integer",
+              "description": "Words taken out."
+            }
+          },
+          "required": []
+        }
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "document.restore": {
+      "description": "Put a version of a document back, as one write by the caller, kept as versions on both sides.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version's number."
+          }
+        },
+        "required": [
+          "url",
+          "version"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The version kept after."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "document.settle": {
+      "description": "Say that the person accepted or rejected an agent's edit to a document. The agent is told once its edits there have stood settled for three seconds: accepted so many, rejected so many.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "A deck URL, a path inside the deck, or a file:/// URL."
+          },
+          "agent": {
+            "type": "string",
+            "description": "The agent whose edit it was."
+          },
+          "accept": {
+            "type": "boolean",
+            "description": "Accepted, or rejected."
+          }
+        },
+        "required": [
+          "url",
+          "agent",
+          "accept"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "told": {
+            "type": "boolean",
+            "description": "The agent will be told."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
     "file.read": {
       "description": "Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10).",
       "args": {
@@ -4082,7 +4462,7 @@
       "since": 1
     },
     "settings.read": {
-      "description": "The person's settings: theme, language, shortcuts, sync, screen reader support.",
+      "description": "The person's settings: theme, accent colour, language, shortcuts, sync, screen reader support.",
       "args": {
         "type": "object",
         "properties": {},

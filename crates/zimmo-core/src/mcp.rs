@@ -141,11 +141,15 @@ mod tests {
 		let options = crate::Options { deck: deck.clone(), install, port: 0, person: "you".into(), sidecar: None, narrate: false, origins: vec![] };
 		let core = crate::Core::open(options).expect("a core");
 		let read = |name: &str| std::fs::read_to_string(core.deck.own().join("skills").join(name).join("SKILL.md")).unwrap_or_default();
-		let found: Vec<(&str, String)> = ["drawing", "card-authoring", "app-authoring", "canvas-items", "bridge", "api"].into_iter().map(|name| (name, read(name))).collect();
+		let found: Vec<(&str, String)> =
+			["drawing", "card-authoring", "app-authoring", "canvas-items", "bridge", "api"].into_iter().map(|name| (name, read(name))).collect();
 		let _ = std::fs::remove_dir_all(&deck);
 		for (name, text) in &found {
 			assert!(text.starts_with(&format!("---\nname: {name}\n")), "{name} is copied, with its header");
 		}
-		assert!(found[3].1.contains("textGrowth") && found[4].1.contains("## card.json") && found[5].1.contains("canvas.insert"), "the generated references are whole");
+		assert!(
+			found[3].1.contains("textGrowth") && found[4].1.contains("## card.json") && found[5].1.contains("canvas.insert"),
+			"the generated references are whole"
+		);
 	}
 }

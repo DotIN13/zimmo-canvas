@@ -153,7 +153,7 @@ impl Editor {
 			return self.begin_typing(view, &id);
 		}
 		if host_of(found.item()).is_some() {
-			return self.enter(view, &id, found.centre()).unwrap_or_else(Outcome::took);
+			return self.enter(view, &id).unwrap_or_else(Outcome::took);
 		}
 		let inside: Vec<String> = found.children().filter(|child| child.in_document() && child.visible()).map(|child| child.id().to_string()).collect();
 		if inside.is_empty() {

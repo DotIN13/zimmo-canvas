@@ -3,9 +3,13 @@
 // At rest the page holds no text elements. When the pointer comes to rest on a text item, the
 // engine says which item (`textAt`) and hands over its lines from its own layout (`textLines`);
 // this file makes one see-through element a line, each stretched to the width the engine drew, so
-// the browser does the selecting: a word, a line, the phone's handles and menu. A press and drag
-// makes the items the drag sweeps (`textBetween`), in reading order, so a selection runs on from
-// one text into the next. Copy takes the words from the document (`textRange`), so a wrapped line
+// the browser shows the selection and copies it. With a mouse the selecting is followed here, so it
+// is smooth and starts anywhere: a press that no link or portal takes (on words, beside them, on
+// empty canvas) and a drag make the lines of every item the drag's box sweeps at once
+// (`textBetween`, in reading order, so a selection runs on from one text into the next), and the
+// selection runs from the place in those words nearest the press to the place nearest the
+// pointer. Two presses take a word, three a line. A finger keeps the browser's own: a long press,
+// the handles and the menu. Copy takes the words from the document (`textRange`), so a wrapped line
 // is not a line break. The elements go 2 s after the pointer leaves, unless something in them is
 // selected.
 //
@@ -44,6 +48,12 @@ export interface Text {
 	pointerLeft(): void;
 	/** The camera moved: the layer follows, and text now too small to read is let go. */
 	cameraMoved(): void;
+	/** With a mouse in browse mode, a press no link or portal took: selecting begins there (two presses a word, three a line). */
+	press(event: PointerEvent, clicks: number): void;
+	/** The pointer moved while that press is held: the selection runs from the words nearest the press to those nearest the pointer. */
+	drag(event: PointerEvent): void;
+	/** The press was let go. */
+	release(): void;
 	/** The words selected in the drawn text, taken from the document; null when no drawn text is selected. */
 	copy(): string | null;
 	/** Lets go of every line now: the document changed under them, or the canvas left browse mode. */
@@ -82,8 +92,9 @@ export function createText(layer: HTMLElement, engine: TextEngine, options: Text
 	/** The item the pointer is on, and the timer that makes its lines once it has rested there. */
 	let over: string | null = null;
 	let resting: ReturnType<typeof setTimeout> | undefined;
-	/** Where a press on a line began: while it is held, a move makes what the drag sweeps. */
+	/** Where a selecting press began, as the engine takes points and on the screen; null when none is held. */
 	let pressedAt: Point | null = null;
+	let pressedOn: { x: number; y: number } | null = null;
 
 	const follow = () => {
 		const camera = engine.camera();
@@ -167,13 +178,9 @@ export function createText(layer: HTMLElement, engine: TextEngine, options: Text
 		return { x: event.clientX - box.left, y: event.clientY - box.top };
 	};
 
-	const onPointerDown = (event: PointerEvent) => {
-		if (event.target instanceof Node && root.contains(event.target)) pressedAt = fromLayer(event);
-	};
-	/** While a press that began on a line is held: the items between where it began and where it is now are made, in reading order. */
-	const onPointerMove = (event: PointerEvent) => {
-		if (!pressedAt) return;
-		const swept = engine.textBetween(pressedAt, fromLayer(event));
+	/** The lines of the items a drag sweeps, made now, in reading order in the page; answers their elements. */
+	const sweep = (from: Point, to: Point): HTMLElement[] => {
+		const swept = engine.textBetween(from, to);
 		for (const item of swept) make(item);
 		// the page's order is the reading order, so the browser's selection runs through them as they read
 		const present = swept.map((item) => made.get(item)).filter((one): one is Made => one !== undefined);
@@ -181,11 +188,16 @@ export function createText(layer: HTMLElement, engine: TextEngine, options: Text
 			const [before, after] = [present[index - 1]!.element, present[index]!.element];
 			if (before.nextSibling !== after && before.compareDocumentPosition(after) & 2) before.after(after);
 		}
-	};
-	const onPointerUp = () => {
-		pressedAt = null;
+		return present.map((one) => one.element);
 	};
 
+	/** Sets the selection from one place to another, either way round; an empty one when either is missing. */
+	const selectBetween = (from: Caret | null, to: Caret | null) => {
+		const chosen = page.getSelection?.();
+		if (!chosen) return;
+		if (!from || !to) return void chosen.removeAllRanges();
+		chosen.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+	};
 	const copy = (): string | null => {
 		const range = selected();
 		if (!range) return null;
@@ -211,10 +223,6 @@ export function createText(layer: HTMLElement, engine: TextEngine, options: Text
 
 	page.addEventListener("selectionchange", onSelectionChange);
 	page.addEventListener("copy", onCopy);
-	page.addEventListener("pointerdown", onPointerDown, true);
-	page.addEventListener("pointermove", onPointerMove, true);
-	page.addEventListener("pointerup", onPointerUp, true);
-	page.addEventListener("pointercancel", onPointerUp, true);
 
 	return {
 		pointerAt(x, y) {
@@ -244,22 +252,45 @@ export function createText(layer: HTMLElement, engine: TextEngine, options: Text
 			const zoom = engine.camera().zoom;
 			for (const one of [...made.values()]) if (one.size * zoom < rules.minPixels) remove(one.item);
 		},
+		press(event, clicks) {
+			const at = fromLayer(event);
+			pressedAt = at;
+			pressedOn = { x: event.clientX, y: event.clientY };
+			// the item pressed has its lines at once, without waiting for the pointer to rest
+			const item = engine.textAt(at.x, at.y);
+			if (item) make(item);
+			const elements = item && made.has(item) ? [made.get(item)!.element] : [];
+			const caret = caretNear(elements, event.clientX, event.clientY);
+			if (clicks >= 2 && caret) {
+				// two presses take the word, three the line; the drag that follows changes nothing
+				pressedAt = pressedOn = null;
+				const words = caret.node.data;
+				if (clicks >= 3) return void selectBetween({ node: caret.node, offset: 0 }, { node: caret.node, offset: words.length });
+				const [start, end] = wordAround(words, caret.offset);
+				return void selectBetween({ node: caret.node, offset: start }, { node: caret.node, offset: end });
+			}
+			selectBetween(caret, caret);
+		},
+		drag(event) {
+			if (!pressedAt || !pressedOn) return;
+			const elements = sweep(pressedAt, fromLayer(event));
+			selectBetween(caretNear(elements, pressedOn.x, pressedOn.y), caretNear(elements, event.clientX, event.clientY));
+		},
+		release() {
+			pressedAt = pressedOn = null;
+		},
 		copy,
 		clear() {
 			clearTimeout(resting);
 			resting = undefined;
 			over = null;
-			pressedAt = null;
+			pressedAt = pressedOn = null;
 			for (const item of [...made.keys()]) remove(item);
 		},
 		destroy() {
 			this.clear();
 			page.removeEventListener("selectionchange", onSelectionChange);
 			page.removeEventListener("copy", onCopy);
-			page.removeEventListener("pointerdown", onPointerDown, true);
-			page.removeEventListener("pointermove", onPointerMove, true);
-			page.removeEventListener("pointerup", onPointerUp, true);
-			page.removeEventListener("pointercancel", onPointerUp, true);
 			root.remove();
 		},
 	};
@@ -330,4 +361,60 @@ function canvasMeasure(): (text: string, font: string) => number {
 		context.font = font;
 		return context.measureText(text).width;
 	};
+}
+
+/** A place in the lines' words: a text node and an offset in it. */
+interface Caret {
+	node: globalThis.Text;
+	offset: number;
+}
+
+/**
+ * The place in some items' lines nearest a point on the screen: on the line the point is level with
+ * (else the nearest up and down), in the line along it nearest the point, at the letter under it.
+ */
+function caretNear(elements: HTMLElement[], x: number, y: number): Caret | null {
+	const lines: { text: globalThis.Text; box: DOMRect; span: HTMLElement }[] = [];
+	for (const element of elements)
+		for (const span of element.querySelectorAll<HTMLElement>("span[data-offset]")) {
+			const text = span.firstChild;
+			if (!(text instanceof globalThis.Text) || !text.data.length) continue;
+			const box = span.getBoundingClientRect();
+			if (box.width > 0 && box.height > 0) lines.push({ text, box, span });
+		}
+	if (!lines.length) return null;
+	let level = lines.filter((line) => y >= line.box.top && y <= line.box.bottom);
+	if (!level.length) {
+		let nearest = Infinity;
+		for (const line of lines) nearest = Math.min(nearest, Math.abs(line.box.top + line.box.height / 2 - y));
+		level = lines.filter((line) => Math.abs(line.box.top + line.box.height / 2 - y) <= nearest + 1);
+	}
+	let best = level[0]!;
+	let across = Infinity;
+	for (const line of level) {
+		const d = x < line.box.left ? line.box.left - x : x > line.box.right ? x - line.box.right : 0;
+		if (d < across) (across = d), (best = line);
+	}
+	const { text, box } = best;
+	if (x <= box.left) return { node: text, offset: 0 };
+	if (x >= box.right) return { node: text, offset: text.data.length };
+	const doc = best.span.ownerDocument as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
+	const middle = box.top + box.height / 2;
+	const position = doc.caretPositionFromPoint?.(x, middle);
+	if (position && position.offsetNode === text) return { node: text, offset: position.offset };
+	const range = doc.caretRangeFromPoint?.(x, middle);
+	if (range && range.startContainer === text) return { node: text, offset: range.startOffset };
+	return { node: text, offset: Math.round(((x - box.left) / box.width) * text.data.length) };
+}
+
+/** The word around a letter of some words: where it starts and ends; the letter alone when it is not part of a word. */
+export function wordAround(words: string, at: number): [number, number] {
+	const part = /[\p{L}\p{N}_'’-]/u;
+	let start = Math.min(at, words.length);
+	let end = start;
+	if (!part.test(words[start] ?? "") && start > 0 && part.test(words[start - 1]!)) (start -= 1), (end = start);
+	if (!part.test(words[start] ?? "")) return [start, Math.min(words.length, start + 1)];
+	while (start > 0 && part.test(words[start - 1]!)) start--;
+	while (end < words.length && part.test(words[end]!)) end++;
+	return [start, end];
 }

@@ -11,8 +11,8 @@ use crate::geometry::{Point, inverse, normal_angle, number, shifted, step_throug
 use crate::gesture::Gesture;
 use crate::items::{Found, find, parent_id, place_under, places, tops};
 use crate::pick::{frame_at, slot_in};
-use crate::snap::{Guide, SNAP_REACH, snap_targets, snapped_step};
 use crate::rules;
+use crate::snap::{Guide, SNAP_REACH, snap_targets, snapped_step};
 use crate::{Camera, Edit, Editor, Modifiers, Outcome, Pointer, View};
 use engine_scene::Rect;
 use engine_scene::geometry::Mat;
@@ -102,7 +102,9 @@ impl Editor {
 				into_parent: found.parent().map_or(Mat::IDENTITY, |parent| inverse(&parent.world())),
 				flow: found.in_flow(),
 				bounds: found.bounds(),
-				arrow: crate::handles::is_arrow(found).then(|| view.document.get(found.id()).and_then(|node| node.get("metadata")).and_then(|m| m.as_object()).cloned()).flatten(),
+				arrow: crate::handles::is_arrow(found)
+					.then(|| view.document.get(found.id()).and_then(|node| node.get("metadata")).and_then(|m| m.as_object()).cloned())
+					.flatten(),
 			})
 			.collect();
 		let originals: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
@@ -154,7 +156,8 @@ impl Editor {
 					let mut moved = meta.clone();
 					let mut any = false;
 					for key in ["start", "end"] {
-						let free = moved.get(key).filter(|end| end.get("item").is_none()).and_then(|end| Some((end.get("x")?.as_f64()?, end.get("y")?.as_f64()?)));
+						let free =
+							moved.get(key).filter(|end| end.get("item").is_none()).and_then(|end| Some((end.get("x")?.as_f64()?, end.get("y")?.as_f64()?)));
 						if let Some((x, y)) = free {
 							moved.insert(key.into(), serde_json::json!({ "x": number(x + step.0), "y": number(y + step.1) }));
 							any = true;
@@ -205,9 +208,6 @@ impl Editor {
 					edits.push(Edit::Set { id: item.id.clone(), key: "rotation".into(), value: Some(number(turn)) });
 				}
 			}
-			if drag.parent.as_ref() != Some(&drop.parent) {
-				self.scope = drop.parent.clone();
-			}
 		}
 		Outcome { taken: true, edits, commit: true, redraw: true, ..Outcome::default() }
 	}
@@ -218,7 +218,8 @@ impl Editor {
 	/// the canvas along, up to 18 px a frame, faster nearer the edge, and carries on as if the
 	/// pointer had moved by as much over the canvas (C.8).
 	pub(crate) fn frame_tick(&mut self, view: &View) -> Outcome {
-		let drags = matches!(self.gesture, Gesture::Move(_) | Gesture::Marquee { .. } | Gesture::Resize(_) | Gesture::Arrow(_) | Gesture::End(_) | Gesture::Bend(_));
+		let drags =
+			matches!(self.gesture, Gesture::Move(_) | Gesture::Marquee { .. } | Gesture::Resize(_) | Gesture::Arrow(_) | Gesture::End(_) | Gesture::Bend(_));
 		let Some(screen) = self.pointer.filter(|_| drags) else { return Outcome::passed() };
 		let speed = |gap: f64| {
 			if gap < rules::MOVE_EDGE_PAN_WITHIN { rules::MOVE_EDGE_PAN_MOST * (1.0 - gap.max(0.0) / rules::MOVE_EDGE_PAN_WITHIN) } else { 0.0 }

@@ -78,7 +78,8 @@ fn set_instance(core: &Arc<Core>, url: &str, key: &str, value: Option<Value>, qu
 	let (_, version) = core.cards.change(core, &instance.holder, caller, |history| {
 		let state = history.instance_state(&open);
 		if let Some(value) = &value {
-			let size = state.iter().filter(|(k, _)| k.as_str() != key).map(|(k, v)| k.len() + v.to_string().len()).sum::<usize>() + key.len() + value.to_string().len();
+			let size = state.iter().filter(|(k, _)| k.as_str() != key).map(|(k, v)| k.len() + v.to_string().len()).sum::<usize>()
+				+ key.len() + value.to_string().len();
 			if size > limit {
 				return Err(ApiError::refused(format!("an instance's state holds up to {} KB: keep anything larger in a file", limit / 1024)));
 			}
@@ -117,7 +118,9 @@ fn instances(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	// dropped 90 days after last shown
 	let before = now().saturating_sub(rule("/keep/daysAfterShown") * 24 * 3600 * 1000);
 	let _ = core.cards.change(core, &holder, &Caller::core(), |history| {
-		history.forget_unused(before, &Meta { caller: Caller::core().to_json(), time: now(), ..Meta::default() }).map_err(|e| ApiError::failed(e.to_string()))?;
+		history
+			.forget_unused(before, &Meta { caller: Caller::core().to_json(), time: now(), ..Meta::default() })
+			.map_err(|e| ApiError::failed(e.to_string()))?;
 		Ok(Changed::default())
 	});
 	let listed = core.cards.with(core, &holder, |o| Ok(o.history.instances()))?;
@@ -145,7 +148,8 @@ fn forget(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	};
 	let mut had = false;
 	core.cards.change(core, &instance.holder, caller, |history| {
-		had = history.forget_instance(&open, &Meta { caller: caller.to_json(), time: now(), ..Meta::default() }).map_err(|e| ApiError::failed(e.to_string()))?;
+		had =
+			history.forget_instance(&open, &Meta { caller: caller.to_json(), time: now(), ..Meta::default() }).map_err(|e| ApiError::failed(e.to_string()))?;
 		Ok(Changed::default())
 	})?;
 	Ok(json!({ "forgotten": had }))
@@ -167,7 +171,10 @@ fn read(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		Some(_) => {
 			let mut own = instance_whole(core, &instance)?;
 			// an agent asked about a window is given the app's own state too (D.12)
-			if caller.kind == Who::Agent && maybe(args, "pointer").is_none() && !matches!(&url, Url::App { part: Some(_), .. } | Url::Card { part: Some(_), .. }) {
+			if caller.kind == Who::Agent
+				&& maybe(args, "pointer").is_none()
+				&& !matches!(&url, Url::App { part: Some(_), .. } | Url::Card { part: Some(_), .. })
+			{
 				own.insert("app".into(), Value::Object(whole(core, &instance.holder)?));
 			}
 			Value::Object(own)

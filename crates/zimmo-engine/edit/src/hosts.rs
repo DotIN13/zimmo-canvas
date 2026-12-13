@@ -1,8 +1,7 @@
-//! Cards and apps in edit mode (spec 3.2, C.8): live in both modes, so their own buttons, inputs
-//! and links work at once. The page tells the engine where the pointer is inside one
-//! (`Input::HostPointer`), and the engine lights it and, on a press, selects it and gives it the
-//! keyboard, without taking the press. A card is held by its tab or its edge (target.rs) and
-//! resized by its corners only (handles.rs).
+//! Cards and apps in edit mode (spec 3.2, C.8, 0.19): an item like any other until a double click (the
+//! second press let go in place, gesture.rs) makes one active. The active card has the pointer and the keyboard
+//! until Escape or a press on the canvas; the page tells the engine where the pointer is inside it
+//! (`Input::HostPointer`), and the engine lights it without taking the press.
 
 use crate::geometry::Point;
 use crate::target::Target;
@@ -11,7 +10,8 @@ use crate::{Editor, Mode, Modifiers, Outcome, View};
 impl Editor {
 	/// The pointer is inside a card or an app.
 	pub(crate) fn host_pointer(&mut self, view: &View, screen: Point, down: bool, modifiers: Modifiers) -> Outcome {
-		if self.mode != Mode::Edit || self.gesture.is_active() {
+		// live under the select tool only: under any other the page gives the card no pointer (C.8)
+		if self.mode != Mode::Edit || self.gesture.is_active() || self.tool != crate::Tool::Select {
 			return Outcome::passed();
 		}
 		self.pointer = Some(screen);

@@ -201,7 +201,7 @@ impl Shooter {
 		}
 		self.gpu.forget(OUT);
 		// read back with the alpha multiplied in; a file holds it straight
-		for pixel in pixels.chunks_exact_mut(4) {
+		for pixel in pixels.as_chunks_mut::<4>().0 {
 			let alpha = pixel[3] as u32;
 			if alpha > 0 && alpha < 255 {
 				for channel in &mut pixel[..3] {

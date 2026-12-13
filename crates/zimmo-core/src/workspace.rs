@@ -124,7 +124,9 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		let canvas = camera["canvas"].as_str().ok_or_else(|| ApiError::bad_args("camera is { canvas, x, y, zoom }: name the canvas"))?;
 		let numbers = ["x", "y", "zoom"].map(|key| camera[key].as_f64());
 		let [Some(x), Some(y), Some(zoom)] = numbers else {
-			return Err(ApiError::bad_args("camera is { canvas, x, y, zoom }: x and y are the canvas point at the screen's top-left corner, zoom the screen pixels per canvas unit"));
+			return Err(ApiError::bad_args(
+				"camera is { canvas, x, y, zoom }: x and y are the canvas point at the screen's top-left corner, zoom the screen pixels per canvas unit",
+			));
 		};
 		let desktop = desktop_url(core, canvas)?;
 		set.entry("desktops").or_insert_with(|| json!({}))[desktop.as_str()] = json!({ "camera": { "x": x, "y": y, "zoom": zoom } });

@@ -126,10 +126,10 @@ async fn file(path: &FilePath, headers: &HeaderMap) -> Response {
 	out.insert(header::CONTENT_TYPE, HeaderValue::from_str(&kind).unwrap_or(HeaderValue::from_static("application/octet-stream")));
 	out.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
 	out.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-	if range.is_some() {
-		if let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{size}")) {
-			out.insert(header::CONTENT_RANGE, value);
-		}
+	if range.is_some()
+		&& let Ok(value) = HeaderValue::from_str(&format!("bytes {start}-{end}/{size}"))
+	{
+		out.insert(header::CONTENT_RANGE, value);
 	}
 	response
 }

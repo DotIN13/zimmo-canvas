@@ -311,7 +311,6 @@ pub struct LinkInk {
 	pub area: Rect,
 }
 
-
 /// How near a point is to a line through `points`, in the points' own units.
 pub fn distance_to_line(points: &[Pt], x: f64, y: f64) -> f64 {
 	points

@@ -7,6 +7,7 @@
 
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { Plus } from "lucide";
+import { instanceUrl } from "../../bridge/bridge.ts";
 import { flight, newCanvas, overlay, setFlight, setOverlay } from "../core/actions.ts";
 import { HOME, attempt, call, canvasUrl, deck, notice, setDeck, socket, type Workspace } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
@@ -51,7 +52,18 @@ export function Desktop(props: DesktopProps) {
 	const url = canvasUrl(props.canvas);
 	const home = props.canvas === HOME;
 	// a canvas opens as a whiteboard (3.2); Home, the deck's index of canvases, opens to be browsed
-	const [mode, setMode] = createSignal<Mode>(home ? "browse" : "edit");
+	// each canvas opens in the mode it was left in (C.4): for the first time a canvas is in edit mode, Home in browse
+	const [mode, setMode] = createSignal<Mode>((home ? deck.workspace.home.mode : deck.workspace.desktops[canvasUrl(props.canvas)]?.mode) ?? (home ? "browse" : "edit"));
+	/** The mode changed, by the control, the E key or the engine: it is kept for this canvas. */
+	const keepMode = (next: Mode) => {
+		if (next === mode()) return;
+		setMode(next);
+		setDeck((d) => {
+			if (home) d.workspace.home.mode = next;
+			else (d.workspace.desktops[url] ??= {}).mode = next;
+		});
+		void call("workspace.update", { set: home ? { home: { mode: next } } : { desktops: { [url]: { mode: next } } } }).catch(() => undefined);
+	};
 	const [tool, setTool] = createSignal<Tool>("select");
 	const [stage, setStage] = createSignal<StageHandle>();
 	const [back, setBack] = createSignal<Camera | null>(null);
@@ -129,6 +141,17 @@ export function Desktop(props: DesktopProps) {
 		};
 	});
 
+	// Home's tile captions follow the list of canvases: a canvas renamed, trashed or brought back
+	// from the trash says so on its tile as soon as the list knows it
+	createEffect(() => [home ? deck.canvases.map((canvas) => `${canvas.name}\n${canvas.title}\n${canvas.changed}`).join("\n") : "", stage()] as const, ([, handle]) => {
+		if (!home || !handle?.alive()) return;
+		for (const host of handle.engine.hostInfo()) {
+			if (host.kind !== "portal") continue;
+			const known = deck.canvases.find((canvas) => canvasUrl(canvas.name) === host.url);
+			handle.engine.setCaption(host.url, known ? { title: known.title, detail: changedWords(known) } : { title: "A canvas that is gone", detail: "Its tile can be removed" });
+		}
+	});
+
 	// a link to something on this canvas flies the camera to it, with a way back (3.2)
 	createEffect(() => [flight(), stage()] as const, ([to, handle]) => {
 		if (!to || !handle || to.canvas !== props.canvas) return;
@@ -187,27 +210,44 @@ export function Desktop(props: DesktopProps) {
 	const wordsAsData = (text: string) => { const data = new DataTransfer(); data.setData("text/plain", text); return data; };
 
 	/** A link let go over nothing: the launcher asks for its target, its label and how it shows (3.9). */
-	const chooseLinkTarget = (item: string) => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => stage()?.command("link", { item, href, ...how }) });
+	// a side dot let go on nothing asks what to link to: an item of this canvas gets an arrow (the
+	// link command makes one when no show is given), anything else a link (C.8)
+	const chooseLinkTarget = (item: string) => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => {
+		const here = href.startsWith(`#item/${props.canvas}/`);
+		stage()?.command("link", here ? { item, href, ...(how?.label ? { label: how.label } : {}) } : { item, href, ...how });
+	} });
 
-	/** Puts files on the canvas: saved in assets/ under this canvas, pictures drawn, others as link chips (3.2). */
+	/** Puts files on the canvas, saved in assets/ under this canvas (3.2): a picture drawn; a file an app opens as that app opened on it, live on the canvas (a PDF in Preview, markdown in Documents, D.10); anything else as a link chip. */
 	const insertFiles = async (files: FileList | File[] | null, at?: { x: number; y: number }) => {
 		const handle = stage();
-		if (!handle) return;
-		let offset = 0;
+		if (!handle) return notice("The canvas is still starting: drop the files again in a moment");
+		// several files stand side by side, in a row from the middle of the screen (or where they were dropped)
+		const camera = handle.engine.camera();
+		const start = at ?? { x: camera.x + window.innerWidth / 2 / camera.zoom - 160, y: camera.y + window.innerHeight / 2 / camera.zoom - 120 };
+		let across = 0;
 		for (const file of Array.from(files ?? [])) {
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			let binary = "";
 			for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
 			const saved = await attempt(call("asset.put", { project: props.canvas, name: file.name, base64: btoa(binary) }));
 			if (!saved?.url) continue;
-			const camera = handle.engine.camera();
-			const point = at ?? { x: camera.x + window.innerWidth / 2 / camera.zoom - 160 + offset, y: camera.y + window.innerHeight / 2 / camera.zoom - 120 + offset };
-			offset += 24;
+			const point = { x: start.x + across, y: start.y };
+			let width = 200;
 			if (file.type.startsWith("image/")) {
 				const size = await createImageBitmap(file).then((bitmap) => ({ width: bitmap.width, height: bitmap.height })).catch(() => ({ width: 320, height: 240 }));
 				const scale = Math.min(1, 480 / size.width);
-				handle.command("insert", { item: { type: "rectangle", name: file.name, x: point.x, y: point.y, width: Math.round(size.width * scale), height: Math.round(size.height * scale), fill: { type: "image", url: saved.url, mode: "fill" } } });
-			} else handle.command("insert", { item: { type: "link", name: file.name, href: saved.url, label: file.name, x: point.x, y: point.y } });
+				width = Math.round(size.width * scale);
+				handle.command("insert", { item: { type: "rectangle", name: file.name, x: point.x, y: point.y, width, height: Math.round(size.height * scale), fill: { type: "image", url: saved.url, mode: "fill" } } });
+			} else {
+				const opener = ((await call("app.openers", { url: saved.url }).catch(() => [])) as { app: string; chosen: boolean }[]).find((one) => one.chosen);
+				if (opener) {
+					// a page of a PDF, upright; a document a little wider than tall
+					const size = /\.pdf$/i.test(file.name) ? { width: 560, height: 760 } : { width: 640, height: 560 };
+					width = size.width;
+					handle.command("insert", { item: { type: "browser", name: file.name, url: instanceUrl(opener.app, saved.url), x: point.x, y: point.y, ...size } });
+				} else handle.command("insert", { item: { type: "link", name: file.name, href: saved.url, label: file.name, x: point.x, y: point.y } });
+			}
+			across += width + 40;
 		}
 	};
 
@@ -235,7 +275,7 @@ export function Desktop(props: DesktopProps) {
 	const finding = lingering(() => overlay()?.kind === "find" || null);
 	const menuAt = lingering(menu);
 	return (
-		<div class={["z-desktop", `z-desktop-${props.role}`, { "z-desktop-home": home, "z-desktop-edit": mode() === "edit" }]} inert={!front()} onContextMenu={(event) => { if (mode() === "edit" && !(event.target as Element).closest(".zimmo-host, .z-glass, .z-panel")) { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void insertFiles(event.dataTransfer?.files ?? null); }} onPointerDown={(event) => { if ((event.target as Element).closest(".z-stage")) setFrontWindow(null); }}>
+		<div class={["z-desktop", `z-desktop-${props.role}`, { "z-desktop-home": home, "z-desktop-edit": mode() === "edit" }]} inert={!front()} onContextMenu={(event) => { if (mode() === "edit" && !(event.target as Element).closest(".z-glass, .z-panel")) { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void insertFiles(event.dataTransfer?.files ?? null); }} onPointerDown={(event) => { if ((event.target as Element).closest(".z-stage")) setFrontWindow(null); }}>
 			<Stage
 				canvas={props.canvas}
 				mode={mode()}
@@ -245,7 +285,7 @@ export function Desktop(props: DesktopProps) {
 				follow={props.follow}
 				{...(startCamera ? { camera: { ...startCamera } } : {})}
 				onReady={(handle) => { setStage(handle); props.onStage(handle); void showPictures(handle); }}
-				onMode={setMode}
+				onMode={keepMode}
 				onTool={pickTool}
 				onCamera={keepCamera}
 				onLinkTarget={chooseLinkTarget}
@@ -253,7 +293,7 @@ export function Desktop(props: DesktopProps) {
 			/>
 			{/* what floats over the canvas is there only for the desktop in front; the stage, once ready, stays */}
 			<Show when={home ? stage() : undefined}>{(handle) => <Show when={front()}><HomeLayer stage={handle()} mode={mode()} /></Show>}</Show>
-			<Show when={front()}><TopBar canvas={props.canvas} mode={mode()} onMode={setMode} /></Show>
+			<Show when={front()}><TopBar canvas={props.canvas} mode={mode()} onMode={keepMode} /></Show>
 			<Show when={front() && tools.value()}>
 				<Tools tool={tool()} leaving={tools.leaving()} onTool={pickTool} onInsert={() => picker?.click()} />
 			</Show>

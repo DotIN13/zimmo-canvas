@@ -43,7 +43,14 @@ impl Editor {
 		let pixel = view.camera.pixel();
 		let h = crate::rules::LOOK_NAME_HEIGHT * pixel;
 		let rect = Rect { x: corner.0, y: corner.1 - crate::rules::LOOK_NAME_GAP * pixel - h, w: (found.rect().w).max(160.0 * pixel), h };
-		let style = TextStyle { family: engine_scene::layout::DEFAULT_FONT.into(), size: crate::rules::LOOK_NAME_FONT, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
+		let style = TextStyle {
+			family: engine_scene::layout::DEFAULT_FONT.into(),
+			size: crate::rules::LOOK_NAME_FONT,
+			weight: 500.0,
+			italic: false,
+			letter_spacing: 0.0,
+			line_height: None,
+		};
 		self.typing = Some(id.to_string());
 		self.typing_field = Field::Name;
 		Outcome { events: vec![Event::EditText { id: id.to_string(), rect, style: field_style(&style, "left", None, 0.0), text: name }], ..Outcome::redrawn() }
@@ -56,10 +63,14 @@ impl Editor {
 		let pixel = view.camera.pixel();
 		let (w, h) = (160.0 * pixel, 24.0 * pixel);
 		let rect = Rect { x: middle[0] - w / 2.0, y: middle[1] - h / 2.0, w, h };
-		let style = TextStyle { family: engine_scene::layout::DEFAULT_FONT.into(), size: 14.0, weight: 400.0, italic: false, letter_spacing: 0.0, line_height: None };
+		let style =
+			TextStyle { family: engine_scene::layout::DEFAULT_FONT.into(), size: 14.0, weight: 400.0, italic: false, letter_spacing: 0.0, line_height: None };
 		self.typing = Some(id.to_string());
 		self.typing_field = Field::Label;
-		Outcome { events: vec![Event::EditText { id: id.to_string(), rect, style: field_style(&style, "center", None, 0.0), text: spec.label.unwrap_or_default() }], ..Outcome::redrawn() }
+		Outcome {
+			events: vec![Event::EditText { id: id.to_string(), rect, style: field_style(&style, "center", None, 0.0), text: spec.label.unwrap_or_default() }],
+			..Outcome::redrawn()
+		}
 	}
 
 	/// Starts typing in a text or a note that is on the canvas.

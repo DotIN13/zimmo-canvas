@@ -104,10 +104,6 @@ impl Editor {
 
 	pub(crate) fn delete(&mut self, view: &View) -> Done {
 		let ids = self.selected_tops(view);
-		// the frame or group gone into may be going too
-		if self.scope.as_ref().is_some_and(|scope| ids.iter().any(|id| id == scope || is_inside(view.document, scope, id))) {
-			self.scope = None;
-		}
 		self.selection.clear();
 		self.host = None;
 		let removed = ids.len();
@@ -152,7 +148,6 @@ impl Editor {
 		}
 		// the group is in the document once these edits are applied; it is the selection from now on
 		self.selection = vec![group.clone()];
-		self.scope = parent_id_of_all;
 		Ok((changed(edits), json!({ "id": group })))
 	}
 
@@ -172,8 +167,6 @@ impl Editor {
 				kept_in_place(&kid, home.as_ref(), &mut edits);
 			}
 			edits.push(Edit::Remove { id: id.clone() });
-			// presses pick among what was freed: the siblings of what the group was among
-			self.scope = home_id;
 			freed.splice(0..0, kids);
 		}
 		if edits.is_empty() {

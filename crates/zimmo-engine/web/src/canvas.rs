@@ -455,7 +455,9 @@ impl Canvas {
 			.scene
 			.unbaked
 			.iter()
-			.flat_map(|(id, fields)| fields.iter().map(move |(key, value)| engine_edit::Edit::Set { id: id.clone(), key: (*key).to_owned(), value: Some(value.clone()) }))
+			.flat_map(|(id, fields)| {
+				fields.iter().map(move |(key, value)| engine_edit::Edit::Set { id: id.clone(), key: (*key).to_owned(), value: Some(value.clone()) })
+			})
 			.map(engine_edit::Edit::normalized)
 			.collect();
 		if bakes.is_empty() {
@@ -597,7 +599,13 @@ impl Canvas {
 			HostKind::App => "app",
 			HostKind::Portal => "portal",
 		};
-		Value::Array(self.hosts.info().iter().map(|host| json!({ "host": host.host, "id": host.id, "kind": kind(host.kind), "url": host.url, "radii": host.radii })).collect())
+		Value::Array(
+			self.hosts
+				.info()
+				.iter()
+				.map(|host| json!({ "host": host.host, "id": host.id, "kind": kind(host.kind), "url": host.url, "radii": host.radii }))
+				.collect(),
+		)
 	}
 
 	/// The texture a host's picture goes in, for whoever holds the graphics card to fill. None for
@@ -941,7 +949,7 @@ impl Canvas {
 			let scale = self.camera.zoom * self.dpr;
 			for (clip, over) in &covers {
 				ctx.only = Some(over);
-				list.ops.push(Op::PushClip(clip.clone()));
+				list.ops.push(Op::PushClip(*clip));
 				list.ops.extend(built(&self.atlas, || paint_area(&ctx, window, scale, Color::TRANSPARENT)).ops);
 				list.ops.push(Op::PopClip);
 			}
@@ -1001,7 +1009,7 @@ impl Canvas {
 				only.pixel = self.dpr as f32;
 				only.links = LinkLayer::Under;
 				only.only = Some(over);
-				list.ops.push(Op::PushClip(clip.clone()));
+				list.ops.push(Op::PushClip(*clip));
 				list.ops.extend(paint_area(&only, window, scale, Color::TRANSPARENT).ops);
 				list.ops.push(Op::PopClip);
 			}
@@ -1041,7 +1049,9 @@ impl Canvas {
 	fn paint_frame_names(&self, ctx: &Context, window: &Rect, target: &Mat, ops: &mut Vec<Op>) {
 		let Some(text) = ctx.text else { return };
 		let pixel = self.dpr as f32;
-		let style = TextStyle { family: "Inter".into(), size: 12.0 * self.dpr, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
+		// 14 px type in a row 20 px tall, 4 px above the frame's top left corner (C.8): where a press takes it
+		let style = TextStyle { family: "Inter".into(), size: 14.0 * self.dpr, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
+		let (row, gap) = (20.0 * pixel, 4.0 * pixel);
 		for root in self.scene.roots.iter().filter(|root| root.extent.meets(window)) {
 			let (Some(item), true) = (root.tree.items.first(), root.placed.first().is_some_and(|placed| placed.visible)) else { continue };
 			let Some(name) = engine_scene::frame_name(item) else { continue };
@@ -1053,12 +1063,16 @@ impl Canvas {
 				continue;
 			}
 			let laid = text.lay(&[Span::plain(name, &style)], None, engine_text::Align::Left);
-			let (x, y) = (left.round() as f32, top.round() as f32 - laid.height - 4.0 * pixel);
-			ops.push(Op::PushClip(Clip {
-				shape: Shape { w: wide, h: laid.height + 4.0 * pixel, radii: [0.0; 4], ellipse: false },
-				transform: Affine::translate(x, y),
-			}));
-			draw_laid(ctx, &laid, (x as f64, y as f64), &[Color::straight(ctx.look.muted, 1.0)], &Mat::IDENTITY, ops);
+			let (x, y) = (left.round() as f32, (top as f32 - gap - row).round());
+			ops.push(Op::PushClip(Clip { shape: Shape { w: wide, h: row, radii: [0.0; 4], ellipse: false }, transform: Affine::translate(x, y) }));
+			// on a patch of the ground, so an arrow passing over the name does not run through its words
+			ops.push(Op::Shape {
+				shape: Shape { w: (laid.width + 4.0 * pixel).min(wide), h: row, radii: [3.0 * pixel; 4], ellipse: false },
+				transform: Affine::translate(x - 2.0 * pixel, y),
+				paint: Paint::Solid(Color::straight(ctx.look.desk, 1.0)),
+				stroke: None,
+			});
+			draw_laid(ctx, &laid, (x as f64, (y + (row - laid.height) / 2.0) as f64), &[Color::straight(ctx.look.muted, 1.0)], &Mat::IDENTITY, ops);
 			ops.push(Op::PopClip);
 		}
 	}

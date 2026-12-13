@@ -7,6 +7,7 @@ import { createStore, reconcile } from "solid-js";
 import type { Agent, Answer, App, Args, CallName, Canvas, Card, Story, Window } from "../../api/gen/api.ts";
 import { BridgeError, retryWaitingState } from "../../bridge/bridge.ts";
 import { openSocket } from "../../bridge/socket.ts";
+import { accentFor } from "../../apps/shared/accent.ts";
 
 export const socket = openSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
 
@@ -37,9 +38,9 @@ export interface StoredWindow {
 
 export interface Workspace {
 	desktop: string;
-	desktops: Record<string, { camera?: { x: number; y: number; zoom: number }; windows?: StoredWindow[]; focus?: string | null }>;
+	desktops: Record<string, { camera?: { x: number; y: number; zoom: number }; windows?: StoredWindow[]; focus?: string | null; /** edit or browse, as it was left (C.4) */ mode?: "edit" | "browse" }>;
 	everywhere: StoredWindow[];
-	home: { camera?: { x: number; y: number; zoom: number } };
+	home: { camera?: { x: number; y: number; zoom: number }; mode?: "edit" | "browse" };
 	/** The composer: folded or open, the agent it talks to, its status line (shown unless `line` is false), and whether the whole conversation is open above it (`thread`). */
 	composer: { open: boolean; agent: string | null; line?: boolean; thread?: boolean };
 	/** The bubbles: tucked to a count, pinned open (idle agents keep their name and line), and where the person dragged them, as the gaps from the right and top edges. */
@@ -54,6 +55,10 @@ export interface Settings {
 	sync: { on: boolean; server: string | null };
 	agents: { sandbox: boolean };
 	firstRun: { done: boolean };
+	/** Features still being tried, each off until switched on: a core that does not know one yet leaves it out. */
+	experimental?: { zoomCrossing?: boolean };
+	/** The accent colour every app, card and the page itself use ("#rrggbb"); null or left out, each app keeps its own (3.13). */
+	accent?: string | null;
 	deck: { folder: string; name: string };
 }
 
@@ -82,7 +87,7 @@ export interface Deck {
 	marks: Record<string, Mark>;
 	theme: "light" | "dark";
 	/** What went wrong lately, for the person to see and dismiss. One that is `leaving` is on its way out. */
-	notices: { id: number; text: string; kind: "error" | "info"; leaving?: boolean }[];
+	notices: { id: number; text: string; kind: "error" | "info"; leaving?: boolean; action?: { label: string; run(): void } }[];
 }
 
 const emptyWorkspace: Workspace = { desktop: "#canvas/home", desktops: {}, everywhere: [], home: {}, composer: { open: false, agent: null }, agents: { tucked: false } };
@@ -105,11 +110,12 @@ export const [deck, setDeck] = createStore<Deck>({
 
 let notices = 0;
 
-/** Tells the person something went wrong, or went right; it goes by itself after a while. */
-export function notice(text: string, kind: "error" | "info" = "error") {
+/** Tells the person something went wrong, or went right; it goes by itself after a while. One with an action (Undo) stays ten seconds. */
+export function notice(text: string, kind: "error" | "info" = "error", action?: { label: string; run(): void }) {
 	const id = ++notices;
-	setDeck((d) => void d.notices.push({ id, text, kind }));
-	setTimeout(() => dismissNotice(id), kind === "error" ? 7000 : 3500);
+	setDeck((d) => void d.notices.push({ id, text, kind, ...(action ? { action } : {}) }));
+	setTimeout(() => dismissNotice(id), action ? 10_000 : kind === "error" ? 7000 : 3500);
+	return id;
 }
 
 /** Takes a notice away: it fades first, then leaves the list. */
@@ -144,6 +150,22 @@ function applyTheme(wanted: Settings["theme"] = deck.settings.theme) {
 }
 systemDark.addEventListener("change", () => applyTheme());
 
+// ---- the accent: the person's colour, or the kit's own blue
+
+const accentStyle = document.createElement("style");
+accentStyle.dataset.zimmo = "accent";
+document.head.append(accentStyle);
+/** Gives the page the person's accent colour, in shades that read in light and in dark; cards on the page take it too. */
+function applyAccent(color: string | null | undefined) {
+	if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return void (accentStyle.textContent = "");
+	const rule = (selector: string, theme: "light" | "dark") => {
+		const shades = accentFor(color, theme);
+		return `${selector}{--z-accent:${shades.fill};--z-accent-soft:${shades.soft};--z-on-accent:${shades.on}}`;
+	};
+	// a card's tokens are set on its shadow host (:host), which a rule of the page outranks
+	accentStyle.textContent = rule(":root, .zimmo-card-host", "light") + rule(':root[data-theme="dark"], .zimmo-card-host[data-theme="dark"]', "dark");
+}
+
 // ---- reading, and staying current
 
 async function readAll() {
@@ -160,6 +182,7 @@ async function readAll() {
 		d.ready = true;
 	});
 	applyTheme((settings as unknown as Settings).theme);
+	applyAccent((settings as unknown as Settings).accent);
 }
 
 const reads: Partial<Record<string, ReturnType<typeof setTimeout>>> = {};
@@ -168,7 +191,18 @@ function readSoon(what: "canvases" | "cards" | "apps" | "workspace") {
 	clearTimeout(reads[what]);
 	reads[what] = setTimeout(async () => {
 		try {
-			if (what === "canvases") { const list = await call("canvas.list", {}); setDeck((d) => void (d.canvases = list)); }
+			if (what === "canvases") {
+				const list = await call("canvas.list", {});
+				const front = desktopName();
+				const known = deck.canvases.some((canvas) => canvas.name === front);
+				setDeck((d) => void (d.canvases = list));
+				// the canvas in front was trashed, here or on another screen: Home comes forward
+				// (one only just made may not be in a list read a moment before it was)
+				if (front !== HOME && known && !list.some((canvas) => canvas.name === front)) {
+					setDeck((d) => void (d.workspace.desktop = canvasUrl(HOME)));
+					void call("desktop.show", { canvas: HOME }).catch(() => undefined);
+				}
+			}
 			else if (what === "cards") { const list = await call("card.list", {}); setDeck((d) => void (d.cards = list)); }
 			else if (what === "apps") { const list = await call("app.list", {}); setDeck((d) => void (d.apps = list)); }
 			else { const workspace = await call("workspace.read", {}); setDeck((d) => void reconcile(workspace as unknown as Workspace, "id")(d.workspace)); }
@@ -221,6 +255,7 @@ socket.on("settings.changed", (data) => {
 	const settings = (data as { settings: Settings }).settings;
 	setDeck((d) => void (d.settings = settings));
 	applyTheme(settings.theme);
+	applyAccent(settings.accent);
 });
 socket.on("agent.presence", (data) => {
 	const mark = data as Mark;

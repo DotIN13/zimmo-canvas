@@ -109,7 +109,10 @@ impl CardHistory {
 			return Ok(false);
 		}
 		self.doc.get_map(INSTANCES).delete(open).map_err(broken)?;
-		log::commit(&self.doc, &Meta { kind: "state".into(), summary: "Forgotten".into(), details: Some(json!({ "open": open, "forgotten": true })), ..meta.clone() });
+		log::commit(
+			&self.doc,
+			&Meta { kind: "state".into(), summary: "Forgotten".into(), details: Some(json!({ "open": open, "forgotten": true })), ..meta.clone() },
+		);
 		Ok(true)
 	}
 

@@ -74,7 +74,7 @@ impl Editor {
 	/// A press with the link tool: a link is drawn out of the item under it.
 	pub(crate) fn link_down(&mut self, view: &View, pointer: &Pointer) -> Outcome {
 		let canvas = view.camera.to_canvas((pointer.x, pointer.y));
-		match pick(view, self.scope.as_deref(), canvas, pointer.modifiers.meta || pointer.modifiers.ctrl) {
+		match pick(view, canvas) {
 			Some(source) => self.begin_link(source, canvas),
 			None => Outcome::took(),
 		}
@@ -87,9 +87,9 @@ impl Editor {
 	}
 
 	/// The link followed the pointer: the item under it, other than the source, is the target.
-	pub(crate) fn link_to(&mut self, view: &View, mut drag: LinkDrag, canvas: Point, modifiers: Modifiers) -> Outcome {
+	pub(crate) fn link_to(&mut self, view: &View, mut drag: LinkDrag, canvas: Point, _modifiers: Modifiers) -> Outcome {
 		drag.now = canvas;
-		drag.target = pick(view, self.scope.as_deref(), canvas, modifiers.meta || modifiers.ctrl).filter(|target| *target != drag.source);
+		drag.target = pick(view, canvas).filter(|target| *target != drag.source);
 		self.gesture = Gesture::Link(drag);
 		Outcome::redrawn()
 	}

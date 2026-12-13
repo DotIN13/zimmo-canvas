@@ -4,7 +4,7 @@
 // and read again when the canvas changes.
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
-import { ArrowLeftRight, ArrowRight, CornerDownRight, Minus, Repeat2, SeparatorHorizontal, Spline, Type } from "lucide";
+import { ArrowLeftRight, ArrowRight, CornerDownRight, Ellipsis, Minus, Repeat2, SeparatorHorizontal, Spline, Type } from "lucide";
 import type { StageHandle } from "../stage/Stage.tsx";
 import { call, socket } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
@@ -55,7 +55,18 @@ export function ArrowBar(props: { stage: StageHandle }) {
 		const kept = arrow();
 		return kept && kept.id === selected() ? kept : null;
 	};
-	const run = (args: Record<string, unknown>) => props.stage.command("arrow", args);
+	/** Runs the bar's command, and shows what it set at once: the core's answer follows when the canvas changes. */
+	const run = (args: Record<string, unknown>) => {
+		props.stage.command("arrow", args);
+		setArrow((kept) => {
+			if (!kept) return kept;
+			const next = { ...kept };
+			if (typeof args.route === "string") next.route = args.route as Arrow["route"];
+			if (typeof args.heads === "string") next.heads = args.heads as Arrow["heads"];
+			if (typeof args.dashed === "boolean") next.dashed = args.dashed;
+			return next;
+		});
+	};
 
 	// just above the arrow's box, kept on the screen
 	const place = createMemo(() => {
@@ -86,7 +97,7 @@ export function ArrowBar(props: { stage: StageHandle }) {
 						{choice(() => at().arrow.heads === "both", "Heads at both ends", ArrowLeftRight, () => ({ heads: "both" }))}
 						{choice(() => at().arrow.heads === "none", "No heads", SeparatorHorizontal, () => ({ heads: "none" }))}
 						<span class="z-bar-gap" />
-						{choice(() => at().arrow.dashed, "Dashed", SeparatorHorizontal, () => ({ dashed: !at().arrow.dashed }))}
+						{choice(() => at().arrow.dashed, "Dashed", Ellipsis, () => ({ dashed: !at().arrow.dashed }))}
 						{choice(() => false, "Flip", Repeat2, () => ({ flip: true }))}
 						<button class="z-text-button" title="Label" onClick={() => run({ label: true })}><Icon icon={Type} size={14} /> Label</button>
 					</div>

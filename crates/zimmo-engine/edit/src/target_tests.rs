@@ -44,7 +44,7 @@ fn metadata(desk: &Desk, id: &str) -> Value {
 #[test]
 fn every_row_of_both_tables_is_in_the_rules() {
 	let rows: Vec<&str> = HANDLE_ROWS.iter().chain(POINTER_ROWS.iter()).map(|row| row.row).collect();
-	assert_eq!(rows, ["corner", "side", "turn", "dot", "end", "middle", "solid", "region", "ground", "arrow", "inside", "card", "chip"]);
+	assert_eq!(rows, ["corner", "side", "turn", "dot", "end", "middle", "solid", "region", "ground", "arrow", "inside", "active", "card", "chip"]);
 	let desk = whiteboard();
 	// each answer names its row
 	assert_eq!(desk.target(115.0, 125.0).row().unwrap().row, "solid");
@@ -100,7 +100,16 @@ fn row_end_an_end_joins_near_an_edge_deep_inside_with_no_side_or_goes_free() {
 	let mut desk = whiteboard();
 	desk.click(270.0, 517.0, NONE);
 	assert_eq!(desk.selection(), ["a-free"]);
-	let ends: Vec<&str> = desk.overlay().dots.iter().filter(|dot| dot.kind.starts_with("end")).map(|dot| dot.kind.as_str()).collect::<Vec<_>>().into_iter().map(|kind| if kind == "end-joined" { "filled" } else { "ring" }).collect();
+	let ends: Vec<&str> = desk
+		.overlay()
+		.dots
+		.iter()
+		.filter(|dot| dot.kind.starts_with("end"))
+		.map(|dot| dot.kind.as_str())
+		.collect::<Vec<_>>()
+		.into_iter()
+		.map(|kind| if kind == "end-joined" { "filled" } else { "ring" })
+		.collect();
 	assert_eq!(ends, ["filled", "ring"], "a joined end's handle is filled, a free one's a ring");
 	assert_eq!(desk.target(330.0, 517.0), Target::Handle(Grab::End("a-free".into(), Which::End)));
 	// near i1's bottom edge, off its middle: that side, at the place along it
@@ -158,7 +167,7 @@ fn row_middle_the_middle_bends_slides_an_elbow_and_a_double_press_straightens() 
 // ---- the second table: what the pointer is over
 
 #[test]
-fn row_solid_lights_by_its_shape_selects_on_the_way_down_moves_after_three_pixels_and_goes_in() {
+fn row_solid_lights_by_its_shape_selects_what_it_touches_on_the_way_down_and_moves_after_three_pixels() {
 	let mut desk = whiteboard();
 	assert_eq!(desk.target(264.0, 84.0), Target::Ground(None), "the corner of the ellipse's box is not the ellipse");
 	assert_eq!(desk.target(335.0, 125.0), Target::Item("oval".into()));
@@ -174,15 +183,15 @@ fn row_solid_lights_by_its_shape_selects_on_the_way_down_moves_after_three_pixel
 	// and its line is written into the file with the change
 	let routed = desk.scene.arrows["a-auto"].shape.clone();
 	assert_eq!(desk.field("a-auto", "geometry"), json!(routed.geometry));
-	// a solid frame is taken whole; a double press goes in to the part under the pointer
-	assert_eq!(desk.target(105.0, 345.0), Target::Item("diagram".into()));
+	// inside a filled frame, what the pointer touches is lit and taken, not the frame round it
+	assert_eq!(desk.target(105.0, 345.0), Target::Item("d1".into()));
 	desk.click(105.0, 345.0, NONE);
+	assert_eq!(desk.selection(), ["d1"]);
+	// a double press goes into nothing: d1 stays the selection
 	desk.double_click(105.0, 345.0);
 	assert_eq!(desk.selection(), ["d1"]);
-	// Command takes the deepest straight away
-	desk.click(700.0, 600.0, NONE);
-	desk.click(105.0, 345.0, META);
-	assert_eq!(desk.selection(), ["d1"]);
+	// Command changes nothing about what is taken: it only turns snapping off in a drag
+	assert_eq!(desk.target_with(105.0, 345.0, META), Target::Item("d1".into()));
 }
 
 #[test]
@@ -251,27 +260,64 @@ fn row_arrow_lights_along_the_line_moves_free_ends_bends_when_joined_and_types_i
 }
 
 #[test]
-fn row_inside_a_card_is_its_own_and_the_press_selects_it() {
+fn row_inside_a_card_a_press_selects_a_drag_moves_and_a_double_click_makes_it_active() {
 	let mut desk = whiteboard();
-	assert_eq!(desk.target(950.0, 330.0), Target::Host("live".into()));
-	let press = desk.input(Input::HostPointer { x: 950.0, y: 330.0, down: true, modifiers: NONE });
-	assert!(!press.taken);
+	assert_eq!(desk.target(950.0, 330.0), Target::Card("live".into()));
+	assert_eq!(desk.target(950.0, 330.0).cursor(), "default");
+	desk.down(950.0, 330.0, META);
+	desk.move_to(980.0, 350.0, META);
+	assert!(desk.take_events().contains(&Event::Cursor("grabbing".into())), "a drag shows the closed hand");
+	desk.up(980.0, 350.0, META);
+	desk.undo();
+	// a drag moves it, as any item
+	desk.drag((950.0, 330.0), (980.0, 350.0), META);
+	assert_eq!((desk.number("live", "x"), desk.number("live", "y")), (870.0, 280.0));
 	assert_eq!(desk.selection(), ["live"]);
-	// while a gesture is in hand the card does not take the pointer: the engine ignores it
+	assert!(desk.editor.host.is_none(), "a drag does not make it active");
+	// one click selects it, and no more
+	desk.take_events();
+	desk.click(980.0, 350.0, NONE);
+	assert!(!desk.take_events().iter().any(|event| matches!(event, Event::Entered(Some(_)))));
+	assert_eq!(desk.target(980.0, 350.0), Target::Card("live".into()));
+	// a double click makes it active: its own from now, with the keyboard
+	desk.double_click(980.0, 350.0);
+	assert!(desk.take_events().contains(&Event::Entered(Some("live".into()))));
+	assert_eq!(desk.target(980.0, 350.0), Target::Host("live".into()));
+	assert!(!desk.key("Backspace", NONE).taken, "the keyboard is the card's");
+	// while a gesture is in hand the card does not take the pointer
+	desk.key("Escape", NONE);
 	desk.down(115.0, 125.0, NONE);
 	desk.move_to(130.0, 125.0, NONE);
-	assert!(!desk.input(Input::HostPointer { x: 950.0, y: 330.0, down: true, modifiers: NONE }).redraw);
-	assert_eq!(desk.selection(), ["box"]);
+	assert!(!desk.input(Input::HostPointer { x: 980.0, y: 350.0, down: true, modifiers: NONE }).redraw);
 	desk.up(130.0, 125.0, NONE);
+	assert_eq!(desk.selection(), ["box"]);
 }
 
 #[test]
-fn row_card_its_tab_or_edge_picks_it_up_and_a_double_press_opens_a_window() {
+fn row_active_inside_the_active_card_the_press_is_its_own() {
+	let mut desk = whiteboard();
+	desk.double_click(950.0, 330.0);
+	let press = desk.input(Input::HostPointer { x: 950.0, y: 330.0, down: true, modifiers: NONE });
+	assert!(!press.taken);
+	assert_eq!(desk.selection(), ["live"]);
+	assert_eq!(desk.target(950.0, 330.0).row().unwrap().row, "active");
+	// a press on the canvas takes it back
+	desk.take_events();
+	desk.click(700.0, 600.0, NONE);
+	assert!(desk.take_events().contains(&Event::Entered(None)));
+	assert_eq!(desk.target(950.0, 330.0), Target::Card("live".into()));
+}
+
+#[test]
+fn row_card_its_tab_picks_it_up_its_sides_resize_it_and_a_double_press_opens_a_window() {
 	let mut desk = whiteboard();
 	assert_eq!(desk.target(850.0, 244.0), Target::Tab("live".into()), "the tab can be pressed before it shows");
-	assert_eq!(desk.target(1064.0, 330.0), Target::CardEdge("live".into()));
 	desk.drag((850.0, 244.0), (830.0, 224.0), META);
 	assert_eq!(desk.frame("live").0, 820.0);
+	// its sides resize it, as any item's
+	assert_eq!(desk.target(1040.0, 310.0), Target::Handle(Grab::Resize(Handle::E)));
+	desk.drag((1040.0, 310.0), (1080.0, 310.0), META);
+	assert_eq!(desk.number("live", "width"), 260.0);
 	desk.take_events();
 	desk.double_click(830.0, 224.0);
 	assert!(desk.take_events().contains(&Event::Open("#card/counter".into())));
@@ -352,7 +398,10 @@ fn the_arrow_s_bar_sets_route_heads_dashes_flip_and_label_each_one_change() {
 	desk.command("arrow", json!({ "label": "leads to" })).unwrap();
 	assert_eq!(desk.changes, changes + 5);
 	let meta = metadata(&desk, "a-auto");
-	assert_eq!((meta["route"].clone(), meta["heads"].clone(), meta["start"].clone(), meta["label"].clone()), (json!("elbow"), json!("both"), json!({ "item": "oval" }), json!("leads to")));
+	assert_eq!(
+		(meta["route"].clone(), meta["heads"].clone(), meta["start"].clone(), meta["label"].clone()),
+		(json!("elbow"), json!("both"), json!({ "item": "oval" }), json!("leads to"))
+	);
 	assert_eq!(desk.field("a-auto", "strokeDash"), json!("dashed"));
 	assert!(desk.command("arrow", json!({ "route": "zigzag" })).is_err());
 	desk.click(115.0, 125.0, NONE);
@@ -371,13 +420,107 @@ fn a_double_press_is_judged_by_what_the_first_press_was_on() {
 }
 
 #[test]
-fn escape_never_leaves_edit_mode_and_the_tools_keep_cards_live() {
+fn escape_never_leaves_edit_mode_and_cards_are_live_under_the_select_tool_only() {
 	let mut desk = whiteboard();
 	for _ in 0..4 {
 		desk.key("Escape", NONE);
 	}
 	assert_eq!(desk.editor.mode(), crate::Mode::Edit);
+	assert_eq!(desk.target(950.0, 330.0), Target::Card("live".into()));
+	// any other tool draws or pans over a card (C.8)
 	desk.set_tool(Tool::Note);
-	assert_eq!(desk.target(950.0, 330.0), Target::Host("live".into()));
-	assert_eq!(desk.target(700.0, 600.0), Target::Place(Tool::Note));
+	assert_eq!(desk.target(950.0, 330.0), Target::Place(Tool::Note));
+	assert!(!desk.input(Input::HostPointer { x: 950.0, y: 330.0, down: true, modifiers: NONE }).redraw, "the card is not selected through the note tool");
+	desk.set_tool(Tool::Hand);
+	assert_eq!(desk.target(950.0, 330.0), Target::Hand);
+	desk.drag((950.0, 330.0), (900.0, 330.0), NONE);
+	assert_eq!(desk.camera.x, 50.0, "the hand pans across a card");
+}
+
+#[test]
+fn four_square_corner_handles_and_the_sides_resize() {
+	let mut desk = whiteboard();
+	desk.click(115.0, 125.0, NONE);
+	let handles: Vec<(f64, f64)> = desk.overlay().dots.iter().filter(|dot| dot.kind == "handle").map(|dot| (dot.x, dot.y)).collect();
+	assert_eq!(handles, [(40.0, 80.0), (190.0, 80.0), (190.0, 170.0), (40.0, 170.0)]);
+	assert!(desk.overlay().dots.iter().filter(|dot| dot.kind.starts_with("handle")).all(|dot| dot.px == 8.0), "8 px squares");
+	// a side resizes
+	assert_eq!(desk.target(115.0, 80.0), Target::Handle(Grab::Resize(Handle::N)));
+	desk.drag((115.0, 80.0), (115.0, 60.0), META);
+	assert_eq!(desk.frame("box"), (40.0, 60.0, 150.0, 110.0));
+}
+
+#[test]
+fn on_a_small_box_the_corners_give_way_so_its_edges_can_be_taken() {
+	let mut desk = whiteboard();
+	desk.command("insert", json!({ "item": { "type": "rectangle", "id": "tiny", "x": 600, "y": 500, "width": 20, "height": 20, "fill": "#ccc" } })).unwrap();
+	desk.click(610.0, 510.0, NONE);
+	// a quarter of its 20 px side: 5 px of reach for a corner, so 6 px from it is its edge
+	assert_eq!(desk.target(606.0, 500.0), Target::Handle(Grab::Resize(Handle::N)));
+	assert_eq!(desk.target(603.0, 500.0), Target::Handle(Grab::Resize(Handle::NW)));
+}
+
+#[test]
+fn a_side_dot_let_go_on_nothing_asks_what_to_link_to_and_an_item_named_gets_an_arrow() {
+	let mut desk = whiteboard();
+	desk.click(115.0, 125.0, NONE);
+	let had = desk.ids(None).len();
+	desk.take_events();
+	desk.drag((115.0, 184.0), (300.0, 620.0), NONE);
+	assert_eq!(desk.ids(None).len(), had, "nothing made");
+	assert!(desk.take_events().contains(&Event::LinkTarget { item: "box".into(), x: 300.0, y: 620.0 }));
+	// the launcher answered with an item of this canvas: an arrow to it
+	let answer = desk.command("link", json!({ "item": "box", "href": "#item/desk/note", "label": "see" })).unwrap();
+	let arrow = answer["arrow"].as_str().unwrap().to_string();
+	assert_eq!(metadata(&desk, &arrow), json!({ "type": "arrow", "start": { "item": "box" }, "end": { "item": "note" }, "label": "see" }));
+	// with anything else, a link
+	desk.command("link", json!({ "item": "box", "href": "#card/pricing", "show": "chip" })).unwrap();
+	assert_eq!(desk.field("box", "links"), json!([{ "href": "#card/pricing", "show": "chip" }]));
+}
+
+#[test]
+fn four_link_handles_always_even_where_an_arrow_leaves_that_side() {
+	let mut desk = whiteboard();
+	desk.click(115.0, 125.0, NONE);
+	// a-auto leaves box's right side: its link handle still shows, and a press on it is the handle's
+	let dots: Vec<(f64, f64)> = desk.overlay().dots.iter().filter(|dot| dot.kind == "dot").map(|dot| (dot.x, dot.y)).collect();
+	assert_eq!(dots, [(115.0, 60.0), (210.0, 125.0), (115.0, 190.0), (20.0, 125.0)]);
+	assert_eq!(desk.target(210.0, 125.0), Target::Handle(Grab::Dot("box".into(), Side::Right)));
+}
+
+#[test]
+fn a_region_with_no_stroke_is_drawn_faintly_in_edit_mode() {
+	let desk = whiteboard();
+	assert!(desk.overlay().boxes.iter().any(|piece| piece.kind == "kin-child" && piece.x == 450.0), "the region ideas");
+}
+
+/// Not a check but a measure: hover and a drag step over a big canvas. Run with
+/// `cargo test -p engine-edit --release -- --ignored --nocapture big_canvas`.
+#[test]
+#[ignore]
+fn big_canvas_hover_and_drag_time() {
+	let mut children = Vec::new();
+	for i in 0..6000 {
+		children.push(json!({"type":"rectangle","id":format!("r{i}"),"x":(i % 100) * 140,"y":(i / 100) * 120,"width":100,"height":80}));
+	}
+	for i in 0..60 {
+		children.push(
+			json!({"type":"path","id":format!("a{i}"),"metadata":{"type":"arrow","start":{"item":format!("r{}", i * 7)},"end":{"item":format!("r{}", i * 7 + 1)}}}),
+		);
+	}
+	children.push(json!({"type":"frame","id":"region","layout":"none","x":0,"y":0,"width":3000,"height":3000,"children":[]}));
+	let mut desk = Desk::editing(json!({ "children": children }));
+	let started = std::time::Instant::now();
+	for step in 0..200 {
+		desk.move_to(50.0 + f64::from(step % 50), 40.0, NONE);
+	}
+	let hover = started.elapsed().as_secs_f64() * 1000.0 / 200.0;
+	desk.down(50.0, 40.0, META);
+	let started = std::time::Instant::now();
+	for step in 0..60 {
+		desk.move_to(60.0 + f64::from(step) * 3.0, 40.0, META);
+	}
+	let drag = started.elapsed().as_secs_f64() * 1000.0 / 60.0;
+	desk.up(240.0, 40.0, META);
+	println!("6,000 items: a hover {hover:.2} ms, a drag step {drag:.2} ms (with the desk's own layout)");
 }

@@ -4,13 +4,14 @@
 // inside (--z-control), so the row reads as a line.
 
 import { createSignal, For, onSettled, Show } from "solid-js";
-import { ChevronDown, Circle, Focus, Frame, Hand, History, House, LayoutGrid, Link, Maximize, Minus, Moon, MousePointer2, MousePointerClick, MoveUpRight, PanelTop, PenLine, Plus, Search, Settings, Square, StickyNote, Sun, TextCursorInput, Type, Undo2, UserPlus, Users, WifiOff, X } from "lucide";
+import { ChevronDown, Circle, Focus, Frame, Hand, History, House, LayoutGrid, Link, Maximize, Minus, Moon, MousePointer2, MousePointerClick, MoveUpRight, PanelTop, PenLine, Plus, Search, Settings, Square, StickyNote, Sun, TextCursorInput, Trash2, Type, Undo2, UserPlus, Users, WifiOff, X } from "lucide";
 import type { IconNode } from "lucide";
 import { Face } from "../agents/Face.tsx";
 import type { Mode, Tool } from "../stage/face.ts";
 import type { StageHandle } from "../stage/Stage.tsx";
-import { goHome, newCanvas, openApp, overlay, setOverlay, toggleTheme } from "../core/actions.ts";
-import { HOME, agentById, attempt, call, deck, dismissNotice, socket, titleOfCanvas, wasOwnChange } from "../core/deck.ts";
+import { goHome, newCanvas, openApp, overlay, renameCanvas, renaming, setOverlay, setRenaming, toggleTheme, trashCanvas } from "../core/actions.ts";
+import { HOME, agentById, deck, dismissNotice, socket, titleOfCanvas, wasOwnChange } from "../core/deck.ts";
+import { focusWhenShown } from "../core/focus.ts";
 import { Icon } from "../core/Icon.tsx";
 import { Kbd } from "../core/Kbd.tsx";
 import { lingering } from "../core/motion.ts";
@@ -44,15 +45,13 @@ interface ChangedBy {
 	agent?: string;
 }
 
-/** True while the desktop's name is being typed over: the person's menu starts it, the top row shows the field. */
-const [renaming, setRenaming] = createSignal(false);
 
 export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): void }) {
 	const home = () => props.canvas === HOME;
 	/** Gives the canvas the title typed; its name and every URL stay (canvas.rename). */
 	const rename = (title: string) => {
-		setRenaming(false);
-		if (title.trim() && title.trim() !== titleOfCanvas(props.canvas)) void attempt(call("canvas.rename", { canvas: props.canvas, title: title.trim() }));
+		if (renaming() === props.canvas) setRenaming(null);
+		renameCanvas(props.canvas, title);
 	};
 	// a canvas an agent is changing shows that agent's colour (3.1)
 	const worker = () => {
@@ -80,7 +79,7 @@ export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): 
 	return (
 		<div class={["z-top", { "z-top-edit": props.mode === "edit" }]}>
 			<Show
-				when={renaming() && !home()}
+				when={renaming() === props.canvas && !home()}
 				fallback={
 					<button class="z-glass z-bar z-desktop-name" title={home() ? "Home: every canvas" : "Back to Home"} onClick={goHome}>
 						<Icon icon={home() ? House : LayoutGrid} size={16} class="z-muted" />
@@ -92,7 +91,7 @@ export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): 
 			>
 				<span class="z-glass z-bar z-desktop-name z-renaming">
 					<Icon icon={LayoutGrid} size={16} class="z-muted" />
-					<input aria-label="This canvas's title" ref={(element) => { element.value = titleOfCanvas(props.canvas); queueMicrotask(() => { element.focus(); element.select(); }); }} onKeyDown={(event) => { if (event.key === "Enter") rename(event.currentTarget.value); else if (event.key === "Escape") setRenaming(false); event.stopPropagation(); }} onBlur={(event) => { if (renaming()) rename(event.currentTarget.value); }} spellcheck={false} />
+					<input aria-label="This canvas's title" ref={(element) => { element.value = titleOfCanvas(props.canvas); focusWhenShown(element); }} onKeyDown={(event) => { if (event.key === "Enter") rename(event.currentTarget.value); else if (event.key === "Escape") setRenaming(null); event.stopPropagation(); }} onBlur={(event) => { if (renaming() === props.canvas) rename(event.currentTarget.value); }} spellcheck={false} />
 				</span>
 			</Show>
 			<Show when={saidChange.value()}>
@@ -155,7 +154,8 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 			{item(UserPlus, "New agent", () => void openApp("agents", { view: "new" }))}
 			{item(Settings, "Settings", () => void openApp("settings"))}
 			<div class="z-menu-line" />
-			<Show when={props.canvas !== HOME}>{item(TextCursorInput, "Rename this canvas", () => setRenaming(true))}</Show>
+			<Show when={props.canvas !== HOME}>{item(TextCursorInput, "Rename this canvas", () => setRenaming(props.canvas))}</Show>
+			<Show when={props.canvas !== HOME}>{item(Trash2, "Move this canvas to the trash", () => void trashCanvas(props.canvas))}</Show>
 			{item(History, "History of this canvas", () => void openApp("history", { subject: `#canvas/${props.canvas}` }))}
 			{item(Plus, "New canvas", () => void newCanvas())}
 		</div>
@@ -222,6 +222,7 @@ export function Notices() {
 				{(one) => (
 					<div class={["z-glass z-notice", { "z-notice-error": one.kind === "error", "z-leaving": one.leaving }]}>
 						<span>{one.text}</span>
+						<Show when={one.action}>{(action) => <button class="z-notice-action" onClick={() => { action().run(); dismissNotice(one.id); }}>{action().label}</button>}</Show>
 						<button class="z-chip-x" title="Dismiss" onClick={() => dismissNotice(one.id)}><Icon icon={X} size={12} /></button>
 					</div>
 				)}

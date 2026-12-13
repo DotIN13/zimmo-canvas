@@ -5,8 +5,7 @@ Settings, Documents and Preview (3.19). Each is a folder in `src/apps/<name>/`, 
 each reaches the deck only through its bridge (`zimmo`, spec D.1): nothing here imports from
 `src/canvas`, and nothing here uses a framework. They are built as pages of the shell
 (`vite.config.ts`) and served by the core at `/app/<name>/`, so each runs the same in a window of
-the canvas and in a plain browser tab. How each stands against the spec and its mockup is in
-`docs/AUDIT-APPS.md`.
+the canvas and in a plain browser tab. What is built of each is in the spec's section 13.
 
 ## Where things are
 
@@ -14,7 +13,7 @@ the canvas and in a plain browser tab. How each stands against the spec and its 
 src/apps/
   shared/                what the six share; not a page
     app.ts               starting: the bridge, the theme, opening a URL by its kind
-    accent.ts            the app's own colour as four shades that read in light and dark
+    accent.ts            the app's colour (its own, or the person's accent) as four shades
     controls.ts          button, icon button, choice, switch, a row of a label and a control, keystroke hints
     rows.ts              a list kept by key, whose chosen row's highlight glides
     menu.ts              a small menu under a button
@@ -30,7 +29,8 @@ src/apps/
   history/               main.ts, preview.ts (a card as it was), revisions.ts (a change in words)
   agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, accounts.ts, model.ts
   settings/              main.ts, shortcuts.ts (the list to read)
-  documents/             main.ts, markdown.ts (the renderer), files.ts (paths and names)
+  documents/             main.ts, files.ts (paths and names), shared-text.ts (Loro), outside.ts,
+                         panel.ts (the sidebar's tabs), find.ts, editor/ (CodeMirror 6)
   preview/               main.ts, library.ts, engine.ts (pdf.js), view.ts, model.ts, marks.ts, links.ts,
                          pages.ts (pdf-lib), find.ts, side.ts, controls.ts (what an agent can ask)
 ```
@@ -56,7 +56,7 @@ logic: `*.test.ts`.
   | inspector | `subject` | a `#card/<name>` or `#app/<name>` URL |
   | history | `subject` | `#canvas/<name>`, `#card/<name>` or `#app/<name>` |
   | agents | `view`, `agent` | `view` is `"new"` for the New agent form or `"accounts"`; `agent` is an `#agent/<id>` URL |
-  | documents | `file` | a path in the deck, such as `assets/launch/notes.md` |
+  | documents | (its instance) | opened on a markdown file as `#app/documents?open=<URL>` (D.10); opened on nothing it is the list of files. The app's own state keeps `sideTab`, `sideWidth` and `mode`; each instance keeps `side` (folded or open) |
   | preview | (its instance) | opened on a PDF as `#app/preview?open=<URL>` (D.10); the page reads `zimmo.instance.open` |
 
 - **Staying current.** An app hears only its own view and state through the bridge. What must stay
@@ -75,6 +75,10 @@ logic: `*.test.ts`.
   shades of the colour and sets them on the page: `--a-fill` and `--a-on` (a primary button, a
   switch that is on), `--a-soft` (the chosen row), `--a-ink` (the colour as words: a link, a
   focus ring). Each is worked out to read in light and in dark, and tested for all six.
+- **The person's accent.** When an accent colour is chosen in Settings (3.13) it reaches every app
+  in its view (`zimmo.view.accent`), and `useAccent` makes the four shades from it instead of the
+  app's own colour, and sets the kit's `--z-accent` from it too; a change shows at once. Set back to
+  null, each app has its own colour again.
 - **One scale.** Everything pressed is 36 px high, 32 px in the small size, and 40 px below
   480 px wide; buttons in a row are one height. Spaces are multiples of 4 px. Icons are 16 px in
   a button and a row and 14 px in a small button, at one stroke.
@@ -175,27 +179,28 @@ sync, off; the three shortcuts reached for first; screen reader support), Deck a
 folder, the sync switch that cannot be turned on, the server field), Shortcuts (the whole list, to
 read, from docs/EDITOR.md and the shell's own keys), Agents (the sandbox), Accessibility.
 
-## Documents (spec 3.17)
+## Documents (spec 3.18, D.11)
 
-- Browses the deck's `assets/` with `file.list`: folders, markdown files with when they last
-  changed and their size, other files shown but not opened. New makes a document from a title.
-- A document opens in a plain editor with a preview beside it (Write, Both or Read). Save, or
-  Command S, writes it. A menu renames it (`file.move`) or moves it to the trash (`file.remove`,
-  asked first).
-- **The preview** is rendered by `markdown.ts`, written here with no dependency: headings,
-  paragraphs, lists nested by indent, quotes, code spans and fenced blocks, bold, italic, links
-  and rules. Everything is escaped before a tag is written, and a link keeps its address only
-  when it is a web address, a mail address, a deck URL or a path.
-- **Agents' edits.** While a document is open its hash is read every 2 s. A hash that is neither
-  the one the app last read nor the one its own save was answered with means the file was changed
-  on disk. The change shows as a line diff against what the person has, with Accept (take theirs)
-  and Reject (write the person's back).
-- Word and Google Docs are not built; one line says so.
+- A document is always Documents opened on its file (`#app/documents?open=<URL>`, a file in the
+  deck's assets or a `file:///` URL). Opened on nothing it is the list of files: the deck's
+  assets and the places added in Settings. A file picked there opens in its place (`openHere` in
+  `shared/app.ts`, as Preview's library does): the window or the canvas item becomes Documents
+  opened on it, with `side: "open"` set on the instance first so the list stays beside it. A file
+  dropped on a canvas or followed from a link opens with the list folded.
+- The page is CodeMirror 6 written as it reads (`editor/`); there is no Save. The text is one Loro
+  history shared with the core and every other window (`shared-text.ts`, `document.sync`); a
+  write from outside lands as edits to review (`outside.ts`). D.11 has the rules.
+- One sidebar with three tabs: the files, the outline and the versions (`panel.ts`); find and
+  replace is a bar in the kit (`find.ts`). Renaming the open file opens the page again on its new
+  name; moving it to the trash goes back to the list.
+- Word and Google Docs are not built.
 
 ## Preview (spec 3.19, D.13)
 
 A PDF opened where it is (in the deck's assets or by a `file:///` URL), one window per PDF: an
 instance (`#app/preview?open=%23asset/papers/contract.pdf`). Opened on nothing it is the library.
+A PDF picked in the library opens in its place (`openHere` in `shared/app.ts`, as Documents' list
+does): the window or the canvas item becomes Preview opened on it.
 How the file is written, and what is left, is in `docs/PREVIEW.md`.
 
 - **Reading.** pdf.js draws the PDF as it came (`pdf.open` answers its address), only the pages

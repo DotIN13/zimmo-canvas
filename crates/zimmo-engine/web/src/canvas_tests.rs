@@ -770,7 +770,10 @@ fn home() -> Canvas {
 #[test]
 fn a_portal_is_a_host_of_its_own_kind_drawn_with_its_title_and_what_the_page_says_of_it() {
 	let mut canvas = home();
-	assert_eq!(canvas.host_info()[0], json!({ "host": 1, "id": "p-launch-plan", "kind": "portal", "url": "#canvas/launch-plan", "radii": [12.0, 12.0, 12.0, 12.0] }));
+	assert_eq!(
+		canvas.host_info()[0],
+		json!({ "host": 1, "id": "p-launch-plan", "kind": "portal", "url": "#canvas/launch-plan", "radii": [12.0, 12.0, 12.0, 12.0] })
+	);
 	canvas.take_notes();
 	canvas.set_caption("#canvas/launch-plan", Some(Caption { title: Some("Launch plan".into()), detail: Some("Changed 2 hours ago".into()) }));
 	canvas.set_caption("#canvas/launch-plan", Some(Caption { title: Some("Launch plan".into()), detail: Some("Changed 2 hours ago".into()) }));
@@ -1107,7 +1110,11 @@ fn a_hosts_corners_are_its_cornerradius_or_twelve() {
 		}
 		Edit::Insert { id: id.into(), parent: None, index: 0, fields: fields.as_object().unwrap().clone() }
 	};
-	core.edit(&[card("round", 0, json!(28)), card("some", 400, json!([16, 16, 0, 0])), card("plain", 800, Value::Null)], &Meta { caller: json!({ "kind": "person", "id": "you" }), time: 2, kind: "canvas".into(), ..Meta::default() }).unwrap();
+	core.edit(
+		&[card("round", 0, json!(28)), card("some", 400, json!([16, 16, 0, 0])), card("plain", 800, Value::Null)],
+		&Meta { caller: json!({ "kind": "person", "id": "you" }), time: 2, kind: "canvas".into(), ..Meta::default() },
+	)
+	.unwrap();
 	let canvas = open(&core);
 	let info = canvas.host_info();
 	let radii = |id: &str| info.as_array().unwrap().iter().find(|host| host["id"] == id).map(|host| host["radii"].clone());
@@ -1124,7 +1131,10 @@ fn an_arrow_follows_a_drag_in_the_same_frame_and_its_line_is_written_with_the_ch
 			id: "feeds".into(),
 			parent: None,
 			index: 4,
-			fields: json!({ "type": "path", "metadata": { "type": "arrow", "start": { "item": "box" }, "end": { "item": "title" } } }).as_object().unwrap().clone(),
+			fields: json!({ "type": "path", "metadata": { "type": "arrow", "start": { "item": "box" }, "end": { "item": "title" } } })
+				.as_object()
+				.unwrap()
+				.clone(),
 		}],
 		&Meta { time: 9, kind: "canvas".into(), ..Meta::default() },
 	)

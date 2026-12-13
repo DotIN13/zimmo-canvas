@@ -18,3 +18,54 @@
 	.s-section + .s-section { margin-top: 16px; }
 	:root .s-shortcut .a-field-name { width: auto; font-size: 14px; font-weight: 400; }
 }
+/* places: the folders of this device apps list files from, and a field to add one */
+.s-place-add { display: flex; gap: 8px; max-width: 560px; }
+.s-place-add .z-input { flex: 1; min-width: 0; font-family: var(--z-mono); }
+.s-places .a-field-name { font-family: var(--z-mono); font-size: 13px; overflow-wrap: anywhere; }
+
+/* the accent colour: a row of round swatches, the chosen one ringed (3.13) */
+.s-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+.s-swatch {
+	position: relative;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: var(--s-color, conic-gradient(#e0483e, #e59a0c, #17a673, #0891b2, #2563eb, #7c5cf5, #db2777, #e0483e));
+	box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+	cursor: pointer;
+}
+.s-swatch[aria-pressed="true"] {
+	box-shadow: 0 0 0 2px var(--z-paper), 0 0 0 4px var(--s-color, var(--z-ink));
+}
+.s-swatch:focus-visible {
+	outline: 2px solid var(--z-accent);
+	outline-offset: 3px;
+}
+.s-swatch-any {
+	background: var(--s-color, transparent);
+	box-shadow: inset 0 0 0 1.5px var(--z-line-strong);
+	overflow: hidden;
+}
+.s-swatch-any:not([style*="--s-color"])::after {
+	content: "+";
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	font-size: 15px;
+	line-height: 1;
+	color: var(--z-muted);
+}
+.s-swatch-input {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	cursor: pointer;
+}

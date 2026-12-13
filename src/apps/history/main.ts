@@ -21,7 +21,7 @@ import { askFirst, attempt, notice } from "../shared/panels.ts";
 import { whileAwake } from "../shared/poll.ts";
 import { glideList } from "../shared/rows.ts";
 import { ago, moment, shortWhen } from "../shared/time.ts";
-import { count, showValue, who, type KeyChange } from "../shared/values.ts";
+import { showValue, who, type KeyChange } from "../shared/values.ts";
 import { cardPreview } from "./preview.ts";
 import { changeDetail, changeTitle, shown as shownBy, subjectOf, turnOf, undoSaid, versionBefore, type Filter, type Subject } from "./revisions.ts";
 

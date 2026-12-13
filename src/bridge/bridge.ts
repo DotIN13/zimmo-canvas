@@ -10,6 +10,9 @@ import type { Bridge, BridgeControl, BridgeDeps, Control, ControlArg, Exposed, E
 import { browserOutbox } from "./outbox.ts";
 import { makeStores, type StateMember, type Stores } from "./state.ts";
 
+/** How long a control asked for before the page offers it is waited for, in milliseconds. */
+export const CONTROL_WAIT = 15_000;
+
 /** A failure as every call gives it: a code to act on and words to read. */
 export class BridgeError extends Error {
 	readonly code: string;
@@ -49,7 +52,7 @@ export function makeBridgeWith(parts: BridgeParts) {
 		const abort = new AbortController();
 		let disposed = false;
 
-		const view: View = { theme: deps.theme(), width: host.width, height: host.height, active: false, awake: true };
+		const view: View = { theme: deps.theme(), accent: deps.accent(), scale: 1, width: host.width, height: host.height, active: false, awake: true };
 		const viewListeners = new Set<(view: View, changed: (keyof View)[]) => void>();
 		const stateListeners = new Set<(keys: string[], caller: Caller) => void>();
 		const instanceListeners = new Set<(keys: string[], caller: Caller) => void>();
@@ -58,6 +61,8 @@ export function makeBridgeWith(parts: BridgeParts) {
 
 		let exposed: Exposed = {};
 		let controls: Record<string, ControlDescription> = {};
+		/** Controls asked for before the page offered them: each waits for the next expose() (runControl). */
+		const awaitingExpose = new Set<() => void>();
 		const exposureChanged = () => {
 			if (!disposed) host.exposureChanged?.();
 		};
@@ -191,6 +196,7 @@ export function makeBridgeWith(parts: BridgeParts) {
 			expose(what: Exposed): Exposure {
 				exposed = what;
 				controls = Object.fromEntries(Object.entries(what.controls ?? {}).map(([name, control]) => [name, describeControl(control)]));
+				for (const wake of [...awaitingExpose]) wake();
 				exposureChanged();
 				return { changed: () => exposureChanged() };
 			},
@@ -237,6 +243,17 @@ export function makeBridgeWith(parts: BridgeParts) {
 			},
 			listensForState: () => listened,
 			async runControl(name, args, report, asker) {
+				// A page that has loaded may offer its controls a moment later (Preview once its PDF is open): asked
+				// for while it offers none yet, a control waits for them, up to CONTROL_WAIT; once it offers some, a
+				// name it does not offer is not there.
+				const until = Date.now() + CONTROL_WAIT;
+				while (!disposed && !Object.keys(exposed.controls ?? {}).length && Date.now() < until) {
+					await new Promise<void>((resolve) => {
+						const wake = () => (awaitingExpose.delete(wake), clearTimeout(timer), resolve());
+						const timer = setTimeout(wake, until - Date.now());
+						awaitingExpose.add(wake);
+					});
+				}
 				const run = disposed ? undefined : exposed.controls?.[name];
 				const description = controls[name];
 				if (!run || !description) throw new BridgeError("not-found", `It has no control named "${name}".`);

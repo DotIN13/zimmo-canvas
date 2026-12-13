@@ -5,11 +5,12 @@
 // not moved or resized; a note moves and does not resize. The look's numbers are the canvas's own
 // (rules/editing.json).
 
+import { caretNear, inPages, onWords, selectBetween, type Caret } from "./textpick.ts";
 import { MessageSquare, Trash2 } from "lucide";
 import rules from "../../../rules/editing.json";
 import { ICON } from "../shared/controls.ts";
 import { h, icon } from "../shared/dom.ts";
-import { askFirst, notice } from "../shared/panels.ts";
+import { notice } from "../shared/panels.ts";
 import { cameWith } from "./links.ts";
 import { boundsOf, COLORS, hits, marksOf, mergeRects, moved, newId, NOTE, ON_WORDS, resized, simplified, SIZES, STROKED, WIDTHS, type Box, type Kind, type Mark } from "./model.ts";
 import { rectOnScreen, rectToPage, sheetAt, toPage, type Ctx, type Sheet, type Tool } from "./view.ts";
@@ -195,7 +196,9 @@ export interface Marks {
 
 export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 	let draft: { id: string; mark: Mark; hide?: boolean } | null = null;
-	let gesture: { type: "move" | "resize" | "draw" | "words" | "hold"; sh?: Sheet; start?: { x: number; y: number }; mark?: Mark; box?: Box; part?: string; moved?: boolean; kind?: Kind } | null = null;
+	// "text" is a selection of words followed here because it started off them (textpick.ts); "words" one for a
+	// highlight, underline or strike, which the browser selects when it starts on a word and this does otherwise
+	let gesture: { type: "move" | "resize" | "draw" | "words" | "text" | "hold"; sh?: Sheet; start?: { x: number; y: number }; mark?: Mark; box?: Box; part?: string; moved?: boolean; kind?: Kind; anchor?: Caret } | null = null;
 	let editing: { area: HTMLTextAreaElement; sh: Sheet; mark: Mark } | null = null;
 	let commenting: string | null = null;
 	const pt = () => 1 / ctx.z;
@@ -330,6 +333,26 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 		if ((e.target as Element).closest(".p-bar, .p-comment, .p-editor")) return;
 		if (editing) commitEditor();
 		const sh = sheetAt(ctx, e.clientX, e.clientY);
+		// a press off the words (a margin, between lines, between pages) selects from the words nearest it
+		const fromAnywhere = (kind?: Kind): boolean => {
+			const anchor = caretNear(ctx, e.clientX, e.clientY);
+			if (!anchor) return false;
+			e.preventDefault();
+			try {
+				ctx.scroller.setPointerCapture(e.pointerId);
+			} catch {
+				/* a synthetic press has no pointer to hold */
+			}
+			selectBetween(anchor, anchor);
+			gesture = kind ? { type: "words", kind, anchor } : { type: "text", anchor };
+			return true;
+		};
+		const tool0 = ctx.tool;
+		const wordsTool = tool0 === "select" || ON_WORDS.has(tool0 as Kind);
+		if (!sh && wordsTool && inPages(ctx, e) && !onWords(e.target)) {
+			if (ctx.selected) select(null);
+			if (fromAnywhere(tool0 === "select" ? undefined : (tool0 as Kind))) return;
+		}
 		if (!sh) {
 			if (ctx.selected) select(null);
 			return;
@@ -354,7 +377,9 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 			let m = hitAt(sh, p);
 			if (!m) {
 				if (ctx.selected) select(null);
-				return; // a press on words selects words
+				// a press on words: the browser selects them; anywhere else, this does
+				if (!onWords(e.target)) fromAnywhere();
+				return;
 			}
 			capture();
 			if (m.from && m.id.startsWith("pdf:")) m = pickUp(m);
@@ -363,6 +388,7 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 			return;
 		}
 		if (ON_WORDS.has(tool as Kind)) {
+			if (!onWords(e.target) && fromAnywhere(tool as Kind)) return;
 			gesture = { type: "words", kind: tool as Kind }; // the browser selects the words
 			return;
 		}
@@ -410,6 +436,15 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 
 	function onMove(e: PointerEvent): void {
 		const g = gesture;
+		if (g?.anchor) {
+			// a selection followed here: from where it started to the words nearest the pointer, scrolling at the edges
+			const box = ctx.scroller.getBoundingClientRect();
+			if (e.clientY > box.bottom - 24) ctx.scroller.scrollTop += 14;
+			else if (e.clientY < box.top + 24) ctx.scroller.scrollTop -= 14;
+			const to = caretNear(ctx, e.clientX, e.clientY);
+			if (to) selectBetween(g.anchor, to);
+			return;
+		}
 		if (!g || g.type === "words" || g.type === "hold" || !g.sh || !g.start) return hover(e);
 		const p = toPage(ctx, g.sh, e.clientX, e.clientY);
 		const dx = p.x - g.start.x;
@@ -456,6 +491,7 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 		gesture = null;
 		if (!g) return;
 		if (g.type === "words") return void wordMark(g.kind!);
+		if (g.type === "text") return;
 		const d = draft;
 		draft = null;
 		// the change shows at once; what follows from it does not wait for the core
@@ -722,5 +758,3 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 	return { drawAll, setTool, select, markById, removeSelected, wordMark, placeBar, openSignature, attach };
 }
 
-/** Asks before a mark is removed that the person did not make, when it holds a comment. Used by the list's remove. */
-export const askRemove = (m: Mark) => askFirst({ title: "Remove this mark?", words: `It was made by ${m.caller?.name ?? "someone"} and holds a comment.`, action: "Remove", danger: true });

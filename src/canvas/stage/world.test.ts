@@ -139,7 +139,7 @@ test("a frame in which a host's numbers did not change writes nothing to it", ()
 	expect(writes).toEqual(["card transform"]);
 });
 
-test("cards and apps take the pointer in both modes (C.8)", () => {
+test("in browse mode cards and apps take the pointer; in edit mode only the one a click made active, under the select tool", () => {
 	const { world, hostOf } = page();
 	world.place(table(row(1, HostState.Shown), row(2, HostState.Shown), row(3, HostState.Near)));
 	const pointer = (id: string) => hostOf(id)!.element.style.pointerEvents;
@@ -147,9 +147,14 @@ test("cards and apps take the pointer in both modes (C.8)", () => {
 	// Asleep and hidden behind its picture: it takes none.
 	expect(pointer("pricing-2")).toBe("none");
 	world.setMode("edit");
-	expect([pointer("pricing-1"), pointer("notes-1")]).toEqual(["auto", "auto"]);
+	expect([pointer("pricing-1"), pointer("notes-1")]).toEqual(["none", "none"]);
 	world.letIn("notes-1");
-	expect([pointer("pricing-1"), pointer("notes-1")]).toEqual(["auto", "auto"]);
+	expect([pointer("pricing-1"), pointer("notes-1")]).toEqual(["none", "auto"]);
+	world.setTool("hand");
+	expect(pointer("notes-1")).toBe("none");
+	world.setTool("select");
+	world.letIn(null);
+	expect(pointer("notes-1")).toBe("none");
 	world.setMode("browse");
 	expect([pointer("pricing-1"), pointer("notes-1")]).toEqual(["auto", "auto"]);
 });

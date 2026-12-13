@@ -11,8 +11,8 @@
 
 import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import { Check, Maximize2, Minus, PanelTop, Pin, RotateCw, SlidersHorizontal, SquareArrowOutUpRight, X } from "lucide";
-import { mountApp } from "../../bridge/app-host.ts";
-import { instanceOpen, instanceSelf } from "../../bridge/bridge.ts";
+import { mountApp, OPEN_HERE } from "../../bridge/app-host.ts";
+import { instanceOpen, instanceSelf, instanceUrl } from "../../bridge/bridge.ts";
 import { mountCard } from "../../bridge/card.ts";
 import type { Mounted } from "../../bridge/host-face.ts";
 import { needOf } from "../../bridge/refresh.ts";
@@ -78,6 +78,11 @@ export function Windows() {
 		window.addEventListener("resize", resized);
 		return () => { window.removeEventListener("keydown", cycle); window.removeEventListener("resize", resized); };
 	});
+	// The floating controls and the agents' indicators draw over windows (shell.css); a window filling the screen
+	// (full screen, or any window on a phone but a sheet) hides them while it is open, as full screen on a Mac
+	// hides the menu bar, so its own top row is never under them.
+	const filling = createMemo(() => open().some((window) => window.mode === "full" || (phone() && !sheetApp(window.url))));
+	createEffect(filling, (full) => void document.documentElement.classList.toggle("z-window-filling", full));
 	// a window that opens in front, or was in front when the page loaded, is what the composer is about
 	const focused = createMemo(() => deck.workspace.desktops[deck.workspace.desktop]?.focus ?? null);
 	createEffect(focused, (id) => { if (id) setFrontWindow(id); });
@@ -159,6 +164,15 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 		void made.started.then((started) => setFailed(started.ok ? null : (started.error ?? "It did not start")));
 		const sized = new ResizeObserver(() => made.setView({ width: body.clientWidth, height: body.clientHeight }));
 		sized.observe(body);
+		// the app asked to be opened on another file, or on nothing, here (D.10): this window becomes that one
+		const openHere = (event: Event) => {
+			event.preventDefault();
+			const next = instanceUrl(instanceSelf(url), (event as CustomEvent<{ open: string | null }>).detail?.open ?? null);
+			if (next === url) return;
+			const { id, x, y, width, height } = props.window;
+			void attempt(call("window.open", { url: next, x, y, width, height })).then(() => attempt(call("window.close", { window: id })));
+		};
+		body.addEventListener(OPEN_HERE, openHere);
 		const stops = [
 			socket.on("card.changed", (data) => {
 				const changed = data as { url: string; files: string[]; version: string };
@@ -187,12 +201,13 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 		];
 		return () => {
 			stops.forEach((stop) => stop());
+			body.removeEventListener(OPEN_HERE, openHere);
 			sized.disconnect();
 			made.dispose();
 		};
 	});
 	// a minimized window is asleep; the one in front is the active one
-	createEffect(() => [deck.theme, props.top, hidden()] as const, ([theme, top, away]) => mounted?.setView({ theme, active: top && !away, awake: !away }));
+	createEffect(() => [deck.theme, deck.settings.accent ?? null, props.top, hidden()] as const, ([theme, accent, top, away]) => mounted?.setView({ theme, accent, active: top && !away, awake: !away }));
 	// coming back from the row, it grows out of the chip that was pressed
 	createEffect(hidden, (away) => {
 		const from = comingFrom.get(props.window.id);

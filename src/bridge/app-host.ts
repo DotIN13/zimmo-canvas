@@ -20,6 +20,14 @@ import type { MountApp, Mounted } from "./host-face.ts";
 /** The event an app's /zimmo.js sends to its iframe element to get the bridge at once (app.ts). */
 export const WANTED = "zimmo-wanted";
 
+/**
+ * The event an app sends to its iframe element to be opened on another file, or on nothing,
+ * in the same place (D.10; detail { open }): the library of Preview opening a PDF where it is, as Documents does. It bubbles to
+ * what holds the app, which takes it (preventDefault) by putting the instance's URL on the canvas
+ * item or the window; an app nobody holds (a plain tab) opens a window instead.
+ */
+export const OPEN_HERE = "zimmo-open-here";
+
 /** What mounting an app needs of the browser, so a test can stand in for each. */
 export interface AppParts {
 	makeBridge(self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>, instance?: { url: Url; state: Record<string, Json> }): { bridge: Bridge; control: BridgeControl };
@@ -55,7 +63,7 @@ export function mountAppWith(parts: AppParts): MountApp {
 		frame.append(iframe);
 		element.append(frame);
 
-		const view: View = { theme: deps.theme(), width: 0, height: 0, active: false, awake: true };
+		const view: View = { theme: deps.theme(), accent: deps.accent(), scale: 1, width: 0, height: 0, active: false, awake: true };
 		const chrome = makeChrome(frame, view.theme);
 		/** The bridge of the page the iframe shows now. */
 		let current: { bridge: Bridge; control: BridgeControl; document: object } | undefined;

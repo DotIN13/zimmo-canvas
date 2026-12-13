@@ -204,7 +204,12 @@ mod tests {
 			{ "type": "rectangle", "id": "a", "x": 0, "y": 0, "width": 100, "height": 60 },
 			{ "type": "rectangle", "id": "b", "x": 300, "y": 0, "width": 100, "height": 60 }
 		] });
-		let insert = Edit::Insert { id: "x".into(), parent: None, index: 2, fields: json!({ "type": "path", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } }).as_object().unwrap().clone() };
+		let insert = Edit::Insert {
+			id: "x".into(),
+			parent: None,
+			index: 2,
+			fields: json!({ "type": "path", "metadata": { "type": "arrow", "start": { "item": "a" }, "end": { "item": "b" } } }).as_object().unwrap().clone(),
+		};
 		let edits = with_baked(&pen, vec![insert]);
 		pen::apply(&mut pen, &edits).unwrap();
 		let arrow = pen::find(&pen, "x").unwrap();

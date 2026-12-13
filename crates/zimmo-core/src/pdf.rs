@@ -169,7 +169,9 @@ fn drawn(mark: &Value, media: [f64; 4]) -> Option<Value> {
 	if let Some(comment) = mark["comment"].as_str() {
 		out["note"] = json!(comment);
 	}
-	let flip = |pts: &Value| -> Vec<f64> { pts.as_array().into_iter().flatten().filter_map(Value::as_f64).enumerate().map(|(i, v)| if i % 2 == 0 { x(v) } else { y(v) }).collect() };
+	let flip = |pts: &Value| -> Vec<f64> {
+		pts.as_array().into_iter().flatten().filter_map(Value::as_f64).enumerate().map(|(i, v)| if i % 2 == 0 { x(v) } else { y(v) }).collect()
+	};
 	match kind {
 		"highlight" | "underline" | "strike" => {
 			let quads: Vec<Vec<f64>> = mark["rects"]
@@ -218,7 +220,11 @@ fn append(base: &[u8], head: Vec<u8>, extras: &Map<String, Value>, password: Opt
 	let pages: BTreeMap<u32, ObjectId> = prev.get_pages().values().map(|id| (id.0, *id)).collect();
 	let media = |page: ObjectId| -> [f64; 4] {
 		// the box pdf.js draws from: the crop box when there is one, else the media box
-		let found = inherited(&prev, page, b"CropBox").or_else(|| inherited(&prev, page, b"MediaBox")).and_then(|o| o.as_array().ok().map(|a| a.iter().filter_map(|v| v.as_float().ok().map(f64::from).or_else(|| v.as_i64().ok().map(|i| i as f64))).collect::<Vec<_>>()));
+		let found = inherited(&prev, page, b"CropBox").or_else(|| inherited(&prev, page, b"MediaBox")).and_then(|o| {
+			o.as_array()
+				.ok()
+				.map(|a| a.iter().filter_map(|v| v.as_float().ok().map(f64::from).or_else(|| v.as_i64().ok().map(|i| i as f64))).collect::<Vec<_>>())
+		});
 		match found.as_deref() {
 			Some([a, b, c, d]) => [*a, *b, *c, *d],
 			_ => [0.0, 0.0, 612.0, 792.0],
@@ -237,7 +243,11 @@ fn append(base: &[u8], head: Vec<u8>, extras: &Map<String, Value>, password: Opt
 		marks.sort_by(|a, b| (a.1["at"].as_i64().unwrap_or(0), &a.0).cmp(&(b.1["at"].as_i64().unwrap_or(0), &b.0)));
 	}
 	let gone: BTreeSet<u32> = extras.get("gone").and_then(Value::as_object).map(|g| g.keys().filter_map(|k| k.parse().ok()).collect()).unwrap_or_default();
-	let turns: BTreeMap<u32, i64> = extras.get("turns").and_then(Value::as_object).map(|t| t.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_i64()?))).collect()).unwrap_or_default();
+	let turns: BTreeMap<u32, i64> = extras
+		.get("turns")
+		.and_then(Value::as_object)
+		.map(|t| t.iter().filter_map(|(k, v)| Some((k.parse().ok()?, v.as_i64()?))).collect())
+		.unwrap_or_default();
 	let mut inc = IncrementalDocument::create_from(head, prev);
 
 	let touched: BTreeSet<u32> = by_page.keys().chain(turns.keys()).copied().filter(|p| pages.contains_key(p)).collect();
@@ -306,7 +316,12 @@ fn take_in(core: &Arc<Core>, url: &str) -> ApiResult<String> {
 	let bytes = fs::read(&path).map_err(|_| ApiError::not_found(format!("the file {said}")))?;
 	let ours = core.documents.with(core, url, |f| Ok(f.written.clone()))?.is_some_and(|w| w == deck::hash(&bytes));
 	let kept = base_path(core, &id);
-	let remember = || core.documents.with(core, url, |f| Ok(f.seen = Some(stamp)));
+	let remember = || {
+		core.documents.with(core, url, |f| {
+			let _: () = f.seen = Some(stamp);
+			Ok(())
+		})
+	};
 	if ours && kept.exists() {
 		remember()?;
 		return Ok(id);
@@ -325,7 +340,9 @@ fn take_in(core: &Arc<Core>, url: &str) -> ApiResult<String> {
 	let wanted = state.unwrap_or_default();
 	let holds = core.documents.with(core, url, |f| Ok(f.history.state()))?;
 	if holds != wanted {
-		core.documents.change(core, url, &Caller::core(), "Changed by another program", "outside", |h, meta| h.replace(&wanted, meta).map_err(|e| ApiError::failed(e.0)))?;
+		core.documents.change(core, url, &Caller::core(), "Changed by another program", "outside", |h, meta| {
+			h.replace(&wanted, meta).map_err(|e| ApiError::failed(e.0))
+		})?;
 	}
 	remember()?;
 	Ok(id)
@@ -338,7 +355,8 @@ fn open(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let key = core.documents.key(core, &id);
 	let meta = fs::metadata(base_path(core, &id))?;
 	let stamp = (meta.len(), meta.modified().ok());
-	let known = core.documents.facts.lock().get(&id).filter(|(at, facts)| *at == stamp && facts["key"].as_str() == key.as_deref()).map(|(_, facts)| facts.clone());
+	let known =
+		core.documents.facts.lock().get(&id).filter(|(at, facts)| *at == stamp && facts["key"].as_str() == key.as_deref()).map(|(_, facts)| facts.clone());
 	let facts = match known {
 		Some(facts) => facts,
 		None => {
@@ -407,7 +425,8 @@ fn change(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let Some(set) = args["set"].as_object() else { return Err(ApiError::bad_args("set holds what changes: { marks, fields, turns, gone }")) };
 	let summary = args["summary"].as_str().map(str::to_string).unwrap_or_else(|| zimmo_history::file::summary_of(set));
 	take_in(core, &url)?;
-	let (did, version, state) = core.documents.change(core, &url, caller, &summary, "marks", |h, meta| h.set(set, meta).map_err(|e| ApiError::bad_args(e.0)))?;
+	let (did, version, state) =
+		core.documents.change(core, &url, caller, &summary, "marks", |h, meta| h.set(set, meta).map_err(|e| ApiError::bad_args(e.0)))?;
 	if did {
 		changed(core, &url, &version, &state, caller, false);
 	}
@@ -431,7 +450,8 @@ fn unlock(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 fn rebase(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let url = canonical(text(args, "url"));
 	let id = take_in(core, &url)?;
-	let bytes = base64::engine::general_purpose::STANDARD.decode(text(args, "bytes").trim()).map_err(|_| ApiError::bad_args("bytes holds the new PDF as base64"))?;
+	let bytes =
+		base64::engine::general_purpose::STANDARD.decode(text(args, "bytes").trim()).map_err(|_| ApiError::bad_args("bytes holds the new PDF as base64"))?;
 	if !bytes.starts_with(b"%PDF") {
 		return Err(ApiError::bad_args("those bytes are not a PDF"));
 	}
@@ -441,7 +461,8 @@ fn rebase(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	fs::write(base_path(core, &id), &bytes)?;
 	// a turn written into the new pages is the pages' own now
 	let (_, version, state) = core.documents.change(core, &url, caller, "Pages rewritten", "pages", |h, meta| {
-		let turns: Map<String, Value> = h.state().get("turns").and_then(Value::as_object).map(|t| t.keys().map(|k| (k.clone(), Value::Null)).collect()).unwrap_or_default();
+		let turns: Map<String, Value> =
+			h.state().get("turns").and_then(Value::as_object).map(|t| t.keys().map(|k| (k.clone(), Value::Null)).collect()).unwrap_or_default();
 		h.set(&Map::from_iter([("turns".to_string(), Value::Object(turns))]), meta).map_err(|e| ApiError::failed(e.0))?;
 		Ok(true)
 	})?;
@@ -460,7 +481,8 @@ fn extract(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	}
 	.map_err(bad)?;
 	let all = doc.get_pages().len() as u32;
-	let wanted: BTreeSet<u32> = args["pages"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|p| p as u32).filter(|p| (1..=all).contains(p)).collect();
+	let wanted: BTreeSet<u32> =
+		args["pages"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|p| p as u32).filter(|p| (1..=all).contains(p)).collect();
 	if wanted.is_empty() {
 		return Err(ApiError::bad_args(format!("pages are counted from 1 to {all}")));
 	}
@@ -555,7 +577,9 @@ fn restore(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		None => (old.clone(), Map::new()),
 	};
 	fs::write(base_path(core, &id), &base)?;
-	let (_, version, state) = core.documents.change(core, &url, caller, &format!("Version {number} put back"), "pages", |h, meta| h.replace(&state, meta).map(|_| true).map_err(|e| ApiError::failed(e.0)))?;
+	let (_, version, state) = core.documents.change(core, &url, caller, &format!("Version {number} put back"), "pages", |h, meta| {
+		h.replace(&state, meta).map(|_| true).map_err(|e| ApiError::failed(e.0))
+	})?;
 	write(core, &url)?;
 	changed(core, &url, &version, &state, caller, true);
 	Ok(json!({ "version": version }))

@@ -18,7 +18,7 @@ use engine_paint::hosts::Caption;
 use engine_paint::links::LinkLayer;
 use engine_paint::list::{Color, DrawList};
 use engine_paint::look::Look;
-use engine_paint::painter::{Context, IconShape, paint_area};
+use engine_paint::painter::{Context, IconShape, Pictures, paint_area};
 use engine_paint::tiles::{Grid, Key, TILE, overview_scale, scale_for};
 use engine_scene::hosts::host_of;
 use engine_scene::{Rect, Scene, Updated};
@@ -307,13 +307,13 @@ impl TilePainter {
 		for (handle, before) in &updated.roots {
 			let root = self.scene.root(*handle);
 			let was = updated.old.iter().find(|old| old.handle == *handle);
-			if let (Some(root), Some(was)) = (root, was) {
-				if let Some(areas) = root.changed_ink_but(was, &|id| lifted.contains(id)) {
-					for area in &areas {
-						self.grid.invalidate(area);
-					}
-					continue;
+			if let (Some(root), Some(was)) = (root, was)
+				&& let Some(areas) = root.changed_ink_but(was, &|id| lifted.contains(id))
+			{
+				for area in &areas {
+					self.grid.invalidate(area);
 				}
+				continue;
 			}
 			if let Some(before) = before {
 				self.grid.invalidate(before);
@@ -403,7 +403,7 @@ impl TilePainter {
 
 	// ---- painting
 
-	fn context<'a>(&'a self, skip: &'a HashSet<String>, image: &'a dyn Fn(&str) -> Option<(u32, u32, u32)>, links: LinkLayer) -> Context<'a> {
+	fn context<'a>(&'a self, skip: &'a HashSet<String>, image: Pictures<'a>, links: LinkLayer) -> Context<'a> {
 		let mut ctx = Context::new(&self.scene, skip, image).with_text(&self.text, &self.atlas);
 		ctx.links = links;
 		ctx.mute = Some(&self.mute);
@@ -433,12 +433,13 @@ impl TilePainter {
 		let mut keys = self.grid.to_paint(&wanted, limit);
 		// Once the window has all it needs, the overview: the whole canvas at one small scale, so a
 		// zoom out always has something to show.
-		if keys.len() < limit && !holding {
-			if let Some(extent) = self.scene.extent() {
-				// a small canvas's overview is at the window's own scale: no tile is painted twice for that
-				let overview: Vec<Key> = Grid::covering(&extent, overview_scale(&extent), 0).into_iter().filter(|key| !keys.contains(key)).collect();
-				keys.extend(self.grid.to_paint(&overview, limit - keys.len()));
-			}
+		if keys.len() < limit
+			&& !holding
+			&& let Some(extent) = self.scene.extent()
+		{
+			// a small canvas's overview is at the window's own scale: no tile is painted twice for that
+			let overview: Vec<Key> = Grid::covering(&extent, overview_scale(&extent), 0).into_iter().filter(|key| !keys.contains(key)).collect();
+			keys.extend(self.grid.to_paint(&overview, limit - keys.len()));
 		}
 		let images = &self.images;
 		let image = |url: &str| images.get(url).copied();

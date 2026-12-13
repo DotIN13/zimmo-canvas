@@ -43,10 +43,10 @@ impl FileHistory {
 	pub fn state(&self) -> Map<String, Value> {
 		let mut out = Map::new();
 		for part in PARTS {
-			if let Value::Object(fields) = from_loro(&self.doc.get_map(part).get_deep_value()) {
-				if !fields.is_empty() {
-					out.insert(part.to_string(), Value::Object(fields));
-				}
+			if let Value::Object(fields) = from_loro(&self.doc.get_map(part).get_deep_value())
+				&& !fields.is_empty()
+			{
+				out.insert(part.to_string(), Value::Object(fields));
 			}
 		}
 		out

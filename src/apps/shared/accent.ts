@@ -1,7 +1,9 @@
 // Each built-in app has a colour of its own (the core's app.list answers it, with the app's icon).
 // Inside the app that colour marks what is chosen or primary: the chosen row, the primary button,
 // a bar that fills. This file works out, from the one colour, the four shades an app uses so that
-// words on them and in them stay readable in light and in dark, and sets them on the page.
+// words on them and in them stay readable in light and in dark, and sets them on the page. When the
+// person has chosen an accent colour in Settings (3.13), every app uses that one instead, and the
+// kit's own accent (--z-accent, on focus rings and chosen controls) follows it, as on the page.
 
 import type { Bridge } from "./app.ts";
 
@@ -76,23 +78,35 @@ export function accentFor(color: string, theme: "light" | "dark"): Accent {
 	return { fill: hexOf(fill), on: hexOf(on), soft: hexOf(mixed(paper, own, theme === "dark" ? 0.24 : 0.12)), ink: hexOf(ink) };
 }
 
-/** The style rules that set an app's shades for both themes. */
-export function accentRules(color: string): string {
-	const rule = (selector: string, accent: Accent) => `${selector}{--a-fill:${accent.fill};--a-on:${accent.on};--a-soft:${accent.soft};--a-ink:${accent.ink}}`;
+/** The style rules that set an app's shades for both themes; `kit` sets the kit's own accent from the same colour. */
+export function accentRules(color: string, kit = false): string {
+	const rule = (selector: string, accent: Accent) =>
+		`${selector}{--a-fill:${accent.fill};--a-on:${accent.on};--a-soft:${accent.soft};--a-ink:${accent.ink}${kit ? `;--z-accent:${accent.fill};--z-accent-soft:${accent.soft};--z-on-accent:${accent.on}` : ""}}`;
 	return `${rule(":root", accentFor(color, "light"))}${rule(':root[data-theme="dark"]', accentFor(color, "dark"))}`;
 }
 
-/** Gives the page its app's colour: at once from what is known here, then from what the core lists. */
+/**
+ * Gives the page its colour: the accent the person chose in Settings when there is one, which
+ * every app shares (3.13); else the app's own, at once from what is known here, then from what
+ * the core lists. A change to the person's choice reaches the page in its view, and shows at once.
+ */
 export function useAccent(name: string): (zimmo: Bridge) => void {
 	const style = document.createElement("style");
-	style.textContent = accentRules(APPS[name]?.color ?? "#2563eb");
+	let own = APPS[name]?.color ?? "#2563eb";
+	style.textContent = accentRules(own);
 	document.head.append(style);
-	return (zimmo) =>
+	const valid = (color: unknown): color is string => typeof color === "string" && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color);
+	return (zimmo) => {
+		const show = () => (style.textContent = valid(zimmo.view.accent) ? accentRules(zimmo.view.accent, true) : accentRules(own));
+		show();
+		zimmo.on("view", (_view, changed) => changed.includes("accent") && show());
 		void zimmo.call("app.list", {}).then(
 			(apps) => {
 				const color = (apps.find((app) => app.name === name) as { color?: string } | undefined)?.color;
-				if (color && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color)) style.textContent = accentRules(color);
+				if (valid(color)) own = color;
+				show();
 			},
 			() => undefined,
 		);
+	};
 }

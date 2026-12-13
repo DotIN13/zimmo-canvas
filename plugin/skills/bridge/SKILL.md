@@ -62,6 +62,8 @@ How a card or app is shown.
 | Field | What it is |
 |---|---|
 | `theme` | "light" \| "dark" |
+| `accent` | string \| null: the accent colour the person chose in Settings ("#rrggbb"), which every app uses for what is chosen or primary; null while each app keeps its own colour. A change is heard with on("view") |
+| `scale` | number: how large it is shown, in screen pixels per CSS pixel of its own beyond the screen's pixel density: 1 in a window, the canvas's zoom on a canvas (2 zoomed in, 0.5 out), told once the canvas is still. Draw pixels of your own (a canvas, a picture made to size) at scale times devicePixelRatio to stay sharp |
 | `width` | number: its width in CSS pixels |
 | `height` | number: its height in CSS pixels |
 | `active` | boolean: the person has it selected or open in a window; the time to start what is heavy (a 3D scene, a video, a big chart) |

@@ -10,7 +10,12 @@ fn two_pages() -> Vec<u8> {
 	let mut kids = vec![];
 	for _ in 0..2 {
 		let content = doc.add_object(Stream::new(dictionary! {}, b"BT ET".to_vec()));
-		kids.push(doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()], "Contents" => content }).into());
+		kids.push(
+			doc.add_object(
+				dictionary! { "Type" => "Page", "Parent" => pages_id, "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()], "Contents" => content },
+			)
+			.into(),
+		);
 	}
 	doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 2 }));
 	let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
@@ -27,11 +32,19 @@ fn state(value: Value) -> Map<String, Value> {
 }
 fn kinds_of_page(bytes: &[u8], n: u32) -> Vec<String> {
 	let read = Document::load_mem(bytes).unwrap();
-	read.get_page_annotations(read.get_pages()[&n]).unwrap().iter().map(|a| String::from_utf8_lossy(a.get(b"Subtype").unwrap().as_name().unwrap()).to_string()).collect()
+	read.get_page_annotations(read.get_pages()[&n])
+		.unwrap()
+		.iter()
+		.map(|a| String::from_utf8_lossy(a.get(b"Subtype").unwrap().as_name().unwrap()).to_string())
+		.collect()
 }
 fn kinds(bytes: &[u8]) -> Vec<String> {
 	let read = Document::load_mem(bytes).unwrap();
-	read.get_page_annotations(read.get_pages()[&1]).unwrap().iter().map(|a| String::from_utf8_lossy(a.get(b"Subtype").unwrap().as_name().unwrap()).to_string()).collect()
+	read.get_page_annotations(read.get_pages()[&1])
+		.unwrap()
+		.iter()
+		.map(|a| String::from_utf8_lossy(a.get(b"Subtype").unwrap().as_name().unwrap()).to_string())
+		.collect()
 }
 
 #[test]
@@ -77,7 +90,9 @@ fn every_kind_of_mark_is_a_real_annotation_after_the_untouched_pdf() {
 fn a_file_read_back_gives_the_state_it_was_written_from() {
 	let base = two_pages();
 	let p = first_page(&base);
-	let s = state(json!({ "marks": { "m1": { "page": p, "kind": "pen", "color": "#e5484d", "width": 1.5, "points": [[50.25, 50, 60, 70.125]] } }, "turns": { p.to_string(): 90 }, "fields": {} }));
+	let s = state(
+		json!({ "marks": { "m1": { "page": p, "kind": "pen", "color": "#e5484d", "width": 1.5, "points": [[50.25, 50, 60, 70.125]] } }, "turns": { p.to_string(): 90 }, "fields": {} }),
+	);
 	let out = file(&base, &s, None);
 	let (at, extras) = lift(&out, |_| None).expect("our own file");
 	assert_eq!(at, base.len());
@@ -99,7 +114,13 @@ fn a_file_another_program_appended_to_is_a_pdf_as_it_came() {
 fn an_annotation_of_the_pdf_can_be_taken_away() {
 	let base = two_pages();
 	let p = first_page(&base);
-	let once = file(&base, &state(json!({ "marks": { "m1": { "page": p, "kind": "pen", "points": [[1, 1, 2, 2]] }, "m2": { "page": p, "kind": "pen", "points": [[5, 5, 9, 9]] } } })), None);
+	let once = file(
+		&base,
+		&state(
+			json!({ "marks": { "m1": { "page": p, "kind": "pen", "points": [[1, 1, 2, 2]] }, "m2": { "page": p, "kind": "pen", "points": [[5, 5, 9, 9]] } } }),
+		),
+		None,
+	);
 	let read = Document::load_mem(&once).unwrap();
 	let first = annots_of(&read, read.get_pages()[&1])[0].as_reference().unwrap().0;
 	let twice = file(&once, &state(json!({ "gone": { first.to_string(): true } })), None);
@@ -124,14 +145,18 @@ fn a_locked_pdf_never_opened_here_is_written_as_it_came() {
 	assert!(locked(LOCKED) && !locked(&two_pages()));
 	assert!(opens(LOCKED, "tram28") && !opens(LOCKED, "wrong"));
 	let p = Document::load_mem_with_options(LOCKED, lopdf::LoadOptions::with_password("tram28")).unwrap().get_pages()[&1].0;
-	let s = state(json!({ "marks": { "m1": { "page": p, "kind": "highlight", "color": "#f5c400", "rects": [{ "x": 48, "y": 372, "w": 282, "h": 13 }], "text": "a secret passage", "comment": "private" } } }));
+	let s = state(
+		json!({ "marks": { "m1": { "page": p, "kind": "highlight", "color": "#f5c400", "rects": [{ "x": 48, "y": 372, "w": 282, "h": 13 }], "text": "a secret passage", "comment": "private" } } }),
+	);
 	assert_eq!(file(LOCKED, &s, None), LOCKED);
 }
 
 #[test]
 fn a_locked_pdf_opened_here_gets_its_marks_enciphered_with_it() {
 	let p = Document::load_mem_with_options(LOCKED, lopdf::LoadOptions::with_password("tram28")).unwrap().get_pages()[&1].0;
-	let s = state(json!({ "marks": { "m1": { "page": p, "kind": "highlight", "color": "#f5c400", "rects": [{ "x": 48, "y": 372, "w": 282, "h": 13 }], "text": "a secret passage", "comment": "private words" } } }));
+	let s = state(
+		json!({ "marks": { "m1": { "page": p, "kind": "highlight", "color": "#f5c400", "rects": [{ "x": 48, "y": 372, "w": 282, "h": 13 }], "text": "a secret passage", "comment": "private words" } } }),
+	);
 	let out = file(LOCKED, &s, Some("tram28"));
 	assert!(out.starts_with(LOCKED) && out.len() > LOCKED.len());
 	let added = &out[LOCKED.len()..];
@@ -252,7 +277,12 @@ async fn a_copy_made_elsewhere_keeps_its_marks_as_marks_and_pages_rewrite_with_a
 	assert_eq!(call(core, "pdf.open", json!({ "url": url })).await["pages"], 2);
 	// pages taken out as a PDF of their own, with the marks on them; the one they came from keeps its own
 	let second = Document::load_mem(&base).unwrap().get_pages()[&2].0;
-	call(core, "pdf.change", json!({ "url": url, "set": { "marks": { "on2": { "page": second, "kind": "box", "color": "#e5484d", "box": { "x": 10, "y": 10, "w": 40, "h": 20 } } } } })).await;
+	call(
+		core,
+		"pdf.change",
+		json!({ "url": url, "set": { "marks": { "on2": { "page": second, "kind": "box", "color": "#e5484d", "box": { "x": 10, "y": 10, "w": 40, "h": 20 } } } } }),
+	)
+	.await;
 	call(core, "pdf.extract", json!({ "url": url, "pages": [2], "newUrl": "#asset/papers/two.pdf" })).await;
 	let two = fs::read(core.deck.assets().join("papers/two.pdf")).unwrap();
 	assert_eq!(Document::load_mem(&two).unwrap().get_pages().len(), 1);

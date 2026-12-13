@@ -2,9 +2,9 @@
 //! item goes into and the place it takes there.
 //!
 //! The scene answers the bare question (the topmost drawn item at a point). This file adds what
-//! the editor means by it: a press takes the top-level item, or the child of the frame or group
-//! the person has gone into; a part of a copy of a component stands for the copy; a marquee takes
-//! what it touches among the items a press could take.
+//! the editor means by it: a press takes what it touches, the deepest item of the document there,
+//! however deep it sits in frames and groups; a part of a copy of a component stands for the copy;
+//! a region's ground is no item; a marquee takes what it touches among the top-level items.
 
 use crate::View;
 use crate::geometry::{Point, inverse};
@@ -48,44 +48,17 @@ fn region(view: &View, id: &str) -> bool {
 	find(view.scene, id).is_some_and(|found| is_region(&found))
 }
 
-/// The item a press at a point means. Solid things are taken whole: the child of `scope` (the
-/// frame or group the person has gone into) on the way to what was hit, and the top-level item
-/// when the press is outside the scope. A region is seen through: what is on it is taken
-/// directly, and its own ground is no item at all (C.8). With `deep` it is the deepest item there.
-pub(crate) fn pick(view: &View, scope: Option<&str>, point: Point, deep: bool) -> Option<String> {
+/// The item a press at a point means: what it touches, the deepest item of the document drawn
+/// there, however deep it sits in frames and groups. A region's ground is no item, so a press on it
+/// looks through to what is below (C.8). No key changes it: Command only turns snapping off.
+pub(crate) fn pick(view: &View, point: Point) -> Option<String> {
 	for mut path in paths_at(view, point) {
-		if deep {
-			if path.last().is_some_and(|id| region(view, id)) {
-				continue;
-			}
-			return path.pop();
-		}
-		let inside = scope.and_then(|scope| path.iter().position(|id| id == scope));
-		let mut at = inside.map_or(0, |at| (at + 1).min(path.len() - 1));
-		while at + 1 < path.len() && region(view, &path[at]) {
-			at += 1;
-		}
-		// the region's own ground, or the ground of the frame gone into: look through it
-		if region(view, &path[at]) || scope == Some(path[at].as_str()) {
+		if path.last().is_some_and(|id| region(view, id)) {
 			continue;
 		}
-		return Some(path.swap_remove(at));
+		return path.pop();
 	}
 	None
-}
-
-/// Whether an item is inside a solid thing that has not been gone into: it is taken with that
-/// thing, never on its own.
-pub(crate) fn hidden_in_solid(view: &View, found: &Found, scope: Option<&str>) -> bool {
-	let mut above = found.parent();
-	while let Some(parent) = above {
-		let open = scope.is_some_and(|scope| scope == parent.id() || find(view.scene, scope).is_some_and(|s| s.is_under(parent.index)));
-		if !is_region(&parent) && !open {
-			return true;
-		}
-		above = parent.parent();
-	}
-	false
 }
 
 /// The card, app or portal under a point, with its item's id.
@@ -95,10 +68,10 @@ pub(crate) fn host_at(view: &View, point: Point) -> Option<(String, Host)> {
 	host_of(item).map(|host| (hit.id, host))
 }
 
-/// The items a marquee takes among the children of `scope` (the top level for None): whatever the
-/// box touches, an arrow when the box crosses its line, and a region, or a frame with things in
-/// it, only when it lies wholly inside. What is on a region is taken directly (C.8).
-pub(crate) fn in_box(view: &View, area: &Rect, scope: Option<&str>) -> Vec<String> {
+/// The items a marquee takes among the top-level items: whatever the box touches, an arrow when
+/// the box crosses its line, and a region, or a frame with things in it, only when it lies wholly
+/// inside. What is on a region is taken directly (C.8).
+pub(crate) fn in_box(view: &View, area: &Rect) -> Vec<String> {
 	let mut taken = Vec::new();
 	let mut look = |found: Found| {
 		let mut stack = vec![found];
@@ -124,10 +97,7 @@ pub(crate) fn in_box(view: &View, area: &Rect, scope: Option<&str>) -> Vec<Strin
 			}
 		}
 	};
-	match scope.and_then(|id| find(view.scene, id)) {
-		Some(scope) => scope.children().for_each(&mut look),
-		None => view.scene.roots.iter().filter(|root| !root.tree.items.is_empty()).map(|root| Found { scene: view.scene, root, index: 0 }).for_each(&mut look),
-	}
+	view.scene.roots.iter().filter(|root| !root.tree.items.is_empty()).map(|root| Found { scene: view.scene, root, index: 0 }).for_each(&mut look);
 	taken
 }
 

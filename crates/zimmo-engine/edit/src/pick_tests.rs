@@ -11,29 +11,45 @@ fn view(desk: &Desk) -> View<'_> {
 }
 
 #[test]
-fn a_press_takes_the_top_level_item_unless_the_person_has_gone_in() {
+fn a_press_takes_what_it_touches_however_deep() {
 	let desk = Desk::new(boxes());
 	let view = view(&desk);
 	assert_eq!(path_at(&view, (50.0, 450.0)), Some(vec!["page".to_string(), "in".to_string()]));
-	assert_eq!(pick(&view, None, (50.0, 450.0), false).as_deref(), Some("page"));
-	assert_eq!(pick(&view, Some("page"), (50.0, 450.0), false).as_deref(), Some("in"));
-	// the frame's own ground, from inside it, is ground: no item (target.rs names it as the ground of `page`)
-	assert_eq!(pick(&view, Some("page"), (250.0, 650.0), false), None);
-	// outside the frame gone into, a press takes top-level items again
-	assert_eq!(pick(&view, Some("page"), (50.0, 50.0), false).as_deref(), Some("a"));
-	assert_eq!(pick(&view, None, (50.0, 450.0), true).as_deref(), Some("in"));
-	assert_eq!(pick(&view, None, (700.0, 50.0), false), None);
+	// on a child of a filled frame: the child, not the frame round it
+	assert_eq!(pick(&view, (50.0, 450.0)).as_deref(), Some("in"));
+	// on the frame's own fill, with nothing on it: the frame
+	assert_eq!(pick(&view, (250.0, 650.0)).as_deref(), Some("page"));
+	assert_eq!(pick(&view, (50.0, 50.0)).as_deref(), Some("a"));
+	assert_eq!(pick(&view, (700.0, 50.0)), None);
+}
+
+#[test]
+fn a_press_takes_a_child_of_a_group_and_looks_through_a_region() {
+	let desk = Desk::new(json!({"children":[
+		{"type":"group","id":"g","x":0,"y":0,"children":[{"type":"rectangle","id":"one","x":0,"y":0,"width":50,"height":50},{"type":"rectangle","id":"two","x":100,"y":0,"width":50,"height":50}]},
+		{"type":"frame","id":"region","layout":"none","x":300,"y":0,"width":300,"height":300,"children":[
+			{"type":"frame","id":"card","layout":"none","fill":"#ffffff","x":20,"y":20,"width":200,"height":200,"children":[{"type":"text","id":"words","content":"hi","x":10,"y":10,"width":80,"height":30}]}
+		]}
+	]}));
+	let view = view(&desk);
+	assert_eq!(pick(&view, (20.0, 20.0)).as_deref(), Some("one"));
+	assert_eq!(pick(&view, (120.0, 20.0)).as_deref(), Some("two"));
+	// the gap between a group's children is nothing
+	assert_eq!(pick(&view, (75.0, 20.0)), None);
+	assert_eq!(pick(&view, (335.0, 35.0)).as_deref(), Some("words"));
+	assert_eq!(pick(&view, (400.0, 150.0)).as_deref(), Some("card"));
+	assert_eq!(pick(&view, (580.0, 280.0)), None);
 }
 
 #[test]
 fn a_thin_item_is_taken_from_a_few_pixels_away_at_any_zoom() {
 	let desk = Desk::new(json!({"children":[{"type":"rectangle","id":"hair","x":100,"y":100,"width":200,"height":1}]}));
 	let mut view = view(&desk);
-	assert_eq!(pick(&view, None, (150.0, 103.0), false).as_deref(), Some("hair"));
-	assert_eq!(pick(&view, None, (150.0, 106.0), false), None);
+	assert_eq!(pick(&view, (150.0, 103.0)).as_deref(), Some("hair"));
+	assert_eq!(pick(&view, (150.0, 106.0)), None);
 	// zoomed out four times, three screen pixels are twelve canvas units
 	view.camera.zoom = 0.25;
-	assert_eq!(pick(&view, None, (150.0, 110.0), false).as_deref(), Some("hair"));
+	assert_eq!(pick(&view, (150.0, 110.0)).as_deref(), Some("hair"));
 }
 
 #[test]
@@ -44,7 +60,7 @@ fn a_part_of_a_copy_stands_for_the_copy() {
 	]}));
 	let view = view(&desk);
 	assert_eq!(path_at(&view, (220.0, 20.0)), Some(vec!["copy".to_string()]));
-	assert_eq!(pick(&view, None, (220.0, 20.0), true).as_deref(), Some("copy"));
+	assert_eq!(pick(&view, (220.0, 20.0)).as_deref(), Some("copy"));
 	// nothing is dropped into a copy: it is one item
 	assert_eq!(frame_at(&view, (220.0, 20.0), &[]), None);
 	assert_eq!(frame_at(&view, (20.0, 20.0), &[]).as_deref(), Some("button"));
@@ -55,13 +71,11 @@ fn a_marquee_takes_what_it_touches_but_a_filled_frame_only_whole() {
 	let desk = Desk::new(boxes());
 	let view = view(&desk);
 	let area = |x: f64, y: f64, w: f64, h: f64| Rect { x, y, w, h };
-	assert_eq!(in_box(&view, &area(50.0, 50.0, 200.0, 20.0), None), ["a", "b"]);
+	assert_eq!(in_box(&view, &area(50.0, 50.0, 200.0, 20.0)), ["a", "b"]);
 	// it touches the page, which holds things, and does not take it
-	assert_eq!(in_box(&view, &area(250.0, 250.0, 300.0, 200.0), None), ["c"]);
-	assert!(in_box(&view, &area(10.0, 410.0, 50.0, 50.0), None).is_empty());
-	assert_eq!(in_box(&view, &area(-10.0, 390.0, 400.0, 400.0), None), ["page"]);
-	// gone into the page, the same box takes its children
-	assert_eq!(in_box(&view, &area(10.0, 410.0, 50.0, 50.0), Some("page")), ["in"]);
+	assert_eq!(in_box(&view, &area(250.0, 250.0, 300.0, 200.0)), ["c"]);
+	assert!(in_box(&view, &area(10.0, 410.0, 50.0, 50.0)).is_empty());
+	assert_eq!(in_box(&view, &area(-10.0, 390.0, 400.0, 400.0)), ["page"]);
 }
 
 #[test]

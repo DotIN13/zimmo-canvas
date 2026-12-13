@@ -30,6 +30,7 @@ export interface Sheet {
 	h: number;
 	/** Its turn in degrees: the PDF's own and the one added here. */
 	rot: number;
+	/** The resolution its page was drawn at (zoom times shown scale times pixel density); 0 while not drawn. */
 	drawn: number;
 	task: RenderTask | null;
 	text: TextLayer | null;
@@ -161,6 +162,26 @@ function place(ctx: Ctx): void {
 	drawSoon(ctx);
 }
 
+// How large the app is shown on the screen (view.scale): above 1 on a canvas zoomed in. A page is
+// drawn at the zoom times this times the screen's pixel density, so it stays sharp on a canvas
+// zoomed in, and is drawn smaller on one zoomed out; up to a limit, so one page never holds more
+// than 16 million pixels.
+let shown = 1;
+const MOST_PIXELS = 16_000_000;
+/** The view's scale changed: the pages near the window are drawn again at the new resolution. */
+export function setShown(ctx: Ctx, scale: number): void {
+	const next = Number.isFinite(scale) && scale > 0 ? scale : 1;
+	if (next === shown) return;
+	shown = next;
+	drawSoon(ctx);
+}
+/** The resolution a page is drawn at for this zoom. */
+function sharpness(ctx: Ctx, sh: Sheet): number {
+	const wanted = ctx.z * shown * (globalThis.devicePixelRatio || 1);
+	const most = Math.sqrt(MOST_PIXELS / Math.max(1, sh.w * sh.h));
+	return Math.max(0.25, Math.min(wanted, most));
+}
+
 const timers = new WeakMap<Ctx, ReturnType<typeof setTimeout>>();
 function drawSoon(ctx: Ctx): void {
 	clearTimeout(timers.get(ctx));
@@ -187,7 +208,7 @@ export async function drawNear(ctx: Ctx): Promise<void> {
 			sh.canvas = blank;
 			sh.drawn = 0;
 		}
-		if (!near || sh.drawn === ctx.z) continue;
+		if (!near || sh.drawn === sharpness(ctx, sh)) continue;
 		jobs.push(draw(ctx, sh));
 	}
 	await Promise.all(jobs);
@@ -195,10 +216,9 @@ export async function drawNear(ctx: Ctx): Promise<void> {
 
 /** Draws one page and lays its words over it. */
 export async function draw(ctx: Ctx, sh: Sheet): Promise<void> {
-	const z = ctx.z;
+	const sharp = sharpness(ctx, sh);
 	sh.task?.cancel();
-	const density = Math.min(3, globalThis.devicePixelRatio || 1);
-	const viewport = sh.info.page.getViewport({ scale: z * density, rotation: 0 });
+	const viewport = sh.info.page.getViewport({ scale: sharp, rotation: 0 });
 	const canvas = document.createElement("canvas");
 	canvas.width = Math.ceil(viewport.width);
 	canvas.height = Math.ceil(viewport.height);
@@ -213,7 +233,7 @@ export async function draw(ctx: Ctx, sh: Sheet): Promise<void> {
 	canvas.dataset.drawn = "";
 	sh.canvas.replaceWith(canvas);
 	sh.canvas = canvas;
-	sh.drawn = z;
+	sh.drawn = sharp;
 	await words(sh);
 }
 

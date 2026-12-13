@@ -21,7 +21,8 @@ pub const INK: &str = "#64748b";
 
 /// Whether an item's fields make it an arrow: a path whose metadata says so.
 pub fn is_arrow(fields: &impl Fields) -> bool {
-	fields.field("type").and_then(Value::as_str) == Some("path") && fields.field("metadata").and_then(|m| m.get("type")).and_then(Value::as_str) == Some("arrow")
+	fields.field("type").and_then(Value::as_str) == Some("path")
+		&& fields.field("metadata").and_then(|m| m.get("type")).and_then(Value::as_str) == Some("arrow")
 }
 
 /// Anything with fields by name: a scene item's props, a document item's JSON.

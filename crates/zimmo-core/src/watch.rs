@@ -24,11 +24,11 @@ const SETTLES_IN: u64 = 150;
 pub fn start(core: Arc<Core>) -> notify::Result<()> {
 	let (changed, mut changes) = tokio::sync::mpsc::unbounded_channel::<PathBuf>();
 	let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-		if let Ok(event) = event {
-			if !matches!(event.kind, notify::EventKind::Access(_)) {
-				for path in event.paths {
-					let _ = changed.send(path);
-				}
+		if let Ok(event) = event
+			&& !matches!(event.kind, notify::EventKind::Access(_))
+		{
+			for path in event.paths {
+				let _ = changed.send(path);
 			}
 		}
 	})?;
@@ -204,7 +204,7 @@ fn move_to_assets(core: &Arc<Core>, name: &str, file: &str) {
 fn asset_changed(core: &Arc<Core>, path: &str) {
 	let url = crate::urls::Url::Asset(path.trim_start_matches("assets/").to_string()).to_string();
 	for name in core.cards.names(core) {
-		if cards::listed(&cards::manifest(core, &name)).iter().any(|listed| *listed == url) {
+		if cards::listed(&cards::manifest(core, &name)).contains(&url) {
 			core.cards.asset_changed(core, &name, &url);
 		}
 	}

@@ -98,7 +98,7 @@ fn a_group_resized_scales_what_is_in_it() {
 			{"type":"rectangle","id":"q","x":50,"y":50,"width":50,"height":50}
 		]}
 	]}));
-	desk.click(120.0, 120.0, NONE);
+	desk.command("select", json!({ "ids": ["g"] })).unwrap();
 	assert_eq!(desk.selection(), ["g"]);
 	desk.drag((200.0, 200.0), (300.0, 300.0), META);
 	assert_eq!(desk.frame("q"), (100.0, 100.0, 100.0, 100.0));
@@ -114,7 +114,7 @@ fn a_group_whose_box_starts_away_from_its_corner_keeps_its_far_edge_still() {
 		{"type":"group","id":"g","x":100,"y":100,"children":[{"type":"rectangle","id":"only","x":40,"y":40,"width":100,"height":100}]}
 	]}));
 	// the group's box is the rectangle's: (140, 140) to (240, 240)
-	desk.click(190.0, 190.0, NONE);
+	desk.command("select", json!({ "ids": ["g"] })).unwrap();
 	assert_eq!(desk.selection(), ["g"]);
 	// its top-left handle is pulled 50 out each way
 	desk.drag((140.0, 140.0), (90.0, 90.0), META);

@@ -118,6 +118,8 @@ export interface JourneyDeps {
 	/** The camera a canvas was last left at, if it was ever opened. */
 	remembered(name: string): Camera | undefined;
 	reducedMotion(): boolean;
+	/** Whether zooming alone crosses: in, when a tile covers enough of the view, and out, when the canvas is zoomed out far enough. Off, only a flight goes in (a press on a tile, open anything, a link) and only the way Home comes out. On when not given. */
+	crosses?(): boolean;
 	/** Called when who is in front, unseen or asleep changed. */
 	changed(): void;
 }
@@ -271,9 +273,12 @@ export function createJourney(deps: JourneyDeps): Journey {
 					if (!most || share > most.share) most = { canvas, share };
 				}
 				// who is approached: the one a flight goes into; else the one already approached while it still covers enough; else the one that covers most
+				const crosses = deps.crosses?.() ?? true;
 				let wanted: string | null = arriving;
-				if (!wanted && approach && mine >= LET_GO && !(most && most.canvas !== approach && most.share >= START && most.share > mine)) wanted = approach;
-				if (!wanted && most && most.share >= START) wanted = most.canvas;
+				if (!crosses) {
+					// zooming alone goes into nothing: only a flight's canvas is approached
+				} else if (!wanted && approach && mine >= LET_GO && !(most && most.canvas !== approach && most.share >= START && most.share > mine)) wanted = approach;
+				if (crosses && !wanted && most && most.share >= START) wanted = most.canvas;
 				if (wanted !== approach) {
 					if (approach) keep(approach);
 					approach = wanted;
@@ -293,7 +298,7 @@ export function createJourney(deps: JourneyDeps): Journey {
 				if (stage && window) {
 					const camera = stage.camera();
 					// only zooming out leaves: a canvas opened small, or panned aside, stays in front
-					if (camera.zoom < lastZoom && sized(camera, window, view) < LEAVE) { leave(front); return; }
+					if ((deps.crosses?.() ?? true) && camera.zoom < lastZoom && sized(camera, window, view) < LEAVE) { leave(front); return; }
 					lastZoom = camera.zoom;
 				}
 			}

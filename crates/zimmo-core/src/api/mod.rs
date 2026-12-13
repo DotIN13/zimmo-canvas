@@ -6,6 +6,8 @@
 //! against the schema (`check`), and the tools an agent is given (`tools`).
 
 mod check;
+// written by a tool, as it writes it: not formatted
+#[rustfmt::skip]
 #[path = "gen/table.rs"]
 mod table;
 

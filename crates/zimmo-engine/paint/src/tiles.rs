@@ -140,10 +140,10 @@ impl Grid {
 			for y in y0 as i32..y1 as i32 {
 				for x in x0 as i32..x1 as i32 {
 					let key = Key { scale, x, y };
-					if let Some(tile) = self.tiles.get_mut(&key) {
-						if hits(&key) {
-							tile.dirty = true;
-						}
+					if let Some(tile) = self.tiles.get_mut(&key)
+						&& hits(&key)
+					{
+						tile.dirty = true;
 					}
 				}
 			}

@@ -1,6 +1,6 @@
 # Decisions made while building
 
-`docs/SPEC.md` (version 0.5) is followed as written. This file records only what the spec left open
+`docs/SPEC.md` is followed as written. This file records only what the spec left open
 or is silent on, each with the reason. Newest last.
 
 - **A repository of its own.** The person: "implement this design as a new repo, standalone from

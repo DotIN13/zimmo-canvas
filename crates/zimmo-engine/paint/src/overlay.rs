@@ -152,7 +152,12 @@ pub fn paint_labels(o: &Overlay, ctx: &Context, cam_x: f64, cam_y: f64, s: f64, 
 		let panel = Color::straight([o.panel[0], o.panel[1], o.panel[2], 1.0], 1.0);
 		ops.push(Op::Shape { shape: tab, transform: Affine::translate(left, top), paint: Paint::Solid(if on { accent } else { panel }), stroke: None });
 		if !on {
-			ops.push(Op::Shape { shape: tab, transform: Affine::translate(left, top), paint: Paint::Solid(Color::straight([o.accent[0], o.accent[1], o.accent[2], 0.5], 1.0)), stroke: Some((1.0 * k, Align::Inside)) });
+			ops.push(Op::Shape {
+				shape: tab,
+				transform: Affine::translate(left, top),
+				paint: Paint::Solid(Color::straight([o.accent[0], o.accent[1], o.accent[2], 0.5], 1.0)),
+				stroke: Some((1.0 * k, Align::Inside)),
+			});
 		}
 		let ink = if on { Color([1.0, 1.0, 1.0, 1.0]) } else { accent };
 		draw_laid(ctx, &laid, ((left + pad) as f64, (top + (height - laid.height) / 2.0) as f64), &[ink], &Mat::IDENTITY, ops);
@@ -254,16 +259,19 @@ pub fn paint_overlay(o: &Overlay, cam_x: f64, cam_y: f64, s: f64, dpr: f64, ops:
 			ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(panel), stroke: None });
 			ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(accent(1.0)), stroke: Some((line * k, Align::Inside)) });
 		};
-		// round handles: the ground's colour inside a 1.5 px ring of the accent, filled under the pointer (C.8)
-		let disc = Shape { w: px, h: px, radii: [0.0; 4], ellipse: true };
-		let ring = |ops: &mut Vec<Op>| {
-			ops.push(Op::Shape { shape: disc, transform: at, paint: Paint::Solid(panel), stroke: None });
-			ops.push(Op::Shape { shape: disc, transform: at, paint: Paint::Solid(accent(1.0)), stroke: Some((1.5 * k, Align::Inside)) });
-		};
-		let filled = |ops: &mut Vec<Op>| ops.push(Op::Shape { shape: disc, transform: at, paint: Paint::Solid(accent(1.0)), stroke: None });
+		// square handles: the ground's colour inside a 1 px line of the accent, filled under the pointer (C.8)
+		let filled = |ops: &mut Vec<Op>, at: Affine| ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(accent(1.0)), stroke: None });
+		// the square stood on its corner, about its centre: a joined arrow end
+		let (c, sn) = (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
+		let half = px / 2.0;
+		let stood = Affine([c, sn, -sn, c, cx - c * half + sn * half, cy - sn * half - c * half]);
 		match d.kind.as_str() {
-			"handle" | "end" | "anchor" => ring(ops),
-			"handle-on" | "end-joined" | "anchor-on" | "dot" | "dot-on" => filled(ops),
+			"handle" | "end" | "anchor" => handle(ops, at, 1.0),
+			"handle-on" | "anchor-on" => filled(ops, at),
+			// a link handle, as the link handle was: the accent at 55%, whole under the pointer
+			"dot" => ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(accent(0.55)), stroke: None }),
+			"dot-on" => filled(ops, at),
+			"end-joined" => handle(ops, stood, 1.0),
 			"handle-round" | "radius" | "bend" => handle(ops, at, 1.0),
 			"bend-bent" => handle(ops, at, 2.0),
 			"diamond" => {
@@ -448,27 +456,31 @@ mod overlay_tests {
 	}
 
 	#[test]
-	fn outlines_are_thin_and_square_and_handles_round_whatever_the_item() {
+	fn outlines_handles_and_marks_are_thin_and_square_whatever_the_item() {
 		// A round item (its own corner 40) hovered and selected, with every kind of handle.
 		let o = Overlay::parse(r#"{"boxes":[{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"hover"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"selection"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"join"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"kin"}],"dots":[{"x":0,"y":0,"px":7,"kind":"handle"},{"x":0,"y":0,"px":7,"kind":"handle-round"},{"x":0,"y":0,"px":7,"kind":"radius"},{"x":0,"y":0,"px":7,"kind":"end"},{"x":0,"y":0,"px":7,"kind":"bend"},{"x":0,"y":0,"px":7,"kind":"bend-bent"},{"x":0,"y":0,"px":7,"kind":"anchor"},{"x":0,"y":0,"px":7,"kind":"diamond"},{"x":0,"y":0,"px":7,"kind":"side"},{"x":0,"y":0,"px":7,"kind":"side-on"}]}"#).unwrap();
 		let mut ops = Vec::new();
 		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
 		for op in &ops {
 			match op {
-				// square outlines and markers; round handles, side dots and ends (C.8)
-				Op::Shape { shape, .. } => assert!(shape.radii == [0.0; 4] && (!shape.ellipse || shape.w == 7.0), "{op:?}"),
+				// everything square, as the handles were before the whiteboard (C.8, 0.18)
+				Op::Shape { shape, .. } => assert!(shape.radii == [0.0; 4] && !shape.ellipse, "{op:?}"),
 				other => panic!("only plain shapes: no shadow, no glow, no triangles: {other:?}"),
 			}
 		}
 		let widths: Vec<f32> =
 			ops.iter().take(2).map(|op| if let Op::Shape { stroke: Some((width, Align::Outside)), .. } = op { *width } else { panic!("{op:?}") }).collect();
 		assert_eq!(widths, vec![2.0, 1.5], "two pixels on hover, one and a half when selected");
-		// the round ones: a ring for a handle and a free end, filled for one under the pointer and a joined end
-		let o = Overlay::parse(r#"{"dots":[{"x":0,"y":0,"px":10,"kind":"handle"},{"x":0,"y":0,"px":10,"kind":"handle-on"},{"x":0,"y":0,"px":10,"kind":"end-joined"},{"x":0,"y":0,"px":8,"kind":"dot"}]}"#).unwrap();
+		// a handle is the ground's colour inside a line; one under the pointer and a side dot are filled;
+		// a joined end is the handle stood on its corner
+		let o = Overlay::parse(r#"{"dots":[{"x":0,"y":0,"px":8,"kind":"handle"},{"x":0,"y":0,"px":8,"kind":"handle-on"},{"x":0,"y":0,"px":8,"kind":"end-joined"},{"x":0,"y":0,"px":8,"kind":"dot"}]}"#).unwrap();
 		let mut ops = Vec::new();
 		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
-		let rounds: Vec<(f32, bool)> = ops.iter().map(|op| if let Op::Shape { shape, stroke, .. } = op { (shape.w, stroke.is_some()) } else { panic!() }).collect();
-		assert_eq!(rounds, vec![(10.0, false), (10.0, true), (10.0, false), (10.0, false), (8.0, false)]);
+		let squares: Vec<(f32, bool)> =
+			ops.iter().map(|op| if let Op::Shape { shape, stroke, .. } = op { (shape.w, stroke.is_some()) } else { panic!() }).collect();
+		assert_eq!(squares, vec![(8.0, false), (8.0, true), (8.0, false), (8.0, false), (8.0, true), (8.0, false)]);
+		let Op::Shape { transform, .. } = &ops[3] else { panic!() };
+		assert!((transform.0[0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6, "the joined end is stood on its corner");
 	}
 
 	#[test]

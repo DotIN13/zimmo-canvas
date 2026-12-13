@@ -1,7 +1,7 @@
 # How ZimmoCanvas is put together
 
-`docs/SPEC.md` (version 0.5) is the design, and it is followed as written. This file is the map of
-the code: where each part of the spec lives, what each part may use, and who is building what.
+`docs/SPEC.md` is the design, and it is followed as written. This file is the map of the code:
+where each part of the spec lives, and what each part may use.
 Where the spec is silent, `docs/DECISIONS.md` says what was chosen. Read the spec's section for
 your part before writing anything.
 

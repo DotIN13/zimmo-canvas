@@ -79,9 +79,14 @@ impl Editor {
 		if self.mode == Mode::Browse {
 			return overlay;
 		}
-		// the frame or group gone into, faintly, so it is plain where presses pick from
-		if let Some(scope) = self.scope.as_deref().and_then(|id| find(view.scene, id)).filter(|scope| !self.selection.iter().any(|id| id == scope.id())) {
-			square_of(&mut overlay, &scope, "kin");
+		// a region with no stroke of its own, faintly, so it can be seen and its edge found (C.8)
+		for root in &view.scene.roots {
+			for index in 0..root.tree.items.len() as u32 {
+				let found = Found { scene: view.scene, root, index };
+				if found.visible() && found.in_document() && crate::items::is_region(&found) && found.item().get("stroke").is_none() {
+					square_of(&mut overlay, &found, "kin-child");
+				}
+			}
 		}
 		// hover: exactly what a press would take, by its own shape
 		let hover = self.hover.as_ref().filter(|target| target.lights() && !self.gesture.is_active() && self.typing.is_none());
@@ -148,9 +153,11 @@ impl Editor {
 			return;
 		}
 		// while a box is resized or turned its corners stay, unfilled
+		// four corner handles; the sides resize when taken, and draw nothing (C.8, 0.19)
+		let handles: Vec<Handle> = Handle::CORNERS.to_vec();
 		if matches!(self.gesture, Gesture::Resize(_) | Gesture::Turn(_)) {
-			for handle in Handle::CORNERS {
-				overlay.dots.push(dot(selection_box.handle_point(handle), rules::LOOK_HANDLE_SIZE, "handle"));
+			for handle in &handles {
+				overlay.dots.push(dot(selection_box.handle_point(*handle), rules::LOOK_HANDLE_SIZE, "handle"));
 			}
 			return;
 		}
@@ -175,7 +182,12 @@ impl Editor {
 				let joined = matches!(joint, Some(Joint::Item { .. }));
 				let on = under == Some(Grab::End(one.id().to_string(), which)) || held == Some(which);
 				// a joined end's handle is filled, a free one's a ring; the one under the pointer fills
-				let kind = if on || joined { "end-joined" } else { "end" };
+				// a free end is the square, a joined end the square stood on its corner; the one under the pointer fills
+				let kind = match (on, joined) {
+					(true, _) => "handle-on",
+					(false, true) => "end-joined",
+					(false, false) => "end",
+				};
 				overlay.dots.push(dot(point, rules::LOOK_HANDLE_SIZE, kind));
 			}
 			if let Some(middle) = middle.filter(|_| held.is_none()) {
@@ -187,7 +199,7 @@ impl Editor {
 		if self.gesture.is_active() && !matches!(self.gesture, Gesture::Press { .. }) {
 			return;
 		}
-		for handle in Handle::CORNERS {
+		for handle in handles {
 			let on = under == Some(Grab::Resize(handle));
 			overlay.dots.push(dot(selection_box.handle_point(handle), rules::LOOK_HANDLE_SIZE, if on { "handle-on" } else { "handle" }));
 		}
@@ -199,9 +211,10 @@ impl Editor {
 	/// The side dots of an item: 8 across, solid accent, 14 px outside the middle of each side; the
 	/// one under the pointer grows to 12.
 	fn dots(&self, view: &View, overlay: &mut Overlay, found: &Found) {
-		for (side, point) in self.dots_of(view, found) {
+		for (side, point) in self.dots_shown(view, found) {
 			let on = matches!(&self.hover, Some(Target::Handle(Grab::Dot(id, s))) if id == found.id() && *s == side);
 			let (px, kind) = if on { (rules::LOOK_DOT_GROWN, "dot-on") } else { (rules::LOOK_DOT_SIZE, "dot") };
+			// link handles: the accent at 55%, whole and grown to 12 under the pointer
 			overlay.dots.push(dot(point, px, kind));
 		}
 	}
@@ -218,7 +231,7 @@ impl Editor {
 	/// Each card's or app's tab, while it is hovered or selected: its name above its top left corner.
 	fn tabs(&self, view: &View, overlay: &mut Overlay) {
 		let hovered = match &self.hover {
-			Some(Target::Host(id) | Target::Tab(id) | Target::CardEdge(id)) if !self.gesture.is_active() => Some(id.as_str()),
+			Some(Target::Host(id) | Target::Tab(id) | Target::Card(id)) if !self.gesture.is_active() => Some(id.as_str()),
 			_ => None,
 		};
 		for (r, i) in view.scene.hosts() {
@@ -247,7 +260,8 @@ impl Editor {
 			Joint::Item { side, .. } => *side,
 			_ => None,
 		};
-		for (side, point) in [(Side::Top, (b.cx(), b.y)), (Side::Right, (b.right(), b.cy())), (Side::Bottom, (b.cx(), b.bottom())), (Side::Left, (b.x, b.cy()))] {
+		for (side, point) in [(Side::Top, (b.cx(), b.y)), (Side::Right, (b.right(), b.cy())), (Side::Bottom, (b.cx(), b.bottom())), (Side::Left, (b.x, b.cy()))]
+		{
 			overlay.dots.push(dot(point, 8.0, if kept == Some(side) { "anchor-on" } else { "anchor" }));
 		}
 	}

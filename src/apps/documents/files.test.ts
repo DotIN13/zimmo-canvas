@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { crumbs, fileName, freeName, isMarkdown, join, lastPart, parent, renamed, shown } from "./files.ts";
+import { describe, expect, it, test } from "vitest";
+import { crumbs, placeName, rootOf, fileName, freeName, isMarkdown, join, lastPart, parent, renamed, shown } from "./files.ts";
 
 test("which files are markdown", () => {
 	expect(["notes.md", "Plan.MD", "long.markdown"].every(isMarkdown)).toBe(true);
@@ -49,4 +49,22 @@ test("a renamed document stays a markdown file in its folder", () => {
 	expect(renamed("plan", "notes.markdown")).toBe("plan.markdown");
 	expect(renamed("../secrets/plan", "notes.md")).toBe("-secrets-plan.md");
 	expect(renamed("   ", "notes.md")).toBe("notes.md");
+});
+
+describe("places of this device", () => {
+	const roots = ["assets", "file:///Users/me/My%20Notes"];
+	it("know the place a path is in, and never go above it", () => {
+		expect(rootOf("file:///Users/me/My%20Notes/a/b.md", roots)).toBe("file:///Users/me/My%20Notes");
+		expect(parent("file:///Users/me/My%20Notes/b.md", roots)).toBe("file:///Users/me/My%20Notes");
+		expect(parent("file:///Users/me/My%20Notes", roots)).toBe("file:///Users/me/My%20Notes");
+		expect(parent("assets/x/y.md", roots)).toBe("assets/x");
+	});
+	it("name a place by its folder, and step down from it", () => {
+		expect(placeName("file:///Users/me/My%20Notes")).toBe("My Notes");
+		expect(crumbs("file:///Users/me/My%20Notes/drafts", roots)).toEqual([
+			{ name: "My Notes", path: "file:///Users/me/My%20Notes" },
+			{ name: "drafts", path: "file:///Users/me/My%20Notes/drafts" },
+		]);
+		expect(crumbs("assets/launch", roots).map((step) => step.name)).toEqual(["Documents", "launch"]);
+	});
 });

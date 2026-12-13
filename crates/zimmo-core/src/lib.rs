@@ -115,6 +115,7 @@ impl Core {
 		windows::bind(&mut table);
 		files::bind(&mut table);
 		pdf::bind(&mut table);
+		documents::bind(&mut table);
 		signature::bind(&mut table);
 		pictures::bind(&mut table);
 		apps::bind(&mut table);
@@ -189,10 +190,10 @@ impl Core {
 				core.outlines.remake_waiting(&core);
 				core.workspace.write_out(&core, false);
 				core.states.tell_editors(&core);
-				if ticks % 4 == 0 && core.options.narrate {
+				if ticks.is_multiple_of(4) && core.options.narrate {
 					core.agents.narrator.tick(&core).await;
 				}
-				if ticks % 20 == 0 {
+				if ticks.is_multiple_of(20) {
 					core.apps.tidy(&core).await;
 				}
 			}
@@ -269,6 +270,20 @@ pub(crate) mod testing {
 			Core::open(Options { deck: root.clone(), install: PathBuf::from("."), port: 0, person: "you".into(), sidecar, narrate: false, origins: vec![] })
 				.expect("a core on an empty folder");
 		Scratch { core, root }
+	}
+
+	/// A second core on the same deck, as after a restart: nothing it held in memory is there.
+	pub fn reopen(scratch: &Scratch) -> Arc<Core> {
+		Core::open(Options {
+			deck: scratch.root.clone(),
+			install: PathBuf::from("."),
+			port: 0,
+			person: "you".into(),
+			sidecar: None,
+			narrate: false,
+			origins: vec![],
+		})
+		.expect("the same deck again")
 	}
 
 	/// Makes a call as the person and expects it to succeed.

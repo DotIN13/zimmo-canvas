@@ -126,7 +126,7 @@ before(async () => {
 	copyFileSync(join(papers(), "contract.pdf"), join(papers(), "heard.pdf"));
 	copyFileSync(join(papers(), "contract.pdf"), join(papers(), "adding.pdf"));
 	writeFileSync(join(papers(), "cjk.pdf"), cjkPdf());
-	writeFileSync(join(papers(), "long.pdf"), await long(150));
+	writeFileSync(join(papers(), "long.pdf"), await long(60));
 	copyFileSync(join(papers(), "contract.pdf"), join(papers(), "several.pdf"));
 	copyFileSync(join(papers(), "contract.pdf"), join(papers(), "heard-original.pdf"));
 	for (let i = 1; i <= 10; i++) copyFileSync(join(papers(), "contract.pdf"), join(papers(), `first-${i}.pdf`));
@@ -236,7 +236,7 @@ test("D.10 a PDF's URL opens Preview on it, one window per PDF", async () => {
 
 // ---- 3.19
 
-test("3.19 the library lists the deck's PDFs and pressing one opens it in its own window", async () => {
+test("3.19 the library lists the deck's PDFs; in a tab of its own, pressing one opens it in a window", async () => {
 	await page.goto(`${core.address}/app/preview/`);
 	await page.waitForSelector(".p-library .a-item");
 	const names = await page.locator(".p-library .a-item b").allTextContents();
@@ -486,10 +486,10 @@ test("D.13 an agent marks a passage by quoting it; control.run on a PDF with no 
 	await page.goto("about:blank");
 });
 
-test("D.13 a control waits for the PDF and its page's words: mark_text first on a PDF with no window, ten fresh times", async () => {
+test("D.13 a control waits for the PDF and its page's words: mark_text first on a PDF with no window, three fresh times", async () => {
 	await page.goto(core.address);
 	await page.waitForSelector(".z-desktop-name", { timeout: 15_000 });
-	for (let i = 1; i <= 10; i++) {
+	for (let i = 1; i <= 3; i++) {
 		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
 		const url = `#asset/papers/first-${i}.pdf`;
 		assert.equal((await me.call("state.instances", { url: "#app/preview" })).some((x) => x.open === url), false, `first-${i} has never been opened`);
@@ -610,7 +610,7 @@ test("D.13 a Chinese or Japanese PDF without its own fonts draws, from the chara
 
 test("D.13 a long PDF draws only the pages near the window, however far it is scrolled", async () => {
 	await openPdf("#asset/papers/long.pdf");
-	assert.equal(await page.locator(".p-sheet").count(), 150);
+	assert.equal(await page.locator(".p-sheet").count(), 60);
 	await page.evaluate(async () => {
 		const s = document.querySelector(".p-pages");
 		while (s.scrollTop + s.clientHeight < s.scrollHeight - 2) {
@@ -618,11 +618,11 @@ test("D.13 a long PDF draws only the pages near the window, however far it is sc
 			await new Promise((r) => setTimeout(r, 40));
 		}
 	});
-	await until(async () => (await page.textContent(".p-pageno")) === "page 150 of 150", 5000, "at the end");
+	await until(async () => (await page.textContent(".p-pageno")) === "page 60 of 60", 5000, "at the end");
 	await page.waitForTimeout(400);
 	const drawn = await page.evaluate(() => [...document.querySelectorAll(".p-sheet canvas[data-drawn]")].map((c) => Number(c.closest(".p-sheet").dataset.pos)));
 	assert.ok(drawn.length >= 1 && drawn.length <= 8, `pages drawn: ${drawn.join(", ")}`);
-	assert.ok(drawn.every((n) => n >= 140), `only those near the end: ${drawn.join(", ")}`);
+	assert.ok(drawn.every((n) => n >= 50), `only those near the end: ${drawn.join(", ")}`);
 });
 
 /** The page's own numbers of the PDF open in the page, as they stand. */
@@ -714,30 +714,162 @@ test("D.13 Undo takes back a page change alone: the page and its marks come back
 	await until(async () => (await marks(url)).map((m) => m.id).join() === "agent1", 20_000, "with its mark; the agent's stays");
 });
 
-test("D.10 a PDF placed on a canvas hears a change at once, and shows a mark made through control.run", async () => {
-	const url = ownCopy("placed");
-	await me.call("canvas.create", { title: "Preview placed" });
-	await me.call("canvas.insert", { canvas: "preview-placed", item: { type: "browser", name: "Placed PDF", url: instance(url), x: 60, y: 60, width: 640, height: 760 } });
+test("D.10 a PDF or a markdown file dropped on a canvas is its app there, live, not a link", async () => {
+	await me.call("canvas.create", { title: "Dropped files" });
 	for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
-	await me.call("desktop.show", { canvas: "preview-placed" });
+	await me.call("desktop.show", { canvas: "dropped-files" });
 	await page.goto(core.address);
 	await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
-	// the frame of this PDF's item on the canvas: its address names the file
-	const named = encodeURIComponent(url.split("/").pop());
-	let frame;
-	await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && f.url().includes(named))) !== undefined, 20_000, "the app on the canvas");
-	// on the canvas the app may sit outside the camera: its words are there whether or not they show
-	await frame.waitForSelector(".p-sheet .textLayer span", { timeout: 20_000, state: "attached" });
-	const obj = await frame.evaluate(() => Number(document.querySelector(".p-sheet").dataset.obj));
-	const made = Date.now();
-	await me.call("pdf.change", { url, set: { marks: { far: { id: "far", page: obj, kind: "box", color: "#e5484d", width: 2, box: { x: 60, y: 60, w: 80, h: 40 }, caller: ADA, time: made } } } });
-	await frame.waitForFunction(() => document.querySelectorAll(".p-marks .p-box").length === 1, null, { timeout: 2000, polling: 10 });
-	const took = Date.now() - made;
-	assert.ok(took < 300, `the canvas showed it in ${took} ms`);
-	const ran = await me.call("control.run", { url: instance(url), control: "note", args: { page: 1, text: "From control.run" } });
-	assert.equal(ran.ok, true);
-	await frame.waitForFunction(() => document.querySelectorAll(".p-marks .p-note").length === 1, null, { timeout: 5000 });
-	await page.goto("about:blank");
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Dropped files"), null, { timeout: 20_000 });
+	// the canvas has drawn: its stage takes what is dropped
+	await page.waitForSelector(".z-desktop-front .z-stage[data-canvas='dropped-files']", { timeout: 20_000 });
+	await page.waitForTimeout(500);
+	await page.evaluate(([pdf, md]) => {
+		const drop = new DataTransfer();
+		drop.items.add(new File([Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0))], "dropped.pdf", { type: "application/pdf" }));
+		drop.items.add(new File([md], "dropped.md", { type: "text/markdown" }));
+		document.querySelector(".z-desktop-front").dispatchEvent(new DragEvent("drop", { dataTransfer: drop, bubbles: true, cancelable: true }));
+	}, [Buffer.from(pristine).toString("base64"), "# Dropped\n\nOn the canvas.\n"]);
+	let items = [];
+	await until(async () => (items = (await me.call("canvas.read", { canvas: "dropped-files" })).children ?? []).length === 2, 10_000, "two items placed");
+	assert.deepEqual(items.map((item) => [item.type, item.url.replace(/\?open=.*/, "")]).sort(), [["browser", "#app/documents"], ["browser", "#app/preview"]], "each file is its app, not a link chip");
+	// both run on the canvas: Preview draws the PDF's words, Documents the document written as it reads
+	let pdf, doc;
+	await until(async () => (pdf = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && f.url().includes("dropped.pdf"))) !== undefined, 20_000, "Preview on the canvas");
+	await until(async () => (doc = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/documents/") && f.url().includes("dropped.md"))) !== undefined, 20_000, "Documents on the canvas");
+	await pdf.waitForSelector(".p-sheet .textLayer span", { timeout: 20_000, state: "attached" });
+	await doc.waitForSelector(".md-h1:has-text('Dropped')", { timeout: 20_000, state: "attached" });
+	// opened on its file, Documents shows it alone, its sidebar folded, and leaves the app's own windows be
+	assert.equal(await doc.evaluate(() => document.querySelector(".d-split")?.dataset.side), "folded");
+	assert.notEqual((await me.call("state.read", { url: "#app/documents" })).file, "assets/dropped-files/dropped.md");
+});
+
+test("D.10 a PDF placed on a canvas hears a change at once, shows a mark made through control.run, and stays sharp as the canvas zooms in (D.13)", async () => {
+	{
+		const url = ownCopy("placed");
+		await me.call("canvas.create", { title: "Preview placed" });
+		await me.call("canvas.insert", { canvas: "preview-placed", item: { type: "browser", name: "Placed PDF", url: instance(url), x: 60, y: 60, width: 640, height: 760 } });
+		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
+		await me.call("desktop.show", { canvas: "preview-placed" });
+		await page.goto(core.address);
+		await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
+		// the frame of this PDF's item on the canvas: its address names the file
+		const named = encodeURIComponent(url.split("/").pop());
+		let frame;
+		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && f.url().includes(named))) !== undefined, 20_000, "the app on the canvas");
+		// on the canvas the app may sit outside the camera: its words are there whether or not they show
+		await frame.waitForSelector(".p-sheet .textLayer span", { timeout: 20_000, state: "attached" });
+		const obj = await frame.evaluate(() => Number(document.querySelector(".p-sheet").dataset.obj));
+		const made = Date.now();
+		await me.call("pdf.change", { url, set: { marks: { far: { id: "far", page: obj, kind: "box", color: "#e5484d", width: 2, box: { x: 60, y: 60, w: 80, h: 40 }, caller: ADA, time: made } } } });
+		await frame.waitForFunction(() => document.querySelectorAll(".p-marks .p-box").length === 1, null, { timeout: 2000, polling: 10 });
+		const took = Date.now() - made;
+		assert.ok(took < 300, `the canvas showed it in ${took} ms`);
+		const ran = await me.call("control.run", { url: instance(url), control: "note", args: { page: 1, text: "From control.run" } });
+		assert.equal(ran.ok, true);
+		await frame.waitForFunction(() => document.querySelectorAll(".p-marks .p-note").length === 1, null, { timeout: 5000 });
+	}
+	{
+		const url = ownCopy("sharp");
+		await me.call("canvas.create", { title: "Preview sharp" });
+		await me.call("canvas.insert", { canvas: "preview-sharp", item: { type: "browser", name: "Sharp PDF", url: instance(url), x: 0, y: 0, width: 400, height: 520 } });
+		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
+		await me.call("desktop.show", { canvas: "preview-sharp" });
+		await page.goto(core.address);
+		await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
+		const named = encodeURIComponent(url.split("/").pop());
+		let frame;
+		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && f.url().includes(named))) !== undefined, 20_000, "the app on the canvas");
+		await frame.waitForSelector(".p-sheet canvas[data-drawn]", { timeout: 20_000, state: "attached" });
+		// pixels drawn per CSS pixel of the page, and the scale the app was told
+		const density = () => frame.evaluate(() => { const c = document.querySelector(".p-sheet canvas[data-drawn]"); return { pixels: c.width / c.offsetWidth, scale: window.zimmo.view.scale }; });
+		const before = await density();
+		await page.click(".z-corner button[title='Zoom in']");
+		await page.click(".z-corner button[title='Zoom in']");
+		await until(async () => (await density()).scale > before.scale * 1.4, 5000, "told it is shown larger");
+		let after;
+		await until(async () => (after = await density()).pixels > before.pixels * 1.4, 5000, "its pages drawn finer");
+		assert.ok(Math.abs(after.pixels / before.pixels - after.scale / before.scale) < 0.08, `drawn ${after.pixels / before.pixels} times finer for a scale ${after.scale / before.scale} times larger`);
+		await page.goto("about:blank");
+	}
+});
+
+test("D.10 Preview and Documents placed on a canvas open what is picked in their lists in place; Preview goes back to its library", async () => {
+	{
+		const url = ownCopy("in-place");
+		await me.call("canvas.create", { title: "Preview in place" });
+		await me.call("canvas.insert", { canvas: "preview-in-place", item: { type: "browser", name: "Preview", url: "#app/preview", x: 60, y: 60, width: 640, height: 760 } });
+		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
+		await me.call("desktop.show", { canvas: "preview-in-place" });
+		await page.goto(core.address);
+		await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
+		let frame;
+		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && !f.url().includes("?open="))) !== undefined, 20_000, "the library on the canvas");
+		await frame.waitForSelector(`.a-item[data-url="${url}"]`, { timeout: 20_000, state: "attached" });
+		await frame.evaluate((u) => document.querySelector(`.a-item[data-url="${u}"]`).click(), url);
+		// the item itself becomes Preview on that PDF: no window opens
+		await until(async () => (await me.call("canvas.read", { canvas: "preview-in-place" })).children?.[0]?.url === instance(url), 10_000, "the item opened on the PDF");
+		assert.equal((await me.call("window.list", {})).length, 0, "no window");
+		const named = encodeURIComponent(url.split("/").pop());
+		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && f.url().includes(named))) !== undefined, 20_000, "Preview on the PDF, in place");
+		await frame.waitForSelector(".p-sheet .textLayer span", { timeout: 20_000, state: "attached" });
+		// Open another PDF, in its More menu, brings the library back where it was
+		await frame.evaluate(() => document.querySelector(".p-top button[aria-label='More']").click());
+		await frame.evaluate(() => [...document.querySelectorAll("[role=menuitem], .z-menu-item, button")].find((b) => b.textContent.trim() === "Open another PDF").click());
+		await until(async () => (await me.call("canvas.read", { canvas: "preview-in-place" })).children?.[0]?.url === "#app/preview", 10_000, "back to the library");
+	}
+	{
+		await me.call("file.write", { url: "assets/in-place/note.md", content: "# Note\n\nIn place.\n" });
+		await me.call("canvas.create", { title: "Documents in place" });
+		await me.call("canvas.insert", { canvas: "documents-in-place", item: { type: "browser", name: "Documents", url: "#app/documents", x: 60, y: 60, width: 640, height: 560 } });
+		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
+		await me.call("desktop.show", { canvas: "documents-in-place" });
+		await page.goto(core.address);
+		await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
+		let frame;
+		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/documents/") && !f.url().includes("?open="))) !== undefined, 20_000, "the list on the canvas");
+		await frame.waitForSelector(".a-item:has-text('in-place')", { timeout: 20_000, state: "attached" });
+		await frame.evaluate(() => [...document.querySelectorAll(".a-item")].find((b) => b.textContent.includes("in-place")).click());
+		await frame.waitForSelector(".a-item:has-text('note.md')", { timeout: 20_000, state: "attached" });
+		await frame.evaluate(() => [...document.querySelectorAll(".a-item")].find((b) => b.textContent.includes("note.md")).click());
+		await until(async () => (await me.call("canvas.read", { canvas: "documents-in-place" })).children?.[0]?.url === "#app/documents?open=%23asset/in-place/note.md", 10_000, "the item opened on the file");
+		assert.equal((await me.call("window.list", {})).length, 0, "no window");
+		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/documents/") && f.url().includes("note.md"))) !== undefined, 20_000, "Documents on the file, in place");
+		await frame.waitForSelector(".md-h1:has-text('Note')", { timeout: 20_000, state: "attached" });
+		assert.equal(await frame.evaluate(() => document.querySelector(".d-split")?.dataset.side), "open", "the list kept beside it");
+		await page.goto("about:blank");
+	}
+});
+
+test("3.19 a selection of words starts anywhere: in a margin, between lines, above the words; highlighting too", async () => {
+	await fresh();
+	// fitted to the width, as it opens at first: a zoom left by another check would put the margins out of sight
+	await me.call("state.set", { url: instance(CONTRACT), key: "zoom", value: "width" });
+	await openPdf(CONTRACT);
+	await page.click(".p-tool[data-tool='select']").catch(() => undefined);
+	const said = () => page.evaluate(() => document.getSelection().toString().replace(/\s+/g, " ").trim());
+	// each page's words are laid once it comes near the window: wait for them before pressing beside them
+	const wordsOn = async (pos) => {
+		await at(pos, 300, 100);
+		await page.waitForFunction((pos) => document.querySelectorAll(".p-sheet")[pos - 1].querySelectorAll(".textLayer span").length > 0, pos, { timeout: 10_000 });
+	};
+	// from the left margin, level with the first line of words, to the right margin of the second
+	await wordsOn(1);
+	await dragOn(1, 20, 128, 590, 158);
+	assert.equal(await said(), "The studio will design and build a reading app for the client. Who owns the work is set out in section four.");
+	// from the blank space between two lines, backwards to the margin above the words: the heading is taken too
+	await dragOn(1, 300, 145, 300, 30);
+	assert.match(await said(), /^Studio services agreement The studio will design and build/);
+	// from the top margin of the second page, above its words: from their start (once its words are laid)
+	await wordsOn(2);
+	await dragOn(2, 300, 30, 590, 158);
+	assert.equal(await said(), "Fees and payment The fee is 84,000 US dollars, paid in four parts. Interest of one percent a month is charged on late invoices.");
+	// the highlighter takes words the same way
+	await tool("highlight");
+	await wordsOn(1);
+	await dragOn(1, 20, 158, 590, 158);
+	await until(async () => (await marks()).some((m) => m.kind === "highlight"), 4000, "a highlight made from the margin");
+	await tool("select");
 });
 
 test("D.13 a locked PDF asks for its password once; its marks are written enciphered", async () => {

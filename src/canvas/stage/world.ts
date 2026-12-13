@@ -35,7 +35,11 @@ export interface World {
 	/** Every frame: where each host is and what state it is in. */
 	place(table: Float32Array): void;
 	setMode(mode: Mode): void;
+	/** The tool in hand: in edit mode cards and apps take the pointer under the select tool only (C.8). */
+	setTool(tool: string): void;
 	setTheme(theme: "light" | "dark"): void;
+	/** The person's accent colour changed (3.13): every card and app hears it in its view. */
+	setAccent(accent: string | null): void;
 	/** In edit mode, lets one card or app (by its item id) take the pointer until Escape; null ends it. */
 	letIn(id: string | null): void;
 	/** While a pan or drag runs, apps take no pointer. */
@@ -82,6 +86,9 @@ interface Slot {
 	seen: number;
 	state: number;
 	takesPointer: boolean;
+	/** How large it is drawn now (the length of its matrix's first column: the canvas's zoom), and the scale its view was last told. */
+	scale: number;
+	told: number;
 }
 
 export interface WorldParts {
@@ -98,6 +105,7 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 		const list: Slot[] = [];
 		let entries = new Map<number, HostEntry>();
 		let mode: Mode = "browse";
+		let tool = "select";
 		let moving = false;
 		let letInId: string | null = null;
 		let theme: "light" | "dark" | undefined;
@@ -117,7 +125,7 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 			layer.append(element);
 			const mounted = entry.kind === "card" ? parts.mountCard(element, entry.url, deps) : parts.mountApp(element, entry.url, deps);
 			if (theme) mounted.setView({ theme });
-			const slot: Slot = { number, entry, element, mounted, last: new Float32Array(HOST_NUMBERS).fill(Number.NaN), seen: frame, state: HostState.Far, takesPointer: false };
+			const slot: Slot = { number, entry, element, mounted, last: new Float32Array(HOST_NUMBERS).fill(Number.NaN), seen: frame, state: HostState.Far, takesPointer: false, scale: 1, told: 1 };
 			slots.set(number, slot);
 			list.push(slot);
 			return slot;
@@ -135,13 +143,26 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 		/** Cards and apps take the pointer in both modes (C.8); an app never while the canvas moves.
 		 *  While a gesture is in hand the stage holds the pointer (pointer capture), so none takes it then. */
 		const point = (slot: Slot) => {
-			const takes = slot.state >= HostState.Shown && !(moving && slot.entry.kind === "app");
+			// browse: every card; edit: only the one a click made active, under the select tool (C.8, 0.19)
+			const takes = slot.state >= HostState.Shown && !(moving && slot.entry.kind === "app") && (mode === "browse" || (tool === "select" && slot.entry.id === letInId));
 			if (takes === slot.takesPointer) return;
 			slot.takesPointer = takes;
 			slot.element.style.pointerEvents = takes ? "auto" : "none";
 		};
 		const pointAll = () => {
 			for (let index = 0; index < list.length; index++) point(list[index]!);
+		};
+
+		/**
+		 * Tells a card or app how large it is shown (view.scale), so what it draws in pixels of its own
+		 * stays sharp. Only once the canvas is still: drawing again at every frame of a zoom would cost
+		 * more than it shows. Rounded to a hundredth, so a camera at rest is told once.
+		 */
+		const tellScale = (slot: Slot) => {
+			const scale = Math.round(slot.scale * 100) / 100 || 1;
+			if (scale === slot.told) return;
+			slot.told = scale;
+			slot.mounted.setView({ scale });
 		};
 
 		/** Writes what differs between a row of the table and the row applied last. */
@@ -158,7 +179,11 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 			}
 			let moved = false;
 			for (let index = HostField.A; index <= HostField.Ty; index++) if (last[index] !== table[offset + index]) moved = true;
-			if (moved) style.transform = `matrix(${table[offset + HostField.A]},${table[offset + HostField.B]},${table[offset + HostField.C]},${table[offset + HostField.D]},${table[offset + HostField.Tx]},${table[offset + HostField.Ty]})`;
+			if (moved) {
+				style.transform = `matrix(${table[offset + HostField.A]},${table[offset + HostField.B]},${table[offset + HostField.C]},${table[offset + HostField.D]},${table[offset + HostField.Tx]},${table[offset + HostField.Ty]})`;
+				slot.scale = Math.hypot(table[offset + HostField.A]!, table[offset + HostField.B]!);
+				if (!moving) tellScale(slot);
+			}
 			if (last[HostField.Width] !== table[offset + HostField.Width] || last[HostField.Height] !== table[offset + HostField.Height]) {
 				const width = table[offset + HostField.Width]!;
 				const height = table[offset + HostField.Height]!;
@@ -214,9 +239,16 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 				mode = next;
 				pointAll();
 			},
+			setTool(next) {
+				tool = next;
+				pointAll();
+			},
 			setTheme(next) {
 				theme = next;
 				for (const slot of list) slot.mounted.setView({ theme: next });
+			},
+			setAccent(next) {
+				for (const slot of list) slot.mounted.setView({ accent: next });
 			},
 			letIn(id) {
 				letInId = id;
@@ -228,6 +260,8 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 				pointAll();
 				// A layer of its own while it moves, where the browser moves layers well; none at rest, so the memory is given back.
 				if (layered) for (const slot of list) slot.element.style.willChange = next ? "transform" : "";
+				// still again: each is told how large it is now shown
+				if (!next) for (const slot of list) tellScale(slot);
 			},
 			cardChanged(url, files, version) {
 				const restyle = needOf(files) === "restyle";

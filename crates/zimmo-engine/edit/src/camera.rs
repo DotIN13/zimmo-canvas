@@ -22,11 +22,11 @@ const FIT_MOST: f64 = 2.0;
 const PINCH_RATE: f64 = 0.01;
 
 impl Camera {
-	pub(crate) fn to_canvas(&self, screen: Point) -> Point {
+	pub(crate) fn to_canvas(self, screen: Point) -> Point {
 		(self.x + screen.0 / self.zoom, self.y + screen.1 / self.zoom)
 	}
 
-	pub(crate) fn to_screen(&self, canvas: Point) -> Point {
+	pub(crate) fn to_screen(self, canvas: Point) -> Point {
 		((canvas.0 - self.x) * self.zoom, (canvas.1 - self.y) * self.zoom)
 	}
 

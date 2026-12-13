@@ -14,7 +14,7 @@ import "./preview.css";
 
 import { ChevronDown, ChevronUp, Circle, Ellipsis, Highlighter, Lock, MousePointer2, MoveUpRight, PanelLeft, Pencil, Search, Signature, Slash, Square, Strikethrough, StickyNote, Type, Underline, X, ZoomIn, ZoomOut, type IconNode } from "lucide";
 import { useAccent } from "../shared/accent.ts";
-import { said, startApp } from "../shared/app.ts";
+import { openHere, said, startApp } from "../shared/app.ts";
 import { ICON, iconButton } from "../shared/controls.ts";
 import { h, icon } from "../shared/dom.ts";
 import { withMenu } from "../shared/menu.ts";
@@ -29,7 +29,7 @@ import { apply, boundsOf, COLORS, idle, inverse, marksOf, SIZES, summary, WIDTHS
 import { makePageEdits, type PageStep } from "./pages.ts";
 import { askPages } from "./adding.ts";
 import { makeSide, type Tab } from "./side.ts";
-import { currentPos, drawNear, goTo, layout, makeColumn, refit, setZoom, type Ctx, type Tool } from "./view.ts";
+import { currentPos, drawNear, goTo, layout, makeColumn, refit, setShown, setZoom, type Ctx, type Tool } from "./view.ts";
 
 const accent = useAccent("preview");
 const zimmo = await startApp();
@@ -257,9 +257,10 @@ async function openFile(url: string): Promise<void> {
 		side.show();
 		refitSoon();
 		drawTop();
-	});
+	}, { className: "p-side-button" });
 	const more = h("button", { class: "z-icon-button", type: "button", title: "More", "aria-label": "More" }, icon(Ellipsis, ICON.button));
 	const moreHolder = withMenu(more, () => [
+		{ label: "Open another PDF", press: () => openHere(zimmo, null) },
 		{ label: "Take the page being read out as a PDF", press: () => void extract([ctx.pos]) },
 		{ label: "Add pages of another PDF", press: () => void addFrom(null) },
 		{ label: "Undo", press: () => void undo() },
@@ -268,11 +269,12 @@ async function openFile(url: string): Promise<void> {
 	const top = h(
 		"div",
 		{ class: "a-top p-top" },
+		// the sidebar button starts the row, as in Documents
+		sideButton,
 		h("div", { class: "p-name" }, h("h1", { class: "a-title" }, info.title), pageNo),
 		h("div", { class: "p-tools", role: "toolbar", "aria-label": "Tools" }, toolButtons),
 		h("span", { class: "p-color-holder" }, colorButton, colorMenu),
 		h("div", { class: "p-zoom-group" }, iconButton(ZoomOut, "Zoom out", () => setZoom(ctx, ctx.z / 1.2)), zoomHolder, iconButton(ZoomIn, "Zoom in", () => setZoom(ctx, ctx.z * 1.2))),
-		sideButton,
 		iconButton(Search, "Find (Command F)", () => finder.open()),
 		moreHolder,
 	);
@@ -307,7 +309,8 @@ async function openFile(url: string): Promise<void> {
 		colorDot.style.setProperty("--c", look?.color ?? "transparent");
 		colorButton.classList.toggle("p-none", !look);
 		zoomLabel.textContent = `${Math.round(ctx.z * 100)}%`;
-		sideButton.classList.toggle("z-on-soft", !!zimmo.instance.state.get("side"));
+		// open, the button is drawn in ink, as Documents draws its own
+		sideButton.setAttribute("aria-pressed", String(!!zimmo.instance.state.get("side")));
 	}
 
 	function goToMark(id: string): void {
@@ -368,6 +371,9 @@ async function openFile(url: string): Promise<void> {
 	ctx.mode = typeof zoom === "number" ? "custom" : (zoom ?? "width");
 	if (typeof zoom === "number") ctx.z = zoom;
 	side.show();
+	// drawn as large as it is shown: on a canvas zoomed in the pages are drawn finer, so they stay sharp
+	setShown(ctx, zimmo.view.scale);
+	zimmo.on("view", (view, changed) => void (changed.includes("scale") && setShown(ctx, view.scale)));
 	layout(ctx);
 	await drawNear(ctx);
 	// links, fields, the PDF's own marks and its outline come a moment after the first page

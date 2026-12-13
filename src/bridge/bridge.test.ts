@@ -15,7 +15,7 @@ describe("what a bridge is", () => {
 		expect(Object.keys(bridge).sort()).toEqual(["call", "expose", "file", "frame", "instance", "on", "root", "self", "signal", "state", "view"]);
 		expect(bridge.self).toBe(CARD);
 		expect(bridge.root).toBe(root);
-		expect(bridge.view).toEqual({ theme: "light", width: 400, height: 300, active: false, awake: true });
+		expect(bridge.view).toEqual({ theme: "light", accent: null, scale: 1, width: 400, height: 300, active: false, awake: true });
 	});
 
 	test("an app's bridge has no root", () => {
@@ -328,6 +328,15 @@ describe("expose and controls", () => {
 		await expect(control.runControl("fail", {}, () => undefined)).rejects.toMatchObject({ code: "control-failed", message: "No data yet." });
 	});
 
+	test("a control asked for before the page offers any waits for them, then runs", async () => {
+		const { bridge, control } = fakeBridges().make(CARD, { width: 1, height: 1 }, fakeCore().deps, {});
+		const asked = control.runControl("note", { text: "Hi" }, () => undefined);
+		// the page offers its controls a moment later, as Preview does once its PDF is open
+		await vi.advanceTimersByTimeAsync(20);
+		bridge.expose({ controls: { note: { label: "Note", args: { text: { type: "text" } }, run: ({ text }) => `noted ${text}` } } });
+		await expect(asked).resolves.toBe("noted Hi");
+	});
+
 	test("arguments are filled from their defaults and checked by their kind", () => {
 		const described = {
 			seats: { type: "number", min: 1, max: 100, default: 5 },
@@ -351,7 +360,7 @@ describe("the view", () => {
 			heard.push(changed);
 		});
 		control.setView({ theme: "dark", width: 400, active: true });
-		expect(bridge.view).toEqual({ theme: "dark", width: 400, height: 300, active: true, awake: true });
+		expect(bridge.view).toEqual({ theme: "dark", accent: null, scale: 1, width: 400, height: 300, active: true, awake: true });
 		expect(heard).toEqual([["theme", "active"]]);
 		// Nothing differs: nobody is told.
 		control.setView({ theme: "dark" });

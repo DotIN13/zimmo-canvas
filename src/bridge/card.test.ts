@@ -137,7 +137,7 @@ describe("mounting", () => {
 		const page = deck();
 		page.mounted.setView({ width: 800, height: 500, theme: "dark", awake: false });
 		await page.mounted.started;
-		expect(page.starts[0]!.card.view).toEqual({ theme: "dark", width: 800, height: 500, active: false, awake: false });
+		expect(page.starts[0]!.card.view).toEqual({ theme: "dark", accent: null, scale: 1, width: 800, height: 500, active: false, awake: false });
 		const host = page.element.querySelector<HTMLElement>(".zimmo-card-host")!;
 		expect(host.dataset.theme).toBe("dark");
 		expect(host.dataset.asleep).toBe("");

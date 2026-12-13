@@ -118,6 +118,8 @@ fn each_line_says_which_words_it_holds_and_where_they_are() {
 }
 
 #[test]
+// a list of one range: the marked words, not the numbers in it
+#[allow(clippy::single_range_in_vec_init)]
 fn marked_words_have_their_boxes_a_line_each() {
 	let t = with_fonts().expect("the fonts in public/fonts");
 	let item = engine_scene::tree::Item { id: "x".into(), props: Default::default(), parent: None, children: vec![], handle: None };

@@ -64,11 +64,11 @@ impl Runtimes {
 		let mut running = self.running.lock().await;
 		let stale = self.stale.lock().remove(agent);
 		let ended = running.get_mut(agent).is_some_and(|process| !matches!(process.child.try_wait(), Ok(None)));
-		if stale || ended {
-			if let Some(mut old) = running.remove(agent) {
-				core.keys.revoke(&old.key);
-				let _ = old.child.kill().await;
-			}
+		if (stale || ended)
+			&& let Some(mut old) = running.remove(agent)
+		{
+			core.keys.revoke(&old.key);
+			let _ = old.child.kill().await;
 		}
 		if !running.contains_key(agent) {
 			running.insert(agent.to_string(), self.start(core, agent).await?);

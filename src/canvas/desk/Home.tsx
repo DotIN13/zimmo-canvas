@@ -4,14 +4,16 @@
 // it; on each tile the agents working in that canvas, and a pin; the links between canvases, drawn
 // from tile to tile with their count; a place to make a canvas at the end of each group; and on
 // the shelf the cards and apps placed on no canvas. Double pressing empty space makes a canvas
-// there. A group sorts by recent or by name, with pinned canvases first.
+// there. A group sorts by recent or by name, with pinned canvases first. Each tile has a menu (its
+// ⋯ button while hovered, or a secondary press on it): open, rename in place, move to the trash.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { ArrowDownUp, PanelTop, Pin, Plus } from "lucide";
+import { ArrowDownUp, Ellipsis, LogIn, PanelTop, Pin, Plus, TextCursorInput, Trash2 } from "lucide";
 import { Face } from "../agents/Face.tsx";
-import { newCanvas, openWindow } from "../core/actions.ts";
+import { newCanvas, openUrl, openWindow, renameCanvas, trashCanvas } from "../core/actions.ts";
 import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, canvasName, deck, socket, type Agent } from "../core/deck.ts";
+import { focusWhenShown } from "../core/focus.ts";
 import { Icon } from "../core/Icon.tsx";
 import type { Mode } from "../stage/face.ts";
 import type { StageHandle } from "../stage/Stage.tsx";
@@ -87,6 +89,10 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 	const [ties, setTies] = createSignal<Tie[]>([]);
 	const [sorting, setSorting] = createSignal<string | null>(null);
 	const [hovered, setHovered] = createSignal<string | null>(null);
+	/** The tile whose menu is open, and where on the screen it opens. */
+	const [menu, setMenu] = createSignal<{ tile: string; canvas: string; left: number; top: number } | null>(null);
+	/** The tile whose title is being typed over in place. */
+	const [naming, setNaming] = createSignal<string | null>(null);
 
 	let asked = 0;
 	const read = async () => {
@@ -137,7 +143,24 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 			const over = groups().flatMap((group) => group.tiles).find((tile) => x >= tile.x && x <= tile.x + tile.width && y >= tile.y && y <= tile.y + tile.height);
 			setHovered(over?.id ?? null);
 		};
-		const away = (event: PointerEvent) => { if (sorting() && !(event.target as Element).closest?.(".z-home-sort")) setSorting(null); };
+		const away = (event: PointerEvent) => {
+			if (sorting() && !(event.target as Element).closest?.(".z-home-sort")) setSorting(null);
+			if (menu() && !(event.target as Element).closest?.(".z-home-tile-menu, .z-home-more")) setMenu(null);
+		};
+		// a secondary press on a tile opens its menu where the pointer is
+		const secondary = (event: MouseEvent) => {
+			if (props.mode !== "browse") return;
+			const camera = props.stage.camera();
+			const box = stage!.getBoundingClientRect();
+			const [x, y] = [camera.x + (event.clientX - box.left) / camera.zoom, camera.y + (event.clientY - box.top) / camera.zoom];
+			const over = groups().flatMap((group) => group.tiles).find((tile) => x >= tile.x && x <= tile.x + tile.width && y >= tile.y && y <= tile.y + tile.height);
+			if (!over) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const own = layer.getBoundingClientRect();
+			setMenu({ tile: over.id, canvas: over.canvas, left: event.clientX - own.left, top: event.clientY - own.top });
+		};
+		stage?.addEventListener("contextmenu", secondary, true);
 		stage?.addEventListener("dblclick", make);
 		layer.parentElement?.addEventListener("pointermove", hover);
 		window.addEventListener("pointerdown", away, true);
@@ -145,6 +168,7 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 			clearTimeout(soon);
 			stops.forEach((stop) => stop());
 			stage?.removeEventListener("dblclick", make);
+			stage?.removeEventListener("contextmenu", secondary, true);
 			layer.parentElement?.removeEventListener("pointermove", hover);
 			window.removeEventListener("pointerdown", away, true);
 		};
@@ -214,6 +238,15 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 
 	return (
 		<div class="z-home-layer" ref={layer}>
+			<Show when={menu()}>
+				{(open) => (
+					<div class="z-glass z-menu z-pop z-home-tile-menu" role="menu" style={{ left: `${open().left}px`, top: `${open().top}px` }}>
+						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void openUrl(`#canvas/${open().canvas}`); }}><Icon icon={LogIn} class="z-muted" /> Open</button>
+						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); setNaming(open().tile); }}><Icon icon={TextCursorInput} class="z-muted" /> Rename</button>
+						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void trashCanvas(open().canvas); }}><Icon icon={Trash2} class="z-muted" /> Move to the trash</button>
+					</div>
+				)}
+			</Show>
 			<svg class="z-home-ties" aria-hidden="true">
 				<For each={ties()}>
 					{(tie) => {
@@ -270,8 +303,17 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 											<For each={working(tile().canvas).slice(0, 3)}>{(agent) => <Face agent={agent} size={20} />}</For>
 										</span>
 									</Show>
-									<Show when={(tile().pinned || hovered() === tile().id) && tile().width * zoom() > 90}>
+									<Show when={(tile().pinned || hovered() === tile().id || menu()?.tile === tile().id) && tile().width * zoom() > 90}>
 										<button class={["z-home-pin", { "z-on": tile().pinned }]} style={{ left: `${sx(tile().x + tile().width)}px`, top: `${sy(tile().y)}px` }} title={tile().pinned ? "Unpin from the top of its group" : "Pin to the top of its group"} aria-pressed={tile().pinned ? "true" : "false"} onClick={() => pin(group(), tile())}><Icon icon={Pin} size={13} /></button>
+									</Show>
+									<Show when={props.mode === "browse" && (hovered() === tile().id || menu()?.tile === tile().id) && tile().width * zoom() > 90}>
+										<button class="z-home-more" style={{ left: `${sx(tile().x + tile().width)}px`, top: `${sy(tile().y)}px` }} title={`More for ${canvasOf(tile().canvas)?.title ?? tile().canvas}`} aria-haspopup="menu" onClick={(event) => { const own = layer.getBoundingClientRect(); const at = event.currentTarget.getBoundingClientRect(); setMenu(menu()?.tile === tile().id ? null : { tile: tile().id, canvas: tile().canvas, left: at.left - own.left, top: at.bottom - own.top + 4 }); }}><Icon icon={Ellipsis} size={14} /></button>
+									</Show>
+									<Show when={naming() === tile().id}>
+										<input class="z-glass z-home-naming" style={{ left: `${sx(tile().x)}px`, top: `${sy(tile().y)}px`, width: `${Math.max(180, tile().width * zoom())}px` }} aria-label="This canvas's title" spellcheck={false}
+											ref={(element) => { element.value = canvasOf(tile().canvas)?.title ?? tile().canvas; focusWhenShown(element); }}
+											onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter") { setNaming(null); renameCanvas(tile().canvas, event.currentTarget.value); } else if (event.key === "Escape") setNaming(null); }}
+											onBlur={(event) => { if (naming() === tile().id) { setNaming(null); renameCanvas(tile().canvas, event.currentTarget.value); } }} />
 									</Show>
 								</>
 							)}

@@ -178,14 +178,20 @@ fn in_browse_mode_a_finger_drags_to_pan_and_taps_to_follow() {
 }
 
 #[test]
-fn a_double_tap_goes_in_like_a_double_press() {
+fn a_tap_takes_what_it_touches_and_a_double_tap_goes_into_nothing() {
 	let mut desk = Desk::editing(boxes());
 	down(&mut desk, 1, 50.0, 450.0);
 	lift(&mut desk, 1, 50.0, 450.0);
-	assert_eq!(desk.selection(), ["page"]);
+	assert_eq!(desk.selection(), ["in"]);
 	desk.input(Input::PointerDown(Pointer { clicks: 2, ..Desk::finger(1, 50.0, 450.0) }));
 	lift(&mut desk, 1, 50.0, 450.0);
 	assert_eq!(desk.selection(), ["in"]);
+	// a tap on empty canvas first: a finger near the selected box's corner would turn it
+	down(&mut desk, 1, 700.0, 700.0);
+	lift(&mut desk, 1, 700.0, 700.0);
+	down(&mut desk, 1, 120.0, 430.0);
+	lift(&mut desk, 1, 120.0, 430.0);
+	assert_eq!(desk.selection(), ["title"]);
 }
 
 #[test]

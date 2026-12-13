@@ -2,7 +2,7 @@
 
 A canvas-centric workspace for one person and their agents. A canvas is a desktop: drawings, HTML
 cards, apps and notes, panned and zoomed freely, with windows over it and agents working beside
-you. `docs/SPEC.md` (version 0.5) is the design; this repository builds it and stands alone.
+you. `docs/SPEC.md` is the design; this repository builds it and stands alone.
 
 ## Run it
 

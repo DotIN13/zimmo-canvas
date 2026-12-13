@@ -23,7 +23,10 @@ fn paints(fill: &Value) -> bool {
 		Value::Null => false,
 		Value::String(colour) => {
 			let colour = colour.trim();
-			!(colour.is_empty() || colour.eq_ignore_ascii_case("transparent") || colour.eq_ignore_ascii_case("none") || (colour.starts_with('#') && colour.len() == 9 && colour.ends_with("00")))
+			!(colour.is_empty()
+				|| colour.eq_ignore_ascii_case("transparent")
+				|| colour.eq_ignore_ascii_case("none")
+				|| (colour.starts_with('#') && colour.len() == 9 && colour.ends_with("00")))
 		}
 		Value::Array(list) => list.iter().any(paints),
 		Value::Object(one) => one.get("enabled").and_then(Value::as_bool) != Some(false),

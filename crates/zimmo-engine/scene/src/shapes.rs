@@ -35,13 +35,7 @@ pub fn rounded(w: f64, h: f64, r: f64) -> String {
 	if r <= 0.0 {
 		return format!("M0 0 H{w} V{h} H0 Z");
 	}
-	format!(
-		"M{r} 0 H{} A{r} {r} 0 0 1 {w} {r} V{} A{r} {r} 0 0 1 {} {h} H{r} A{r} {r} 0 0 1 0 {} V{r} A{r} {r} 0 0 1 {r} 0 Z",
-		w - r,
-		h - r,
-		w - r,
-		h - r
-	)
+	format!("M{r} 0 H{} A{r} {r} 0 0 1 {w} {r} V{} A{r} {r} 0 0 1 {} {h} H{r} A{r} {r} 0 0 1 0 {} V{r} A{r} {r} 0 0 1 {r} 0 Z", w - r, h - r, w - r, h - r)
 }
 
 /// An arrow's line as SVG path data on the canvas: a cubic for a curve, straight runs otherwise.

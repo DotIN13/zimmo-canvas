@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 use std::sync::{Arc, LazyLock};
 
 /// The rules for instances, read once from `rules/instances.json`.
-pub static RULES: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../../rules/instances.json")).expect("rules/instances.json is JSON"));
+pub static RULES: LazyLock<Value> =
+	LazyLock::new(|| serde_json::from_str(include_str!("../../../rules/instances.json")).expect("rules/instances.json is JSON"));
 
 pub fn rule(path: &str) -> u64 {
 	RULES.pointer(path).and_then(Value::as_u64).unwrap_or_else(|| panic!("rules/instances.json has no {path}"))
@@ -47,7 +48,7 @@ pub fn names_file(written: &str) -> bool {
 
 /// A file's ending, lowered: "pdf".
 fn ending(url: &str) -> Option<String> {
-	let path = url.split(['?', '#']).filter(|s| !s.is_empty()).next_back().unwrap_or(url);
+	let path = url.split(['?', '#']).rfind(|s| !s.is_empty()).unwrap_or(url);
 	let name = path.rsplit('/').next()?;
 	name.rsplit_once('.').map(|(_, end)| end.to_lowercase()).filter(|e| !e.is_empty())
 }
@@ -60,7 +61,9 @@ fn opening(core: &Core, url: &str) -> Vec<(String, String, String)> {
 		.filter_map(|app| {
 			let name = app["name"].as_str()?.to_string();
 			let opens = crate::apps::opens(core, &name);
-			let kind = opens.iter().find(|o| o["extensions"].as_array().is_some_and(|e| e.iter().any(|x| x.as_str().is_some_and(|x| x.eq_ignore_ascii_case(&end)))))?["kind"]
+			let kind = opens
+				.iter()
+				.find(|o| o["extensions"].as_array().is_some_and(|e| e.iter().any(|x| x.as_str().is_some_and(|x| x.eq_ignore_ascii_case(&end)))))?["kind"]
 				.as_str()?
 				.to_string();
 			Some((format!("#app/{name}"), app["title"].as_str().unwrap_or(&name).to_string(), kind))
@@ -74,7 +77,8 @@ pub fn openers(core: &Core, url: &str) -> Vec<Value> {
 	let found = opening(core, url);
 	let chosen_by_setting = found.first().and_then(|(_, _, kind)| settings::read(core)["openWith"][kind].as_str().map(str::to_string));
 	let chosen = chosen_by_setting.filter(|c| found.iter().any(|(app, _, _)| app == c)).or_else(|| found.first().map(|(app, _, _)| app.clone()));
-	let mut out: Vec<Value> = found.iter().map(|(app, title, kind)| json!({ "app": app, "title": title, "kind": kind, "chosen": Some(app) == chosen.as_ref() })).collect();
+	let mut out: Vec<Value> =
+		found.iter().map(|(app, title, kind)| json!({ "app": app, "title": title, "kind": kind, "chosen": Some(app) == chosen.as_ref() })).collect();
 	out.sort_by_key(|o| o["chosen"] != true);
 	out
 }

@@ -92,7 +92,7 @@ fn rgb(hex: Option<&str>) -> Option<[f64; 3]> {
 }
 fn bounds(points: &[f64], pad: f64) -> [f64; 4] {
 	let (mut x1, mut y1, mut x2, mut y2) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-	for xy in points.chunks_exact(2) {
+	for xy in points.as_chunks::<2>().0 {
 		x1 = x1.min(xy[0]);
 		y1 = y1.min(xy[1]);
 		x2 = x2.max(xy[0]);
@@ -165,11 +165,14 @@ pub(crate) fn annotation(doc: &mut Document, page: ObjectId, id: &str, mark: &Va
 				return None;
 			}
 			let all: Vec<f64> = quads.iter().flatten().copied().collect();
-			dict.set("Subtype", match kind {
-				"highlight" => "Highlight",
-				"underline" => "Underline",
-				_ => "StrikeOut",
-			});
+			dict.set(
+				"Subtype",
+				match kind {
+					"highlight" => "Highlight",
+					"underline" => "Underline",
+					_ => "StrikeOut",
+				},
+			);
 			dict.set("QuadPoints", nums(&all));
 			let mut ops = String::new();
 			for q in &quads {
@@ -200,7 +203,7 @@ pub(crate) fn annotation(doc: &mut Document, page: ObjectId, id: &str, mark: &Va
 					// a dot: a line to itself, drawn by its round ends
 					ops += &format!("{} {} l ", n(p[0]), n(p[1]));
 				}
-				for xy in p[2..].chunks_exact(2) {
+				for xy in p[2..].as_chunks::<2>().0 {
 					ops += &format!("{} {} l ", n(xy[0]), n(xy[1]));
 				}
 				ops += "S\n";
@@ -303,7 +306,23 @@ pub(crate) fn annotation(doc: &mut Document, page: ObjectId, id: &str, mark: &Va
 			dict.set("F", 28); // shown at one size and upright, whatever the zoom or the page's turn
 			// a small speech bubble with three lines in it
 			let mut ops = format!("{paint} rg 0.25 G 0.6 w\n");
-			ops += &format!("{} {} m {} {} l {} {} l {} {} l {} {} l {} {} l {} {} l h B\n", n(x + 1.0), n(y + 6.0), n(x + 1.0), n(y + 19.0), n(x + 19.0), n(y + 19.0), n(x + 19.0), n(y + 6.0), n(x + 9.0), n(y + 6.0), n(x + 5.0), n(y + 1.0), n(x + 5.0), n(y + 6.0));
+			ops += &format!(
+				"{} {} m {} {} l {} {} l {} {} l {} {} l {} {} l {} {} l h B\n",
+				n(x + 1.0),
+				n(y + 6.0),
+				n(x + 1.0),
+				n(y + 19.0),
+				n(x + 19.0),
+				n(y + 19.0),
+				n(x + 19.0),
+				n(y + 6.0),
+				n(x + 9.0),
+				n(y + 6.0),
+				n(x + 5.0),
+				n(y + 1.0),
+				n(x + 5.0),
+				n(y + 6.0)
+			);
 			for row in [15.5, 12.5, 9.5] {
 				ops += &format!("{} {} m {} {} l S\n", n(x + 4.0), n(y + row), n(x + 16.0), n(y + row));
 			}
@@ -335,7 +354,8 @@ pub(crate) fn annotation(doc: &mut Document, page: ObjectId, id: &str, mark: &Va
 }
 
 /// The typographic marks a standard PDF font has outside Latin-1, and their codes there.
-const WIN: [(char, u8); 11] = [('€', 0x80), ('…', 0x85), ('‘', 0x91), ('’', 0x92), ('“', 0x93), ('”', 0x94), ('•', 0x95), ('–', 0x96), ('—', 0x97), ('™', 0x99), ('‚', 0x82)];
+const WIN: [(char, u8); 11] =
+	[('€', 0x80), ('…', 0x85), ('‘', 0x91), ('’', 0x92), ('“', 0x93), ('”', 0x94), ('•', 0x95), ('–', 0x96), ('—', 0x97), ('™', 0x99), ('‚', 0x82)];
 
 type Show = Box<dyn Fn(&str) -> String>;
 
@@ -363,7 +383,12 @@ fn typeface(words: &str) -> Option<(Dictionary, Show)> {
 	let has = |from: u32, to: u32| words.chars().any(|c| (from..=to).contains(&(c as u32)));
 	let east = |c: char| {
 		let u = c as u32;
-		u < 0x80 || (0x2000..=0x206f).contains(&u) || (0x3000..=0x30ff).contains(&u) || (0x3400..=0x9fff).contains(&u) || (0xac00..=0xd7af).contains(&u) || (0xff00..=0xffef).contains(&u)
+		u < 0x80
+			|| (0x2000..=0x206f).contains(&u)
+			|| (0x3000..=0x30ff).contains(&u)
+			|| (0x3400..=0x9fff).contains(&u)
+			|| (0xac00..=0xd7af).contains(&u)
+			|| (0xff00..=0xffef).contains(&u)
 	};
 	if !words.chars().all(east) {
 		return None;
@@ -377,7 +402,8 @@ fn typeface(words: &str) -> Option<(Dictionary, Show)> {
 	};
 	let descriptor = dictionary! { "Type" => "FontDescriptor", "FontName" => name, "Flags" => 6, "FontBBox" => vec![(-25).into(), (-254).into(), 1000.into(), 880.into()], "ItalicAngle" => 0, "Ascent" => 880, "Descent" => -120, "CapHeight" => 880, "StemV" => 93 };
 	let inner = dictionary! { "Type" => "Font", "Subtype" => "CIDFontType0", "BaseFont" => name, "CIDSystemInfo" => dictionary! { "Registry" => Object::string_literal("Adobe"), "Ordering" => Object::string_literal(ordering), "Supplement" => supplement }, "FontDescriptor" => descriptor, "DW" => 1000 };
-	let font = dictionary! { "Type" => "Font", "Subtype" => "Type0", "BaseFont" => name, "Encoding" => map, "DescendantFonts" => vec![Object::Dictionary(inner)] };
+	let font =
+		dictionary! { "Type" => "Font", "Subtype" => "Type0", "BaseFont" => name, "Encoding" => map, "DescendantFonts" => vec![Object::Dictionary(inner)] };
 	let show: Show = Box::new(|line: &str| format!("<{}>", line.encode_utf16().map(|u| format!("{u:04X}")).collect::<String>()));
 	Some((font, show))
 }
@@ -398,8 +424,19 @@ pub(crate) fn fill(inc: &mut IncrementalDocument, values: &Map<String, Value>) -
 	let (form_id, form, catalog_id, fields) = {
 		let prev = inc.get_prev_documents();
 		let Ok(catalog) = prev.catalog() else { return Ok(()) };
-		let Some((form_id, form)) = catalog.get(b"AcroForm").ok().and_then(|o| prev.dereference(o).ok()).and_then(|(id, o)| Some((id, o.as_dict().ok()?.clone()))) else { return Ok(()) };
-		let refs = |dict: &Dictionary, key: &[u8]| -> Vec<ObjectId> { dict.get(key).ok().and_then(|o| prev.dereference(o).ok()).and_then(|(_, o)| o.as_array().ok()).map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect()).unwrap_or_default() };
+		let Some((form_id, form)) =
+			catalog.get(b"AcroForm").ok().and_then(|o| prev.dereference(o).ok()).and_then(|(id, o)| Some((id, o.as_dict().ok()?.clone())))
+		else {
+			return Ok(());
+		};
+		let refs = |dict: &Dictionary, key: &[u8]| -> Vec<ObjectId> {
+			dict.get(key)
+				.ok()
+				.and_then(|o| prev.dereference(o).ok())
+				.and_then(|(_, o)| o.as_array().ok())
+				.map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect())
+				.unwrap_or_default()
+		};
 		// the name a tick box has when it is on: the one key of its pictures that is not Off
 		let on_of = |id: ObjectId| -> Option<Vec<u8>> {
 			let pictures = prev.get_dictionary(id).ok()?.get(b"AP").ok().and_then(|o| prev.dereference(o).ok())?.1.as_dict().ok()?;
@@ -495,9 +532,8 @@ fn inherited_field<'a>(doc: &'a Document, field: ObjectId, key: &[u8]) -> Option
 /// A PDF text string as text: UTF-16 when it carries the mark, else one byte a letter.
 fn decode(bytes: &[u8]) -> String {
 	if bytes.starts_with(&[0xfe, 0xff]) {
-		let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
+		let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
 		return String::from_utf16_lossy(&units);
 	}
 	bytes.iter().map(|b| *b as char).collect()
 }
-

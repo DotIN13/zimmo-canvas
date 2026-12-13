@@ -56,7 +56,7 @@ fn the_words_come_back_as_one_change() {
 #[test]
 fn words_given_back_unchanged_change_nothing() {
 	let mut desk = Desk::editing(boxes());
-	desk.click(120.0, 430.0, META);
+	desk.click(120.0, 430.0, NONE);
 	desk.key("Enter", NONE);
 	assert!(field_asked(&desk.take_events()).is_some(), "Enter on a selected text types in it");
 	let typed = desk.set_text("title", "Title");
@@ -93,7 +93,7 @@ fn a_note_s_field_sits_inside_its_paper() {
 #[test]
 fn while_a_text_is_typed_in_the_keyboard_is_the_field_s() {
 	let mut desk = Desk::editing(boxes());
-	desk.click(120.0, 430.0, META);
+	desk.click(120.0, 430.0, NONE);
 	desk.key("Enter", NONE);
 	assert!(!desk.key("Backspace", NONE).taken, "the field deletes a letter; the editor does not delete the text");
 	assert!(!desk.key("v", NONE).taken);

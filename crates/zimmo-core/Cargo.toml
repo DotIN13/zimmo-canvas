@@ -36,4 +36,5 @@ lopdf = { version = "0.47", default-features = false }
 chacha20poly1305 = "0.10"
 
 [dev-dependencies]
+loro.workspace = true
 tokio = { version = "1", features = ["test-util"] }

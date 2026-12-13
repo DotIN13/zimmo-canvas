@@ -54,10 +54,7 @@ fn turn(source: &str, path: &str) -> Result<String, String> {
 	let scoping = SemanticBuilder::new().build(&program).semantic.into_scoping();
 	// a part that declares or imports `h`, or names another function in a `@jsx` comment, brings its own
 	let brings_its_own = scoping.get_root_binding("h".into()).is_some() || source.contains("@jsx ") || source.contains("@jsxImportSource");
-	let mut jsx = JsxOptions::default();
-	jsx.runtime = JsxRuntime::Classic;
-	jsx.pragma = Some("h".to_string());
-	jsx.pragma_frag = Some("Fragment".to_string());
+	let jsx = JsxOptions { runtime: JsxRuntime::Classic, pragma: Some("h".to_string()), pragma_frag: Some("Fragment".to_string()), ..JsxOptions::default() };
 	let options = TransformOptions { jsx, ..TransformOptions::default() };
 	let transformed = Transformer::new(&allocator, Path::new(path), &options).build_with_scoping(scoping, &mut program);
 	if let Some(error) = transformed.diagnostics.first() {

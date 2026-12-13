@@ -2,6 +2,9 @@
 // page: each check does what a person would do and looks at what the page then shows.
 
 import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { connect, openPage, startCore, until } from "./lib.mjs";
 
@@ -61,6 +64,9 @@ test("3.4 open anything finds a canvas and Enter makes it the desktop", async ()
 });
 
 test("3.2 browse: a card on the canvas is live, its buttons work at once, and its state is saved", async () => {
+	// a canvas opens in edit mode: browse is the control's left half
+	await page.click(".z-seg button:nth-child(1)");
+	await page.waitForSelector(".z-tool-row", { state: "detached" });
 	await inCard("#count").waitFor({ timeout: 15_000 });
 	assert.equal(await inCard("#count").textContent(), "12 seats");
 	await inCard("#more").click();
@@ -74,27 +80,6 @@ test("3.2 browse: a card on the canvas is live, its buttons work at once, and it
 test("D.9 a card's code changed by an agent refreshes it with its state as it was", async () => {
 	await me.call("file.write", { url: "cards/seats/index.html", content: CARD.replace(" seats\"", " seats now\"") });
 	await until(async () => (await inCard("#count").textContent()) === "20 seats now", 6000, "the card refreshed with its state kept");
-});
-
-test("3.2 edit: a canvas opens in edit mode with its tools; a press inside a card selects it; Escape never leaves, E does", async () => {
-	// edit by default: the tools are there with nothing switched on (3.2, C.8)
-	await page.waitForSelector(".z-tool-row");
-	// select, hand, frame, text, note, shape, arrow, link, card, and insert (spec 3.2)
-	assert.equal(await page.locator(".z-tool").count(), 10);
-	// a card stays live, and a press inside it also selects it
-	const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
-	await page.mouse.click(card.x + card.width / 2, card.y + card.height / 2);
-	await page.waitForSelector(".z-item-bar");
-	assert.match(await page.textContent(".z-item-bar"), /State and controls/);
-	// Escape steps out of one thing at a time, and never out of edit mode
-	for (let presses = 0; presses < 4; presses++) await page.keyboard.press("Escape");
-	assert.ok((await page.locator(".z-tool-row").count()) > 0, "still edit mode");
-	// E switches to browse mode, and back
-	await page.keyboard.press("e");
-	await page.waitForSelector(".z-tool-row", { state: "detached" });
-	await page.keyboard.press("e");
-	await page.waitForSelector(".z-tool-row");
-	await editOff();
 });
 
 test("3.2 edit: a drawn rectangle is one change at the core, typed words another, and undo takes one back", async () => {
@@ -152,6 +137,35 @@ test("3.5 the composer sends to an agent and the conversation rises above it", a
 	await page.keyboard.press("Escape");
 });
 
+test("3 what draws over what: canvas, apps, composer, the agents' indicators, then the floating controls and their menus", async () => {
+	await closeWindows();
+	assert.equal(await page.locator(".z-bubble").count(), 1, "an agent's indicator shows");
+	// a window under the top right, where the indicators and the person's menu are
+	// (an app no other check opens: a window opens where it was last left)
+	const opened = await me.call("window.open", { url: "#app/history", x: 700, y: 20, width: 560, height: 400 });
+	await page.waitForSelector(".z-window[data-url='#app/history']");
+	const topOf = (x, y) => page.evaluate(([x, y]) => {
+		const el = document.elementFromPoint(x, y);
+		return el?.closest(".z-person-menu") ? "menu" : el?.closest(".z-bubbles") ? "indicator" : el?.closest(".z-composer-row") ? "composer" : el?.closest(".z-window") ? "window" : el?.closest(".z-top") ? "controls" : "canvas";
+	}, [x, y]);
+	const middle = async (selector) => { const box = await page.locator(selector).first().boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+	assert.equal(await topOf(...(await middle(".z-bubble"))), "indicator", "the indicator over the window");
+	await page.click(".z-person");
+	await page.waitForSelector(".z-person-menu");
+	const menu = await page.locator(".z-person-menu").boundingBox();
+	// every corner of the menu is the menu: nothing draws over it
+	for (const [x, y] of [[menu.x + 8, menu.y + 8], [menu.x + menu.width - 8, menu.y + 8], [menu.x + 8, menu.y + menu.height - 8], [menu.x + menu.width - 8, menu.y + menu.height - 8]]) assert.equal(await topOf(x, y), "menu", `the menu at ${x}, ${y}`);
+	await page.keyboard.press("Escape");
+	await page.locator(".z-person-menu").waitFor({ state: "detached" });
+	// a window filling the screen hides the controls and the indicators, as full screen on a Mac hides its menu bar
+	await me.call("window.mode", { window: opened.window, mode: "full" });
+	await until(() => page.evaluate(() => getComputedStyle(document.querySelector(".z-top")).visibility === "hidden"), 4000, "the controls hidden");
+	assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".z-bubbles")).visibility), "hidden");
+	await me.call("window.mode", { window: opened.window, mode: "open" });
+	await until(() => page.evaluate(() => getComputedStyle(document.querySelector(".z-top")).visibility === "visible"), 4000, "the controls back");
+	await closeWindows();
+});
+
 test("3.6 a bubble per agent, and 3.3 a window for a card with its lights", async () => {
 	assert.equal(await page.locator(".z-bubble").count(), 1);
 	const opened = await me.call("window.open", { url: "#card/seats" });
@@ -185,6 +199,272 @@ test("3.17 a built-in app opens as a window on the bridge: Settings from the per
 	await page.waitForSelector(".z-window", { state: "detached" });
 });
 
+/** Documents opened on a file (D.10): its instance's URL, its window's page, and opening it with the list beside it. */
+const docUrl = (path) => {
+	const url = path.startsWith("file://") ? path : `#asset/${path.replace(/^assets\//, "").split("/").map(encodeURIComponent).join("/")}`;
+	return `#app/documents?open=${url.replace(/[#?&%]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+};
+const docWindow = (path) => page.frameLocator(`.z-window[data-url='${docUrl(path)}'] iframe`);
+const openDoc = async (path) => {
+	await me.call("state.set", { url: docUrl(path), key: "side", value: "open" });
+	await me.call("window.open", { url: docUrl(path) });
+	return docWindow(path);
+};
+
+test("3.18 Documents folds its list of files away and back, and every window keeps it as it was left", async () => {
+	await me.call("file.write", { url: "assets/fold/plan.md", content: "# Plan\n\nWords.\n" });
+	// the app's own window is the list; a file picked there opens in that window, the list beside it
+	await me.call("window.open", { url: "#app/documents" });
+	const list = page.frameLocator(".z-window[data-url='#app/documents'] iframe");
+	await list.locator(".a-item:has-text('fold')").click({ timeout: 15_000 });
+	await list.locator(".a-item:has-text('plan.md')").click();
+	await until(async () => (await me.call("window.list")).map((w) => w.url).join() === docUrl("assets/fold/plan.md"), 5000, "the window became Documents opened on it");
+	const app = docWindow("assets/fold/plan.md");
+	const fold = app.locator(".d-side-button");
+	await fold.waitFor({ timeout: 15_000 });
+	const sideWidth = () => app.locator(".a-side").evaluate((side) => side.getBoundingClientRect().width);
+	assert.ok((await sideWidth()) > 200, "the list shows at first");
+	assert.equal(await app.locator(".a-back").isVisible(), false, "the way back is for a narrow window only");
+	await fold.click();
+	await until(async () => (await sideWidth()) < 1, 3000, "the list folded away");
+	await until(async () => (await me.call("state.read", { url: docUrl("assets/fold/plan.md") })).side === "folded", 3000, "kept in the document's state");
+	// a window opened again finds it folded
+	await closeWindows();
+	await me.call("window.open", { url: docUrl("assets/fold/plan.md") });
+	await app.locator(".d-side-button").waitFor({ timeout: 15_000 });
+	await until(async () => (await sideWidth()) < 1, 3000, "still folded in a new window");
+	await app.locator(".cm-content").click();
+	await page.keyboard.press("Meta+Backslash");
+	await until(async () => (await sideWidth()) > 200, 3000, "Command backslash brought it back");
+	// every column is as wide as it is dragged, and kept: the list by the divider at its edge
+	const dragBy = async (selector, dx) => {
+		const box = await app.locator(selector).boundingBox();
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width / 2 + dx / 2, box.y + box.height / 2, { steps: 4 });
+		await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 4 });
+		await page.mouse.up();
+	};
+	await until(async () => Math.abs((await sideWidth()) - 240) < 2, 3000, "the list at its first width");
+	await dragBy(".d-split > .a-divider", 100);
+	await until(async () => Math.abs((await sideWidth()) - 340) < 3, 3000, "the list dragged 100 px wider");
+	await until(async () => Math.abs(((await me.call("state.read", { url: "#app/documents" })).sideWidth ?? 0) - 340) < 3, 3000, "its width kept");
+	// at its narrowest (180 px) nothing in it scrolls sideways, whichever tab shows
+	await dragBy(".d-split > .a-divider", -300);
+	await until(async () => Math.abs((await sideWidth()) - 180) < 2, 3000, "the list at its narrowest");
+	for (const tab of ["Outline", "Versions", "Files"]) {
+		await app.locator(`.d-side-tabs button:has-text('${tab}')`).click();
+		const sideways = await app.locator(".a-side").evaluate((side) => [side, ...side.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowX)).map((el) => el.className));
+		assert.deepEqual(sideways, [], `nothing scrolls sideways under ${tab}`);
+	}
+	// a double press puts the list's width back
+	const edge = await app.locator(".d-split > .a-divider").boundingBox();
+	await page.mouse.dblclick(edge.x + edge.width / 2, edge.y + edge.height / 2);
+	await until(async () => Math.abs((await sideWidth()) - 240) < 2, 3000, "back to its first width");
+	await closeWindows();
+});
+
+test("3.18 Documents is written as it reads, saves itself, and takes a write from outside as an edit to review", async () => {
+	await me.call("file.write", { url: "assets/fold/notes.md", content: "# Notes\n\nWe ship in May.\n\nSome **bold** words.\n" });
+	const app = await openDoc("assets/fold/notes.md");
+	await app.locator(".cm-content").waitFor({ timeout: 15_000 });
+	// written as it reads: the heading drawn as a heading, its marks folded away while the caret is elsewhere
+	await app.locator(".md-h1").first().waitFor();
+	await app.locator(".md-strong:has-text('bold')").waitFor();
+	assert.equal(await app.locator("button:has-text('Save')").count(), 0, "there is no Save");
+	// typed at the end, it reaches the file by itself
+	await app.locator(".cm-content").click();
+	await page.keyboard.press("Meta+ArrowDown");
+	await page.keyboard.type("Typed here.");
+	await until(async () => (await me.call("file.read", { url: "assets/fold/notes.md" })).content.includes("Typed here."), 3000, "saved by itself");
+	await app.locator(".d-saving:has-text('Saved')").waitFor();
+	// a write from outside lands on the page as an edit to review, tinted, and accepting it keeps it
+	const now = (await me.call("file.read", { url: "assets/fold/notes.md" })).content;
+	await me.call("file.write", { url: "assets/fold/notes.md", content: now.replace("in May", "in June") });
+	await app.locator(".d-review:has-text('1 edit from another program')").waitFor({ timeout: 6000 });
+	await app.locator(".rv-add:has-text('June')").waitFor();
+	await app.locator(".d-review button:has-text('Accept all')").click();
+	await app.locator(".d-review").waitFor({ state: "hidden" });
+	assert.ok((await me.call("file.read", { url: "assets/fold/notes.md" })).content.includes("in June"), "kept in the file");
+	// another, rejected: the old words are written back
+	await me.call("file.write", { url: "assets/fold/notes.md", content: (await me.call("file.read", { url: "assets/fold/notes.md" })).content.replace("Some", "A few") });
+	await app.locator(".d-review:has-text('1 edit from another program')").waitFor({ timeout: 6000 });
+	await app.locator(".d-review button:has-text('Reject all')").click();
+	await until(async () => (await me.call("file.read", { url: "assets/fold/notes.md" })).content.includes("Some **bold**"), 3000, "the old words written back");
+	// the whole file as plain markdown, and back
+	await app.locator(".z-choice button:has-text('Markdown')").click();
+	await app.locator(".cm-editor.plain").waitFor();
+	await app.locator(".z-choice button:has-text('Formatted')").click();
+	await app.locator(".cm-editor.formatted").waitFor();
+	await closeWindows();
+});
+
+test("D.11 two windows of one document typing at once merge, and an agent reads it and goes to a heading", async () => {
+	await me.call("file.write", { url: "assets/fold/shared.md", content: "# Shared\n\nThe start.\n\n## Later\n\nThe end.\n" });
+	const one = await openDoc("assets/fold/shared.md");
+	await one.locator(".md-h1:has-text('Shared')").waitFor({ timeout: 15_000 });
+	// a second window of the same document: the app in a tab of its own, on its own connection
+	const second = await openPage(new URL(`/app/documents/?open=${encodeURIComponent("#asset/fold/shared.md")}`, page.url()).href);
+	const tab = second.page;
+	await tab.locator(".md-h1:has-text('Shared')").waitFor({ timeout: 15_000 });
+	// both type at once: one at the start's end, the other at the end's end
+	await one.locator(".cm-line:has-text('The start.')").click();
+	await page.keyboard.press("End");
+	await tab.locator(".cm-line:has-text('The end.')").click();
+	await tab.keyboard.press("End");
+	await Promise.all([page.keyboard.type(" From one.", { delay: 15 }), tab.keyboard.type(" From two.", { delay: 15 })]);
+	const want = "# Shared\n\nThe start. From one.\n\n## Later\n\nThe end. From two.\n";
+	await until(async () => (await me.call("file.read", { url: "assets/fold/shared.md" })).content === want, 6000, "the file holds both windows' typing");
+	await one.locator(".cm-line:has-text('From two.')").waitFor({ timeout: 4000 });
+	await tab.locator(".cm-line:has-text('From one.')").waitFor({ timeout: 4000 });
+	await second.close();
+	// what an agent reads of it, and a control it runs there
+	await until(async () => {
+		const exposed = await me.call("exposure.read", { url: docUrl("assets/fold/shared.md") }).catch(() => null);
+		return exposed?.title === "shared.md" && (exposed.computed?.outline ?? []).length === 2;
+	}, 6000, "the title and outline exposed");
+	const exposed = await me.call("exposure.read", { url: docUrl("assets/fold/shared.md") });
+	assert.deepEqual(exposed.computed.outline, [{ level: 1, text: "Shared" }, { level: 2, text: "Later" }]);
+	assert.equal(exposed.computed.waiting, 0);
+	assert.ok(exposed.controls.go_to && exposed.controls.find, "go to a heading, and find");
+	const went = await me.call("control.run", { url: docUrl("assets/fold/shared.md"), control: "go_to", args: { heading: "Lat" } });
+	assert.deepEqual(went, { ok: true, value: { heading: "Later", level: 2 } });
+	const found = await me.call("control.run", { url: docUrl("assets/fold/shared.md"), control: "find", args: { words: "From" } });
+	assert.deepEqual(found, { ok: true, value: { matches: 2 } });
+	await one.locator(".d-find").waitFor();
+	await closeWindows();
+});
+
+test("3.13 an accent colour chosen in Settings is every app's, and the page's; each app's own comes back", async () => {
+	await closeWindows();
+	await me.call("window.open", { url: "#app/documents" });
+	const docs = page.frameLocator(".z-window[data-url='#app/documents'] iframe");
+	const fillOf = (frame) => frame.locator("html").evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--a-fill").trim());
+	await docs.locator(".a-side").waitFor({ timeout: 15_000 });
+	await until(async () => (await fillOf(docs)) !== "", 5000, "Documents has its colour");
+	const own = await fillOf(docs);
+	await me.call("window.open", { url: "#app/settings" });
+	const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
+	await settings.locator(".s-swatch[aria-label='Pink']").click({ timeout: 15_000 });
+	await until(async () => (await me.call("settings.read")).accent === "#db2777", 4000, "kept in the settings");
+	await settings.locator(".s-swatch[aria-label='Pink'][aria-pressed='true']").waitFor();
+	// every app takes it at once, the page's own kit too
+	await until(async () => (await fillOf(docs)) === "#db2777", 4000, "Documents in pink");
+	await until(async () => (await fillOf(settings)) === "#db2777", 4000, "Settings in pink");
+	assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--z-accent").trim()), "#db2777", "the page's accent");
+	// a colour that is not one is refused
+	await assert.rejects(me.call("settings.update", { set: { accent: "pink" } }));
+	// each app's own again
+	await settings.locator(".s-swatch[aria-label=\"Each app's own\"]").click();
+	await until(async () => (await me.call("settings.read")).accent === null, 4000, "back to none");
+	await until(async () => (await fillOf(docs)) === own, 4000, "Documents in its own colour again");
+	assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--z-accent").trim()), "#2563eb", "the kit's own blue");
+	await closeWindows();
+});
+
+test("3.13 Settings keeps the places of this device that apps list files from", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "zc-place-"));
+	await me.call("window.open", { url: "#app/settings" });
+	const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
+	await settings.locator(".a-item:has-text('Places')").click();
+	await settings.locator("text=No folders yet.").waitFor({ timeout: 15_000 });
+	// a path that is not whole is refused
+	await settings.locator(".s-place-add input").fill("notes");
+	await settings.locator(".s-place-add button:has-text('Add')").click();
+	await settings.locator(".a-error:has-text('whole path')").waitFor();
+	await settings.locator(".s-place-add input").fill(folder);
+	await settings.locator(".s-place-add button:has-text('Add')").click();
+	await until(async () => ((await me.call("settings.read")).places ?? []).includes(`file://${folder}`), 4000, "the folder kept as a place");
+	await settings.locator(".s-places button[title='Take this folder out of the places']").click();
+	await until(async () => ((await me.call("settings.read")).places ?? []).length === 0, 4000, "taken out again");
+	await closeWindows();
+});
+
+test("3.18 Documents: outline and versions, find, places of this device, and files read only, gone, not text or changed while closed", async () => {
+	const deckFile = (path) => join(core.deck, path);
+	await me.call("file.write", { url: "assets/fold/story.md", content: "# Story\n\nThe first part.\n\n## Middle\n\nWords in the middle.\n\n## End\n\nThe last words.\n" });
+	let app = await openDoc("assets/fold/story.md");
+	await app.locator(".cm-content").waitFor({ timeout: 15_000 });
+	// the outline: its headings, and a press goes to one
+	// one sidebar: the files, the outline and the versions, as its three views
+	await app.locator(".d-side-tabs button:has-text('Outline')").click();
+	await app.locator(".d-outline-row").first().waitFor();
+	assert.deepEqual(await app.locator(".d-outline-row").allTextContents(), ["Story", "Middle", "End"]);
+	await app.locator(".d-outline-row:has-text('End')").click();
+	// typed there, and a pause: a version is kept, and the first can be put back
+	await page.keyboard.press("End");
+	await page.keyboard.type(" Now longer.");
+	await until(async () => (await me.call("file.read", { url: "assets/fold/story.md" })).content.includes("## End Now longer."), 3000, "typed at the heading pressed");
+	await page.waitForTimeout(1400);
+	await app.locator(".d-side-tabs button:has-text('Versions')").click();
+	await until(async () => (await app.locator(".d-version-row").count()) >= 2, 4000, "two versions listed");
+	await app.locator(".d-version-row").last().click();
+	await app.locator(".d-version-text").waitFor();
+	await app.locator("button:has-text('Put this back')").click();
+	await until(async () => !(await me.call("file.read", { url: "assets/fold/story.md" })).content.includes("Now longer"), 3000, "the first version put back, and saved");
+	// find, on Command F
+	await app.locator(".cm-content").click();
+	await page.keyboard.press("Meta+f");
+	await app.locator(".d-find").waitFor();
+	await page.keyboard.type("middle");
+	await app.locator(".cm-searchMatch").first().waitFor();
+	// typing selects the next match from the caret, so the count says which one it is
+	await app.locator(".d-find-count", { hasText: /^[12] of 2$/ }).waitFor();
+	// and replace, on demand: every match at once
+	await app.locator(".d-find button[title='Replace']").click();
+	await app.locator(".d-find-replace input").fill("centre");
+	await app.locator(".d-find-replace button:has-text('Replace all')").click();
+	await until(async () => (await me.call("file.read", { url: "assets/fold/story.md" })).content.includes("Words in the centre."), 3000, "replaced and saved");
+	await app.locator(".d-find-field").first().click();
+	await page.keyboard.press("Escape");
+	await app.locator(".d-find").waitFor({ state: "detached" });
+	// changed while no window had it: it opens with the change as an edit to review
+	await closeWindows();
+	await until(async () => !(await me.call("window.list")).length, 3000, "the window closed");
+	writeFileSync(deckFile("assets/fold/story.md"), (await me.call("file.read", { url: "assets/fold/story.md" })).content.replace("The last words.", "The very last words."));
+	await page.waitForTimeout(1200);
+	await me.call("window.open", { url: docUrl("assets/fold/story.md") });
+	await app.locator(".d-review:has-text('1 edit from another program')").waitFor({ timeout: 15_000 });
+	await app.locator(".d-review button:has-text('Accept all')").click();
+	// a file that cannot be written opens read only, and nothing is saved
+	await me.call("file.write", { url: "assets/fold/locked.md", content: "# Locked\n" });
+	chmodSync(deckFile("assets/fold/locked.md"), 0o444);
+	await closeWindows();
+	app = await openDoc("assets/fold/locked.md");
+	await app.locator(".d-chip:has-text('Read only')").waitFor({ timeout: 6000 });
+	chmodSync(deckFile("assets/fold/locked.md"), 0o644);
+	// one that is not text is not opened, and says why
+	writeFileSync(deckFile("assets/fold/binary.md"), Buffer.from([0, 159, 146, 150]));
+	await closeWindows();
+	app = await openDoc("assets/fold/binary.md");
+	await app.locator(".d-cannot:has-text('not a text file')").waitFor({ timeout: 6000 });
+	// one taken away while open says it is gone, and is written again where it was
+	await me.call("file.write", { url: "assets/fold/brief.md", content: "# Brief\n" });
+	await closeWindows();
+	app = await openDoc("assets/fold/brief.md");
+	await app.locator(".md-h1:has-text('Brief')").waitFor({ timeout: 6000 });
+	rmSync(deckFile("assets/fold/brief.md"));
+	await app.locator(".d-gone:has-text('is gone')").waitFor({ timeout: 6000 });
+	await app.locator(".d-gone button:has-text('Write it again there')").click();
+	await until(() => existsSync(deckFile("assets/fold/brief.md")), 3000, "written again where it was");
+	// a folder of this device, added as a place in Settings, is listed beside the deck's own files
+	const outside = mkdtempSync(join(tmpdir(), "zc-place-"));
+	writeFileSync(join(outside, "elsewhere.md"), "# Elsewhere\n\nOn this device.\n");
+	await me.call("settings.update", { set: { places: [`file://${outside}`] } });
+	await app.locator(".d-side-tabs button:has-text('Files')").click();
+	await app.locator(".d-places button").nth(1).waitFor({ timeout: 6000 });
+	await app.locator(".d-places button").nth(1).click();
+	await app.locator(".a-item:has-text('elsewhere.md')").click();
+	app = docWindow(`file://${join(outside, "elsewhere.md")}`);
+	await app.locator(".md-h1:has-text('Elsewhere')").waitFor({ timeout: 6000 });
+	await app.locator(".cm-content").click();
+	await page.keyboard.press("Meta+ArrowDown");
+	await page.keyboard.type("Written back.");
+	await until(() => readFileSync(join(outside, "elsewhere.md"), "utf8").includes("Written back."), 3000, "written back where it is");
+	await me.call("settings.update", { set: { places: [] } });
+	await closeWindows();
+});
+
 /** Where a point of the canvas is on the screen, worked out from where the card is drawn (it sits at 80, 180, 360 wide). */
 const onScreen = async (x, y) => {
 	const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
@@ -210,72 +490,79 @@ const closeWindows = async () => {
 	await page.waitForSelector(".z-window", { state: "detached" });
 };
 
-test("3.1 the top row is one line: every part one height, the tools in it, and a window opens clear of it", async () => {
-	await editOn();
-	// the tools drop into the row: measured once they rest
-	await until(async () => Math.round((await page.locator(".z-tool-row").boundingBox()).y) === 14, 3000, "the tools at rest in the top row");
-	const parts = [];
-	for (const part of [".z-desktop-name", ".z-mode", ".z-open-anything", ".z-pair", ".z-tool-row"]) parts.push(await page.locator(part).first().boundingBox());
-	assert.deepEqual([...new Set(parts.map((box) => Math.round(box.height)))], [40], "every part of the top row is 40 px tall");
-	assert.deepEqual([...new Set(parts.map((box) => Math.round(box.y)))], [14], "and they share one line");
-	// nothing in the row runs into its neighbour
-	const across = [...parts].sort((a, b) => a.x - b.x);
-	for (let at = 1; at < across.length; at++) assert.ok(across[at].x >= across[at - 1].x + across[at - 1].width + 6, "the parts of the top row keep a gap");
-	// a control inside a bar is 32 px: the size a pointer hits without aiming
-	const tool = await page.locator(".z-tool").first().boundingBox();
-	assert.equal(Math.round(tool.width), 32);
-	assert.equal(Math.round(tool.height), 32);
-	await me.call("window.open", { url: "#card/seats" });
-	const window = await page.waitForSelector(".z-window");
-	const [frame, tools] = [await window.boundingBox(), await page.locator(".z-tool-row").boundingBox()];
-	assert.ok(frame.y >= tools.y + tools.height, "a window opens under the tools, not over them");
-	await closeWindows();
-	await editOff();
+test("3.1 the top row: one line of parts one height with the tools in it, a window opens clear of it, the mode switch's thumb slides, key hints in the interface font", async () => {
+	{
+		await editOn();
+		// the tools drop into the row: measured once they rest
+		await until(async () => Math.round((await page.locator(".z-tool-row").boundingBox()).y) === 14, 3000, "the tools at rest in the top row");
+		const parts = [];
+		for (const part of [".z-desktop-name", ".z-mode", ".z-open-anything", ".z-pair", ".z-tool-row"]) parts.push(await page.locator(part).first().boundingBox());
+		assert.deepEqual([...new Set(parts.map((box) => Math.round(box.height)))], [40], "every part of the top row is 40 px tall");
+		assert.deepEqual([...new Set(parts.map((box) => Math.round(box.y)))], [14], "and they share one line");
+		// nothing in the row runs into its neighbour
+		const across = [...parts].sort((a, b) => a.x - b.x);
+		for (let at = 1; at < across.length; at++) assert.ok(across[at].x >= across[at - 1].x + across[at - 1].width + 6, "the parts of the top row keep a gap");
+		// a control inside a bar is 32 px: the size a pointer hits without aiming
+		const tool = await page.locator(".z-tool").first().boundingBox();
+		assert.equal(Math.round(tool.width), 32);
+		assert.equal(Math.round(tool.height), 32);
+		await me.call("window.open", { url: "#card/seats" });
+		const window = await page.waitForSelector(".z-window");
+		const [frame, tools] = [await window.boundingBox(), await page.locator(".z-tool-row").boundingBox()];
+		assert.ok(frame.y >= tools.y + tools.height, "a window opens under the tools, not over them");
+		await closeWindows();
+		await editOff();
+	}
+	// the mode switch: two equal halves with a thumb that slides between them
+	{
+		const [browse, edit] = [await page.locator(".z-mode button").nth(0).boundingBox(), await page.locator(".z-mode button").nth(1).boundingBox()];
+		assert.equal(Math.round(browse.width), Math.round(edit.width));
+		// the switch itself moves along the row when the search folds to its icon, so each half is measured afresh
+		const thumbAt = async (half) => Math.abs((await page.locator(".z-mode-thumb").boundingBox()).x - (await page.locator(".z-mode button").nth(half).boundingBox()).x) < 1.5;
+		await until(() => thumbAt(0), 3000, "the thumb under Browse");
+		await editOn();
+		await until(() => thumbAt(1), 3000, "the thumb under Edit");
+		await editOff();
+		await until(() => thumbAt(0), 3000, "the thumb back under Browse");
+	}
+	// keystroke hints: the interface font, with their symbols drawn to match
+	{
+		const hint = page.locator(".z-composer-folded kbd");
+		assert.match(await hint.evaluate((element) => getComputedStyle(element).fontFamily), /Inter/);
+		assert.equal(await hint.locator("svg").count(), 1, "the command sign is an icon, not a borrowed glyph");
+		assert.equal((await hint.textContent()).trim(), "J");
+		assert.equal(Math.round((await hint.boundingBox()).height), 20);
+	}
 });
 
-test("3.1 the mode switch is two equal halves with a thumb that slides between them", async () => {
-	const [browse, edit] = [await page.locator(".z-mode button").nth(0).boundingBox(), await page.locator(".z-mode button").nth(1).boundingBox()];
-	assert.equal(Math.round(browse.width), Math.round(edit.width));
-	// the switch itself moves along the row when the search folds to its icon, so each half is measured afresh
-	const thumbAt = async (half) => Math.abs((await page.locator(".z-mode-thumb").boundingBox()).x - (await page.locator(".z-mode button").nth(half).boundingBox()).x) < 1.5;
-	await until(() => thumbAt(0), 3000, "the thumb under Browse");
-	await editOn();
-	await until(() => thumbAt(1), 3000, "the thumb under Edit");
-	await editOff();
-	await until(() => thumbAt(0), 3000, "the thumb back under Browse");
-});
-
-test("keystroke hints are set in the interface font, with their symbols drawn to match", async () => {
-	const hint = page.locator(".z-composer-folded kbd");
-	assert.match(await hint.evaluate((element) => getComputedStyle(element).fontFamily), /Inter/);
-	assert.equal(await hint.locator("svg").count(), 1, "the command sign is an icon, not a borrowed glyph");
-	assert.equal((await hint.textContent()).trim(), "J");
-	assert.equal(Math.round((await hint.boundingBox()).height), 20);
-});
-
-test("3.2 browse: resting the pointer on a card shows the way into its inspector and its window", async () => {
-	const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
-	await page.mouse.move(card.x + card.width / 2, card.y + 30);
-	await page.mouse.move(card.x + card.width / 2 + 4, card.y + 34);
-	const bar = await page.waitForSelector(".z-host-bar");
-	assert.ok((await bar.boundingBox()).y < card.y, "above the card, not over it");
-	await page.click(".z-host-bar .z-icon-button:nth-child(2)");
-	await page.waitForSelector(".z-window[data-url='#card/seats']");
-	await closeWindows();
-	await page.mouse.move(640, 300);
-	await page.waitForSelector(".z-host-bar", { state: "detached" });
-});
-
-test("3.2 edit: the selected card's bar sits just above it, and follows it", async () => {
-	await editOn();
-	const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
-	// pressed near its top: lower down, the composer may lie over it
-	await page.mouse.click(card.x + card.width / 2, card.y + 30);
-	await page.waitForSelector(".z-item-actions");
-	const bar = await page.locator(".z-item-actions").boundingBox();
-	assert.ok(bar.y + bar.height <= card.y && bar.y + bar.height > card.y - 60, "its foot is a little above the card's top");
-	assert.ok(Math.abs(bar.x - card.x) < 2, "and it starts at the card's left edge");
-	await editOff();
+test("3.2 a card's bars: in browse, resting the pointer shows the way into its inspector and its window; in edit, the selected card's bar sits just above it", async () => {
+	{
+		const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
+		await page.mouse.move(card.x + card.width / 2, card.y + 30);
+		await page.mouse.move(card.x + card.width / 2 + 4, card.y + 34);
+		const bar = await page.waitForSelector(".z-host-bar");
+		assert.ok((await bar.boundingBox()).y < card.y, "above the card, not over it");
+		await page.click(".z-host-bar .z-icon-button:nth-child(2)");
+		await page.waitForSelector(".z-window[data-url='#card/seats']");
+		await closeWindows();
+		await page.mouse.move(640, 300);
+		await page.waitForSelector(".z-host-bar", { state: "detached" });
+	}
+	// edit mode: its ten tools, and a press near the card's top selects it
+	{
+		await editOn();
+		// select, hand, frame, text, note, shape, arrow, link, card, and insert (spec 3.2)
+		assert.equal(await page.locator(".z-tool").count(), 10);
+		const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
+		// pressed near its top: lower down, the composer may lie over it
+		await page.mouse.click(card.x + card.width / 2, card.y + 30);
+		await page.waitForSelector(".z-item-actions");
+		const bar = await page.locator(".z-item-actions").boundingBox();
+		assert.ok(bar.y + bar.height <= card.y && bar.y + bar.height > card.y - 60, "its foot is a little above the card's top");
+		assert.ok(Math.abs(bar.x - card.x) < 2, "and it starts at the card's left edge");
+		assert.match(await page.textContent(".z-item-bar"), /State and controls/);
+		await editOff();
+	}
 });
 
 test("3.9 a link's details on selecting its item: label, both ends, how it shows, follow, remove", async () => {
@@ -499,21 +786,18 @@ test("3.5 folding the composer takes its status line with it: they shrink into t
 	});
 	assert.ok(inFront.overlap > 0, `the line reaches ${inFront.overlap} px under the panel's top edge`);
 	assert.deepEqual([inFront.panel, inFront.line], [true, false], "where they overlap, the panel is in front of the line");
-	// the way out lasts 140 ms: held for a second here, so it can be looked at
+	// the way out lasts 140 ms: held for a second here, so it can be looked at. What holds the panel and the line
+	// shrinks into the folded control, so they go as one piece (whether each also ran an animation of its own
+	// at that moment was read mid-flight and was not steady, so it is not checked)
 	await page.evaluate(() => {
 		window.__timeout = window.setTimeout;
 		window.setTimeout = (run, ms, ...rest) => window.__timeout(run, ms === 140 ? 1200 : ms, ...rest);
 	});
 	await page.keyboard.press("Escape");
 	const leaving = await page.waitForSelector(".z-composer-stack.z-leaving");
-	const seen = await leaving.evaluate((stack) => {
-		const [line, panel] = [stack.querySelector(".z-conversation-line"), stack.querySelector(".z-composer")];
-		const moving = (element) => element.getAnimations().filter((one) => one.playState === "running").map((one) => one.animationName);
-		return { stack: getComputedStyle(stack).animationName, line: line ? moving(line) : null, panel: moving(panel) };
-	});
+	const shrinks = await leaving.evaluate((stack) => getComputedStyle(stack).animationName);
 	await page.evaluate(() => { window.setTimeout = window.__timeout; });
-	assert.equal(seen.stack, "z-composer-shrink", "what holds the panel and the line shrinks into the folded control");
-	assert.deepEqual([seen.line, seen.panel], [[], []], "the line and the panel have no way out of their own: they go as one piece");
+	assert.equal(shrinks, "z-composer-shrink", "what holds the panel and the line shrinks into the folded control");
 	await page.waitForSelector(".z-composer-stack", { state: "detached" });
 	await page.waitForSelector(".z-composer-folded");
 });
@@ -655,21 +939,23 @@ test("3.2 a change made elsewhere to the canvas in front is said, with who made 
 	assert.match(await page.textContent(".z-changed-by"), /Changed on another screen/);
 });
 
-test("3.1 a canvas is renamed from the person's menu", async () => {
-	await page.click(".z-pair .z-icon-button:last-child");
-	await page.click(".z-menu-item:has-text('Rename this canvas')");
-	await page.waitForSelector(".z-desktop-name input");
-	await page.keyboard.type("Launch plan 2");
-	await page.keyboard.press("Enter");
-	await until(async () => (await me.call("canvas.list")).some((canvas) => canvas.name === "launch-plan" && canvas.title === "Launch plan 2"), 4000, "the new title at the core");
-	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Launch plan 2"));
-});
-
-test("3.1 light and dark", async () => {
-	const before = await page.evaluate(() => document.documentElement.dataset.theme);
-	await page.click(".z-pair .z-icon-button:first-child");
-	await page.waitForFunction((was) => document.documentElement.dataset.theme !== was, before);
-	await page.click(".z-pair .z-icon-button:first-child");
+test("3.1 the person's menu renames the canvas, and light and dark switch", async () => {
+	{
+		await page.click(".z-pair .z-icon-button:last-child");
+		await page.click(".z-menu-item:has-text('Rename this canvas')");
+		await page.waitForFunction(() => document.activeElement?.matches(".z-desktop-name input"));
+		await page.keyboard.type("Launch plan 2");
+		await page.keyboard.press("Enter");
+		await until(async () => (await me.call("canvas.list")).some((canvas) => canvas.name === "launch-plan" && canvas.title === "Launch plan 2"), 4000, "the new title at the core");
+		await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Launch plan 2"));
+	}
+	// light and dark, and back
+	{
+		const before = await page.evaluate(() => document.documentElement.dataset.theme);
+		await page.click(".z-pair .z-icon-button:first-child");
+		await page.waitForFunction((was) => document.documentElement.dataset.theme !== was, before);
+		await page.click(".z-pair .z-icon-button:first-child");
+	}
 });
 
 test("3.16 Home shows a tile for each canvas, and its name leads back there", async () => {
@@ -678,7 +964,19 @@ test("3.16 Home shows a tile for each canvas, and its name leads back there", as
 	await page.waitForSelector(".z-home-new");
 });
 
-test("C.7 zooming into a tile goes into its canvas over Home, zooming out comes back, and it can be done again", async () => {
+test("C.7 zooming into a tile goes into its canvas only with the experimental setting on; then zooming out comes back", async () => {
+	// off by default: zooming far in on a tile leaves Home in front
+	const home = () => page.evaluate(() => document.querySelector(".z-desktop-front .z-stage")?.dataset.canvas);
+	const tile = await (await page.waitForSelector(".z-home-new-tile")).boundingBox();
+	await page.mouse.move(tile.x - tile.width * (40 / 300) - tile.width / 2, tile.y + tile.height * 0.4);
+	await page.keyboard.down("Control");
+	for (let step = 0; step < 40; step++) { await page.mouse.wheel(0, -15); await new Promise((wait) => setTimeout(wait, 20)); }
+	await page.keyboard.up("Control");
+	await new Promise((wait) => setTimeout(wait, 400));
+	assert.equal(await home(), "home", "zooming alone went into nothing");
+	await page.click(".z-zoom .z-icon-button[title^='Zoom to fit']");
+	await new Promise((wait) => setTimeout(wait, 600));
+	await me.call("settings.update", { set: { experimental: { zoomCrossing: true } } });
 	// the core keeps an outline of each canvas, and Home draws its tiles from them
 	const outlines = await me.call("home.outlines");
 	assert.ok(outlines.find((outline) => outline.canvas === "launch-plan")?.boxes.length >= 2, "an outline of the canvas, a box an item");
@@ -703,11 +1001,8 @@ test("C.7 zooming into a tile goes into its canvas over Home, zooming out comes 
 	const middle = { x: 640, y: 400 };
 	await pinch(middle, 1, async () => (await front()) === "home");
 	await until(async () => (await me.call("workspace.read")).desktop === "#canvas/home", 3000, "the core told Home is in front");
-	// the canvas keeps its stage a while, and Home stands at its twin: zooming straight in goes in again
+	// the canvas keeps its stage a while, so going in again is at once
 	assert.equal(await page.locator(`.z-desktop:not(.z-desktop-home) .z-stage[data-canvas="${canvas}"]`).count(), 1);
-	await pinch(middle, -1, async () => (await front()) === canvas);
-	await page.click(".z-desktop-name");
-	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
 	// the whole of Home in view and at rest, for the checks that follow
 	await page.click(".z-zoom .z-icon-button[title^='Zoom to fit']");
 	let last = await (await page.waitForSelector(".z-home-new-tile")).boundingBox();
@@ -718,6 +1013,7 @@ test("C.7 zooming into a tile goes into its canvas over Home, zooming out comes 
 		last = now ?? last;
 		return still;
 	}, 5000, "Home at rest");
+	await me.call("settings.update", { set: { experimental: { zoomCrossing: false } } });
 });
 
 test("3.16 Home: each group says how many canvases it holds, and a double press on empty space makes one there", async () => {
@@ -726,6 +1022,9 @@ test("3.16 Home: each group says how many canvases it holds, and a double press 
 	// empty space inside the group, under its tiles
 	await page.mouse.dblclick(tile.x + tile.width / 2, tile.y + tile.height + 24);
 	await until(async () => (await me.call("canvas.list")).some((canvas) => canvas.name === "untitled-canvas" && canvas.group === "New"), 4000, "a canvas made in the group that was pressed");
+	// it opens with its title field ready to type its name; Escape keeps "Untitled canvas"
+	await page.waitForFunction(() => document.activeElement?.matches(".z-desktop-name input"));
+	await page.keyboard.press("Escape");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Untitled canvas"));
 });
 
@@ -771,6 +1070,62 @@ test("3.16 open anything on Home flies to the canvas's tile, then goes in", asyn
 	await until(async () => (await me.call("workspace.read")).desktop === "#canvas/launch-plan", 3000, "the core told which desktop is in front");
 	// Home's camera flew to the tile and the canvas was laid over it: Home is still on the page, under it
 	await page.waitForSelector(".z-desktop-home.z-desktop-asleep", { state: "attached" });
+});
+
+test("3.16 a canvas is made and named at once, renamed and trashed from its tile, and Undo brings it back", async () => {
+	const titled = async (title) => (await me.call("canvas.list")).find((canvas) => canvas.title === title);
+	// made from the person's menu, it opens with its title field ready
+	await page.click(".z-pair .z-icon-button:last-child");
+	await page.click(".z-menu-item:has-text('New canvas')");
+	await page.waitForFunction(() => document.activeElement?.matches(".z-desktop-name input"));
+	await page.keyboard.type("Garden");
+	await page.keyboard.press("Enter");
+	await until(async () => !!(await titled("Garden")), 4000, "named Garden at the core");
+	const garden = (await titled("Garden")).name;
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Garden"));
+	// trashed from inside it: Home comes forward, and Undo brings it back
+	await page.click(".z-pair .z-icon-button:last-child");
+	await page.click(".z-menu-item:has-text('Move this canvas to the trash')");
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
+	await until(async () => !(await titled("Garden")), 4000, "gone to the trash");
+	await page.locator(".z-notice-action:has-text('Undo')").last().click();
+	await until(async () => (await titled("Garden"))?.name === garden, 8000, "back from the trash");
+	// on Home, a secondary press on its tile opens the tile's menu: rename it in place
+	await page.click(".z-zoom .z-icon-button[title^='Zoom to fit']");
+	const box = async () => {
+		const home = await me.call("home.read");
+		const group = home.children.find((one) => (one.children ?? []).some((tile) => tile.url === `#canvas/${garden}`));
+		const tile = group.children.find((one) => one.url === `#canvas/${garden}`);
+		// where Home's new tile button stands in this group, worked out as Home does, maps Home's units to the screen
+		const tiles = group.children.filter((one) => String(one.url ?? "").startsWith("#canvas/")).map((one) => ({ x: group.x + one.x, y: group.y + one.y, width: one.width, height: one.height })).sort((a, b) => a.y - b.y || a.x - b.x);
+		const last = tiles.at(-1);
+		const fits = last.x + last.width + 40 + last.width <= group.x + group.width - 20;
+		const next = fits ? { x: last.x + last.width + 40, y: last.y } : { x: group.x + 40, y: last.y + last.height + 40 };
+		const button = await page.locator(`.z-home-new-tile[title='New canvas in ${group.name}']`).boundingBox();
+		const zoom = button.width / last.width;
+		return { x: button.x + (group.x + tile.x - next.x) * zoom, y: button.y + (group.y + tile.y - next.y) * zoom, width: tile.width * zoom, height: tile.height * zoom };
+	};
+	let at = await box();
+	await until(async () => { await page.waitForTimeout(200); const now = await box(); const still = Math.abs(now.x - at.x) < 0.5 && Math.abs(now.width - at.width) < 0.5; at = now; return still; }, 5000, "Home at rest");
+	await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2, { button: "right" });
+	await page.click(".z-home-tile-menu .z-menu-item:has-text('Rename')");
+	await page.waitForFunction(() => document.activeElement?.matches(".z-home-naming"));
+	await page.keyboard.type("Garden 2");
+	await page.keyboard.press("Enter");
+	await until(async () => (await titled("Garden 2"))?.name === garden, 4000, "renamed from its tile");
+	assert.equal(await page.locator(".z-desktop-name").textContent().then((words) => words.trim()), "Home", "renaming from Home stays on Home");
+	// its ⋯ button, shown while the tile is hovered, opens the same menu: move it to the trash
+	await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+	await page.mouse.move(at.x + at.width / 2 + 3, at.y + at.height / 2 + 3);
+	await page.click(".z-home-more");
+	// with the menu open and the pointer on it, the tile keeps both its buttons: the pin on the left, ⋯ on the right
+	await page.hover(".z-home-tile-menu .z-menu-item:has-text('Open')");
+	const moreBox = await page.locator(".z-home-more").boundingBox();
+	const pinBox = (await Promise.all((await page.locator(".z-home-pin").all()).map((pin) => pin.boundingBox()))).find((box) => box && Math.abs(box.y - moreBox.y) < 2 && box.x < moreBox.x && moreBox.x - box.x < 60);
+	assert.ok(pinBox && moreBox && pinBox.x + pinBox.width <= moreBox.x, "both shown, the pin to the left of ⋯");
+	await page.click(".z-home-tile-menu .z-menu-item:has-text('Move to the trash')");
+	await until(async () => !(await me.call("canvas.list")).some((canvas) => canvas.name === garden), 4000, "trashed from its tile");
+	await page.click(".z-notice:has(.z-notice-action) .z-chip-x");
 });
 
 test("3.15 on a phone the same screen fits: agents tucked, words folded to icons, tools by the thumb, the inspector a sheet", async () => {

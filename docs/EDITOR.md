@@ -8,13 +8,13 @@ no document and no camera, keeps no clock, and knows nothing of the page, of was
 This file says how it behaves and what the engine's face and the shell must do with what it
 answers. The contract itself is `crates/zimmo-engine/edit/src/lib.rs`. Editing on the canvas is
 spec C.8; every number and every row of its two tables is in `rules/editing.json`, which
-`tools/gen-rules.mjs` writes into `edit/src/gen/rules.rs` and `src/canvas/stage/rules.ts`.
+`tools/gen-rules.mjs` writes into `edit/src/gen/rules.rs`; the page reads the JSON itself.
 
 Three rules hold the editor together:
 
 - **One answer under the pointer.** `target.rs` works out once what the pointer is over (a handle
   of the selection, a card's tab, edge or inside, a frame's name, a region's edge, a chip, an
-  arrow's line, a solid item, or ground) and what a press, a drag and a double press there do.
+  arrow's line, the item it touches, or ground) and what a press, a drag and a double press there do.
   The hover outline, the cursor and the press all read that answer.
 - **The rules are data.** No number of C.8 is written in the code: reach, travel, sizes, the
   rows. `target_tests.rs` is a test per row of both tables; `suite/editing.test.mjs` a check
@@ -86,7 +86,7 @@ What the editor needs from the face that the page does not send:
   scene drew it with, where the document does not say it yet (`Scene::unbaked`): the change that
   ends a gesture carries it.
 - **The wheel.** The face hands every wheel step to the editor first. One the editor passes on
-  (`taken: false`: a card that was gone into has the pointer) is the card's. Any other the face
+  (`taken: false`: the active card has the pointer) is the card's. Any other the face
   pans and zooms itself, with the rules' limits and feel (`rules/devices.json`, "camera"), and the
   camera the editor answered for it is set aside.
 
@@ -125,7 +125,7 @@ finger) a press is a press; after that, a drag.
 | `follow` | Browse: a press on a link or a portal | A move of three pixels drops it | The release answers `Follow` or `Open` |
 | `press` | Select tool: a press on an item, a card's tab or edge, a region's name or edge, a chip, an arrow's line | Travel makes it a `move`, or a `bend` for the line of an arrow joined at both ends | The release narrows the selection to the item pressed, if several were selected |
 | `move` | A `press` that travelled | Streams `x` and `y` (an arrow's free ends); snaps; shows where a drop would go | Commits; a drop into a frame, a row or a column is placed |
-| `marquee` | Select tool: a press on ground (empty canvas, a region's, the frame gone into) | Selects what the box touches | The selection settles |
+| `marquee` | Select tool: a press on ground (empty canvas, or a region's) | Selects what the box touches | The selection settles |
 | `resize` | A corner handle, or an edge of the selection | Streams position and size; snaps the moving edges; the size shows | Commits |
 | `turn` | Just outside a corner, 8 to 22 px from it | Streams `rotation`, `x` and `y` | Commits |
 | `draw` | A press with frame, text, note, rectangle, ellipse or card; with the arrow tool, or a drag from a side dot, a new arrow | Shows a draft in the overlay; an arrow's draft marks the item its end would join | Makes the item with one insert, selects it, goes back to select |
@@ -141,8 +141,8 @@ on: the first press on an arrow's line selects it and may bring its middle handl
 pointer, and the second still types the label.
 
 Escape steps out of one thing at a time: the gesture in hand, then the card that has the keyboard,
-then the text being typed in, then the tool (back to select), then the frame or group gone into
-(it is selected in place of its child), then the selection. Never edit mode itself.
+then the text being typed in, then the tool (back to select), then the selection. Nothing is gone
+into, so there is no frame to step out of. Never edit mode itself.
 
 ## Selecting
 
@@ -150,40 +150,49 @@ The second table of C.8, row by row (`target.rs`):
 
 | The pointer is over | Lights up | A press | A drag | A double press |
 |---|---|---|---|---|
-| a solid item | its outline | selects it | moves it | goes in: a part, or its words |
+| an item, however deep | its outline | selects it | moves it | types in its words |
 | a region's name, edge | its outline | selects it | moves it, and what is on it | renames it |
 | a region's ground, or empty canvas | nothing | clears the selection | a marquee | a text starts there |
 | an arrow's line | the line | selects it | moves free ends, or bends it | types its label |
-| inside a card or app | outline and tab | the card's own, and selects it | the card's own | the card's own |
-| a card's tab or edge | outline and tab | selects it | moves it | opens a window |
+| inside a card or app | outline and tab | selects it | moves it | makes it active, and no more |
+| inside the active one | nothing more | the card's own | the card's own | the card's own |
+| a card's tab | outline and tab | selects it | moves it | opens a window |
 | a link chip | its outline | selects it | moves it | follows it |
 
-- **Solid, so taken whole**: a shape, a text, a note, a picture, an arrow, a link chip, a group, a
-  copy of a component, and a frame with a fill or a layout. A **region** is a frame with no fill
-  and layout none: what is on it is pressed directly, its ground is the canvas's own (a marquee
-  starts there), and it is picked up by its name or its edge (6 px either side).
-- A press selects at pointer down. Shift adds an item or takes it out. Command or Control picks
-  the deepest item straight away. A double press goes into a solid frame or a group (presses then
-  take its children), and a press outside comes back out.
-- The frame or group presses pick inside is the one the first selected item is in; a region is
-  never gone into.
-- A marquee takes what it touches, an arrow when it crosses its line, and a region (or a frame
+- **By contact** (`pick.rs`): hover and press take the topmost item of the document drawn under
+  the pointer, however deep it sits in groups and frames. A filled frame is taken by its bare
+  fill; the gap between a group's children is nothing; a part of a copy of a component stands for
+  the copy. A **region** is a frame with no fill and layout none: its ground is the canvas's own
+  (a marquee starts there), and it is picked up by its name or its edge (6 px either side), even
+  inside a filled frame.
+- A press selects at pointer down. Shift adds an item or takes it out. No key changes what a
+  press takes: Command or Control held through a drag turns snapping off. Nothing is
+  gone into: a double press on an item types into its words (a text, a note, a frame or group
+  holding only words) and otherwise is a press like the first.
+- A marquee takes the top-level items it touches, an arrow when it crosses its line, and a region (or a frame
   with things in it) only when it lies wholly inside; what is on a region it does not take whole
   is taken on its own. Shift adds to what was selected.
 - An arrow's line is pressed within 6 px of it.
 - The secondary button selects the item under it, unless it is already selected, and passes the
   press on, so the shell's menu is about that item.
-- **Cards and apps are live in both modes.** A press inside one is the card's own and selects it;
-  the keyboard is the card's from then until Escape or a press on the canvas. A card is picked up
-  by its tab (its name, 24 px tall and 4 px above its top left corner, which can be pressed
-  whether or not it shows) or by its edge (6 px outside its box), and resized by its corners
-  only; it does not turn. Under every tool a card stays live.
+- **Cards and apps in edit mode are items until a double click makes one active.** A press inside one
+  selects it and a drag moves it; a double press, let go in place (within 3 px), makes it active and
+  does nothing more: `Entered(id)` tells the page, which gives it the pointer; its content takes
+  the clicks after. The active card has the pointer and the keyboard until Escape or a
+  press on the canvas; the page reports the pointer inside it (`Input::HostPointer`). A card is
+  also picked up by its tab (its name, 24 px tall and 4 px above its top left corner, which can be
+  pressed whether or not it shows), resized by its corners and sides, and does not turn. A
+  secondary press on a card, active or not, selects it and opens the canvas's menu. Under any tool
+  but select no card takes the pointer. In browse mode every card is live.
 
 The first table, the selection's own handles, before anything under them (`handles.rs`), in this
-order: **corner** handles (round, 10 px, reached within 8) resize; an **edge** of the selection
-(within 6) resizes that side; **just outside a corner** (8 to 22 px out) turns; a **side dot** (8
+order: **corner** handles (small squares, 8 px, one at each corner; reached within 8, or on a box
+under 32 px a quarter of its side, 3 px at least) resize; a **side** of the selection (within 6,
+a card's too) resizes that side; **just outside a corner** (8 to 22 px out) turns; a **side dot** (8
 px, 14 px outside the middle of each side of one selected item that is not an arrow, and of the
-item under the arrow tool) draws an arrow out of that side; an arrow's **end** handle moves that
+item under the arrow tool) is one of four **link handles**, always all four, 20 px outside the
+middle of each side: a drag from one draws an arrow out of that side, or, let go on nothing,
+answers `LinkTarget` so the shell asks what to link to; an arrow's **end** handle moves that
 end; its **middle** handle bends the line, and a double press on it straightens it. An elbow with
 no turn to slide shows no middle handle. A finger reaches twice as far. The handles are painted
 under the select tool only, and hidden while something is dragged or a text is typed in.
@@ -285,7 +294,7 @@ A text, a note, a prompt or a context is edited in a real text field the shell l
   on a handle resizes or turns. A drag that starts on the selection moves it. Any other drag pans.
 - A long press (`Input::Hold`) selects the item under the finger, and the drag that follows moves
   it. On empty canvas the drag that follows is a marquee.
-- A double tap goes in, as a double press does. The drawing tools and the link tool draw under a
+- A double tap types into words, as a double press does. The drawing tools and the link tool draw under a
   finger as under a pointer.
 
 ## Keys
@@ -343,7 +352,7 @@ canvas is one change. While a gesture is in hand only the zooms, `copy` and `esc
 | `paste` | `items`, and `box?`, `parent?`, `canvas?` as `copy` answered them, `x?`, `y?` | Inserts the items under new ids. With `x` and `y` (a canvas point) their middle lands there. Pasted where they were copied they step 20 aside. Otherwise the middle of the view, or the corner of the frame they go into | `{ ids }` |
 | `insert` | `item`, `x?`, `y?`, `parent?`, `select?` | Inserts one item with what is in it. With `x` and `y` its middle lands there, in the frame under that point unless `parent` names one. It keeps its id when the canvas can take it | `{ id }` |
 | `set` | `fields: { key: value or null }`, `ids?` | Sets fields on the selection, or on the items named. A null takes a field away | `{ changed }` |
-| `link` | `href`, `item?`, `label?`, `show?` (`chip` or `none`) | Adds a link to the item, or to the first selected. `show: "arrow"` is refused: an arrow is an item | `{ added }` |
+| `link` | `href`, `item?`, `label?`, `show?` (`chip` or `none`) | Adds a link to the item, or to the first selected. With no `show`, an item of this canvas is joined by an arrow instead (what a side dot let go on nothing asks for). `show: "arrow"` is refused: an arrow is an item | `{ added }`, and `arrow` when one was made |
 | `arrow` | `ids?`, and `route?`, `heads?`, `dashed?`, `flip?`, `label?` (a string, or `true` to type it) | The arrow's bar, on the arrows selected or named: one change | `{ changed }` |
 | `unlink` | `href`, `item?` | Takes the item's links to `href` away | `{ removed }` |
 | `zoom-fit`, `zoom-selection`, `zoom-100`, `zoom-in`, `zoom-out` | | Answers `camera` | `{ x, y, zoom }` |
@@ -352,7 +361,7 @@ canvas is one change. While a gesture is in hand only the zooms, `copy` and `esc
 | `escape` | | What the Escape key does | |
 | `open` | `item?` | Answers `Open(url)` for the card or app named, or selected | `{ url }` |
 
-Paste goes into the frame gone into; or into the one frame selected, unless that frame is itself
+Paste goes into the one frame selected, unless that frame is itself
 what was copied; or into the frame the one selected item is in; or to the top level. Zoom to fit leaves 64 pixels round what it shows and never
 comes closer than 2. The zoom is kept between 0.02 and 64.
 
@@ -375,10 +384,11 @@ Cards and apps have the pointer in both modes; the page reports where it is insi
 `Input::HostPointer`. While a card has the keyboard the editor passes on every key but Escape. A
 press anywhere else on the canvas, or Escape, gives the keyboard back.
 
-The cursors it names, each from the one answer: `default` (ground), `pointer` (browse, over
+The cursors it names, each from the one answer: `default` (ground, and over an item, a card, a
+chip, a name or a line), `pointer` (browse, over
 something to follow), `auto` (inside a card: the card's own), `grab` (the hand, the space bar, the
-line of an arrow joined at both ends), `grabbing` (panning), `move` (an item, a tab, an edge, a
-chip, an arrow's middle), `turn` (just outside a corner; the page draws it, `stage/cursors.ts`),
+line of an arrow joined at both ends), `grabbing` (panning, and dragging anything: an item, a
+card, a bend), `move` (an arrow's middle handle), `turn` (just outside a corner; the page draws it, `stage/cursors.ts`),
 `crosshair` (drawing, a side dot, an arrow's end), `text`, and the four resize cursors `ns-resize`,
 `ew-resize`, `nwse-resize`, `nesw-resize`.
 
@@ -393,13 +403,13 @@ with the kind the painter knows it by, and sizes in screen pixels. No glow, no s
 | One selected item | box `selection` (1.5 px, square to its box); an arrow, path `selection-line` |
 | Several | a box `selection-thin` (or path `selection-thin-line`) each, and a box `selection-box` round them all |
 | A turned item's outline | four lines of the outline's kind |
-| Corner handles | dots `handle`, 10 px, the ground's colour in a 1.5 px accent ring; `handle-on` filled under the pointer |
-| Side dots | dots `dot`, 8 px, solid accent; `dot-on`, 12 px, under the pointer |
-| An arrow's ends and middle | dots `end` (a free end, a ring) and `end-joined` (filled); `handle` for the middle |
+| Corner handles | dots `handle`, 8 px squares, the ground's colour inside a 1 px accent line; `handle-on` filled under the pointer |
+| Link handles | dots `dot`, 8 px squares, the accent at 55%; `dot-on`, the whole accent, 12 px, under the pointer |
+| An arrow's ends and middle | dots `end` (a free end, the square) and `end-joined` (the square stood on its corner); `handle` for the middle |
+| A region with no stroke, in edit mode | box `kin-child`, faint and dashed |
 | An end in hand | path `join` round the item it would join, dots `anchor` at its four side middles (`anchor-on` the side it keeps to) |
 | The size, only while resizing | label `size`, "470 × 310", under the middle of the selection's foot |
 | A card's tab, while hovered or selected | label `tab`, or `tab-on` when selected |
-| The frame or group gone into | box `kin` |
 | Marquee | box `marquee` |
 | Snap guides, a drop's frame and place | lines `guide`, box `slot-frame`, line `insert` |
 | A draft | box `draft` or `draft-ellipse`; line `draft` for an arrow and for a text's width |
@@ -415,7 +425,7 @@ gesture.rs      the gesture machine: what begins, moves, ends and cancels a gest
 browse.rs       browse mode's presses: follow, open, pass on
 select.rs       the selection: a press, Shift, a double press, the marquee, hover
 handles.rs      the box round the selection: corners, edges, turn zones, side dots, an arrow's handles
-pick.rs         which item a point means: solid things whole, regions seen through
+pick.rs         which item a point means: what it touches, regions seen through
 arrow.rs        an arrow in hand: drawn, an end moved and joined, the middle bent; the arrow's bar
 hosts.rs        cards and apps: live, selected by a press inside
 drag.rs         moving, copies on Option, drops, arrows' free ends, the screen's edge panning
@@ -447,9 +457,8 @@ Run them with `cargo test -p engine-edit`.
 - Parts of a copy of a component cannot be selected or changed: the copy is one item. pen's
   `descendants` overrides are not written by the editor.
 - There is no lock. pen has no field for one.
-- A long press inside a card does not pick it up yet: the page does not time one there (C.8, a
-  finger).
 - Words are measured roughly in the core, so an arrow an agent joined to a text may be baked again,
   to the letter, by the next page that draws it.
-- Each desktop remembers its mode while it is open; a canvas opened again starts in edit mode.
+- Each canvas keeps the mode it was left in, in the workspace (C.4); the page keeps it, the editor
+  is told with `set_mode`.
 

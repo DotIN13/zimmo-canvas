@@ -209,25 +209,25 @@ pub(crate) fn existing(core: &Core, written: &str) -> ApiResult<String> {
 
 /// What may be set on an agent, with what each must be.
 fn check_fields(core: &Core, fields: &Value) -> ApiResult<()> {
-	if let Some(name) = fields.get("name") {
-		if name.as_str().is_none_or(|n| n.trim().is_empty() || n.len() > 60) {
-			return Err(ApiError::bad_args("an agent's name is one to sixty letters"));
-		}
+	if let Some(name) = fields.get("name")
+		&& name.as_str().is_none_or(|n| n.trim().is_empty() || n.len() > 60)
+	{
+		return Err(ApiError::bad_args("an agent's name is one to sixty letters"));
 	}
-	if let Some(permission) = fields.get("permission") {
-		if !matches!(permission.as_str(), Some("ask" | "edit" | "auto")) {
-			return Err(ApiError::bad_args("permission is \"ask\", \"edit\" or \"auto\""));
-		}
+	if let Some(permission) = fields.get("permission")
+		&& !matches!(permission.as_str(), Some("ask" | "edit" | "auto"))
+	{
+		return Err(ApiError::bad_args("permission is \"ask\", \"edit\" or \"auto\""));
 	}
-	if let Some(runtime) = fields.get("runtime").and_then(Value::as_str) {
-		if !runtimes::known(core).iter().any(|known| known == runtime) {
-			return Err(ApiError::bad_args(format!("{runtime} is not a runtime this core can run: runtime.list names them")));
-		}
+	if let Some(runtime) = fields.get("runtime").and_then(Value::as_str)
+		&& !runtimes::known(core).iter().any(|known| known == runtime)
+	{
+		return Err(ApiError::bad_args(format!("{runtime} is not a runtime this core can run: runtime.list names them")));
 	}
-	if let Some(account) = fields.get("account").and_then(Value::as_str) {
-		if accounts::find(core, account).is_none() {
-			return Err(ApiError::not_found(format!("the account {account}")));
-		}
+	if let Some(account) = fields.get("account").and_then(Value::as_str)
+		&& accounts::find(core, account).is_none()
+	{
+		return Err(ApiError::not_found(format!("the account {account}")));
 	}
 	Ok(())
 }

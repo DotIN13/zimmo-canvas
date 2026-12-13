@@ -127,8 +127,8 @@ impl Db {
 		else {
 			return vec![];
 		};
-		let found = statement.query_map(params![href, format!("{}/%", like(href))], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default();
-		found
+
+		statement.query_map(params![href, format!("{}/%", like(href))], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default()
 	}
 
 	/// The links that leave an item.
@@ -140,15 +140,15 @@ impl Db {
 	pub fn link_targets(&self) -> Vec<String> {
 		let connection = self.connection.lock();
 		let Ok(mut statement) = connection.prepare("SELECT DISTINCT href FROM links") else { return vec![] };
-		let found = statement.query_map([], |row| row.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default();
-		found
+
+		statement.query_map([], |row| row.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
 	}
 
 	fn rows(&self, query: &str, key: &str) -> Vec<LinkRow> {
 		let connection = self.connection.lock();
 		let Ok(mut statement) = connection.prepare(query) else { return vec![] };
-		let found = statement.query_map(params![key], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default();
-		found
+
+		statement.query_map(params![key], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default()
 	}
 
 	// ---- the search index: the words on each canvas
@@ -173,13 +173,13 @@ impl Db {
 	pub fn find_texts(&self, piece: &str, limit: usize) -> Vec<TextRow> {
 		let connection = self.connection.lock();
 		let Ok(mut statement) = connection.prepare("SELECT url, kind, title, place FROM texts WHERE title LIKE ?1 ESCAPE '!' LIMIT ?2") else { return vec![] };
-		let found = statement
+
+		statement
 			.query_map(params![format!("%{}%", like(piece)), limit as i64], |row| {
 				Ok(TextRow { url: row.get(0)?, kind: row.get(1)?, title: row.get(2)?, place: row.get(3)? })
 			})
 			.map(|rows| rows.flatten().collect())
-			.unwrap_or_default();
-		found
+			.unwrap_or_default()
 	}
 
 	// ---- the outlines: each canvas as boxes, for its tile on Home (C.7)

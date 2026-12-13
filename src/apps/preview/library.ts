@@ -1,12 +1,12 @@
 // The library (3.19): Preview opened on nothing. The same places Documents lists (the deck's
 // assets, and the folders of this device the person added in Settings) showing their PDFs, and
-// the recent ones, read from the app's instances (D.12). Pressing a PDF opens it in its own window.
+// the recent ones, read from the app's instances (D.12). Pressing a PDF opens it where the library
+// is: on a canvas the item becomes Preview on that PDF, in a window the window does (openHere).
 
 import { Clock, FileText, Folder } from "lucide";
-import type { Bridge } from "../shared/app.ts";
+import { fileUrl, openHere, type Bridge } from "../shared/app.ts";
 import { ICON } from "../shared/controls.ts";
 import { h, icon } from "../shared/dom.ts";
-import { attempt } from "../shared/panels.ts";
 import { ago } from "../shared/time.ts";
 import { size } from "../shared/values.ts";
 
@@ -17,11 +17,6 @@ interface Entry {
 	changed?: number;
 }
 
-/** A file's URL from the deck path it was listed under: "assets/papers/a.pdf" is "#asset/papers/a.pdf". */
-export function fileUrl(path: string): string {
-	if (path.startsWith("file://")) return path;
-	return `#asset/${path.replace(/^assets\//, "").split("/").map(encodeURIComponent).join("/")}`;
-}
 
 /** The PDFs under a folder, a few folders deep. */
 export async function pdfsUnder(zimmo: Bridge, folder: string, depth = 3): Promise<{ url: string; name: string; where: string; size?: number; changed?: number }[]> {
@@ -39,7 +34,7 @@ export async function showLibrary(zimmo: Bridge, root: HTMLElement): Promise<voi
 	const list = h("div", { class: "p-library" });
 	root.append(h("div", { class: "a-top" }, h("h1", { class: "a-title" }, "Preview"), h("span", { class: "z-muted" }, "PDFs in the deck and on this device")), list);
 	zimmo.expose({ title: "Preview" });
-	const open = (url: string) => void attempt(zimmo.call("window.open", { url }));
+	const open = (url: string) => openHere(zimmo, url);
 	const row = (url: string, name: string, line: string, drawing = FileText) => h("button", { class: "a-item", type: "button", "data-url": url, onclick: () => open(url) }, icon(drawing, ICON.row), h("span", { class: "a-item-words" }, h("b", null, name), h("span", null, line)));
 
 	const recent = ((await zimmo.call("state.instances", { url: zimmo.self }).catch(() => [])) as { open: string; used: number }[]).slice(0, 8);

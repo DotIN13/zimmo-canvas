@@ -93,7 +93,9 @@ fn open(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	// a file opens in the app set for its kind, opened on it (D.10): one window per file
 	let opened = if crate::instances::names_file(written) { crate::instances::for_file(core, written)? } else { written.to_string() };
 	let Ok(instance) = crate::instances::Instance::of(&opened) else {
-		return Err(ApiError::bad_args(format!("{written} does not open in a window: a card (#card/<name>), an app (#app/<name>) or a file an app opens does")));
+		return Err(ApiError::bad_args(format!(
+			"{written} does not open in a window: a card (#card/<name>), an app (#app/<name>) or a file an app opens does"
+		)));
 	};
 	let url = instance.holder.clone();
 	let key = instance.url();

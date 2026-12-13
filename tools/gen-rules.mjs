@@ -1,6 +1,6 @@
-// Writes rules/editing.json (spec C.8) into the engine and the page as constants: every number as
+// Writes rules/editing.json (spec C.8) into the engine as constants: every number as
 // a Rust const in crates/zimmo-engine/edit/src/gen/rules.rs, the rows of C.8's two tables as a
-// Rust table there, and the whole file as a TypeScript constant in src/canvas/stage/rules.ts.
+// Rust table there. The page reads rules/editing.json itself, as JSON.
 // Run it after changing the rules: `node tools/gen-rules.mjs`. `--check` fails when an output is stale.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,12 +54,8 @@ ${rules.pointerRows.map(row).join("\n")}
 pub const ESCAPE: [&str; ${rules.escape.length}] = [${rules.escape.map((e) => JSON.stringify(e)).join(", ")}];
 `;
 
-const ts = `// ${head}
-export const editing = ${JSON.stringify(rules, null, "\t")} as const;
-`;
-
 let stale = false;
-for (const [path, text] of [["crates/zimmo-engine/edit/src/gen/rules.rs", rust], ["src/canvas/stage/rules.ts", ts]]) {
+for (const [path, text] of [["crates/zimmo-engine/edit/src/gen/rules.rs", rust]]) {
 	const file = join(root, path);
 	const was = existsSync(file) ? readFileSync(file, "utf8") : null;
 	if (was === text) continue;

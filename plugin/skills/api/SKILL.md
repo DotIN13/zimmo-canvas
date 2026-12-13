@@ -21,7 +21,8 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `canvas.list` | Every canvas in the deck, with its Home group and when it last changed. | none | person, agent, card, app | none |
 | `canvas.create` | Make a canvas. | `title`, `group?` | person, agent, card, app | deck |
 | `canvas.rename` | Change a canvas's title; its name and every URL stay. | `canvas`, `title` | person, agent, card, app | deck |
-| `canvas.remove` | Move a whole canvas to the trash, where it waits 30 days. To take an item off a canvas, use canvas.delete. | `canvas` | person, agent, card, app | deck |
+| `canvas.remove` | Move a whole canvas to the trash, where it waits 30 days (canvas.untrash brings it back). To take an item off a canvas, use canvas.delete. | `canvas` | person, agent, card, app | deck |
+| `canvas.untrash` | Bring a canvas trashed with canvas.remove back out of the trash, with its history, its tile back where it stood on Home (in New when its group is gone). The last one trashed under that name comes back. | `canvas` | person, agent, card, app | deck |
 | `canvas.read` | A canvas's items as a pen tree, or one item of it. | `canvas`, `item?`, `depth?` | person, agent, card, app | none |
 | `canvas.insert` | Add an item to a canvas. | `canvas`, `item`, `parent?`, `index?` | person, agent, card, app | document |
 | `canvas.update` | Change fields of an item. | `canvas`, `item`, `set` | person, agent, card, app | document |
@@ -157,6 +158,18 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 |---|---|---|---|---|
 | `presence.set` | An agent says where it is working on a canvas. | `canvas`, `items?`, `position?`, `status?` | agent | none |
 
+## document
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `document.open` | Open a markdown file as a document (D.11): its words and where it stands. A file over 8 MB or not text is refused; one that cannot be written is readOnly. The file is watched from now on; its words are kept in a history the pages share, reached with document.sync, and a change made while the core was not looking comes in there as edits to review. | `url` | person, agent, card, app | none |
+| `document.sync` | A page's typing merged into the document's shared Loro history (D.11) and written to its file, and what the page is missing answered as pieces in the order they happened: each a Loro update, with by set when it was a write the pages did not make (an agent's or another program's), to show as edits to review. Two windows typing at once merge here. | `url`, `update?`, `version?` | person, card, app | deck |
+| `document.write` | Put a document's words, whole, into its shared history as the caller and write its file (made again when it was gone). An agent's write is marked with its name, so open pages show it as edits to review. A version is kept once writing has paused for a second. | `url`, `content` | person, agent, card, app | deck |
+| `document.read` | A version of a document, or its file as it is now with who made it so. Given the hash already held, an unchanged file answers same. | `url`, `version?`, `hash?` | person, agent, card, app | none |
+| `document.history` | The versions kept of a document, newest first: one when typing pauses for a second, and one on each side of a write from outside or a version put back. | `url` | person, agent, card, app | none |
+| `document.restore` | Put a version of a document back, as one write by the caller, kept as versions on both sides. | `url`, `version` | person, app | deck |
+| `document.settle` | Say that the person accepted or rejected an agent's edit to a document. The agent is told once its edits there have stood settled for three seconds: accepted so many, rejected so many. | `url`, `agent`, `accept` | person, app | none |
+
 ## file
 
 | Call | What it does | Arguments | Who | Changes |
@@ -211,7 +224,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `settings.read` | The person's settings: theme, language, shortcuts, sync, screen reader support. | none | person, agent, card, app | none |
+| `settings.read` | The person's settings: theme, accent colour, language, shortcuts, sync, screen reader support. | none | person, agent, card, app | none |
 | `settings.update` | Change settings. | `set` | person, agent, card, app | none |
 
 ## account

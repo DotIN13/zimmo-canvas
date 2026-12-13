@@ -90,7 +90,7 @@ fn the_same_link_is_not_made_twice_however_it_is_written() {
 		{"type":"rectangle","id":"a","x":0,"y":0,"width":100,"height":100,"links":[{"href":"b"}]},
 		{"type":"rectangle","id":"b","x":200,"y":0,"width":100,"height":100}
 	]}));
-	assert_eq!(desk.command("link", json!({ "item": "a", "href": "#item/desk/b" })).unwrap(), json!({ "added": false }));
+	assert_eq!(desk.command("link", json!({ "item": "a", "href": "#item/desk/b", "show": "chip" })).unwrap(), json!({ "added": false }));
 	assert_eq!(desk.changes, 0);
 }
 

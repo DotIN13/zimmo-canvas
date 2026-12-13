@@ -29,7 +29,7 @@ fn the_edits_stream_as_the_pointer_goes_and_only_the_release_commits() {
 	assert!(!moved.edits.is_empty() && !moved.commit);
 	assert_eq!(moved.lifted, ["a"], "the painter draws what is dragged live");
 	assert_eq!(desk.number("a", "y"), 100.0, "the canvas shows the move at once");
-	assert!(desk.take_events().contains(&Event::Cursor("move".into())));
+	assert!(desk.take_events().contains(&Event::Cursor("grabbing".into())));
 	assert!(desk.move_to(50.0, 150.0, META).edits.is_empty(), "no step, no edit");
 	let release = desk.up(50.0, 150.0, META);
 	assert!(release.commit && release.edits.is_empty());
@@ -182,7 +182,9 @@ fn an_item_dragged_into_a_frame_becomes_its_child_where_it_was_dropped() {
 	// and out again
 	desk.double_click(225.0, 525.0);
 	assert_eq!(desk.selection(), ["c"]);
-	desk.drag((225.0, 525.0), (625.0, 125.0), META);
+	desk.down(225.0, 525.0, NONE);
+	desk.move_to(625.0, 125.0, META);
+	desk.up(625.0, 125.0, META);
 	assert_eq!(desk.ids(None), ["a", "b", "page", "c"]);
 	assert_eq!((desk.number("c", "x"), desk.number("c", "y")), (600.0, 100.0));
 	desk.undo();

@@ -69,6 +69,9 @@ pub fn icon_key(library: &str, name: &str, weight: f64) -> String {
 	format!("{library}|{name}|{}", weight.round())
 }
 
+/// A picture by its address: its texture and its size, once it has been loaded.
+pub type Pictures<'a> = &'a dyn Fn(&str) -> Option<(u32, u32, u32)>;
+
 /// What the painter is told besides the scene.
 pub struct Context<'a> {
 	pub scene: &'a Scene,
@@ -76,7 +79,7 @@ pub struct Context<'a> {
 	/// Items drawn elsewhere for now (lifted while dragged): their ids, and everything under them.
 	pub skip: &'a HashSet<String>,
 	/// A picture's texture and size by its address, when it has been loaded.
-	pub image: &'a dyn Fn(&str) -> Option<(u32, u32, u32)>,
+	pub image: Pictures<'a>,
 	/// Pictures asked for that have no texture yet, to load.
 	pub wanted: RefCell<Vec<String>>,
 	/// Words: set by `text`, drawn from `atlas`. Without them words are not drawn.
@@ -92,7 +95,7 @@ pub struct Context<'a> {
 	pub broken: Option<&'a HashSet<String>>,
 	/// A host's picture by its url (`#card/<name>`, `#app/<name>`, `#canvas/<name>`): its texture and
 	/// size. Drawn inside the host's frame; without one a host is its paper and its title.
-	pub host_picture: Option<&'a dyn Fn(&str) -> Option<(u32, u32, u32)>>,
+	pub host_picture: Option<Pictures<'a>>,
 	/// What the page has said of a host, by its url: a portal's title and when it changed.
 	pub captions: Option<&'a std::collections::HashMap<String, crate::hosts::Caption>>,
 	/// The outlines of the canvases portals point at, by the portal's url (`#canvas/<name>`): a
@@ -112,7 +115,7 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
-	pub fn new(scene: &'a Scene, skip: &'a HashSet<String>, image: &'a dyn Fn(&str) -> Option<(u32, u32, u32)>) -> Context<'a> {
+	pub fn new(scene: &'a Scene, skip: &'a HashSet<String>, image: Pictures<'a>) -> Context<'a> {
 		Context {
 			scene,
 			dark: scene.dark,
@@ -162,10 +165,10 @@ pub fn paint_area(ctx: &Context, area: Rect, scale: f64, clear: Color) -> DrawLi
 		let chain = ancestors(root, i);
 		let id_of = |a: u32| root.tree.items[a as usize].id.as_str();
 		// On the page, only lifted items (and what is in them) are drawn.
-		if let Some(only) = ctx.only {
-			if !chain.iter().chain([&i]).any(|&a| only.contains(id_of(a))) {
-				continue;
-			}
+		if let Some(only) = ctx.only
+			&& !chain.iter().chain([&i]).any(|&a| only.contains(id_of(a)))
+		{
+			continue;
 		}
 		let skipped = |a: u32| ctx.only.is_none() && ctx.skip.contains(id_of(a));
 		if chain.iter().chain([&i]).any(|&a| skipped(a) || opacity(ctx, root, a) <= 0.0) {
@@ -591,6 +594,7 @@ fn own_ops(ctx: &Context, root: &Root, i: u32, target: &Mat, _alpha: f32, ops: &
 		"path" => {
 			let Some(path) = mesh::geometry_path(item, w, h) else { return };
 			path_ops(ctx, item, theme, &path, w, h, transform, pixels, false, ops);
+			arrow_label(ctx, item, transform, &m, ops);
 		}
 		"note" | "prompt" | "context" => {
 			// pen's slips of paper: a note in the scheme's note colour, a prompt and a context in their own.
@@ -608,21 +612,21 @@ fn own_ops(ctx: &Context, root: &Root, i: u32, target: &Mat, _alpha: f32, ops: &
 			}
 			words(ctx, item, theme, w, h, ink, &m, ops);
 			// A prompt names the model it is for: small, in the top padding's right corner.
-			if item.kind() == "prompt" {
-				if let Some(model) = item.get("model").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-					let style = TextStyle { family: "Inter".into(), size: 11.0, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
-					label(
-						ctx,
-						model,
-						&style,
-						(layout::NOTE_PAD, 2.0),
-						(w - layout::NOTE_PAD * 2.0).max(20.0),
-						engine_text::Align::Right,
-						[0.25, 0.2, 0.45, 0.75],
-						&m,
-						ops,
-					);
-				}
+			if item.kind() == "prompt"
+				&& let Some(model) = item.get("model").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+			{
+				let style = TextStyle { family: "Inter".into(), size: 11.0, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
+				label(
+					ctx,
+					model,
+					&style,
+					(layout::NOTE_PAD, 2.0),
+					(w - layout::NOTE_PAD * 2.0).max(20.0),
+					engine_text::Align::Right,
+					[0.25, 0.2, 0.45, 0.75],
+					&m,
+					ops,
+				);
 			}
 		}
 		"text" => {
@@ -709,11 +713,11 @@ fn path_ops(
 	let even_odd =
 		item.get("fillRule").and_then(Value::as_str) == Some("evenodd") || (item.kind() == "ellipse" && vars.num(item.get("innerRadius"), theme, 0.0) > 0.0);
 	let fills: Vec<Paint> = fills_of(item.get("fill")).into_iter().filter_map(|f| paint_of(ctx, f, theme, w, h)).collect();
-	if !fills.is_empty() {
-		if let Some((vertices, indices)) = mesh::fill(path, even_odd, pixels) {
-			for paint in fills {
-				ops.push(Op::Mesh { vertices: vertices.clone(), indices: indices.clone(), transform, paint });
-			}
+	if !fills.is_empty()
+		&& let Some((vertices, indices)) = mesh::fill(path, even_odd, pixels)
+	{
+		for paint in fills {
+			ops.push(Op::Mesh { vertices: vertices.clone(), indices: indices.clone(), transform, paint });
 		}
 	}
 	let Some(stroke) = stroke_of(vars, item, theme) else { return };
@@ -748,7 +752,13 @@ fn sticker(dark: bool, w: f32, h: f32, transform: Affine, paper: [f32; 4], ops: 
 	let shape = Shape { w, h, radii: [STICKER_RADIUS; 4], ellipse: false };
 	let layers: [(f32, f32, f32); 2] = if dark { [(1.0, 2.0, 0.45), (8.0, 18.0, 0.35)] } else { [(1.0, 2.0, 0.10), (8.0, 16.0, 0.10)] };
 	for (y, blur, a) in layers {
-		ops.push(Op::Shadow { shape, transform: transform.then(&Affine::translate(0.0, y)), color: Color::straight([0.0, 0.0, 0.0, a], 1.0), blur, spread: -2.0 });
+		ops.push(Op::Shadow {
+			shape,
+			transform: transform.then(&Affine::translate(0.0, y)),
+			color: Color::straight([0.0, 0.0, 0.0, a], 1.0),
+			blur,
+			spread: -2.0,
+		});
 	}
 	ops.push(Op::Shape { shape, transform, paint: Paint::Solid(Color::straight(paper, 1.0)), stroke: None });
 }
@@ -919,10 +929,10 @@ fn icon(ctx: &Context, item: &Item, theme: &Theme, w: f64, h: f64, transform: Af
 	for part in &shape.parts {
 		let Ok(path) = kurbo::BezPath::from_svg(&part.d) else { continue };
 		let paint = Paint::Solid(Color::straight(ink, 1.0));
-		if part.fill {
-			if let Some((vertices, indices)) = mesh::fill(&path, part.even_odd, px) {
-				ops.push(Op::Mesh { vertices, indices, transform: fit, paint: paint.clone() });
-			}
+		if part.fill
+			&& let Some((vertices, indices)) = mesh::fill(&path, part.even_odd, px)
+		{
+			ops.push(Op::Mesh { vertices, indices, transform: fit, paint: paint.clone() });
 		}
 		if part.stroke {
 			let cap = match part.cap.as_str() {
@@ -940,4 +950,27 @@ fn icon(ctx: &Context, item: &Item, theme: &Theme, w: f64, h: f64, transform: Af
 			}
 		}
 	}
+}
+
+/// An arrow's label (B.8): its words on the middle of its line, on a patch of the canvas's ground,
+/// so the line does not run through them.
+fn arrow_label(ctx: &Context, item: &Item, transform: Affine, m: &Mat, ops: &mut Vec<Op>) {
+	let Some(text) = ctx.text else { return };
+	let Some(label) = engine_scene::connectors::Spec::read(item).and_then(|spec| spec.label) else { return };
+	let Some(routed) = ctx.scene.arrows.get(&item.id) else { return };
+	let middle = routed.middle();
+	// the line's middle in the path's own space: its corner is where the routed shape starts
+	let (x, y) = (middle[0] - routed.shape.x, middle[1] - routed.shape.y);
+	let style = engine_scene::links::chip_style();
+	let laid = text.lay(&[engine_text::Span::plain(&label, &style)], None, engine_text::Align::Left);
+	let (pad_x, pad_y) = (6.0, 3.0);
+	let (w, h) = (laid.width as f64 + pad_x * 2.0, laid.height as f64 + pad_y * 2.0);
+	let (left, top) = (x - w / 2.0, y - h / 2.0);
+	ops.push(Op::Shape {
+		shape: Shape { w: w as f32, h: h as f32, radii: [4.0; 4], ellipse: false },
+		transform: transform.then(&Affine::translate(left as f32, top as f32)),
+		paint: Paint::Solid(Color::straight(ctx.look.desk, 1.0)),
+		stroke: None,
+	});
+	draw_laid(ctx, &laid, (left + pad_x, top + pad_y), &[Color::straight(ctx.look.muted, 1.0)], m, ops);
 }

@@ -72,7 +72,7 @@ export function mountCardWith(parts: CardParts): MountCard {
 		frame.style.cssText = "position:relative;width:100%;height:100%";
 		element.append(frame);
 
-		const view: View = { theme: deps.theme(), width: 0, height: 0, active: false, awake: true };
+		const view: View = { theme: deps.theme(), accent: deps.accent(), scale: 1, width: 0, height: 0, active: false, awake: true };
 		const chrome = makeChrome(frame, view.theme);
 		/** The card as it runs now; none while it loads for the first time or after a failure. */
 		let run: Run | undefined;

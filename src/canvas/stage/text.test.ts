@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Camera, Point, TextLines } from "./face.ts";
-import { createText, type TextEngine } from "./text.ts";
+import { createText, wordAround, type TextEngine } from "./text.ts";
 
 /** A text item as the fake engine knows it: where it is on the canvas, its words, and the lines it is laid in. */
 interface FakeItem {
@@ -228,19 +228,38 @@ test("a press and drag makes the texts it sweeps, in reading order, and copy run
 	vi.advanceTimersByTime(60);
 	const press = lines("body")[1]!;
 	// a press on a line, dragged up to the title
-	press.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 130 }));
-	document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 60, clientY: 45 }));
+	text.press(new PointerEvent("pointerdown", { clientX: 100, clientY: 130 }), 1);
+	text.drag(new PointerEvent("pointermove", { clientX: 60, clientY: 45 }));
 	expect(asked.between.at(-1)).toEqual([{ x: 100, y: 130 }, { x: 60, y: 45 }]);
 	expect(Array.from(root.children).map((child) => (child as HTMLElement).dataset.item)).toEqual(["title", "body"]);
 	const title = lines("title")[0]!;
 	select(title, 7, press, 3);
 	expect(text.copy()).toBe("plan\nShip on Friday. See");
 	// once the press is let go, a move makes nothing more
-	document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+	text.release();
 	const asks = asked.between.length;
-	document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 60, clientY: 210 }));
+	text.drag(new PointerEvent("pointermove", { clientX: 60, clientY: 210 }));
 	expect(asked.between).toHaveLength(asks);
 	expect(layer.contains(root)).toBe(true);
+});
+
+test("a press anywhere starts selecting at once: on empty canvas, with no rest first, the texts the drag reaches are made", () => {
+	const { text, lines, asked } = setUp();
+	// nothing made yet, and no pause: a press on empty canvas above the body, dragged into it
+	text.press(new PointerEvent("pointerdown", { clientX: 20, clientY: 90 }), 1);
+	expect(lines()).toHaveLength(0);
+	text.drag(new PointerEvent("pointermove", { clientX: 120, clientY: 125 }));
+	expect(asked.between.at(-1)).toEqual([{ x: 20, y: 90 }, { x: 120, y: 125 }]);
+	expect(lines("body")).toHaveLength(2);
+	text.release();
+});
+
+test("two presses take a word, three a line", () => {
+	expect(wordAround("Ship on Friday. ", 9)).toEqual([8, 14]);
+	expect(wordAround("Ship on Friday. ", 14)).toEqual([8, 14]);
+	expect(wordAround("Ship on Friday. ", 0)).toEqual([0, 4]);
+	expect(wordAround("it's here", 2)).toEqual([0, 4]);
+	expect(wordAround("a  b", 2)).toEqual([2, 3]);
 });
 
 test("clear lets go of every line at once, and destroy takes the layer's element away", () => {

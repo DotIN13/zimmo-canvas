@@ -7,6 +7,15 @@ import type { Answer, Args, CallName, Caller, Json, Url } from "../api/gen/api.t
 /** How a card or app is shown right now. */
 export interface View {
 	theme: "light" | "dark";
+	/** The accent colour the person chose in Settings ("#rrggbb"), which every app uses; null while each app keeps its own. */
+	accent: string | null;
+	/**
+	 * How large it is shown: screen pixels per CSS pixel of its own, beyond the screen's pixel density.
+	 * 1 in a window; on a canvas, the canvas's zoom (2 zoomed in, 0.5 out). Told once the canvas is
+	 * still, never while it moves. What draws pixels of its own (a canvas, a picture made to size)
+	 * draws them at this times devicePixelRatio to stay sharp.
+	 */
+	scale: number;
 	width: number;
 	height: number;
 	/** True while the person has it selected or open in a window: the time to run what is heavy. */
@@ -100,6 +109,8 @@ export interface BridgeDeps {
 	/** Where the core serves a card's or app's file, an asset, or a file outside the deck. */
 	fileUrl(self: Url, name: string): string;
 	theme(): "light" | "dark";
+	/** The person's accent colour, or null (3.13). */
+	accent(): string | null;
 }
 
 /** The page's hold on a bridge it made: how it tells the card or app what changed. */

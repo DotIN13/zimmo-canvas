@@ -19,8 +19,6 @@ const COORDS = "Points from the top left corner of the page's crop box, as the p
 /** Pages counted as they now stand, as a list (D.7). */
 const PAGES = { type: "list", of: "number", label: "Pages" } as const;
 
-export const CONTROL_NAMES = ["info", "text", "find", "marks", "fields", "go_to", "mark_text", "note", "write", "fill", "remove_mark", "turn", "remove_pages", "move_pages", "add_blank_page"] as const;
-
 /** Who asked, as a mark keeps it: an agent with its name and colour, else the person. */
 export async function makerOf(ctx: Ctx, caller: Caller | undefined): Promise<Maker> {
 	if (caller?.kind !== "agent" || !caller.id) return { kind: "person", name: "You" };

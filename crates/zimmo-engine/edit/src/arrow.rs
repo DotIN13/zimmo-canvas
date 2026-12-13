@@ -8,7 +8,6 @@ use crate::geometry::{Point, distance, number};
 use crate::gesture::Gesture;
 use crate::handles::{Which, spec_of};
 use crate::items::{Found, find, is_region};
-use crate::pick::hidden_in_solid;
 use crate::rules;
 use crate::{Edit, Editor, Modifiers, Outcome, View};
 use engine_scene::Rect;
@@ -72,13 +71,13 @@ fn box_of(found: &Found) -> Rect {
 /// Where an end dropped at a canvas point joins (C.8). Within 12 px of an item's edge: that side,
 /// at the place along it, snapped to its middle within 10 px. Deeper inside: the item, with no
 /// side. A region is joined only by its edge, since its inside is ground. None: a free point.
-pub(crate) fn join_at(view: &View, scope: Option<&str>, canvas: Point, not: Option<&str>) -> Option<Join> {
+pub(crate) fn join_at(view: &View, canvas: Point, not: Option<&str>) -> Option<Join> {
 	let pixel = view.camera.pixel();
 	let (reach, snap) = (rules::JOIN_EDGE * pixel, rules::JOIN_MIDDLE * pixel);
 	for root in view.scene.roots.iter().rev() {
 		for index in (0..root.tree.items.len() as u32).rev() {
 			let found = Found { scene: view.scene, root, index };
-			if !found.visible() || !found.in_document() || Some(found.id()) == not || crate::handles::is_arrow(&found) || hidden_in_solid(view, &found, scope) {
+			if !found.visible() || !found.in_document() || Some(found.id()) == not || crate::handles::is_arrow(&found) {
 				continue;
 			}
 			let b = box_of(&found);
@@ -89,7 +88,8 @@ pub(crate) fn join_at(view: &View, scope: Option<&str>, canvas: Point, not: Opti
 			if outside && out_x.hypot(out_y) > reach {
 				continue;
 			}
-			let mut sides = vec![(Side::Top, (y - b.y).abs()), (Side::Bottom, (y - b.bottom()).abs()), (Side::Left, (x - b.x).abs()), (Side::Right, (x - b.right()).abs())];
+			let mut sides =
+				vec![(Side::Top, (y - b.y).abs()), (Side::Bottom, (y - b.bottom()).abs()), (Side::Left, (x - b.x).abs()), (Side::Right, (x - b.right()).abs())];
 			if outside {
 				// beyond a corner it counts for the side it is further out from
 				sides.retain(|(side, _)| if out_y >= out_x { matches!(side, Side::Top | Side::Bottom) } else { matches!(side, Side::Left | Side::Right) });
@@ -125,7 +125,7 @@ impl Editor {
 
 	/// A press with the arrow tool: the arrow starts where an end dropped there would join.
 	pub(crate) fn arrow_down(&mut self, view: &View, canvas: Point) -> Outcome {
-		let start = join_at(view, self.scope.as_deref(), canvas, None).map_or_else(|| point_joint(canvas), |join| join.joint);
+		let start = join_at(view, canvas, None).map_or_else(|| point_joint(canvas), |join| join.joint);
 		self.begin_arrow(view, start, canvas, true)
 	}
 
@@ -133,14 +133,22 @@ impl Editor {
 		draft.now = canvas;
 		draft.dragged |= distance(view.camera.to_screen(canvas), view.camera.to_screen(self.draft_origin(view, &draft))) >= DRAWN;
 		let from = draft.start.item().map(str::to_owned);
-		draft.join = if modifiers.meta || modifiers.ctrl { None } else { join_at(view, self.scope.as_deref(), canvas, None).filter(|join| Some(&join.item) != from.as_ref() || draft.by_tool) };
+		draft.join =
+			if modifiers.meta || modifiers.ctrl { None } else { join_at(view, canvas, None).filter(|join| Some(&join.item) != from.as_ref() || draft.by_tool) };
 		self.gesture = Gesture::Arrow(draft);
 		Outcome::redrawn()
 	}
 
 	/// Where a draft starts on the canvas.
 	pub(crate) fn draft_origin(&self, view: &View, draft: &ArrowDraft) -> Point {
-		let spec = Spec { start: draft.start.clone(), end: Joint::Point([draft.now.0, draft.now.1]), route: Route::Straight, bend: None, heads: engine_scene::arrows::Heads::End, label: None };
+		let spec = Spec {
+			start: draft.start.clone(),
+			end: Joint::Point([draft.now.0, draft.now.1]),
+			route: Route::Straight,
+			bend: None,
+			heads: engine_scene::arrows::Heads::End,
+			label: None,
+		};
 		route(&spec, STROKE, &|id| find(view.scene, id).map(|found| found.bounds())).map_or(draft.now, |routed| (routed.first()[0], routed.first()[1]))
 	}
 
@@ -149,6 +157,15 @@ impl Editor {
 		let mut outcome = Outcome::redrawn();
 		self.back_to_select(&mut outcome);
 		if !draft.dragged && !draft.by_tool {
+			return outcome;
+		}
+		// out of a side dot and let go on nothing: the shell asks what to link to, as the link handle did (C.8)
+		if draft.dragged
+			&& !draft.by_tool
+			&& draft.join.is_none()
+			&& let Some(source) = draft.start.item()
+		{
+			outcome.events.push(crate::Event::LinkTarget { item: source.to_string(), x: draft.now.0, y: draft.now.1 });
 			return outcome;
 		}
 		let end = match (&draft.join, draft.dragged) {
@@ -190,7 +207,7 @@ impl Editor {
 			meta.insert(drag.which.key().into(), point_joint(canvas).to_json());
 			outcome.edits.push(set_metadata(&drag.id, meta));
 		}
-		drag.join = if modifiers.meta || modifiers.ctrl { None } else { join_at(view, self.scope.as_deref(), canvas, Some(&drag.id)) };
+		drag.join = if modifiers.meta || modifiers.ctrl { None } else { join_at(view, canvas, Some(&drag.id)) };
 		self.gesture = Gesture::End(drag);
 		outcome
 	}
@@ -199,7 +216,7 @@ impl Editor {
 	pub(crate) fn end_end(&mut self, view: &View, drag: EndDrag, canvas: Point, modifiers: Modifiers) -> Outcome {
 		let mut outcome = Outcome { commit: true, ..Outcome::redrawn() };
 		let free = modifiers.meta || modifiers.ctrl;
-		let joint = if free { None } else { join_at(view, self.scope.as_deref(), canvas, Some(&drag.id)) }.map_or_else(|| point_joint(canvas), |join| join.joint);
+		let joint = if free { None } else { join_at(view, canvas, Some(&drag.id)) }.map_or_else(|| point_joint(canvas), |join| join.joint);
 		if let Some(mut meta) = metadata(view, &drag.id) {
 			meta.insert(drag.which.key().into(), joint.to_json());
 			outcome.edits.push(set_metadata(&drag.id, meta));
