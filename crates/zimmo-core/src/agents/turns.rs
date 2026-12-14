@@ -209,7 +209,7 @@ pub async fn change_queue(core: &Arc<Core>, agent: &str, action: &str, turn: Opt
 				let at = place(entry).ok_or_else(missing)?;
 				let one = entry.queue.remove(at).ok_or_else(missing)?;
 				match entry.turn.clone().filter(|_| abilities::can_steer(&entry.can)) {
-					Some(current) => Some((current, one.1)),
+					Some(current) => Some((current, one)),
 					None => {
 						// nothing to add it to: it goes first, and a held queue goes on
 						entry.queue.push_front(one);
@@ -218,8 +218,13 @@ pub async fn change_queue(core: &Arc<Core>, agent: &str, action: &str, turn: Opt
 					}
 				}
 			};
-			if let Some((current, waiting)) = steering {
-				steer(core, agent, &current, waiting).await?;
+			if let Some((current, one)) = steering
+				&& let Err(e) = steer(core, agent, &current, one.1.clone()).await
+			{
+				// not taken: it waits at the front again, rather than being lost
+				core.agents.live.lock().entry(agent.to_string()).or_default().queue.push_front(one);
+				queue_changed(core, agent);
+				return Err(e);
 			}
 			queue_changed(core, agent);
 			spawn_pump(core, agent);

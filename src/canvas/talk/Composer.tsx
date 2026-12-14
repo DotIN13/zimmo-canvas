@@ -20,7 +20,7 @@ import { openApp, setComposerLine, setComposerOpen, setComposerThread, setOverla
 import { AppIcon, appOf } from "../core/AppIcon.tsx";
 import { HOME, agentById, agentUrl, attempt, call, deck, notice, peopleAgents, said, socket, titleOfCanvas } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
-import { Kbd } from "../core/Kbd.tsx";
+import { Kbd, modKey } from "../core/Kbd.tsx";
 import { lingering } from "../core/motion.ts";
 import { frontWindow } from "../desk/Windows.tsx";
 import type { StageHandle } from "../stage/Stage.tsx";
@@ -185,14 +185,17 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 			// the first subject is what the turn is about; the others go along as things to look at
 			const sent = await call("agent.send", { agent: to.id, message, ...(after ? { when: "after" } : {}), ...(first ? { subject: first.url } : {}), selection, attachments: [...others.map((one) => one.url).filter((url) => url !== first?.url), ...attachments().map((one) => one.url)] });
 			// one of ZimmoCanvas's own commands: its answer shows over the field; /rewind gives the words back
+			// what was typed while the call was on its way stays: only the words sent are cleared
+			const unchanged = text().trim() === message;
 			if (typeof sent?.answer === "string") {
 				setAnswer(sent.answer);
-				write(typeof sent.message === "string" ? sent.message : "");
+				if (typeof sent.message === "string") write(sent.message);
+				else if (unchanged) write("");
 				setSending(false);
 				return;
 			}
 			setAnswer(null);
-			write("");
+			if (unchanged) write("");
 			setAttachments([]);
 			setDropped([]);
 			setAdded([]);
@@ -216,7 +219,7 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 
 	const working = () => agent()?.status === "working" || agent()?.status === "asking";
 	/** What Enter does now, in words for the send button. */
-	const sendTitle = () => (working() ? (canSteer(agent()) ? "Add to the turn (Enter); after it ends (⌘Enter)" : "Send when the turn ends (Enter)") : "Send (Enter)");
+	const sendTitle = () => (working() ? (canSteer(agent()) ? `Add to the turn (Enter); after it ends (${modKey()}Enter)` : "Send when the turn ends (Enter)") : "Send (Enter)");
 
 	// ---- the thread with the current agent, read here once: its status shows folded and open
 	const [events, setEvents] = createSignal<Said[]>([]);
@@ -249,8 +252,11 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 		return () => { stopped = true; stopWatch(); stopEvents(); stopDeltas(); setStreamed(null); };
 	});
 	const story = () => { const id = agentId(); return id ? deck.stories[agentUrl(id)] : undefined; };
+	// the thread's rows, read again only when an event comes; the words streaming in go on the end
+	// of them, so a word written does not read the whole conversation again
+	const threadRows = createMemo(() => rowsOf(events(), deck.settings.deck.folder, (story()?.made ?? []).map((one) => one.url)));
 	const rows = createMemo(() => {
-		const made = rowsOf(events(), deck.settings.deck.folder, (story()?.made ?? []).map((one) => one.url));
+		const made = threadRows();
 		const now = streamed();
 		return now ? [...made, { kind: "said", seq: Number.MAX_SAFE_INTEGER, turn: now.turn, text: now.text, streaming: true } as Row] : made;
 	});

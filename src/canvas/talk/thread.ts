@@ -5,6 +5,7 @@
 
 import { ArrowUpRight, Bot, CircleHelp, ListChecks, FileText, PanelTop, PenLine, Search, SlidersHorizontal, SquareTerminal, Wrench } from "lucide";
 import type { IconNode } from "lucide";
+import { tokensWords } from "../../api/words.ts";
 import { madeBy, type Said } from "./made.ts";
 
 /** One separate task of a personal assistant's plan (3.21, E.7): it goes whole to one agent. */
@@ -197,8 +198,7 @@ export function rowsOf(events: Said[], folder: string, storyMade: string[]): Row
 			continue;
 		} else if (event.kind === "status" && data.compacted && typeof data.compacted === "object") {
 			const { before, after } = data.compacted as { before?: number; after?: number };
-			const thousands = (tokens: number | undefined) => (typeof tokens === "number" ? `${Math.round(tokens / 1000)}k` : "");
-			rows.push({ kind: "note", seq: event.seq, turn: event.turn, text: before && after ? `The conversation was shortened, from ${thousands(before)} to ${thousands(after)} tokens` : "The conversation was shortened" });
+			rows.push({ kind: "note", seq: event.seq, turn: event.turn, text: before && after ? `The conversation was shortened, from ${tokensWords(before)} to ${tokensWords(after)} tokens` : "The conversation was shortened" });
 		}
 		if (rows.length > before || event.kind === "tool.call") lastRow.set(event.turn, rows.length - 1);
 	}

@@ -1,5 +1,6 @@
-// The agent sidecar: one agent's runtime as a process of its own (spec E.2). The core starts it
-// with the runtime's name and speaks JSON lines on its stdin and stdout:
+// The agent sidecar: a runtime's agents in a process of their own (spec E.2), one agent or, for a shared
+// runtime, many (below). The core starts it with the runtime's name and speaks JSON lines on its stdin
+// and stdout:
 //
 //   core → { "type": "start", "agent", "session", "cwd", "permission", "mcp": { "url", "key" }, "name", "model", "brief", "role",
 //            "effort", "skills", "servers", "marks", "previous" }
@@ -24,8 +25,7 @@
 // `node main.ts list` prints the runtimes the server can run, as JSON, and ends.
 // `node main.ts install <runtime> [--update]` installs a runtime ZimmoCanvas keeps for itself (installs.ts).
 // `node main.ts login <runtime> <method> <folder>` signs in to a runtime into a new folder, with the runtime's
-// own CLI (its module's login: Claude's login.ts, Codex's device code, Google's for the ACP agents);
-// `login <subscription|api> <folder>`, from before, is Claude's.
+// own CLI (its module's login: Claude's login.ts, Codex's device code, Antigravity's over ACP).
 // It decides nothing and keeps nothing: conversations, turns and permissions are the core's.
 // Run by Node as it is: the TypeScript here is types only, which Node strips.
 
@@ -62,13 +62,12 @@ export interface Runtime {
 }
 
 
-const send = (line: Json) => process.stdout.write(`${JSON.stringify(line)}\n`);
+const send = (line: Json): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
 
 const named = process.argv[2] ?? "";
 if (named === "login") {
-	// login <runtime> <method> <folder>; the older login <method> <folder> is Claude's
-	const legacy = process.argv[3] === "subscription" || process.argv[3] === "api";
-	const [runtime, method, folder] = legacy ? ["claude", process.argv[3]!, process.argv[4] ?? ""] : [process.argv[3] ?? "", process.argv[4] ?? "", process.argv[5] ?? ""];
+	// login <runtime> <method> <folder>
+	const [runtime, method, folder] = [process.argv[3] ?? "", process.argv[4] ?? "", process.argv[5] ?? ""];
 	const module = moduleOf(runtime);
 	if (!module?.login) {
 		send({ type: "failed", message: `${module?.title ?? runtime} cannot be signed in from ZimmoCanvas` });
@@ -114,11 +113,16 @@ if (shared && !module.shared) {
 interface Hosted {
 	runtime: Runtime;
 	asked: Map<string, (value: Json) => void>;
-	/** Settles once the runtime has started, so a question that does not queue behind turns still waits for that. */
+	/** Settles once the runtime's start is over, however it went, so a question that does not queue behind turns still waits for that. */
 	started: Promise<void>;
 	markStarted(): void;
+	/** Why its start failed, when it did: a new start replaces it. */
+	failed: string | null;
 	/** Lines are taken one at a time, in the order they came; an answer never waits behind a turn. */
 	line: Promise<unknown>;
+	/** How many lines it was handed, and the count when the person last asked it to stop: a turn handed before that stop and not yet begun does not run. */
+	seen: number;
+	stoppedAt: number;
 }
 
 const hosted = new Map<string, Hosted>();
@@ -144,7 +148,7 @@ function host(agent: string): Hosted {
 	};
 	let markStarted: () => void = () => undefined;
 	const started = new Promise<void>((resolve) => (markStarted = resolve));
-	return { runtime: module!.make(wire), asked, started, markStarted, line: Promise.resolve() };
+	return { runtime: module!.make(wire), asked, started, markStarted, failed: null, line: Promise.resolve(), seen: 0, stoppedAt: 0 };
 }
 
 /** How long the process waits for its agents to shut down before it exits; under the core's 3 s. */
@@ -178,26 +182,43 @@ function take(text: string) {
 	}
 	const agent = shared ? String(said?.for ?? "") : SOLO;
 	if (said?.type === "end") return void end(agent);
+	if (shared && !agent) return;
+	const say = sayFor(agent);
 	let one = hosted.get(agent);
+	// a start for an agent whose start failed begins it anew
+	if (one?.failed !== null && one?.failed !== undefined && said?.type === "start") {
+		void end(agent);
+		one = undefined;
+	}
 	if (!one) {
-		// an agent is added by its start; any other line for an agent not here is for one that ended
-		if (said?.type !== "start" || (shared && !agent)) return;
+		// an agent is added by its start; a turn for one not here is answered, so it never waits for nothing
+		if (said?.type === "turn") return say({ type: "done", turn: said.turn, usage: {}, error: "This agent is not running in its runtime. Send the message again to start it." });
+		if (said?.type !== "start") return;
 		one = host(agent);
 		hosted.set(agent, one);
 	}
 	const { runtime } = one;
-	const say = sayFor(agent);
+	const seq = ++one.seen;
 	if (said?.type === "answer") {
 		const then = one.asked.get(String(said.ask));
 		one.asked.delete(String(said.ask));
 		return then?.(said.value);
 	}
-	if (said?.type === "stop") return void runtime.stop().catch((error) => console.error(error));
-	// what fills the window is asked while a turn runs, too: it waits only for the runtime to have started
+	if (said?.type === "stop") {
+		one.stoppedAt = seq;
+		return void runtime.stop().catch((error) => console.error(error));
+	}
+	// what fills the window is asked while a turn runs, too: it waits only for the runtime's start to be over
 	if (said?.type === "context") {
 		const ask = String(said.ask ?? "");
 		if (!runtime.context) return say({ type: "context", ask, error: "This runtime does not say what fills its context window" });
-		return void one.started.then(() => runtime.context!(ask)).catch((error) => say({ type: "context", ask, error: String(error?.message ?? error) }));
+		const mine = one;
+		return void one.started
+			.then(async () => {
+				if (mine.failed === null) return runtime.context!(ask);
+				say({ type: "context", ask, error: mine.failed });
+			})
+			.catch((error) => say({ type: "context", ask, error: String(error?.message ?? error) }));
 	}
 	// words for the running turn do not wait behind it
 	if (said?.type === "steer") return void runtime.steer?.(String(said.turn), String(said.message ?? ""), said.context ?? {}).catch((error) => console.error(error));
@@ -205,10 +226,18 @@ function take(text: string) {
 	one.line = one.line.then(async () => {
 		try {
 			if (said.type === "start") {
-				await runtime.start(said);
-				mine.markStarted();
+				try {
+					await runtime.start(said);
+				} finally {
+					mine.markStarted();
+				}
+			} else if (said.type === "turn") {
+				// stopped before it began: it ends at once, as stopped
+				if (mine.stoppedAt > seq) return say({ type: "done", turn: said.turn, usage: {}, stopped: true });
+				await runtime.turn(String(said.turn), String(said.message ?? ""), said.context ?? {});
+				// a turn the runtime took after a failed start means it is running now
+				mine.failed = null;
 			}
-			else if (said.type === "turn") await runtime.turn(String(said.turn), String(said.message ?? ""), said.context ?? {});
 			else if (said.type === "set") await runtime.set?.(said);
 			else if (said.type === "rewind") await runtime.rewind?.(String(said.toTurn), said.marks ?? {}, said.files === true);
 			else if (said.type === "fork") await runtime.fork?.(String(said.fromTurn), String(said.agent ?? ""), said.marks ?? {});
@@ -218,8 +247,9 @@ function take(text: string) {
 			if (said.type === "turn") say({ type: "done", turn: said.turn, usage: {}, error: message });
 			// a rewind or fork that failed is told, so the conversation says so rather than nothing happening
 			else if (said.type === "rewind" || said.type === "fork" || said.type === "set") say({ type: "failed", of: said.type, agent: said.agent, message });
-			// an agent whose start failed in a shared process is ended, so its next start begins anew
-			if (said.type === "start" && shared) end(agent);
+			// a start that failed is kept: each turn after it tries the runtime again and ends with its words, and a new
+			// start replaces it; the runtime's own close is left to that, or to the end
+			else if (said.type === "start") mine.failed = message;
 		}
 	});
 }

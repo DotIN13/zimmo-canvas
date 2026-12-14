@@ -15,6 +15,15 @@ use crate::{Core, files, settings};
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 
+/// What the core keeps in `.zc/`, blocked for a sandboxed agent even before it exists.
+const CORE_FILES: &[&str] = &[
+	"accounts.json", "apps", "browser", "core.sqlite", "documents", "home.loro", "keys", "logs", "moves.json", "pdfkeys.json", "people", "pictures", "tasks", "trash",
+];
+
+/// What in `.zc/` a sandboxed agent may still use: the skills and references it reads, and the
+/// sign-in folders, of which only its own account's is left open.
+const OPEN_IN_ZC: &[&str] = &["skills", "reference", "logins"];
+
 /// What an agent may do in a listed folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -137,17 +146,40 @@ pub fn rules_for(core: &Core, agent: &str) -> Option<Rules> {
 		.as_ref()
 		.and_then(|record| record["account"].as_str().and_then(|id| crate::agents::accounts::find(core, id)))
 		.and_then(|account| account["folder"].as_str().map(|folder| clean(Path::new(folder))));
-	let keys = core.deck.own().join("keys");
-	if keys.exists() {
-		rules.folders.push((clean(&keys), Access::Block));
+	// the core's own files are blocked too, or an agent could write its way out of the sandbox
+	// (its settings, the apps allowed to run, the accounts): everything in .zc but the skills and
+	// references agents read, and the sign-in folders, judged one by one below
+	let zc = core.deck.own();
+	let mut kept: Vec<PathBuf> = std::fs::read_dir(&zc).into_iter().flatten().flatten().map(|entry| clean(&entry.path())).collect();
+	kept.extend(CORE_FILES.iter().map(|name| clean(&zc.join(name))));
+	kept.sort();
+	kept.dedup();
+	for path in kept {
+		if !path.file_name().and_then(|name| name.to_str()).is_some_and(|name| OPEN_IN_ZC.contains(&name)) {
+			rules.folders.push((path, Access::Block));
+		}
 	}
-	for entry in std::fs::read_dir(core.deck.own().join("logins")).into_iter().flatten().flatten() {
+	for entry in std::fs::read_dir(zc.join("logins")).into_iter().flatten().flatten() {
 		let folder = clean(&entry.path());
 		if own.as_ref() != Some(&folder) {
 			rules.folders.push((folder, Access::Block));
 		}
 	}
 	Some(rules)
+}
+
+/// Where a path really leads: its nearest folder that exists, links followed, with the rest of the
+/// path after it, so a file not made yet is judged where it would land.
+fn real_path(path: &Path) -> Option<PathBuf> {
+	let mut rest = Vec::new();
+	let mut at = path;
+	loop {
+		if let Ok(real) = std::fs::canonicalize(at) {
+			return Some(clean(&rest.iter().rev().fold(real, |path: PathBuf, part| path.join(part))));
+		}
+		rest.push(at.file_name()?.to_owned());
+		at = at.parent()?;
+	}
 }
 
 /// What an agent may set as its own folders: null, or paths, each written whole.
@@ -167,7 +199,7 @@ impl Rules {
 	pub fn allows(&self, path: &Path, write: bool) -> Result<(), String> {
 		let path = clean(path);
 		// what is spelled through a link is judged where it really leads, too
-		let real = std::fs::canonicalize(&path).ok().map(|real| clean(&real));
+		let real = real_path(&path);
 		let spellings: Vec<&Path> = std::iter::once(path.as_path()).chain(real.as_deref()).collect();
 		if let Some((blocked, _)) = self.folders.iter().find(|(folder, access)| *access == Access::Block && spellings.iter().any(|one| inside(one, folder))) {
 			return Err(format!("{} is blocked for agents in Settings, under Agents", blocked.display()));

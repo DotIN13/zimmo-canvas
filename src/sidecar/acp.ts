@@ -61,16 +61,20 @@ import {
 } from "./acp-map.ts";
 import { connect, CODES, RpcError, type Connection } from "./acp-rpc.ts";
 import { acpConfines, confined } from "./acp-sandbox.ts";
-import { assistantGuide, picturesOf } from "./claude.ts";
+import { picturesOf } from "./claude.ts";
+import { guideFor, wordsOf, type GuideHow } from "./instructions.ts";
+
+/** How an ACP agent is told of its skills: as files in the deck, with no question tool of ZimmoCanvas's to ask by. */
+const ACP_GUIDE: GuideHow = { skills: "files", asks: false };
 import { binOf, folderOf, installRuntime } from "./installs.ts";
 import type { Runtime, Wire } from "./main.ts";
 import type { RuntimeModule } from "./runtimes.ts";
-import { sandboxOptions, type Rules } from "./sandbox.ts";
+import type { Rules } from "./sandbox.ts";
 
 type Json = any;
 
 /** The stdio MCP bridge an agent without HTTP MCP runs to reach the deck's tools. */
-export const BRIDGE: Bridge = { command: process.execPath, args: [fileURLToPath(new URL("./acp-bridge.ts", import.meta.url))] };
+const BRIDGE: Bridge = { command: process.execPath, args: [fileURLToPath(new URL("./acp-bridge.ts", import.meta.url))] };
 
 /** How long the next turn waits for a stopped prompt's answer before its own prompt is sent anyway. */
 const STOP_WAIT = 4000;
@@ -110,7 +114,7 @@ export function staticCan(agent: AcpAgent): Json {
 		models: "listed",
 		effort,
 		images: true,
-		// ZimmoCanvas's own skills reach it as files in the deck (.zc/skills/, named in acpGuide); the person's own do not
+		// ZimmoCanvas's own skills reach it as files in the deck (.zc/skills/, named in its instructions); the person's own do not
 		skills: ["own"],
 		mcp: true,
 		live: ["model", ...(effort.length ? ["effort"] : []), "permission"],
@@ -139,23 +143,6 @@ export function canOf(agent: AcpAgent, caps: Json, said: Json, heard: Heard = {}
 		images: !!caps?.promptCapabilities?.image,
 		live: [...(models ? ["model"] : []), ...(effort.length ? ["effort"] : []), "permission"],
 	};
-}
-
-/** The words an ACP agent is given about where it is, after its own instructions. */
-export function acpGuide(options: Json): string {
-	if (options?.assistant && typeof options.assistant === "object") return assistantGuide(options);
-	const rules = options?.sandbox && typeof options.sandbox === "object" ? (options.sandbox as Rules) : null;
-	return [
-		`You are ${options?.name ?? "an agent"}, working inside ZimmoCanvas for one person. ${options?.brief ?? ""}`.trim(),
-		"ZimmoCanvas is a deck: a folder of canvases, cards, apps and assets. A canvas is a desktop the person pans and zooms; cards are small HTML pieces placed on canvases; apps open as windows.",
-		"The tools of the MCP server named zimmo are the deck. Things are named by URL: #canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>. A value a card exposes is #card/<name>/state/<key>.",
-		"A card's code is the files in cards/<name>/ of your working folder (index.html, css, js, jsx, json). Edit them with your own tools and the card refreshes; its state is kept. Everything that is not a card's own part goes in assets/<project>/.",
-		"Your skills say how to work here: they are files in .zc/skills/<name>/SKILL.md of your working folder (drawing before drawing on a canvas, card-authoring and app-authoring before making a card or an app, and the references canvas-items, bridge and api). Read the one the job needs.",
-		options?.role?.narrates
-			? "You are the narrator: read other agents' events with agent_events, and keep each task's report with progress_read and progress_update. Write nothing else and never ask."
-			: "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made.",
-		...(rules ? [sandboxOptions(rules).guide] : []),
-	].join("\n\n");
 }
 
 /** A program by name or path, found on the PATH when it is a bare name. */
@@ -189,7 +176,7 @@ export function programOf(agent: AcpAgent): { command: string; args: string[] } 
 }
 
 /** Installs an agent ZimmoCanvas keeps for itself, from npm or the ACP registry; answers its program. */
-export async function installAgent(agent: AcpAgent, say: (line: Json) => void): Promise<{ command: string; args: string[] }> {
+async function installAgent(agent: AcpAgent, say: (line: Json) => void): Promise<{ command: string; args: string[] }> {
 	if (agent.install) await installRuntime(agent.id, agent.install, say);
 	else if (agent.binary) await installBinary(agent.id, agent.binary.registry, say);
 	const program = programOf(agent);
@@ -212,7 +199,7 @@ function scriptOf(agent: AcpAgent): string | undefined {
 }
 
 /** The program that signs an agent in: its stand-in, else its own (installed first when it is not there), without the ACP arguments. */
-export async function loginProgram(agent: AcpAgent): Promise<{ command: string; args: string[] }> {
+async function loginProgram(agent: AcpAgent): Promise<{ command: string; args: string[] }> {
 	if (process.env.ZIMMO_ACP_LOGIN_STANDIN) return { command: process.execPath, args: [process.env.ZIMMO_ACP_LOGIN_STANDIN] };
 	const program = programOf(agent) ?? (await installAgent(agent, (line) => console.error(JSON.stringify(line))));
 	const script = scriptOf(agent);
@@ -263,7 +250,7 @@ export function terminalAuthArgs(command: string, args: string[], within = 20_00
 }
 
 /** What `list` says of an ACP agent: ready when it is installed, or ZimmoCanvas can install it on first use. */
-export async function listedOf(agent: AcpAgent): Promise<Json> {
+async function listedOf(agent: AcpAgent): Promise<Json> {
 	const program = programOf(agent);
 	const installable = !!agent.install || (!!agent.binary && hasBuild(agent.binary.platforms));
 	const ready = !!program || installable;
@@ -272,7 +259,7 @@ export async function listedOf(agent: AcpAgent): Promise<Json> {
 }
 
 /** One agent's runtime: a generic ACP client for the agent in its row. */
-export function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
+function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 	let options: Json = {};
 	let rules: Rules | null = null;
 	let child: ChildProcess | null = null;
@@ -532,7 +519,7 @@ export function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 		// an API key account: the key is in the environment, and the agent is told to use it
 		const methods = (init?.authMethods ?? []).map((one: Json) => String(one.id));
 		if (agent.auth.key && process.env[agent.auth.key] && agent.keyMethod && methods.includes(agent.keyMethod)) await ask("authenticate", { methodId: agent.keyMethod });
-		const params = sessionParams(options, caps, BRIDGE, acpGuide(options));
+		const params = sessionParams(options, caps, BRIDGE, guideFor(options, ACP_GUIDE));
 		let resumed = false;
 		if (session) {
 			const how = caps?.sessionCapabilities?.resume ? "session/resume" : caps?.loadSession ? "session/load" : null;
@@ -582,16 +569,9 @@ export function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 
 	/** The prompt for a turn: the words with what they are about, and pictures when the agent takes them. */
 	function promptOf(message: string, context: Json): Json[] {
-		const about = [
-			context?.subject ? `This is about ${context.subject}.` : "",
-			Array.isArray(context?.selection) && context.selection.length ? `Selected on the canvas: ${context.selection.join(", ")}.` : "",
-			Array.isArray(context?.attachments) && context.attachments.length ? `Attached: ${context.attachments.join(", ")}.` : "",
-			context?.exposed ? `What it exposes now: ${JSON.stringify(context.exposed).slice(0, 4000)}` : "",
-			context?.events ? `Ranges of new events, by agent: ${JSON.stringify(context.events)}` : "",
-		].filter(Boolean);
-		let words = about.length ? `${message}\n\n<context>\n${about.join("\n")}\n</context>` : message;
+		let words = wordsOf(message, context);
 		if (guideOwed) {
-			words = `<zimmocanvas>\n${acpGuide(options)}\n</zimmocanvas>\n\n${words}`;
+			words = `<zimmocanvas>\n${guideFor(options, ACP_GUIDE)}\n</zimmocanvas>\n\n${words}`;
 			guideOwed = false;
 		}
 		const pictures = caps?.promptCapabilities?.image ? picturesOf(context?.attachments, options.cwd ?? process.cwd()) : [];
@@ -673,7 +653,7 @@ export function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 			const newest = newestTurn();
 			if (asked === null || asked < newest) throw new Error(`${agent.title} forks its whole conversation, so only from its newest message (u${newest}), not ${fromTurn}`);
 			const link = conn;
-			const copy = await link.request("session/fork", { ...sessionParams(options, caps, BRIDGE, acpGuide(options)), sessionId: session });
+			const copy = await link.request("session/fork", { ...sessionParams(options, caps, BRIDGE, guideFor(options, ACP_GUIDE)), sessionId: session });
 			const id = typeof copy?.sessionId === "string" ? copy.sessionId : "";
 			if (!id) throw new Error(`${agent.title} did not make a copy of the conversation`);
 			// the copy is the new agent's, resumed in its own process: this one lets it go

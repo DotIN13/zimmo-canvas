@@ -31,7 +31,6 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 
-/// The runtimes the sidecar can run, with the name each goes by.
 /// Every runtime the sidecar has a module for (src/sidecar/runtimes.ts): what is offered before
 /// the sidecar has listed them, and if it cannot start.
 const RUNTIMES: &[(&str, &str)] = &[("claude", "Claude"), ("echo", "Echo"), ("codex", "Codex"), ("opencode", "OpenCode"), ("pi", "Pi"), ("antigravity", "Antigravity")];
@@ -178,9 +177,9 @@ impl Runtimes {
 			}
 		}
 		let runtime = record["runtime"].as_str().unwrap_or("claude").to_string();
-		// with the sandbox on, a runtime that says nothing of what it can confine is not started (3.23)
-		let declared = declared(core, &runtime);
-		if crate::sandbox::rules(core).is_some() && declared.is_object() && !declared["sandbox"].is_object() {
+		// with the sandbox on, a runtime that says nothing of what it can confine is not started (3.23),
+		// nor one whose listing never came: unknown is not confined
+		if crate::sandbox::rules(core).is_some() && !declared(core, &runtime)["sandbox"].is_object() {
 			return Err(ApiError::refused(format!(
 				"the {runtime} runtime cannot keep an agent in its folders, and the sandbox is on: turn it off in Settings, under Agents, to use this agent"
 			)));
@@ -283,7 +282,10 @@ impl Runtimes {
 						reader_core.keys.revoke(&member.key);
 					}
 				}
-				in_it.into_iter().chain(heard.into_iter()).collect::<HashSet<_>>().into_iter().collect()
+				// an agent it spoke for that has since started in another process is that process's now: only
+				// the ones in no process are told this one ended
+				let left: Vec<String> = heard.into_iter().filter(|agent| !running.agents.contains_key(agent)).collect();
+				in_it.into_iter().chain(left).collect::<HashSet<_>>().into_iter().collect()
 			};
 			let quick = now().saturating_sub(started) < 5000;
 			for agent in gone {
@@ -308,9 +310,11 @@ impl Runtimes {
 		self.leave(core, &mut running, agent).await;
 	}
 
-	pub async fn end_all(&self) {
+	pub async fn end_all(&self, core: &Core) {
 		let mut running = self.running.lock().await;
-		running.agents.clear();
+		for (_, member) in running.agents.drain() {
+			core.keys.revoke(&member.key);
+		}
 		for (_, group) in running.groups.drain() {
 			close_group(group);
 		}
@@ -473,7 +477,7 @@ esac
 		call(core, "agent.send", json!({ "agent": cy, "message": "hello" })).await;
 		turn_ends(core, &cy).await;
 		assert_eq!(core.agents.runtimes.counts().await, (2, 2));
-		core.agents.runtimes.end_all().await;
+		core.agents.runtimes.end_all(core).await;
 		let _ = std::fs::remove_file(starts);
 	}
 }

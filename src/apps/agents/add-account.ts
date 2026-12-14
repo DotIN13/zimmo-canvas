@@ -78,6 +78,8 @@ export function addAccount(zimmo: Bridge): Promise<boolean> {
 		let added = false;
 		/** A sign-in under way in the core, which closing has to stop. */
 		let signing = false;
+		/** The core's answer to a sign-in's start, while it has not come. */
+		let starting: Promise<unknown> | null = null;
 		/** Bumped by every step, so an answer to a step no longer on screen is dropped. */
 		let step = 0;
 		let poll: ReturnType<typeof setInterval> | undefined;
@@ -93,7 +95,9 @@ export function addAccount(zimmo: Bridge): Promise<boolean> {
 		const close = () => {
 			stopPoll();
 			step++;
-			if (signing) void zimmo.call("account.signin", { action: "cancel" }).catch(() => undefined);
+			// a sign-in still starting has nothing in the core to stop yet (it may be installing its
+			// runtime first): it is stopped once its start has answered, or it would run on alone
+			if (signing) void (starting ?? Promise.resolve()).catch(() => undefined).then(() => zimmo.call("account.signin", { action: "cancel" })).catch(() => undefined);
 			signing = false;
 			veil.remove();
 			document.removeEventListener("keydown", onKey, true);
@@ -168,14 +172,18 @@ export function addAccount(zimmo: Bridge): Promise<boolean> {
 			const mine = step + 1;
 			show(kind.title, [h("p", { class: "g-wiz-lead" }, `Starting ${runtimeName()}'s sign-in…`)], [waiting("Starting"), h("span", { class: "z-space" }), cancelButton()]);
 			signing = true;
+			const asked = zimmo.call("account.signin", { action: "start", runtime: kind.runtime, method: kind.method });
+			starting = asked;
 			try {
-				const started = (await zimmo.call("account.signin", { action: "start", runtime: kind.runtime, method: kind.method })) as { phase: string; url?: string; code?: string; paste?: boolean; account?: Signed };
+				const started = (await asked) as { phase: string; url?: string; code?: string; paste?: boolean; account?: Signed };
 				if (mine !== step) return;
 				if (started.phase === "done") return signedIn(started.account);
 				if (started.paste === false) device(started.url ?? "", started.code ?? "");
 				else link(started.url ?? "");
 			} catch (error) {
 				if (mine === step) failed(said(error));
+			} finally {
+				if (starting === asked) starting = null;
 			}
 		};
 		/** A Copy button that says so for a moment. */

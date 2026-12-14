@@ -62,7 +62,7 @@
 //
 //   ZIMMO_OPENCODE_BIN   another program to run in place of OpenCode (the suite's stand-in)
 
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -70,28 +70,19 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { realOf } from "./acp-map.ts";
 import { confined, type Keep } from "./acp-sandbox.ts";
-import { assistantGuide, picturesOf, todosOf } from "./claude.ts";
+import { picturesOf, todosOf } from "./claude.ts";
+import { guideFor, isBare, wordsOf } from "./instructions.ts";
 import { toolName, type Breakdown, type Part } from "./context.ts";
 import { binOf, folderOf, type Install } from "./installs.ts";
 import type { Json, Runtime, Wire } from "./main.ts";
 import type { RuntimeModule } from "./runtimes.ts";
-import { sandboxOptions, type Confines, type Rules } from "./sandbox.ts";
+import { onPath, type Confines, type Rules } from "./sandbox.ts";
 
 /** What ZimmoCanvas installs for it: the OpenCode 2 program, whose package brings the build for this system. */
 export const INSTALL: Install = { npm: ["@opencode/cli"], bin: "opencode" };
 
 /** The thinking levels OpenCode's models offer as variants, in the contract's words. */
 const LEVELS = ["low", "medium", "high", "xhigh", "max"];
-
-/** Whether a program is on the PATH. */
-function onPath(program: string): boolean {
-	try {
-		execFileSync(process.platform === "win32" ? "where" : "which", [program], { stdio: "ignore" });
-		return true;
-	} catch {
-		return false;
-	}
-}
 
 /**
  * What the shared server can be confined with on this system (`can.sandbox`): everything where it can be
@@ -248,7 +239,7 @@ export function serversOf(servers: unknown): Record<string, Json> {
 }
 
 /** The folders of the skills given to OpenCode: each folder of `skills` that holds a SKILL.md. */
-export function skillFolders(skills: string = PLUGIN_SKILLS): string[] {
+function skillFolders(skills: string = PLUGIN_SKILLS): string[] {
 	try {
 		return readdirSync(skills, { withFileTypes: true })
 			.filter((entry) => entry.isDirectory() && existsSync(join(skills, entry.name, "SKILL.md")))
@@ -256,11 +247,6 @@ export function skillFolders(skills: string = PLUGIN_SKILLS): string[] {
 	} catch {
 		return [];
 	}
-}
-
-/** The narrator and a personal assistant only read and route through the deck's tools (3.21). */
-function isBare(options: Json): boolean {
-	return !!options?.role?.narrates || (!!options?.assistant && typeof options.assistant === "object");
 }
 
 /**
@@ -281,31 +267,6 @@ export function mcpOf(options: Json, tools: string): Record<string, Json> {
 		...(isBare(options) ? {} : serversOf(options.servers)),
 		[tools]: { type: "remote", url: String(options.mcp?.url ?? ""), headers: { Authorization: `Bearer ${options.mcp?.key ?? ""}` }, codemode: false },
 	};
-}
-
-/** What the agent is told about where it is, beside OpenCode's own instructions; `tools` is its deck server's name. */
-export function guideOf(options: Json, tools = "zimmo"): string {
-	if (options.assistant && typeof options.assistant === "object") {
-		const guide = assistantGuide(options);
-		return tools === "zimmo" ? guide : `${guide}\n\nThe ZimmoCanvas tools are named ${tools}_<call>.`;
-	}
-	const lines = [
-		`You are ${options.name ?? "an agent"}, working inside ZimmoCanvas for one person. ${options.brief ?? ""}`.trim(),
-		"ZimmoCanvas is a deck: a folder of canvases, cards, apps and assets. A canvas is a desktop the person pans and zooms; cards are small HTML pieces placed on canvases; apps open as windows.",
-		`The zimmo tools (named ${tools}_<call>, such as ${tools}_canvas_read) are the deck. Things are named by URL: #canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>. A value a card exposes is #card/<name>/state/<key>.`,
-		"A card's code is the files in cards/<name>/ of your working folder (index.html, css, js, jsx, json). Edit them with your own tools and the card refreshes; its state is kept. Everything that is not a card's own part goes in assets/<project>/.",
-	];
-	if (options.role?.narrates) {
-		lines.push(
-			"You are the narrator. Each turn names new events of other agents. Read them with agent_events (brief). Progress follows tasks, not agents: read the agent's task with progress_read and write its report with progress_update. Keep a report's steps few, each with goal, method, expectation and result, in plain words someone who knows nothing of the task understands. Name each task with setTitle in at most six words, and once the work has found or done something, setFinding in one short sentence. When the work is over, setStatus done (or stuck, or dropped). Write nothing else and never ask.",
-		);
-	} else {
-		lines.push(
-			"Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item; ask questions through your own question tool, never with notify_send.",
-			"Your skills say how to work here: drawing (before drawing on a canvas), card-authoring and app-authoring (before making a card or an app), and the references canvas-items, bridge and api. Load the one the job needs.",
-		);
-	}
-	return lines.join("\n\n");
 }
 
 // ——— what OpenCode says, in the contract's words ————————————————————————————————————————————
@@ -468,18 +429,6 @@ export function takeEvents(buffer: string): { events: Json[]; rest: string } {
 		} catch {}
 	}
 	return { events, rest };
-}
-
-/** The words of a turn with what it is about, as the Claude adapter gives them. */
-export function wordsOf(message: string, context: Json): string {
-	const about = [
-		context?.subject ? `This is about ${context.subject}.` : "",
-		Array.isArray(context?.selection) && context.selection.length ? `Selected on the canvas: ${context.selection.join(", ")}.` : "",
-		Array.isArray(context?.attachments) && context.attachments.length ? `Attached: ${context.attachments.join(", ")}.` : "",
-		context?.exposed ? `What it exposes now: ${JSON.stringify(context.exposed).slice(0, 4000)}` : "",
-		context?.events ? `Ranges of new events, by agent: ${JSON.stringify(context.events)}` : "",
-	].filter(Boolean);
-	return about.length ? `${message}\n\n<context>\n${about.join("\n")}\n</context>` : message;
 }
 
 /** The todowrite tool's list, whole, as the items of a `todo` event; a task given up is no longer on it. */
@@ -663,7 +612,7 @@ export function confinedCommand(command: string[], rules: Rules, keep: Keep, pla
  * is left of the group, so neither the server nor anything it started outlives the sidecar. When the server
  * ends by itself, the watchdog ends what it left behind and goes too, with the server's code.
  */
-export const WATCHDOG_SH = [
+const WATCHDOG_SH = [
 	"exec 3<&0",
 	'"$@" </dev/null 3<&- &',
 	"server=$!",
@@ -686,7 +635,7 @@ export const WATCHDOG_SH = [
  * (`node -e WATCHDOG_JS program args…`) that runs the server and, when its input closes, ends the
  * server's whole tree of processes with taskkill.
  */
-export const WATCHDOG_JS = [
+const WATCHDOG_JS = [
 	'const { spawn, execFile } = require("node:child_process");',
 	"const [program, ...args] = process.argv.slice(1);",
 	'const server = spawn(program, args, { stdio: ["ignore", "inherit", "inherit"], shell: /\\.(cmd|bat)$/i.test(program), windowsHide: true });',
@@ -1148,10 +1097,17 @@ export function opencode(wire: Wire): Runtime {
 		attaching ??= (async () => {
 			member.cwd = cwd();
 			hub.members.add(member);
-			const joined = await serverFor(member.cwd, sandboxRules);
+			let joined: Server;
+			try {
+				joined = await serverFor(member.cwd, sandboxRules);
+				// the core runs the agents of one set of sandbox rules in one process; never one on a server confined otherwise
+				if (!closed && joined.rules !== (sandboxRules ? JSON.stringify(sandboxRules) : "")) throw new Error("OpenCode's server in this process runs under other sandbox rules than this agent's");
+			} catch (error) {
+				// not on the server after all: it neither keeps it running nor is told of the others' servers
+				if (!closed) leave(member, null, "");
+				throw error;
+			}
 			if (closed) return;
-			// the core runs the agents of one set of sandbox rules in one process; never one on a server confined otherwise
-			if (joined.rules !== (sandboxRules ? JSON.stringify(sandboxRules) : "")) throw new Error("OpenCode's server in this process runs under other sandbox rules than this agent's");
 			server = joined;
 			try {
 				await addServers(joined, member, mcpOf(options, deck), deck);
@@ -1190,7 +1146,7 @@ export function opencode(wire: Wire): Runtime {
 
 	/** Gives its session the words for the agent, as an instruction entry of its own. */
 	async function sayGuide() {
-		const value = [guideOf(options, deck), ...(sandboxRules ? [sandboxOptions(sandboxRules).guide] : [])].join("\n\n");
+		const value = guideFor(options, { toolPrefix: `${deck}_` });
 		await call("PUT", `/api/experimental/session/${session}/instructions/entries/zimmocanvas`, { value });
 	}
 
@@ -1510,13 +1466,15 @@ export function opencode(wire: Wire): Runtime {
 	 * it), or, when OpenCode does not take that, its session is interrupted. Said as stopped when OpenCode does not.
 	 */
 	async function stopHelper(helper: Helper) {
-		if (helper.state !== "running" || !server) return;
+		// the server as it is now: an agent ending lets go of it while its helpers are still being stopped
+		const on = server;
+		if (helper.state !== "running" || !on) return;
 		stoppedHelpers.add(helper.id);
 		helper.stopTimer ??= setTimeout(() => endHelper(helper, "stopped"), 4000);
 		try {
-			await call("POST", `/api/experimental/job/${helper.id}/cancel?${at(member.cwd)}`);
+			await request(on, "POST", `/api/experimental/job/${helper.id}/cancel?${at(member.cwd)}`);
 		} catch {
-			await call("POST", `/api/session/${helper.id}/interrupt`).catch((error) => console.error(`OpenCode did not stop the helper ${helper.id}: ${(error as Error)?.message ?? error}`));
+			await request(on, "POST", `/api/session/${helper.id}/interrupt`).catch((error) => console.error(`OpenCode did not stop the helper ${helper.id}: ${(error as Error)?.message ?? error}`));
 		}
 	}
 
@@ -1824,6 +1782,8 @@ export function opencode(wire: Wire): Runtime {
 				if (helper.stopTimer) clearTimeout(helper.stopTimer);
 			}
 			const was = server;
+			// a turn still running would go on unwatched on the shared server: it is interrupted
+			if (was && session && turn) void request(was, "POST", `/api/session/${session}/interrupt`).catch(() => undefined);
 			server = null;
 			if (hub.members.has(member)) leave(member, was, deck);
 		},

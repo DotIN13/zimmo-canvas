@@ -38,7 +38,8 @@ export function confines(platform: NodeJS.Platform = process.platform, has: (pro
 	return { files: true, commands: "none", why: "Shell commands need bubblewrap and socat on the server (apt install bubblewrap socat). Until then a sandboxed agent's turn stops rather than run them unconfined." };
 }
 
-function onPath(program: string): boolean {
+/** Whether a program is on the PATH. */
+export function onPath(program: string): boolean {
 	try {
 		execFileSync(process.platform === "win32" ? "where" : "which", [program], { stdio: "ignore" });
 		return true;

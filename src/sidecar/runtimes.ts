@@ -52,7 +52,7 @@ export interface LoginMethod {
 export interface RuntimeModule {
 	id: string;
 	title: string;
-	/** What it installs for itself from npm; none for a runtime that comes with ZimmoCanvas. */
+	/** What ZimmoCanvas installs for it from npm; none for one installed another way (`selfInstall`) or needing nothing (echo). */
 	install?: Install;
 	/** A runtime installed some other way (a signed download, say): what is installed, and how to install or update it. */
 	selfInstall?: { installed(): Record<string, string>; install(say: (line: object) => void): Promise<Record<string, string>> };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { kindsOf } from "./add-account.ts";
+import type { Bridge } from "../shared/app.ts";
+import { addAccount, kindsOf } from "./add-account.ts";
 
 describe("the Add account choices", () => {
 	it("are Claude subscription and Claude API before the runtimes have answered", () => {
@@ -26,5 +27,32 @@ describe("the Add account choices", () => {
 		// the Console sign-in is the API choice's way without a key, not a choice of its own
 		expect(kinds[1]!.signIns).toEqual([{ method: "api", title: "Anthropic Console" }]);
 		expect(kinds[3]!.sub).toBe("Pay as you go, for Codex");
+	});
+});
+
+describe("closing the wizard while a sign-in starts", () => {
+	it("stops the sign-in once its start has answered, not before", async () => {
+		const calls: string[] = [];
+		let answerStart!: (value: unknown) => void;
+		const zimmo = {
+			call: (name: string, args: { action?: string }) => {
+				calls.push(args.action ? `${name} ${args.action}` : name);
+				if (name === "runtime.list") return Promise.resolve([]);
+				if (args.action === "start") return new Promise((resolve) => (answerStart = resolve));
+				return Promise.resolve({});
+			},
+		} as unknown as Bridge;
+		const closed = addAccount(zimmo);
+		// Claude subscription is chosen first: Continue starts its sign-in
+		const continueButton = [...document.querySelectorAll<HTMLButtonElement>(".g-wiz-foot button")].find((one) => one.textContent === "Continue")!;
+		continueButton.click();
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		expect(await closed).toBe(false);
+		await Promise.resolve();
+		expect(calls).not.toContain("account.signin cancel");
+		answerStart({ phase: "link", url: "https://claude.test/login" });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(calls.filter((one) => one === "account.signin cancel")).toHaveLength(1);
+		expect(document.querySelector(".g-wiz")).toBeNull();
 	});
 });

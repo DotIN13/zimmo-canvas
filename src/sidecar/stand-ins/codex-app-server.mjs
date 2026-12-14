@@ -125,7 +125,7 @@ async function review(threadId, root, target) {
 
 function thread(id, config) {
 	configs.set(id, config ?? {});
-	return { thread: { id, sessionId: id, turns: [], status: { type: "idle" } }, model: "gpt-stand", modelProvider: config?.model_provider ?? "openai", reasoningEffort: null, approvalPolicy: "on-request", activePermissionProfile: config?.default_permissions ? { id: config.default_permissions, extends: null } : null };
+	return { thread: { id, sessionId: id, turns: [], status: { type: "idle" } }, model: "gpt-stand", modelProvider: config?.model_provider ?? "openai", reasoningEffort: null, approvalPolicy: "on-request", activePermissionProfile: config?.default_permissions && !process.env.CODEX_STANDIN_OWN_SANDBOX ? { id: config.default_permissions, extends: null } : null };
 }
 
 /** Asks the client something and waits; an interrupt answers it with null after telling the client it was resolved. */

@@ -1,7 +1,8 @@
 //! Signing in to a runtime from ZimmoCanvas (spec 3.10): the Accounts wizard asks the core to run
-//! the runtime's own sign-in (Claude's `claude auth login`, Codex's device code, Google's for
-//! Antigravity through its own ACP terminal sign-in) into a new account folder, shows the person the sign-in page, and
-//! hands back the code the browser gives at the end, or, for a device code, shows the code to enter
+//! the runtime's own sign-in (Claude's `claude auth login`, Codex's device code) into a new account
+//! folder, or, for a runtime that keeps one sign-in of its own (Google's for Antigravity, through its
+//! own ACP terminal sign-in), signs in the server's one login and keeps no folder. It shows the person
+//! the sign-in page, hands back the code the browser gives at the end, or, for a device code, shows the code to enter
 //! there and waits. The sidecar runs the CLI (`main.ts login <runtime> <method> <folder>`); the
 //! ways a runtime signs in are its Descriptor's `auth.login`. The core keeps one sign-in at a time,
 //! and the account it made.
@@ -208,16 +209,20 @@ async fn start(core: &Arc<Core>, runtime: &str, method: &str) -> Answer {
 			*now = Phase::Failed(format!("{reader_title}'s sign-in stopped before it finished."));
 		}
 	});
-	*core.agents.signin.flow.lock().await = Some(Flow { id, folder, child, stdin, phase: phase.clone() });
+	// a sign-in begun meanwhile (a second press) is stopped for this one, the newest
+	let mut replaced = core.agents.signin.flow.lock().await.replace(Flow { id: id.clone(), folder, child, stdin, phase: phase.clone() });
+	if let Some(old) = replaced.as_mut() {
+		end_flow(core, old).await;
+	}
 	match settled(&phase, |now| *now == Phase::Starting, LINK_WITHIN).await {
 		Phase::Link(link) => Ok(link_answer(&link)),
 		Phase::Done(account) => Ok(json!({ "phase": "done", "account": account })),
 		Phase::Failed(message) => {
-			cancel(core).await;
+			cancel_one(core, &id).await;
 			Err(ApiError::failed(message))
 		}
 		Phase::Starting => {
-			cancel(core).await;
+			cancel_one(core, &id).await;
 			Err(ApiError::failed(format!("{title}'s sign-in did not show its page in time. Try again.")))
 		}
 	}
@@ -294,7 +299,22 @@ async fn stop(flow: &mut Flow) {
 /// Stops a sign-in under way, and takes away the folder it had begun, unless it made an account.
 pub async fn cancel(core: &Arc<Core>) {
 	let Some(mut flow) = core.agents.signin.flow.lock().await.take() else { return };
-	stop(&mut flow).await;
+	end_flow(core, &mut flow).await;
+}
+
+/// Cancels the sign-in `id` only: one that took its place is left alone.
+async fn cancel_one(core: &Arc<Core>, id: &str) {
+	let taken = {
+		let mut held = core.agents.signin.flow.lock().await;
+		if held.as_ref().is_some_and(|flow| flow.id == id) { held.take() } else { None }
+	};
+	if let Some(mut flow) = taken {
+		end_flow(core, &mut flow).await;
+	}
+}
+
+async fn end_flow(core: &Core, flow: &mut Flow) {
+	stop(flow).await;
 	let made = matches!(*flow.phase.lock(), Phase::Done(_));
 	if !made && accounts::find(core, &flow.id).is_none() {
 		let _ = std::fs::remove_dir_all(&flow.folder);

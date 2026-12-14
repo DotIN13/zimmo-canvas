@@ -7,7 +7,7 @@
 import type { Picture } from "../../api/gen/api.ts";
 import type { Bridge } from "../shared/app.ts";
 import { h, KEY } from "../shared/dom.ts";
-import { htmlPicture } from "./html-picture.ts";
+import { deckPicture, htmlPicture } from "./html-picture.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -36,7 +36,7 @@ function checks(picture: Record<string, unknown>, big: boolean): Element {
 			s("text", { x: width + 8, y: 15, class: "p-pic-text" }, `${passed}/${runs}`));
 	}
 	const cell = big ? 18 : 12;
-	const perRow = big ? 20 : 20;
+	const perRow = 20;
 	const rows = Math.ceil(runs / perRow);
 	const svg = s("svg", { viewBox: `0 0 ${perRow * (cell + 3) + 50} ${rows * (cell + 3)}`, class: "p-pic-svg", role: "img", "aria-label": label });
 	for (let i = 0; i < runs; i++) svg.append(s("rect", { x: (i % perRow) * (cell + 3), y: Math.floor(i / perRow) * (cell + 3), width: cell, height: cell, rx: 3, class: i < passed ? "p-pic-good" : "p-pic-bad" }));
@@ -101,6 +101,11 @@ function progress(picture: Record<string, unknown>): Element {
 		s("text", { x: 40, y: 30, class: "p-pic-text p-pic-faint" }, str(picture.left)));
 }
 
+/** A source's address, as a link may hold it: a web page only, never javascript: or data:. */
+export function webAddress(url: string): string | undefined {
+	return /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined;
+}
+
 /** A short hash of words (FNV-1a), for a key. */
 function hash(words: string): string {
 	let value = 0x811c9dc5;
@@ -138,7 +143,7 @@ export function drawPicture(zimmo: Bridge, picture: Picture | null | undefined, 
 					try {
 						host = new URL(str(one.url)).hostname.replace(/^www\./, "");
 					} catch {}
-					return h("a", { class: "p-pic-source", href: str(one.url) || undefined, target: "_blank", rel: "noopener", title: str(one.url) }, h("b", null, str(one.title) || host || "A source"), host && h("span", null, host));
+					return h("a", { class: "p-pic-source", href: webAddress(str(one.url)), target: "_blank", rel: "noopener", title: str(one.url) }, h("b", null, str(one.title) || host || "A source"), host && h("span", null, host));
 				})),
 			);
 		case "image": {
@@ -150,9 +155,8 @@ export function drawPicture(zimmo: Bridge, picture: Picture | null | undefined, 
 			const url = str(data.url);
 			if (!url) return null;
 			const image = h("img", { class: "p-pic-image", alt: "", loading: "lazy" }) as HTMLImageElement;
-			void zimmo
-				.call("picture.get", { url, width: big ? 720 : 360 })
-				.then((answer) => { if (answer?.url) image.src = answer.url; })
+			void deckPicture(zimmo, url, big ? 720 : 360)
+				.then((address) => { if (address) image.src = address; })
 				.catch(() => image.remove());
 			return box(image);
 		}

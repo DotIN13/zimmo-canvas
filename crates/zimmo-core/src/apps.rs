@@ -349,6 +349,8 @@ impl Apps {
 					}
 					self.set_state(core, name, if server { "stopped" } else { "ready" }, None);
 				}
+				// waiting for the person's yes is not a failed build: its state says so already
+				Err(_) if self.states.lock().get(name).is_some_and(|(status, _)| status == "waiting") => {}
 				Err(error) => {
 					self.set_state(core, name, "failed", Some(error.clone()));
 					tell_failed_build(core, name, error);
@@ -375,10 +377,9 @@ impl Apps {
 		}
 		install_once(core, name, manifest.get("install").and_then(Value::as_str)).await.map_err(|e| e.message)?;
 		let out = || fs::OpenOptions::new().create(true).append(true).open(&log);
-		let (Ok(stdout), Ok(stderr)) = (out(), out()) else { return Err(format!("{name}'s log could not be written")) };
-		let _ = fs::write(&log, format!("{}
--- build: {}
-", fs::read_to_string(&log).unwrap_or_default(), spec.run));
+		let (Ok(mut stdout), Ok(stderr)) = (out(), out()) else { return Err(format!("{name}'s log could not be written")) };
+		// added at the end, as the app's own lines are, so nothing written meanwhile is lost
+		let _ = std::io::Write::write_all(&mut stdout, format!("\n-- build: {}\n", spec.run).as_bytes());
 		let done = shell(&spec.run).current_dir(folder(core, name)).stdin(Stdio::null()).stdout(stdout).stderr(stderr).kill_on_drop(true).status().await.map_err(|e| e.to_string())?;
 		if done.success() {
 			return Ok(());

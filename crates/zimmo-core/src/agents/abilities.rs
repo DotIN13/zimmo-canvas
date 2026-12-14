@@ -512,10 +512,12 @@ async fn fork(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		);
 	}
 	conversations::set_runtime_state(core, &made_id, |state| state["turns"] = json!(upto));
-	core.agents
-		.runtimes
-		.tell(core, &agent, &json!({ "type": "fork", "fromTurn": turn, "agent": made_id, "marks": conversations::runtime_state(core, &agent)["marks"] }))
-		.await?;
+	let told = core.agents.runtimes.tell(core, &agent, &json!({ "type": "fork", "fromTurn": turn, "agent": made_id, "marks": conversations::runtime_state(core, &agent)["marks"] })).await;
+	if let Err(e) = told {
+		// the runtime could not fork it: the half-made agent goes again
+		let _ = core.call("agent.remove", json!({ "agent": made_id }), Caller::core()).await;
+		return Err(e);
+	}
 	agents::agent_json(core, &made_id).ok_or_else(|| ApiError::failed("the fork was not written"))
 }
 

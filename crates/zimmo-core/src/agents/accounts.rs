@@ -127,7 +127,13 @@ pub(crate) fn remember_login(core: &Core, id: &str, folder: &std::path::Path, ru
 			let before = accounts[at].clone();
 			account["id"] = before["id"].clone();
 			if let Some(old) = before["folder"].as_str().filter(|old| *old != account["folder"].as_str().unwrap_or_default()) {
-				let _ = fs::remove_dir_all(old);
+				if std::path::Path::new(old).starts_with(core.deck.own().join("logins")) {
+					let _ = fs::remove_dir_all(old);
+				}
+				// its agents' runtimes were started on the old folder: the next turn starts them on the new one
+				for agent in crate::agents::all(core).iter().filter(|agent| agent["account"] == before["id"]) {
+					core.agents.runtimes.restart_when_idle(agent["id"].as_str().unwrap_or_default());
+				}
 			}
 			account["replaced"] = json!(true);
 			accounts[at] = account.clone();

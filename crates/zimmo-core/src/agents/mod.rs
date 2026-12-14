@@ -409,7 +409,7 @@ async fn reset(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	core.db.forget_said(&id);
 	core.agents.live.lock().remove(&id);
 	changed(&core, &id);
-	core.emit("progress.changed", json!({ "story": { "agent": url(&id), "task": "", "status": "done", "steps": [] } }), Some(&url(&id)));
+	core.emit("progress.changed", json!({ "task": { "agent": url(&id), "task": "", "status": "done", "steps": [] } }), Some(&url(&id)));
 	Ok(Value::Null)
 }
 

@@ -223,7 +223,7 @@ impl Core {
 	pub async fn stop(&self) {
 		self.canvases.write_out(self, true);
 		self.workspace.write_out(self, true);
-		self.agents.runtimes.end_all().await;
+		self.agents.runtimes.end_all(self).await;
 		self.apps.stop_all().await;
 	}
 

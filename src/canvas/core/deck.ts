@@ -251,7 +251,8 @@ socket.on("agent.changed", (data) => {
 	});
 });
 socket.on("progress.changed", (data) => {
-	const task = (data as { task: Story }).task;
+	const task = (data as { task?: Story }).task;
+	if (!task) return;
 	setDeck((d) => void (d.stories[task.agent] = task));
 });
 socket.on("notify.changed", (data) => {

@@ -6,6 +6,7 @@
 
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { ChevronRight, Gauge } from "lucide";
+import { tokensWords } from "../../api/words.ts";
 import { openApp } from "../core/actions.ts";
 import { call, said, type Agent } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
@@ -25,7 +26,7 @@ export interface Breakdown {
 	parts: Part[];
 }
 
-/** Each part's colour, from the look's own; a part not named here takes the next of the rest. */
+/** Each part's colour, fixed (as the runtime's own breakdown colours its parts), the same in light and dark; a part not named here takes the next of the rest. */
 const COLOURS: Record<string, string> = {
 	system_prompt: "#7c5cf5",
 	system_tools: "#2563eb",
@@ -40,12 +41,6 @@ const COLOURS: Record<string, string> = {
 };
 const SPARE = ["#3b82f6", "#a855f7", "#14b8a6", "#f97316"];
 
-/** Tokens in a few letters: 840, 12k, 1.2M. */
-export function tokensWords(tokens: number): string {
-	if (tokens < 1000) return String(Math.round(tokens));
-	if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}k`;
-	return `${(tokens / 1_000_000).toFixed(1)}M`;
-}
 
 /** A part's share of the window, as a whole percent; under one percent says so. */
 export function shareWords(tokens: number, max: number): string {

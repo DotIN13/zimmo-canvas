@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { colourOf, shareWords, tokensWords } from "./ContextPanel.tsx";
+import { tokensWords } from "../../api/words.ts";
+import { colourOf, shareWords } from "./ContextPanel.tsx";
 
 test("a part of the context window is said in tokens and share, and drawn in its own colour (3.22)", () => {
 	expect([tokensWords(840), tokensWords(12_400), tokensWords(1_250_000)]).toEqual(["840", "12k", "1.3M"]);

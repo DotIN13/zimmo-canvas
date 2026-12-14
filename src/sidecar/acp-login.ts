@@ -19,18 +19,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
 import readline from "node:readline";
 import type { AcpAgent, AcpLogin, Who } from "./acp-agents.ts";
+import { plainOf } from "./terminal.ts";
 
 /** How long the agent has to show its sign-in page. */
 const LINK_WITHIN = 40_000;
-
-/** Terminal output as its text: colours, cursor moves, title and link escapes (OSC 8) taken out. */
-export function plainOf(text: string): string {
-	return text
-		.replace(/\u001B\][\s\S]*?(?:\u0007|\u001B\\)/g, "")
-		.replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, "")
-		.replace(/\u001B[@-Z\\-_]/g, "")
-		.replace(/\r(?!\n)/g, "\n");
-}
 
 /** The sign-in page in what a CLI said: the latest whole address (one that ends before a space or line end), Google's own first. */
 export function linkIn(said: string): string | undefined {
@@ -45,17 +37,6 @@ export function lastWords(said: string): string | undefined {
 		.map((line) => line.trim())
 		.filter((line) => line && !/^https?:\/\//.test(line) && !/(paste|enter) the authori[sz]ation code|open this (link|url)|please visit the following url|retrying\.*$/i.test(line));
 	return lines.at(-1)?.replace(/^Error:\s*/, "");
-}
-
-/** The environment a CLI runs in: this one, with the row's changes (undefined removes a variable). */
-export function envWith(vars: Record<string, string | undefined>, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
-	const env: Record<string, string> = {};
-	for (const [name, value] of Object.entries(base)) if (typeof value === "string") env[name] = value;
-	for (const [name, value] of Object.entries(vars)) {
-		if (value === undefined) delete env[name];
-		else env[name] = value;
-	}
-	return env;
 }
 
 /** Runs the agent's sign-in on pipes, its output and errors read as one. */

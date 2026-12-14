@@ -153,6 +153,7 @@ afterEach(() => {
 	closeAll();
 	delete process.env.CODEX_STANDIN_SIGNED_OUT;
 	delete process.env.CODEX_STANDIN_NO_COST;
+	delete process.env.CODEX_STANDIN_OWN_SANDBOX;
 });
 
 /** A runtime on the stand-in, with a wire that keeps every line and answers asks when told. */
@@ -290,6 +291,33 @@ test("the sandbox goes in as Codex's permission profile, and a resumed thread ke
 	expect(resumed.config.default_permissions).toBe(PROFILE);
 	expect(resumed.config.mcp_servers.notes).toBeUndefined();
 	expect(resumed.approvalPolicy).toEqual({ granular: { sandbox_approval: false, rules: false, mcp_elicitations: true, request_permissions: false, skill_approval: false } });
+});
+
+test("a thread Codex opens under a sandbox of its own never runs a turn, however often it is asked", async () => {
+	process.env.CODEX_STANDIN_OWN_SANDBOX = "1";
+	const { runtime, lines, until, calls } = harness();
+	await runtime.start({ ...START, session: "th7", sandbox: rules });
+	await until((line) => line.type === "ready");
+	for (const turn of ["u1", "u2", "u3"]) {
+		await runtime.turn(turn, "hello", {});
+		expect((await until((line) => line.type === "done" && line.turn === turn)).error).toMatch(/would not take ZimmoCanvas's sandbox/);
+	}
+	expect(calls().filter((call) => call.method === "turn/start")).toHaveLength(0);
+	expect(lines.filter((line) => line.kind === "message")).toHaveLength(0);
+	// each thread it opened so is let go
+	expect(calls().filter((call) => call.method === "thread/unsubscribe").length).toBeGreaterThan(0);
+});
+
+test("an agent that ends while its thread opens leaves no thread followed", async () => {
+	const other = harness();
+	await other.runtime.start({ ...START, agent: "B" });
+	const { runtime } = harness();
+	const starting = runtime.start({ ...START, agent: "A" });
+	runtime.close();
+	await starting;
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(sharedState().threads).toBe(1);
+	other.runtime.close();
 });
 
 test("a thread that cannot be resumed starts anew; rewind and fork cut at the marked Codex turn", async () => {

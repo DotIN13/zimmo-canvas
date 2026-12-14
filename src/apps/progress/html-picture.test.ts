@@ -31,7 +31,16 @@ test("a picture's own image data stays, on an image only", () => {
 });
 
 test("CSS loads nothing from outside", () => {
-	expect(cleanCss(`@import url(https://x.test/a.css); .a { background: url("https://x.test/b.png"); fill: url(#grad) }`)).toBe(` .a { background: none; fill: url(#grad) }`);
-	expect(shown(`<div style="background:url(https://x.test/p.png);color:red">x</div>`)).toContain(`style="background:none;color:red"`);
+	expect(cleanCss(`@import url(https://x.test/a.css); .a { background: url("https://x.test/b.png"); fill: url(#grad) }`)).toBe(` .a {; fill: url(#grad) }`);
+	expect(shown(`<div style="background:url(https://x.test/p.png);color:red">x</div>`)).toContain(`style=";color:red"`);
 	expect(shown(`<style>@import "https://x.test/a.css"; .t-key { color: red }</style>`)).not.toContain("x.test");
+});
+
+test("no escape, image-set or quoting carries an address past the CSS cleaning", () => {
+	for (const css of [`a{background:\\75rl(https://e.x/p)}`, `a{background-image:image-set("https://e.x/p.png" 1x)}`, `a{background-image:-webkit-image-set(url(https://e.x/p.png) 1x)}`, `a{background:url("https://e.x/a)b")}`, `a{background:URL( 'https://e.x/p' )}`, `@\\69mport "https://e.x/a.css"; a{color:red}`]) {
+		const out = cleanCss(css);
+		expect(out, css).not.toContain("e.x");
+	}
+	// what loads nothing stays
+	expect(cleanCss(`a{color:red;fill:url( '#g' )}`)).toBe(`a{color:red;fill:url( '#g' )}`);
 });

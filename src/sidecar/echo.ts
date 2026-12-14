@@ -64,7 +64,7 @@ export function echo(wire: Wire): Runtime {
 			}, 900);
 		}, 600);
 	};
-	return {
+	const runtime: Runtime = {
 		async start(given) {
 			options = given ?? {};
 			wire.say({ type: "session", session: `echo-${Date.now().toString(36)}` });
@@ -73,79 +73,94 @@ export function echo(wire: Wire): Runtime {
 		async turn(turn, message, context) {
 			stopped = false;
 			current = turn;
-			turns += 1;
-			const started = Date.now();
-			const event = (kind: string, data: unknown) => wire.say({ type: "event", turn, kind, data });
-			if (/^ask\b/i.test(message.trim())) {
-				const question = wire.ask(turn, "Shall I say it back?", ["Yes", "No"]);
-				asking = question;
-				const answer = await question.answer;
-				asking = null;
-				if (stopped) return;
-				if (String(answer).toLowerCase() !== "yes") {
-					event("message", { text: "Then I will keep quiet." });
-					return wire.say({ type: "done", turn, usage: { tokens: 0, ms: Date.now() - started } });
-				}
+			try {
+				await run(turn, message, context);
+			} finally {
+				if (current === turn) current = "";
 			}
-			const route = options.assistant ? routeOf(message) : undefined;
-			if (route) {
-				// as an assistant: the named agent takes the task whole, and the plan shows for the person
-				event("tool.call", { id: `t${turns}`, name: "assistant_plan", title: `Planning "${route.task}" for ${route.to}`, input: route });
-				let words: string;
-				try {
-					const roster = (await tool(options.mcp, "agent_roster", {})) as { agent: string; name: string }[];
-					const agent = roster.find((one) => one.name.toLowerCase() === route.to.toLowerCase());
-					if (!agent) throw new Error(`no agent named ${route.to}`);
-					const planned = await tool(options.mcp, "assistant_plan", { tasks: [{ title: route.task, brief: route.task, to: agent.agent, how: "start", why: "named by you", sure: true }] });
-					words = planned?.sent ? `Sent "${route.task}" to ${agent.name}.` : `The plan is above: send it when you are ready.`;
-					event("tool.result", { use: `t${turns}`, content: "planned", error: false });
-				} catch (error) {
-					words = `I could not plan that: ${(error as Error).message}`;
-					event("tool.result", { use: `t${turns}`, content: words, error: true });
-				}
-				event("message", { text: words });
-				return wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
-			}
-			event("tool.call", { id: `t${turns}`, name: "Think", title: "Reading the message", input: { about: context?.subject ?? null } });
-			await new Promise((resolve) => setTimeout(resolve, 350));
-			if (stopped) return;
-			event("tool.result", { use: `t${turns}`, content: `${message.length} letters`, error: false });
-			if (/^slow\b/i.test(message.trim())) {
-				// two more steps, slowly, so that what is happening now can be watched changing
-				for (const [at, title] of [[1, "Thinking it over"], [2, "Writing it back"]] as const) {
-					event("tool.call", { id: `t${turns}-${at}`, name: at === 1 ? "Think" : "Write", title, input: {} });
-					await new Promise((resolve) => setTimeout(resolve, 1500));
-					if (stopped) return;
-					event("tool.result", { use: `t${turns}-${at}`, content: "done", error: false });
-				}
-			}
-			if (/^steps\b/i.test(message.trim())) {
-				// a to-do list ticked off step by step, then the reply written word by word
-				const items = ["Read the message", "Think it over", "Write it back"];
-				for (let at = 0; at <= items.length; at += 1) {
-					event("todo", { items: items.map((text, index) => ({ text, state: index < at ? "done" : index === at ? "active" : "pending" })) });
-					if (at < items.length) await new Promise((resolve) => setTimeout(resolve, 500));
-					if (stopped) return;
-				}
-				const words = `You said: ${message}`.split(" ");
-				for (const [index, word] of words.entries()) {
-					event("delta", { text: `${index ? " " : ""}${word}` });
-					await new Promise((resolve) => setTimeout(resolve, 120));
-					if (stopped) return;
-				}
-			}
-			if (/^helper\b/i.test(message.trim())) help(turn, message.trim().replace(/^helper\s*/i, "") || "A side task");
-			event("message", { text: `You said: ${message}${context?.subject ? `\n\nIt was about ${context.subject}.` : ""}` });
-			wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
 		},
 		async stop() {
 			stopped = true;
 			asking?.withdraw();
-			wire.say({ type: "done", turn: current, stopped: true, usage: {} });
+			// a stop with no turn running ends nothing, so says nothing
+			if (!current) return;
+			const ended = current;
+			current = "";
+			wire.say({ type: "done", turn: ended, stopped: true, usage: {} });
 		},
 		close() {
 			stopped = true;
 			closed = true;
 		},
 	};
+
+	return runtime;
+
+	/** One turn, said to its end unless it is stopped. */
+	async function run(turn: string, message: string, context: Json) {
+		turns += 1;
+		const started = Date.now();
+		const event = (kind: string, data: unknown) => wire.say({ type: "event", turn, kind, data });
+		if (/^ask\b/i.test(message.trim())) {
+			const question = wire.ask(turn, "Shall I say it back?", ["Yes", "No"]);
+			asking = question;
+			const answer = await question.answer;
+			asking = null;
+			if (stopped) return;
+			if (String(answer).toLowerCase() !== "yes") {
+				event("message", { text: "Then I will keep quiet." });
+				return wire.say({ type: "done", turn, usage: { tokens: 0, ms: Date.now() - started } });
+			}
+		}
+		const route = options.assistant ? routeOf(message) : undefined;
+		if (route) {
+			// as an assistant: the named agent takes the task whole, and the plan shows for the person
+			event("tool.call", { id: `t${turns}`, name: "assistant_plan", title: `Planning "${route.task}" for ${route.to}`, input: route });
+			let words: string;
+			try {
+				const roster = (await tool(options.mcp, "agent_roster", {})) as { agent: string; name: string }[];
+				const agent = roster.find((one) => one.name.toLowerCase() === route.to.toLowerCase());
+				if (!agent) throw new Error(`no agent named ${route.to}`);
+				const planned = await tool(options.mcp, "assistant_plan", { tasks: [{ title: route.task, brief: route.task, to: agent.agent, how: "start", why: "named by you", sure: true }] });
+				words = planned?.sent ? `Sent "${route.task}" to ${agent.name}.` : `The plan is above: send it when you are ready.`;
+				event("tool.result", { use: `t${turns}`, content: "planned", error: false });
+			} catch (error) {
+				words = `I could not plan that: ${(error as Error).message}`;
+				event("tool.result", { use: `t${turns}`, content: words, error: true });
+			}
+			event("message", { text: words });
+			return wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
+		}
+		event("tool.call", { id: `t${turns}`, name: "Think", title: "Reading the message", input: { about: context?.subject ?? null } });
+		await new Promise((resolve) => setTimeout(resolve, 350));
+		if (stopped) return;
+		event("tool.result", { use: `t${turns}`, content: `${message.length} letters`, error: false });
+		if (/^slow\b/i.test(message.trim())) {
+			// two more steps, slowly, so that what is happening now can be watched changing
+			for (const [at, title] of [[1, "Thinking it over"], [2, "Writing it back"]] as const) {
+				event("tool.call", { id: `t${turns}-${at}`, name: at === 1 ? "Think" : "Write", title, input: {} });
+				await new Promise((resolve) => setTimeout(resolve, 1500));
+				if (stopped) return;
+				event("tool.result", { use: `t${turns}-${at}`, content: "done", error: false });
+			}
+		}
+		if (/^steps\b/i.test(message.trim())) {
+			// a to-do list ticked off step by step, then the reply written word by word
+			const items = ["Read the message", "Think it over", "Write it back"];
+			for (let at = 0; at <= items.length; at += 1) {
+				event("todo", { items: items.map((text, index) => ({ text, state: index < at ? "done" : index === at ? "active" : "pending" })) });
+				if (at < items.length) await new Promise((resolve) => setTimeout(resolve, 500));
+				if (stopped) return;
+			}
+			const words = `You said: ${message}`.split(" ");
+			for (const [index, word] of words.entries()) {
+				event("delta", { text: `${index ? " " : ""}${word}` });
+				await new Promise((resolve) => setTimeout(resolve, 120));
+				if (stopped) return;
+			}
+		}
+		if (/^helper\b/i.test(message.trim())) help(turn, message.trim().replace(/^helper\s*/i, "") || "A side task");
+		event("message", { text: `You said: ${message}${context?.subject ? `\n\nIt was about ${context.subject}.` : ""}` });
+		wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
+	}
 }

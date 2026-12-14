@@ -16,6 +16,7 @@ import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, deck, setDeck, socket, titleOfCanvas } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
 import { lingering } from "../core/motion.ts";
+import { typing } from "./typing.ts";
 
 /** The kinds that wait on the person, and count on the bell. */
 const NEEDS = new Set(["ask", "approval", "review", "stopped"]);
@@ -28,13 +29,13 @@ const FOLD_PAST = 4;
 
 type Shown = Notification & { dismissed?: boolean };
 
-export const [centerOpen, setCenterOpen] = createSignal(false);
+const [centerOpen, setCenterOpen] = createSignal(false);
 
 const waiting = (n: Shown) => n.state === "waiting" && NEEDS.has(n.kind);
 /** What the center shows under Done: finished, answered, or only said; never what was withdrawn or set aside. */
 const settled = (n: Shown) => !n.dismissed && !waiting(n) && (n.state === "answered" || n.state === "done" || (n.state === "waiting" && n.kind === "info"));
 
-export const needsYou = createMemo(() => (deck.notifications as Shown[]).filter(waiting));
+const needsYou = createMemo(() => (deck.notifications as Shown[]).filter(waiting));
 
 /** Where a notification points, in a few words. */
 function whereWords(where: string): string {
@@ -57,11 +58,6 @@ function quietNow(): boolean {
 	return quiet.from <= quiet.to ? clock >= quiet.from && clock < quiet.to : clock >= quiet.from || clock < quiet.to;
 }
 
-/** True while the person is typing somewhere: no banner then. */
-function typing(): boolean {
-	const active = document.activeElement;
-	return active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT|IFRAME)$/.test(active.tagName));
-}
 
 /** Who sent it, as a face: an agent's own, an app's icon, else the bell. */
 function Sender(props: { from: Notification["from"]; size?: number }) {

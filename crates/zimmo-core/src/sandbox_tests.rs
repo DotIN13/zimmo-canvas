@@ -175,13 +175,14 @@ async fn an_agents_own_settings_narrow_its_folders_and_never_widen_them() {
 		.expect("an id")
 		.to_string();
 	let rules = super::rules_for(core, &bo).expect("on");
-	assert_eq!(rules.folders, vec![(read.clone(), Access::Read)]);
+	let listed: Vec<_> = rules.folders.iter().filter(|(path, _)| !path.starts_with(core.deck.own())).cloned().collect();
+	assert_eq!(listed, vec![(read.clone(), Access::Read)]);
 	let as_bo = Caller::agent(bo.clone(), None);
 	assert!(core.call("file.read", json!({ "url": file_url(&read.join("a.md")) }), as_bo.clone()).await.is_ok());
 	assert_eq!(core.call("file.read", json!({ "url": file_url(&write.join("src/app.js")) }), as_bo.clone()).await.expect_err("not Bo's").code, "refused");
 	// null is every listed folder again; an agent cannot change its own
 	call(core, "agent.update", json!({ "agent": bo, "set": { "folders": null } })).await;
-	assert_eq!(super::rules_for(core, &bo).expect("on").folders.len(), 2);
+	assert_eq!(super::rules_for(core, &bo).expect("on").folders.iter().filter(|(path, _)| !path.starts_with(core.deck.own())).count(), 2);
 	assert_eq!(core.call("agent.update", json!({ "agent": bo, "set": { "folders": [] } }), as_bo).await.expect_err("the person's").code, "refused");
 	assert_eq!(
 		core.call("agent.update", json!({ "agent": bo, "set": { "folders": ["relative"] } }), core.person()).await.expect_err("not whole").code,
@@ -209,6 +210,18 @@ async fn an_agent_never_reaches_the_api_keys_or_another_accounts_sign_in_though_
 	let blocked: Vec<&PathBuf> = rules.folders.iter().filter(|(_, access)| *access == Access::Block).map(|(path, _)| path).collect();
 	assert!(blocked.contains(&&clean(&theirs)) && blocked.contains(&&clean(&core.deck.own().join("keys"))), "{blocked:?}");
 	assert!(!blocked.contains(&&clean(&mine)), "its own sign-in is its runtime's to read");
+	// nor the core's own files, through which it could write its way out
+	for kept in ["people", "accounts.json", "apps"] {
+		let path = core.deck.own().join(kept).join("x");
+		assert!(rules.allows(&path, true).is_err() && rules.allows(&core.deck.own().join(kept), true).is_err(), "{kept}");
+	}
+	assert!(rules.allows(&core.deck.own().join("skills/drawing/SKILL.md"), false).is_ok(), "its skills it reads");
+	// a link made in the deck to a folder outside is judged where it leads, for a file not there yet
+	#[cfg(unix)]
+	{
+		std::os::unix::fs::symlink("/usr", core.deck.root.join("x")).expect("linked");
+		assert!(rules.allows(&core.deck.root.join("x/new.txt"), true).is_err(), "through the link");
+	}
 	let as_ada = Caller::agent(ada, None);
 	assert_eq!(core.call("file.read", json!({ "url": file_url(&theirs.join("auth.json")) }), as_ada.clone()).await.expect_err("another's").code, "refused");
 	assert_eq!(core.call("file.read", json!({ "url": file_url(&core.deck.own().join("keys/k")) }), as_ada).await.expect_err("the keys").code, "refused");

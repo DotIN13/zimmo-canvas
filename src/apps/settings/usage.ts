@@ -2,6 +2,7 @@
 // agents' turns used, by day and by agent, from usage.read. Days are this page's own: it tells the
 // core how far its time zone is from UTC.
 
+import { tokensWords } from "../../api/words.ts";
 import type { Bridge } from "../shared/app.ts";
 import { said } from "../shared/app.ts";
 import { fieldRow } from "../shared/controls.ts";
@@ -47,7 +48,7 @@ export function summarize(days: Day[]): { byDay: Omit<Day, "agent">[]; byAgent: 
 }
 
 const money = (cost: number | null | undefined) => (typeof cost === "number" ? `$${cost.toFixed(cost < 10 ? 2 : 0)}` : "");
-const tokensWords = (tokens: number) => (tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(1)}M tokens` : tokens >= 1000 ? `${Math.round(tokens / 1000)}k tokens` : `${tokens} tokens`);
+const tokensCount = (tokens: number) => `${tokensWords(tokens)} tokens`;
 
 /** A bar of how much of something is used, 0 to 1. */
 function meter(used: number, warn = false): HTMLElement {
@@ -103,10 +104,10 @@ export function usagePane(): { element: HTMLElement; read(zimmo: Bridge): Promis
 			fill(
 				days,
 				byDay.length
-					? byDay.map((one) => fieldRow(new Date(`${one.day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }), meter((one.cost ?? 0) / most), `${money(one.cost) || tokensWords(one.tokens)}, ${one.turns} turn${one.turns === 1 ? "" : "s"}`))
+					? byDay.map((one) => fieldRow(new Date(`${one.day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }), meter((one.cost ?? 0) / most), `${money(one.cost) || tokensCount(one.tokens)}, ${one.turns} turn${one.turns === 1 ? "" : "s"}`))
 					: h("p", { class: "a-hint" }, "No activity in the last 30 days"),
 			);
-			fill(agents, byAgent.length ? byAgent.map((one) => fieldRow(agentName(one.agent), h("span", null, tokensWords(one.tokens)), `${money(one.cost) || "cost unknown"}, ${one.turns} turn${one.turns === 1 ? "" : "s"}`)) : h("p", { class: "a-hint" }, "No activity yet"));
+			fill(agents, byAgent.length ? byAgent.map((one) => fieldRow(agentName(one.agent), h("span", null, tokensCount(one.tokens)), `${money(one.cost) || "cost unknown"}, ${one.turns} turn${one.turns === 1 ? "" : "s"}`)) : h("p", { class: "a-hint" }, "No activity yet"));
 		} catch (error) {
 			failed.textContent = said(error);
 			failed.hidden = false;

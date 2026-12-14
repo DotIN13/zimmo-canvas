@@ -29,7 +29,7 @@ const header = (name: string, value: string) => ({ name, value });
 const envList = (env: Record<string, unknown> | undefined) => Object.entries(env ?? {}).map(([name, value]) => ({ name, value: String(value) }));
 
 /** One HTTP MCP server for the agent: as HTTP when it takes HTTP, else through the stdio bridge. */
-export function httpServer(name: string, url: string, headers: Record<string, string>, http: boolean, bridge: Bridge): Json {
+function httpServer(name: string, url: string, headers: Record<string, string>, http: boolean, bridge: Bridge): Json {
 	if (http) return { type: "http", name, url, headers: Object.entries(headers).map(([key, value]) => header(key, value)) };
 	return {
 		name,
@@ -62,7 +62,7 @@ export function mcpServersFor(options: Json, caps: Json, bridge: Bridge): Json[]
 }
 
 /** The folders besides the deck the agent may work in, for agents that take `additionalDirectories`. */
-export function extraFolders(rules: Rules | null): string[] {
+function extraFolders(rules: Rules | null): string[] {
 	if (!rules) return [];
 	const listed = rules.folders.filter((one) => one.access !== "block").map((one) => one.path);
 	return [...new Set([...listed, ...rules.temp])].filter((path) => path && path !== rules.deck);
@@ -213,7 +213,7 @@ export function todoOf(update: Json): Out[] {
 const WRITING = new Set(["edit", "delete", "move"]);
 
 /** The text of a tool's content, cut to what a conversation shows. */
-export function contentText(content: Json, rawOutput?: Json): string {
+function contentText(content: Json, rawOutput?: Json): string {
 	const parts: string[] = [];
 	for (const one of Array.isArray(content) ? content : []) {
 		if (one?.type === "content" && one.content?.type === "text") parts.push(String(one.content.text));
@@ -228,7 +228,7 @@ export function contentText(content: Json, rawOutput?: Json): string {
 }
 
 /** The paths a tool call names: its diffs' and its locations'. */
-export function pathsOf(update: Json): string[] {
+function pathsOf(update: Json): string[] {
 	const paths = [
 		...(Array.isArray(update?.content) ? update.content : []).filter((one: Json) => one?.type === "diff" && one.path).map((one: Json) => String(one.path)),
 		...(Array.isArray(update?.locations) ? update.locations : []).filter((one: Json) => one?.path).map((one: Json) => String(one.path)),
@@ -314,7 +314,7 @@ export function heardUpdate(update: Json, tracker: Tracker): Out[] {
 const HARMLESS = new Set(["read", "search", "think"]);
 
 /** The option to pick when answering for the person: allowing once, else always; rejecting once, else always. */
-export function optionOfKind(options: Json[], allow: boolean): string | undefined {
+function optionOfKind(options: Json[], allow: boolean): string | undefined {
 	const order = allow ? ["allow_once", "allow_always"] : ["reject_once", "reject_always"];
 	for (const kind of order) {
 		const found = (options ?? []).find((one: Json) => one?.kind === kind);

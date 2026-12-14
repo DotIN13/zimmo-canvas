@@ -199,6 +199,18 @@ function sidecar(env: Record<string, string> = {}) {
 	return one;
 }
 
+test("in a shared process a start that failed is kept: later turns end with its words, a turn for no agent ends too", async () => {
+	const side = sidecar({ ZIMMO_SIDECAR_SDK: join(deck, "no-such-sdk.mjs") });
+	side.send({ type: "start", for: "A", agent: "A", session: null, cwd: deck, permission: "edit", mcp: { url: "http://127.0.0.1:9/mcp", key: "k" }, model: "default" });
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	const { done } = await side.turn("A", "u1", "hello");
+	expect(done.error).toMatch(/could not be loaded/);
+	side.send({ type: "context", for: "A", ask: "c1" });
+	expect((await side.until((line) => line.type === "context" && line.ask === "c1")).error).toMatch(/could not be loaded/);
+	const lost = await side.turn("Z", "u1", "hello");
+	expect(lost.done.error).toMatch(/not running/);
+});
+
 const deck = mkdtempSync(join(tmpdir(), "zc-claude-deck-"));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -620,4 +632,19 @@ describe("rewind puts files back", () => {
 		expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("written by write a.txt");
 		expect(lines.slice(from).some((line) => line.type === "session")).toBe(false);
 	});
+});
+
+test("a Claude sign-in with no Claude to run says so in words a person can act on, and ends", async () => {
+	const child = spawn(process.execPath, [MAIN, "login", "claude", "subscription", join(deck, "account")], { env: { ...process.env, ZIMMO_CLAUDE_BINARY: join(deck, "no-such-claude") }, stdio: ["pipe", "pipe", "pipe"] });
+	let out = "";
+	child.stdout.on("data", (data: Buffer) => (out += data.toString()));
+	const code = await new Promise<number | null>((resolve) => {
+		const timer = setTimeout(() => (child.kill(), resolve(-1)), 5000);
+		child.on("exit", (exit) => (clearTimeout(timer), resolve(exit)));
+	});
+	expect(code).toBe(0);
+	const said = JSON.parse(out.trim().split("\n").at(-1)!);
+	expect(said.type).toBe("failed");
+	expect(said.message).toMatch(/Settings, under Agents/);
+	expect(said.message).not.toMatch(/npm install/);
 });

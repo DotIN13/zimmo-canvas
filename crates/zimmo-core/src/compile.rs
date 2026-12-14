@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// The kit's own `h` and `Fragment`, for a JSX file that brings none.
-const KIT: &str = "import { h, Fragment } from \"/shell/lib/jsx.mjs\";\n";
+const KIT: &str = "/shell/lib/jsx.mjs";
 
 /// How many compiled files are kept in memory.
 const KEPT: usize = 512;
@@ -83,6 +83,8 @@ fn compile(source: &str, path: &str) -> Result<String, String> {
 	let scoping = SemanticBuilder::new().build(&program).semantic.into_scoping();
 	// a file that declares or imports `h`, or names another function in a `@jsx` comment, brings its own
 	let brings_its_own = scoping.get_root_binding("h".into()).is_some() || source.contains("@jsx ") || source.contains("@jsxImportSource");
+	// what of the kit's it needs: `Fragment` too, unless it has one of its own
+	let fragment = scoping.get_root_binding("Fragment".into()).is_none();
 	let jsx = JsxOptions { runtime: JsxRuntime::Classic, pragma: Some("h".to_string()), pragma_frag: Some("Fragment".to_string()), ..JsxOptions::default() };
 	let options = TransformOptions { jsx, ..TransformOptions::default() };
 	let transformed = Transformer::new(&allocator, Path::new(path), &options).build_with_scoping(scoping, &mut program);
@@ -91,7 +93,7 @@ fn compile(source: &str, path: &str) -> Result<String, String> {
 	}
 	let code = Codegen::new().build(&program).code;
 	// only JSX turns into calls on h; plain TypeScript never needs the kit's
-	Ok(if brings_its_own || !kind.is_jsx() || !code.contains("h(") { code } else { format!("{KIT}{code}") })
+	Ok(if brings_its_own || !kind.is_jsx() || !code.contains("h(") { code } else { format!("import {{ h{} }} from \"{KIT}\";\n{code}", if fragment { ", Fragment" } else { "" }) })
 }
 
 #[cfg(test)]
@@ -104,6 +106,12 @@ mod tests {
 		assert!(js.starts_with("import { h, Fragment }"), "{js}");
 		assert!(js.contains("h(\"p\""), "{js}");
 		assert!(!js.contains("<p"), "{js}");
+	}
+
+	#[test]
+	fn a_part_with_its_own_fragment_gets_only_h() {
+		let js = Compile::default().to_js("const Fragment = (p) => p.children;\nexport const view = <b>hi</b>;", "view.jsx").expect("compiles");
+		assert!(js.starts_with("import { h } from"), "{js}");
 	}
 
 	#[test]

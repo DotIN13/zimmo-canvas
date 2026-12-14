@@ -43,7 +43,8 @@ export function PlanCard(props: { plan: Plan }) {
 	};
 	const send = async () => {
 		setBusy(true);
-		const list = Object.entries(changes()).map(([at, one]) => ({ task: Number(at), ...(one.drop ? { drop: true } : {}), ...(one.to ? { to: one.to } : {}), ...(one.new && Object.keys(one.new).length ? { new: one.new } : {}) }));
+		// a task given to a worker in place of its proposed new agent carries no new agent's fields: they would bring the new agent back
+		const list = Object.entries(changes()).map(([at, one]) => ({ task: Number(at), ...(one.drop ? { drop: true } : {}), ...(one.to ? { to: one.to } : {}), ...(one.new && !one.to && Object.keys(one.new).length ? { new: one.new } : {}) }));
 		await attempt(call("assistant.send", { plan: props.plan.id, ...(list.length ? { changes: list } : {}) }));
 		setBusy(false);
 	};
@@ -74,6 +75,13 @@ export function PlanCard(props: { plan: Plan }) {
 				{(task, at) => {
 					const chosen = () => changes()[at()]?.to ?? task.agent ?? undefined;
 					const proposed = () => !!task.new && !changes()[at()]?.to;
+					// who does it, while the plan waits: any worker, or the new agent proposed for it
+					const picker = () => (
+						<select class="z-select z-plan-select" aria-label={`Who does ${task.title}`} onChange={(event) => change(at(), { to: event.currentTarget.value || undefined })}>
+							<Show when={task.new}><option value="" selected={proposed()}>{`New agent: ${changes()[at()]?.new?.name ?? task.new?.name ?? ""}`}</option></Show>
+							<For each={workers()}>{(one) => <option value={one.id} selected={!proposed() && one.id === chosen()}>{one.name}</option>}</For>
+						</select>
+					);
 					return (
 						<div class={["z-plan-row", { "z-plan-dropped": dropped(at(), task) }]}>
 							<div class="z-plan-title">
@@ -88,15 +96,14 @@ export function PlanCard(props: { plan: Plan }) {
 											<Icon icon={UserPlus} size={14} class="z-accent" />
 											<Show when={waiting()} fallback={<span>{task.new?.name}</span>}>
 												<input class="z-input z-plan-new-name" aria-label="The new agent's name" value={changes()[at()]?.new?.name ?? task.new?.name ?? ""} onInput={(event) => change(at(), { new: { ...changes()[at()]?.new, name: event.currentTarget.value } })} />
+												<Show when={workers().length > 0}>{picker()}</Show>
 											</Show>
 										</span>
 									}
 								>
 									<Face agent={agentById(chosen() ?? "")} size={22} />
 									<Show when={waiting()} fallback={<span>{agentById(chosen() ?? "")?.name ?? "An agent that is gone"}</span>}>
-										<select class="z-select z-plan-select" aria-label={`Who does ${task.title}`} onChange={(event) => change(at(), { to: event.currentTarget.value })}>
-											<For each={workers()}>{(one) => <option value={one.id} selected={one.id === chosen()}>{one.name}</option>}</For>
-										</select>
+										{picker()}
 									</Show>
 								</Show>
 							</div>

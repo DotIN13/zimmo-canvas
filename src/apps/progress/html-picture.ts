@@ -33,11 +33,21 @@ const isDeck = (url: string) => /^#(asset|item|card|canvas|doc|app|agent|task)\/
 /** A picture's own data, as an image. */
 const isImageData = (url: string) => /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(url);
 
-/** CSS with anything that loads or reaches out taken away: @import, and url() of anything but the picture's own #fragments. */
+/**
+ * What may load from outside, in any piece of CSS: an escape (`\75rl(` is url( to the browser), an
+ * image-set(), or a url() of anything but the picture's own #fragments.
+ */
+const REACHES_OUT = /\\|image-set\(|url\((?!\s*['"]?\s*#)/i;
+
+/**
+ * CSS with anything that loads or reaches out taken away: @import, and each declaration (or
+ * selector) holding what REACHES_OUT names goes whole, rather than being patched, so no quoting or
+ * escaping can carry an address past it.
+ */
 export function cleanCss(css: string): string {
 	return css
 		.replace(/@import[^;]*;?/gi, "")
-		.replace(/url\(\s*(['"]?)(?!#)[^)]*\1\s*\)/gi, "none")
+		.replace(/[^;{}]+/g, (piece) => (REACHES_OUT.test(piece) ? "" : piece))
 		.replace(/expression\s*\(/gi, "(")
 		.replace(/javascript:/gi, "");
 }
@@ -89,7 +99,7 @@ function safeAddress(element: string, url: string): boolean {
 }
 
 /** The kit's look for a picture and the templates' t- classes; the kit's colour tokens reach into the shadow root as they reach everything. */
-export const PICTURE_CSS = `
+const PICTURE_CSS = `
 :host { color: var(--z-ink); font: 13px/1.45 var(--z-font); }
 :host(.p-cut)::after { content: ""; position: absolute; inset: auto 0 0 0; height: 36px; background: linear-gradient(transparent, var(--p-ground, var(--z-raised))); pointer-events: none; }
 * { box-sizing: border-box; }
@@ -153,6 +163,25 @@ figcaption b { color: var(--z-ink); font-weight: 600; margin-right: 4px; }
 
 let sheet: CSSStyleSheet | undefined;
 
+/** How long a deck picture's address is reused: a report drawn again soon asks the core once, and one drawn later shows the item as it is then. */
+const PICTURE_FOR = 60_000;
+const asked = new Map<string, { at: number; url: Promise<string | undefined> }>();
+
+/**
+ * The address of a deck item's picture as it is now (picture.get), asked once for a while: the
+ * report is drawn again often and keeps the pictures it already shows, so most asks would be thrown away.
+ */
+export function deckPicture(zimmo: Bridge, url: string, width: number): Promise<string | undefined> {
+	const key = `${width} ${url}`;
+	const known = asked.get(key);
+	if (known && Date.now() - known.at < PICTURE_FOR) return known.url;
+	const answer = zimmo.call("picture.get", { url, width }).then((got) => got?.url ?? undefined);
+	// a failure is not kept: the next drawing asks again
+	answer.catch(() => asked.delete(key));
+	asked.set(key, { at: Date.now(), url: answer });
+	return answer;
+}
+
 /** The picture, shown: `big` for a task's own, small under a step. */
 export function htmlPicture(zimmo: Bridge, html: string, big: boolean): HTMLElement {
 	const host = document.createElement("div");
@@ -173,9 +202,8 @@ export function htmlPicture(zimmo: Bridge, html: string, big: boolean): HTMLElem
 		if (src.startsWith("#asset/")) image.src = zimmo.file(src);
 		else if (/^#(item|card|canvas)\//.test(src)) {
 			image.removeAttribute("src");
-			void zimmo
-				.call("picture.get", { url: src, width: big ? 720 : 360 })
-				.then((answer) => { if (answer?.url) image.src = answer.url; })
+			void deckPicture(zimmo, src, big ? 720 : 360)
+				.then((address) => { if (address) image.src = address; })
 				.catch(() => image.remove());
 		} else if (!isImageData(src)) image.remove();
 	}

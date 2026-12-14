@@ -9,7 +9,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
-import { bridge, bwrapArgs, changedOf, commandNameOf, commandsOf, confinedCommand, contentOf, deckContextOf, effortOf, endOf, entryOf, failureOf, fileRefusal, keyProviderOf, levelOf, mcpConfigOf, modelOf, modelsOf, needsLeave, piConfines, piListed, providerOfKey, schemaOf, shellQuoted, startOf, titleOf, toolPathOf, toolsOf, usageOf, wordsOf } from "./pi.ts";
+import { bridge, bwrapArgs, changedOf, commandNameOf, commandsOf, confinedCommand, contentOf, deckContextOf, effortOf, endOf, entryOf, failureOf, fileRefusal, keyProviderOf, levelOf, mcpConfigOf, modelOf, modelsOf, needsLeave, piConfines, piListed, providerOfKey, schemaOf, shellQuoted, startOf, titleOf, toolPathOf, toolsOf, usageOf } from "./pi.ts";
+import { wordsOf } from "./instructions.ts";
 // @ts-expect-error: a plain module of the suite's, without types
 import { serveMcp } from "./stand-ins/pi-mcp.mjs";
 
@@ -917,10 +918,11 @@ describe("many agents in one process (--shared)", () => {
 			const done = await pi.until((line) => line.type === "done" && line.for === "B");
 			expect(done.error).toBeUndefined();
 			expect(said(pi, "B", "b1")).toMatch(/^You said: still here \(prompt 1 /);
-			// nothing more is said for the ended agent, and a line for it goes nowhere
+			// nothing more is said for the ended agent of its own; a turn sent to it is answered at once, so it never waits
 			pi.send({ type: "turn", for: "A", turn: "a2", message: "anyone", context: {} });
 			await settle();
-			expect(pi.lines.slice(heard).some((line) => line.for === "A")).toBe(false);
+			expect(pi.lines.slice(heard).filter((line) => line.for === "A").map((line) => [line.type, line.turn])).toEqual([["done", "a2"]]);
+			expect(pi.lines.find((line) => line.for === "A" && line.turn === "a2")?.error).toMatch(/not running/);
 			// an agent of that name can start again, anew
 			pi.send({ type: "start", for: "A", agent: "A", session: null, cwd: deck(), permission: "auto", model: "stand-in/small" });
 			await pi.until((line) => line.type === "ready" && line.for === "A" && pi.lines.indexOf(line) >= heard);

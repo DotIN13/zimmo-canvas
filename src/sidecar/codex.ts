@@ -62,11 +62,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSyn
 import { extname, isAbsolute, join, resolve, sep } from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { assistantGuide } from "./claude.ts";
+import { guideFor, isBare, wordsOf } from "./instructions.ts";
+import { plainOf } from "./terminal.ts";
 import { binOf, type Install } from "./installs.ts";
 import type { Json, Runtime, Wire } from "./main.ts";
 import type { RuntimeModule } from "./runtimes.ts";
-import { sandboxOptions, type Confines, type Rules } from "./sandbox.ts";
+import type { Confines, Rules } from "./sandbox.ts";
 
 /** What ZimmoCanvas installs to run Codex: the CLI, whose program has the app-server in it. */
 export const INSTALL: Install = { npm: ["@openai/codex"], bin: "codex" };
@@ -186,7 +187,7 @@ export function skillsConfigOf(options: Json, listed: Json[] | null, root: strin
 }
 
 /** What the server can confine with Codex's sandbox (`can.sandbox`, E.8). */
-export function confinesOf(platform: NodeJS.Platform = process.platform): Confines {
+function confinesOf(platform: NodeJS.Platform = process.platform): Confines {
 	// checked on macOS: a home file unreadable, a read folder unwritable, the deck and /tmp writable (Seatbelt)
 	if (platform === "darwin") return { files: true, commands: "all" };
 	if (platform === "linux") return { files: true, commands: "all", why: "Codex confines commands with its own Linux sandbox (Landlock and bubblewrap)." };
@@ -197,7 +198,6 @@ export function confinesOf(platform: NodeJS.Platform = process.platform): Confin
 // From ZimmoCanvas's options to Codex's
 
 /** A narrator or a personal assistant reads and routes through the deck's tools alone (3.21). */
-export const isBare = (options: Json): boolean => !!options?.role?.narrates || (!!options?.assistant && typeof options.assistant === "object");
 
 /** The rules of the sandbox when it is on, else null. */
 const rulesOf = (options: Json): Rules | null => (options?.sandbox && typeof options.sandbox === "object" ? (options.sandbox as Rules) : null);
@@ -215,13 +215,13 @@ export function approvalOf(permission: string | undefined, sandboxed: boolean, b
 }
 
 /** Without ZimmoCanvas's sandbox, the sandbox Codex runs commands in: the deck writable, or nothing in the way for auto. */
-export function sandboxModeOf(permission: string | undefined, bare = false): "read-only" | "workspace-write" | "danger-full-access" {
+function sandboxModeOf(permission: string | undefined, bare = false): "read-only" | "workspace-write" | "danger-full-access" {
 	if (bare) return "read-only";
 	return permission === "auto" ? "danger-full-access" : "workspace-write";
 }
 
 /** The same as a turn's sandbox policy, for a permission changed between turns. */
-export function sandboxPolicyOf(permission: string | undefined, bare = false): Json {
+function sandboxPolicyOf(permission: string | undefined, bare = false): Json {
 	const mode = sandboxModeOf(permission, bare);
 	if (mode === "danger-full-access") return { type: "dangerFullAccess" };
 	if (mode === "read-only") return { type: "readOnly", networkAccess: false };
@@ -248,7 +248,7 @@ export function profileOf(rules: Rules, bare = false): Json {
 }
 
 /** One of the person's MCP servers, in Claude Code's shape as the core sends it, in Codex's; null for a kind Codex cannot run. */
-export function serverOf(server: Json): Json | null {
+function serverOf(server: Json): Json | null {
 	if (!server || typeof server !== "object") return null;
 	if (typeof server.command === "string") return { command: server.command, args: Array.isArray(server.args) ? server.args.map(String) : [], ...(server.env && typeof server.env === "object" ? { env: server.env } : {}) };
 	if (typeof server.url === "string" && server.type !== "sse") return { url: server.url, ...(server.headers && typeof server.headers === "object" ? { http_headers: server.headers } : {}) };
@@ -302,42 +302,9 @@ export function threadParamsOf(options: Json, personal: string[], env: Record<st
 		approvalPolicy: approvalOf(options.permission, !!rules, bare),
 		// the profile and the older sandbox modes do not mix: with the sandbox on, the profile alone
 		...(rules ? {} : { sandbox: sandboxModeOf(options.permission, bare) }),
-		developerInstructions: guideOf(options),
+		developerInstructions: guideFor(options, { skills: { prefix: "zimmo:" } }),
 		config: configOf(options, personal, env, skills),
 	};
-}
-
-/** What the agent is told about where it is, after Codex's own instructions. */
-export function guideOf(options: Json): string {
-	const rules = rulesOf(options);
-	const words = options?.assistant && typeof options.assistant === "object" ? [assistantGuide(options)] : [
-		`You are ${options?.name ?? "an agent"}, working inside ZimmoCanvas for one person. ${options?.brief ?? ""}`.trim(),
-		"ZimmoCanvas is a deck: a folder of canvases, cards, apps and assets. A canvas is a desktop the person pans and zooms; cards are small HTML pieces placed on canvases; apps open as windows.",
-		"The zimmo MCP tools are the deck. Things are named by URL: #canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>. A value a card exposes is #card/<name>/state/<key>.",
-		...(options?.role?.narrates
-			? [
-					"You are the narrator. Each turn names new events of other agents. Read them with agent_events (brief). Progress follows tasks, not agents: read the agent's task with progress_read, and write its report with progress_update. Keep a report's steps few, each with goal, method, expectation and result in one short plain sentence each; name each task with setTitle in at most six words, and setFinding once the work has found something. Give steps pictures with setPicture from progress_templates. When the work is over, setStatus done (or stuck, or dropped). Write nothing else and never ask.",
-				]
-			: [
-					"A card's code is the files in cards/<name>/ of your working folder (index.html, css, js, jsx, json). Edit them with your own tools and the card refreshes; its state is kept. Everything that is not a card's own part goes in assets/<project>/.",
-					"Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item.",
-					"Your skills say how to work here: zimmo:drawing (before drawing on a canvas), zimmo:card-authoring and zimmo:app-authoring (before making a card or an app), and the references zimmo:canvas-items, zimmo:bridge and zimmo:api. Load the one the job needs.",
-				]),
-	];
-	if (rules) words.push(sandboxOptions(rules).guide);
-	return words.join("\n\n");
-}
-
-/** The words of a turn with what it is about, as the Claude adapter gives them. */
-export function wordsOf(message: string, context: Json): string {
-	const about = [
-		context?.subject ? `This is about ${context.subject}.` : "",
-		Array.isArray(context?.selection) && context.selection.length ? `Selected on the canvas: ${context.selection.join(", ")}.` : "",
-		Array.isArray(context?.attachments) && context.attachments.length ? `Attached: ${context.attachments.join(", ")}.` : "",
-		context?.exposed ? `What it exposes now: ${JSON.stringify(context.exposed).slice(0, 4000)}` : "",
-		context?.events ? `Ranges of new events, by agent: ${JSON.stringify(context.events)}` : "",
-	].filter(Boolean);
-	return about.length ? `${message}\n\n<context>\n${about.join("\n")}\n</context>` : message;
 }
 
 /** A turn's input: its words, and the attached pictures in the deck's assets as local images. */
@@ -400,7 +367,7 @@ function mcpText(result: Json): string {
 }
 
 /** A finished tool call's result; null for an item that is no tool call. */
-export function resultOf(item: Json): { use: string; content: string; error: boolean } | null {
+function resultOf(item: Json): { use: string; content: string; error: boolean } | null {
 	switch (item?.type) {
 		case "commandExecution":
 			return { use: item.id, content: cut(String(item.aggregatedOutput ?? "")), error: item.status !== "completed" || (typeof item.exitCode === "number" && item.exitCode !== 0) };
@@ -1505,47 +1472,62 @@ export function codex(wire: Wire): Runtime {
 		},
 	};
 
-	/** Joins the shared app-server, started when there is none, and starts the thread: resumed when there is one, else new. */
+	/** Joins the shared app-server, started when there is none, and starts the thread: resumed when there is one, else new.
+	 *  The app-server is kept as this agent's only once the thread is open under the right rules: a begin that fails
+	 *  leaves none, so the next turn begins again rather than run on a thread opened under rules it refused. */
 	async function begin() {
 		if (closed) throw new Error("This agent has ended");
 		// the account's own environment, the same for every agent of this process (the core groups them by account)
 		const env: Record<string, string | undefined> = process.env;
 		tenants.add(tenant);
 		const mine = await appServer();
-		if (closed) throw new Error("This agent has ended");
-		peer = mine;
-		const account = await mine.call("account/read", {}).catch(() => null);
-		if (!env[KEY] && account && !account.account && account.requiresOpenaiAuth) {
-			// an account's own folder (CODEX_HOME, set by the core) whose sign-in is gone, or no account at all
-			throw new Error(env.CODEX_HOME ? "This Codex account is no longer signed in to ChatGPT. Sign in to it again in Settings, under Agents." : "Codex is not signed in on this server. Add an OpenAI API key account or sign in with ChatGPT in Settings, under Agents.");
-		}
-		const skills = await listSkills(mine);
-		const params = threadParamsOf(options, await personalServers(mine), env, skills);
-		threadParams = params;
-		let started: Json = null;
-		if (thread) {
-			try {
-				started = await mine.call("thread/resume", { threadId: thread, ...params, excludeTurns: true });
-			} catch (error) {
-				const why = summaryOf((error as Error)?.message ?? error);
-				console.error(`The Codex thread ${thread} could not be resumed, so a new one starts: ${why}`);
-				// the person is told, in the turn: the agent no longer remembers what was said before
-				pendingNote = `Codex could not reopen the earlier conversation${why ? ` (${why})` : ""}, so this one starts fresh.`;
+		/** This agent ended while it began: what it opened is let go. */
+		const ended = () => closed || !tenants.has(tenant);
+		if (ended()) throw new Error("This agent has ended");
+		peer = null;
+		let opened: string | null = null;
+		try {
+			const account = await mine.call("account/read", {}).catch(() => null);
+			if (!env[KEY] && account && !account.account && account.requiresOpenaiAuth) {
+				// an account's own folder (CODEX_HOME, set by the core) whose sign-in is gone, or no account at all
+				throw new Error(env.CODEX_HOME ? "This Codex account is no longer signed in to ChatGPT. Sign in to it again in Settings, under Agents." : "Codex is not signed in on this server. Add an OpenAI API key account or sign in with ChatGPT in Settings, under Agents.");
 			}
+			const skills = await listSkills(mine);
+			const params = threadParamsOf(options, await personalServers(mine), env, skills);
+			if (ended()) throw new Error("This agent has ended");
+			let started: Json = null;
+			if (thread) {
+				try {
+					started = await mine.call("thread/resume", { threadId: thread, ...params, excludeTurns: true });
+				} catch (error) {
+					const why = summaryOf((error as Error)?.message ?? error);
+					console.error(`The Codex thread ${thread} could not be resumed, so a new one starts: ${why}`);
+					// the person is told, in the turn: the agent no longer remembers what was said before
+					pendingNote = `Codex could not reopen the earlier conversation${why ? ` (${why})` : ""}, so this one starts fresh.`;
+				}
+			}
+			if (!started) started = await mine.call("thread/start", params);
+			opened = started?.thread?.id ? String(started.thread.id) : null;
+			if (ended()) throw new Error("This agent has ended");
+			// never run unconfined: the profile must be the one in force, not the person's own sandbox settings
+			if (rulesOf(options) && started?.activePermissionProfile?.id !== PROFILE) {
+				throw new Error("Codex would not take ZimmoCanvas's sandbox: its own config.toml sets a sandbox of its own (sandbox_mode). Remove that line, or turn the sandbox off in Settings, under Agents.");
+			}
+			threadParams = params;
+			peer = mine;
+			thread = String(started.thread.id);
+			owners.set(thread, tenant);
+			say({ type: "session", session: thread });
+			skillCommands = skillCommandsOf(options, skills);
+			say({ type: "commands", commands: commandsOf(skillCommands) });
+			// opened again under a turn (the app-server had stopped): its note goes in that turn now
+			sayNote();
+			listing = listModels(mine, String(started.model ?? ""), started.reasoningEffort ?? (typeof options.effort === "string" && options.effort !== "default" ? options.effort : null));
+		} catch (error) {
+			// a thread opened under rules it refused, or for an agent that ended, is not followed
+			if (opened && owners.get(opened) !== tenant) void mine.call("thread/unsubscribe", { threadId: opened }).catch(() => undefined);
+			throw error;
 		}
-		if (!started) started = await mine.call("thread/start", params);
-		// never run unconfined: the profile must be the one in force, not the person's own sandbox settings
-		if (rulesOf(options) && started?.activePermissionProfile?.id !== PROFILE) {
-			throw new Error("Codex would not take ZimmoCanvas's sandbox: its own config.toml sets a sandbox of its own (sandbox_mode). Remove that line, or turn the sandbox off in Settings, under Agents.");
-		}
-		thread = String(started.thread.id);
-		owners.set(thread, tenant);
-		say({ type: "session", session: thread });
-		skillCommands = skillCommandsOf(options, skills);
-		say({ type: "commands", commands: commandsOf(skillCommands) });
-		// opened again under a turn (the app-server had stopped): its note goes in that turn now
-		sayNote();
-		listing = listModels(mine, String(started.model ?? ""), started.reasoningEffort ?? (typeof options.effort === "string" && options.effort !== "default" ? options.effort : null));
 	}
 
 	/** The skills Codex would load in the working folder, to turn off those the agent may not use; null when it cannot say. */
@@ -1776,18 +1758,13 @@ export function codex(wire: Wire): Runtime {
 // Signing in with ChatGPT: `codex login --device-auth` into the account's own folder
 
 /** The sign-ins ZimmoCanvas can run for Codex. */
-export const LOGINS = [{ method: "chatgpt", title: "ChatGPT subscription", sub: "Plus, Pro, Business or Enterprise, for Codex" }];
+const LOGINS = [{ method: "chatgpt", title: "ChatGPT subscription", sub: "Plus, Pro, Business or Enterprise, for Codex" }];
 
 /** The variables that point Codex at an account's folder: Codex keeps its sign-in and its config.toml in CODEX_HOME. */
-export const FOLDER_ENV = ["CODEX_HOME"];
+const FOLDER_ENV = ["CODEX_HOME"];
 
 /** How long a device code lasts (Codex says 15 minutes), with a little to spare. */
-export const DEVICE_CODE_LIFE = 16 * 60_000;
-
-/** A terminal line as its text: colours and links stripped. */
-export function plainOf(text: string): string {
-	return text.replace(/\u001B\][\s\S]*?(?:\u0007|\u001B\\)/g, "").replace(/\u001B\[[0-9;?]*[ -/]*[@-~]/g, "");
-}
+const DEVICE_CODE_LIFE = 16 * 60_000;
 
 /**
  * The page and the one-time code in what `codex login --device-auth` printed so far:
@@ -1850,7 +1827,7 @@ export function signedIn(folder: string): Promise<boolean> {
 }
 
 /** Runs one ChatGPT sign-in into `folder` to its end, saying each step as a JSON line (RuntimeModule.login). */
-export async function codexLogin(
+async function codexLogin(
 	method: string,
 	folder: string,
 	say: (line: object) => void = (line) => process.stdout.write(`${JSON.stringify(line)}\n`),

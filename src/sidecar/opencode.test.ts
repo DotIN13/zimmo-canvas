@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
+import { guideFor } from "./instructions.ts";
 import {
 	backgroundOf,
 	bubblewrapArgs,
@@ -17,7 +18,6 @@ import {
 	filesOf,
 	formQuestions,
 	formValue,
-	guideOf,
 	helperTitle,
 	keepOf,
 	limitHit,
@@ -93,7 +93,7 @@ describe("what OpenCode is set up with", () => {
 		expect(toolsOf("ag1")).not.toBe(toolsOf("ag2"));
 		expect(plainName(`${toolsOf("ag1")}_canvas_read`, toolsOf("ag1"))).toBe("zimmo_canvas_read");
 		expect(plainName("read", toolsOf("ag1"))).toBe("read");
-		expect(guideOf({ name: "Ada" }, "zimmo_aa")).toContain("named zimmo_aa_<call>");
+		expect(guideFor({ name: "Ada" }, { toolPrefix: "zimmo_aa_" })).toContain("named zimmo_aa_<call>");
 	});
 
 	test("on a shared server an agent's rules deny every other agent's deck tools, and keep its own as its permission has them", () => {
@@ -1031,6 +1031,19 @@ describe("many agents in one process", () => {
 		host.send({ ...START, for: "C", agent: "C" });
 		await host.until((line) => line.for === "C" && line.type === "ready");
 		expect(host.url()).not.toBe(url);
+	});
+
+	test("an agent ended in the middle of a turn has its turn interrupted, so nothing goes on unwatched", async () => {
+		const host = agent(true);
+		host.send({ ...START, for: "A", agent: "A" });
+		host.send({ ...START, for: "B", agent: "B", mcp: { url: "http://127.0.0.1:1/mcp", key: "key-B" } });
+		const sessionA = (await host.until((line) => line.for === "A" && line.type === "session")).session;
+		await host.until((line) => line.for === "B" && line.type === "ready");
+		host.send({ for: "A", type: "turn", turn: "u1", message: "slow work", context: {} });
+		await host.until((line) => line.for === "A" && line.type === "event");
+		host.send({ for: "A", type: "end" });
+		expect(await eventually(async () => (await host.state()).sent.some((one: Json) => one.kind === "interrupt" && one.session === sessionA))).toBe(true);
+		host.send({ for: "B", type: "end" });
 	});
 
 	test("a later agent's server of the person's is denied to an agent not given it", async () => {

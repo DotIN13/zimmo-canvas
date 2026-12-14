@@ -40,6 +40,7 @@ const APP_PER_HOUR: usize = 10;
 /// The file is written afresh from what it holds once it is longer than this.
 const COMPACT_OVER: u64 = 512 * 1024;
 /// The kinds that count on the bell while they wait.
+#[cfg(test)]
 const NEEDS_YOU: &[&str] = &["ask", "approval", "review", "stopped"];
 
 pub fn bind(table: &mut Table) {
@@ -372,6 +373,11 @@ fn own(core: &Core, args: &Value, caller: &Caller) -> ApiResult<Map<String, Valu
 	let one = found.ok_or_else(|| ApiError::not_found("that notification"))?;
 	if caller.kind != Who::Core && one.get("from").map(sender) != Some(from) {
 		return Err(ApiError::refused("a notification is changed only by whoever sent it"));
+	}
+	// what the core asks the person for an app or an agent (an app's commands, a question, a limit)
+	// is the core's to change, or the app could relabel its own approval
+	if caller.kind != Who::Core && ["appRun", "ask", "limit"].iter().any(|field| one.get(*field).is_some_and(|value| !value.is_null())) {
+		return Err(ApiError::refused("this notification is ZimmoCanvas's own to change"));
 	}
 	Ok(one)
 }
@@ -820,6 +826,7 @@ pub fn sweep(core: &Core) {
 }
 
 /// How many wait on the person: what the bell counts.
+#[cfg(test)]
 pub fn waiting_count(core: &Core) -> usize {
 	all(core)
 		.iter()

@@ -8,7 +8,7 @@ import { ContextPanel } from "./ContextPanel.tsx";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { Check, ChevronDown, Mic, Pencil, SendHorizontal, Sparkles, Trash2, X } from "lucide";
 import type { Agent, Command, ModelChoice, Queued } from "../../api/gen/api.ts";
-import { DEFAULT, effortWord } from "../../api/words.ts";
+import { DEFAULT, effortWord, tokensWords } from "../../api/words.ts";
 import { attempt, call } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
 
@@ -79,7 +79,8 @@ export function useCommands(agent: () => Agent | undefined, text: () => string) 
 	const typing = createMemo(() => typedCommand(text()));
 	createEffect(() => typing() === "", (started) => {
 		const agentId = id();
-		if (started && agentId) void call("agent.commands", { agent: agentId }).then((list) => setAll(list as Command[])).catch(() => undefined);
+		// an answer for an agent no longer in the composer is dropped
+		if (started && agentId) void call("agent.commands", { agent: agentId }).then((list) => id() === agentId && setAll(list as Command[])).catch(() => undefined);
 	});
 	const matching = createMemo(() => {
 		const typed = typing();
@@ -131,8 +132,7 @@ export function UsageRing(props: { agent: Agent }) {
 		const max = context()?.max;
 		return typeof used === "number" && typeof max === "number" && max > 0 ? Math.min(1, used / max) : null;
 	};
-	const thousands = (tokens: number) => (tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(tokens % 1_000_000 ? 1 : 0)}M` : `${Math.round(tokens / 1000)}k`);
-	const title = () => `The conversation is ${Math.round((share() ?? 0) * 100)}% full: ${thousands(context()?.used ?? 0)} of ${thousands(context()?.max ?? 0)} tokens. Show what fills it`;
+	const title = () => `The conversation is ${Math.round((share() ?? 0) * 100)}% full: ${tokensWords(context()?.used ?? 0)} of ${tokensWords(context()?.max ?? 0)} tokens. Show what fills it`;
 	const r = 7;
 	const around = 2 * Math.PI * r;
 	// a press shows what fills the window, part by part (ContextPanel); a press anywhere else puts it away
@@ -173,9 +173,19 @@ export function ModelChip(props: { agent: Agent }) {
 	/** The level it thinks at: its own, else the level its model runs at when none is asked for; never left unsaid once known. */
 	const level = () => props.agent.effort ?? modelNow()?.effortDefault ?? null;
 	const listed = createMemo(() => props.agent.can?.models === "listed");
-	// read when the agent, its account or its model changes, and each time the menu opens
-	createEffect(() => [props.agent.id, props.agent.account, props.agent.model, open()] as const, ([, account]) => {
-		void call("models.list", { runtime: props.agent.runtime, ...(account ? { account } : {}) }).then((list) => setModels(list as ModelChoice[])).catch(() => setModels([]));
+	// read when the agent, its account or its model changes, and each time the menu opens; an answer
+	// that comes after another agent, account or ask is dropped
+	let asked = 0;
+	let last = "";
+	createEffect(() => [props.agent.id, props.agent.account, props.agent.model, open()] as const, ([agent, account, model, opened]) => {
+		// the menu closing asks nothing new
+		const now = JSON.stringify([agent, account, model]);
+		if (!opened && now === last) return;
+		last = now;
+		const mine = ++asked;
+		void call("models.list", { runtime: props.agent.runtime, ...(account ? { account } : {}) })
+			.then((list) => mine === asked && setModels(list as ModelChoice[]))
+			.catch(() => mine === asked && setModels([]));
 	});
 	const name = () => (chosen() ? (models().find((one) => one.id === chosen())?.title ?? chosen()!.replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2")) : DEFAULT);
 	/** A model's name in the menu: the runtime's own choice is Default, whatever the runtime calls it. */

@@ -18,6 +18,12 @@ const SYMBOLS: Record<string, [IconNode, string]> = {
 	"⌫": [Delete, "Delete"],
 };
 
+/** Whether the page runs on a Mac (or an iPad or iPhone), where the shortcuts' key is Command. */
+export const onMac = /Mac|iPhone|iPad/i.test((navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent);
+
+/** The shortcuts' key in words, before the key it goes with: "⌘" on a Mac, "Ctrl+" elsewhere. */
+export const modKey = (): string => (onMac ? "⌘" : "Ctrl+");
+
 /** The keys as they are said aloud: "Command K". */
 function spoken(keys: string): string {
 	return [...keys].map((key) => SYMBOLS[key]?.[1] ?? key).join(" ").replace(/([a-z]) (?=[a-z])/g, "$1");

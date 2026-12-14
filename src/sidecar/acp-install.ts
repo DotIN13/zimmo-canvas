@@ -14,7 +14,7 @@ import { folderOf } from "./installs.ts";
 
 type Json = any;
 
-export const REGISTRY = process.env.ZIMMO_ACP_REGISTRY ?? "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+const REGISTRY = process.env.ZIMMO_ACP_REGISTRY ?? "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
 /** This system as the registry names it: darwin-aarch64, linux-x86_64, windows-x86_64… */
 export function platformKey(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string {

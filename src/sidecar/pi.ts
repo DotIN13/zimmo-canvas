@@ -74,7 +74,6 @@
 //
 //   ZIMMO_PI_SDK   another module to load in place of the SDK (the suite's stand-in)
 
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -82,23 +81,23 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Json, Runtime, Wire } from "./main.ts";
 import type { RuntimeModule } from "./runtimes.ts";
 import type { Install } from "./installs.ts";
-import type { Confines, Rules } from "./sandbox.ts";
+import { onPath, type Confines, type Rules } from "./sandbox.ts";
 import { folderOf, load } from "./installs.ts";
-import { assistantGuide, picturesOf } from "./claude.ts";
+import { picturesOf } from "./claude.ts";
+import { guideFor, isBare, wordsOf } from "./instructions.ts";
 import { seatbeltProfile } from "./acp-sandbox.ts";
-import { sandboxOptions } from "./sandbox.ts";
 
 /** What ZimmoCanvas installs for this runtime: the SDK, which carries the pi program too. */
-export const PI_INSTALL: Install = { npm: ["@earendil-works/pi-coding-agent"] };
+const PI_INSTALL: Install = { npm: ["@earendil-works/pi-coding-agent"] };
 
 /** The environment variable an API-key account's key goes in; handed to the model's provider. */
-export const KEY_VARIABLE = "PI_API_KEY";
+const KEY_VARIABLE = "PI_API_KEY";
 
 /** The thinking levels E.8 names, all of which pi has (it also has off and minimal). */
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 /** What this runtime can do beyond turns (E.8), and only what this adapter does. */
-export const PI_CAN = {
+const PI_CAN = {
 	// a steering message enters after the current assistant step and its tool calls
 	steer: "next-step",
 	// its prompt templates, skills and extension commands, as a `commands` line
@@ -138,15 +137,6 @@ export function piConfines(platform: NodeJS.Platform = process.platform, has: (p
 			? "Pi's shell commands are confined with bubblewrap, which this server lacks (apt install bubblewrap). Until then a sandboxed pi agent's turn stops rather than run them unconfined."
 			: "Pi's shell commands can be confined only on macOS and Linux, so on this server a sandboxed pi agent's turn stops rather than run them unconfined.",
 	};
-}
-
-function onPath(program: string): boolean {
-	try {
-		execFileSync(process.platform === "win32" ? "where" : "which", [program], { stdio: "ignore" });
-		return true;
-	} catch {
-		return false;
-	}
 }
 
 /** How often streamed words are passed on at most: 20 times a second. */
@@ -216,20 +206,8 @@ export function effortOf(level: unknown): string | null {
 	return typeof level === "string" && EFFORTS.includes(level) ? level : null;
 }
 
-/** The words of a turn, with what it is about and what is selected, as the Claude agents get them. */
-export function wordsOf(message: string, context: Json): string {
-	const about = [
-		context?.subject ? `This is about ${context.subject}.` : "",
-		Array.isArray(context?.selection) && context.selection.length ? `Selected on the canvas: ${context.selection.join(", ")}.` : "",
-		Array.isArray(context?.attachments) && context.attachments.length ? `Attached: ${context.attachments.join(", ")}.` : "",
-		context?.exposed ? `What it exposes now: ${JSON.stringify(context.exposed).slice(0, 4000)}` : "",
-		context?.events ? `Ranges of new events, by agent: ${JSON.stringify(context.events)}` : "",
-	].filter(Boolean);
-	return about.length ? `${message}\n\n<context>\n${about.join("\n")}\n</context>` : message;
-}
-
 /** The pictures attached to a turn as pi's image parts (claude.ts reads them from the deck's assets). */
-export function imagesOf(attachments: unknown, deck: string): { type: "image"; data: string; mimeType: string }[] {
+function imagesOf(attachments: unknown, deck: string): { type: "image"; data: string; mimeType: string }[] {
 	return picturesOf(attachments, deck).map((part) => ({ type: "image", data: String(part.source.data), mimeType: String(part.source.media_type) }));
 }
 
@@ -282,7 +260,7 @@ export function changedOf(tool: string, input: Json, cwd: string): string | null
 }
 
 /** The levels E.8 names that a model of pi's takes, from the levels pi says it supports. */
-export function effortsOf(supported: unknown): string[] {
+function effortsOf(supported: unknown): string[] {
 	return Array.isArray(supported) ? EFFORTS.filter((level) => supported.includes(level)) : [];
 }
 
@@ -491,7 +469,7 @@ export function confinedCommand(command: string, cwd: string, rules: Rules, plat
 type Mcp = { url?: string; key?: string } | undefined;
 
 /** One JSON-RPC request to the deck's MCP endpoint, with the agent's key. The endpoint answers plain JSON (mcp.rs); an event stream is read too. */
-export async function mcpRequest(mcp: Mcp, method: string, params: Json, signal?: AbortSignal): Promise<Json> {
+async function mcpRequest(mcp: Mcp, method: string, params: Json, signal?: AbortSignal): Promise<Json> {
 	if (!mcp?.url) throw new Error("No tools: the runtime was started without the deck's endpoint");
 	const answer = await fetch(mcp.url, {
 		method: "POST",
@@ -545,23 +523,6 @@ export async function bridge(mcp: Mcp): Promise<{ tools: Json[]; instructions: s
 
 // ---------------------------------------------------------------------------------------------
 // What the agent is told
-
-/** What the agent is told about where it is, after pi's own instructions. */
-export function guideOf(options: Json, instructions: string): string {
-	if (options.assistant && typeof options.assistant === "object") return assistantGuide(options);
-	const narrator = options.role?.narrates;
-	return [
-		`You are ${options.name ?? "an agent"}, working inside ZimmoCanvas for one person. ${options.brief ?? ""}`.trim(),
-		"ZimmoCanvas is a deck: a folder of canvases, cards, apps and assets. A canvas is a desktop the person pans and zooms; cards are small HTML pieces placed on canvases; apps open as windows.",
-		`The tools whose names start with ${PREFIX} are the deck. Things are named by URL: #canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>.`,
-		"A card's code is the files in cards/<name>/ of your working folder. Edit them with your own tools and the card refreshes; its state is kept. Everything that is not a card's own part goes in assets/<project>/.",
-		narrator
-			? "You are the narrator. Each turn names new events of other agents: read them with agent_events, read the agent's task with progress_read, and write its report with progress_update, in few short steps, each in plain words someone who knows nothing of the task understands. When the work is over, set its status. Write nothing else and never ask."
-			: "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made, send one notify_send of kind info or review with where the exact item.",
-		...(narrator ? [] : ["Your skills say how to work here: drawing (before drawing on a canvas), card-authoring and app-authoring (before making a card or an app), and the references canvas-items, bridge and api. Load the one the job needs."]),
-		instructions,
-	].filter(Boolean).join("\n\n");
-}
 
 // ---------------------------------------------------------------------------------------------
 // The SDK
@@ -959,9 +920,7 @@ export function pi(wire: Wire): Runtime {
 				return say({ type: "ready", can });
 			}
 			sdk = loaded;
-			const narrator = !!options.role?.narrates;
-			const assistant = !!options.assistant && typeof options.assistant === "object";
-			const bare = narrator || assistant;
+			const bare = isBare(options);
 			const own = Array.isArray(options.skills) && options.skills.includes("user") && !bare;
 			let made: Json = null;
 			try {
@@ -980,7 +939,7 @@ export function pi(wire: Wire): Runtime {
 					console.error(`The deck's tools could not be listed: ${(error as Error)?.message ?? error}`);
 				}
 				deckTools = new Set(deck.tools.map((tool) => String(tool.name)));
-				const guide = [guideOf(options, deck.instructions), ...(rules ? [sandboxOptions(rules).guide] : [])].join("\n\n");
+				const guide = guideFor(options, { toolPrefix: PREFIX, asks: false, extra: deck.instructions });
 				// the person's own MCP servers, for an agent that may use them; none while sandboxed (the core sends none then too)
 				const servers = !bare && !rules ? mcpConfigOf(options.servers) : null;
 				for (const problem of servers?.errors ?? []) console.error(`An MCP server of the person's own was left out: ${problem}`);

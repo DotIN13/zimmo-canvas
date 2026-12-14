@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { AGENTS, emailIn } from "./acp-agents.ts";
-import { lastWords, linkIn, plainOf } from "./acp-login.ts";
+import { lastWords, linkIn } from "./acp-login.ts";
+import { plainOf } from "./terminal.ts";
 import { buildOf, platformKey } from "./acp-install.ts";
 import {
 	accessOf,

@@ -32,6 +32,7 @@ import { homedir, tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import type { Runtime, Wire } from "./main.ts";
 import { breakdownOf } from "./context.ts";
+import { guideFor, isBare, wordsOf } from "./instructions.ts";
 import { confines, sandboxOptions } from "./sandbox.ts";
 import { isInstalled, load as loadInstalled, type Install } from "./installs.ts";
 
@@ -114,7 +115,7 @@ async function load(): Promise<Json | null> {
 }
 
 /** How Claude is paid for (E.2): an Anthropic API key, or a Claude login made in a folder of its own. */
-export const CLAUDE_AUTH = {
+const CLAUDE_AUTH = {
 	key: "ANTHROPIC_API_KEY",
 	keyTitle: "Claude API key",
 	login: [
@@ -133,57 +134,13 @@ export async function claudeListed(): Promise<Json> {
 	return { runtime: "claude", title: "Claude", ready, why, models: MODELS, can: { ...CAN, sandbox: confines() }, auth: CLAUDE_AUTH };
 }
 
-/** What a personal assistant is told (spec 3.21): it hands the person's work to agents and does none itself. */
-export function assistantGuide(options: Json): string {
-	const sends: Record<string, string> = {
-		ask: "Every plan waits for the person's yes: they send it from the card.",
-		sure: "A plan you are sure of in every row goes at once; any other waits for the person's yes.",
-		always: "Your plans go at once, except one that proposes a new agent, which always waits for the person.",
-	};
-	return [
-		`You are ${options.name ?? "the assistant"}, the personal assistant of the one person who uses this ZimmoCanvas deck. ${options.brief ?? ""}`.trim(),
-		"You do no work on the deck yourself. You hand the person's work to their agents, follow it, answer the agents' questions you can, and tell the person what came back. Your tools read the deck (canvases, cards, documents, tasks, agents' conversations) and route work; nothing you have changes a canvas, a card or a file.",
-		"Ask before you guess. When the person's meaning is unclear, ask them in a sentence, here. When you are unsure about an agent (how far it has got, whether it can take more, what it found), ask it with assistant_ask: a short question that starts no work; the answer comes back to you as a message. At most three questions out at once.",
-		"Read the agents with agent_roster: what each is for, its model and how costly it is, what it is doing now, how many messages wait for it, its recent tasks.",
-		"One agent per task, never an orchestrator. A task goes whole to one agent, which plans it and divides it among its own helpers as it sees fit. Never split one task into parts for several agents, never make one agent wait on another, never pass results between them. Use several rows only when the person asked for distinct, separate tasks in one message, each of which would make sense sent alone.",
-		"Choosing an agent: weigh every agent on the roster out of 100: fit with its brief and skills (40), work like this it finished well (20), already on that canvas or file (15), free now or few messages waiting (15), its model's speed and cost for the task's size (10). You are sure when the best scores 60 or more and leads the next by 15. Write why in a few plain words (\"made the last slides\", \"free now\", \"already on this canvas\").",
-		"How it goes: a free agent starts at once. For a busy one, say how: steer when the task is about what it is doing now (the same task, canvas or file: a correction or an addition), else queue. The core queues when steering is not possible.",
-		"A new agent: when no agent scores 40 or more for fit, or every one that fits has three or more messages waiting and the task does not depend on theirs, propose one in the row's to: { new: { name, brief, model, effort } }, a name and face unlike the others, a brief from the task, and a model and thinking level for its size (models_list names them; a fast model at a low level for small edits, a strong model at a high level for writing and design). You never make an agent yourself: the person creates it from the card.",
-		`Send with assistant_plan { tasks: [{ title, brief, to, how, why, sure }], learned }: title the task in a few plain words, brief it whole as the person would, and put what you learned from agents in learned. ${sends[options.assistant?.send ?? "sure"] ?? sends.sure} When it waits, say in one sentence that the card is there; never repeat the card in words.`,
-		"Agents' questions: when an agent asks the person something on a task you sent, you are told with its id. Answer it with assistant_reply { id, answer, from } only when what the person said, the items the task uses, or an earlier answer settles it, and say where in from (\"your message at 10:02\"). Otherwise leave it: the person sees it too. Never answer a permission, a choice about money, deleting, or sending anything outside the deck.",
-		"The person may steer you in words: assistant_move hands a task to another agent with where it stands, assistant_stop stops it. When you are told every task from a message is over, tell the person in a few sentences what came back, with where to look.",
-		"Keep chat short and plain: a sentence or two.",
-	].join("\n\n");
-}
-
-/** What the agent is told about where it is, after its runtime's own instructions; shared by every adapter. */
-export function guide(options: Json): string {
-	if (options.assistant && typeof options.assistant === "object") return assistantGuide(options);
-	const narrator = options.role?.narrates;
-	return [
-		`You are ${options.name ?? "an agent"}, working inside ZimmoCanvas for one person. ${options.brief ?? ""}`.trim(),
-		"ZimmoCanvas is a deck: a folder of canvases, cards, apps and assets. A canvas is a desktop the person pans and zooms; cards are small HTML pieces placed on canvases; apps open as windows.",
-		"The zimmo tools are the deck. Things are named by URL: #canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>. A value a card exposes is #card/<name>/state/<key>.",
-		"A card's code is the files in cards/<name>/ of your working folder (index.html, css, js, jsx, json). Edit them with your own tools and the card refreshes; its state is kept. Everything that is not a card's own part goes in assets/<project>/.",
-		narrator
-			? [
-					"You are the narrator. Each turn names new events of other agents. Read them with agent_events (brief). Progress follows tasks, not agents: read the agent's task with progress_read (by agent, or by task id), and write its report with progress_update (task, or agent for the task it is on now).",
-					"A report is read in seconds. Keep its steps few, each with goal, method, expectation and result. Write steps as you write the title: a step title of at most six words saying what the step does (\"Make slides fill the screen\"), and goal, method, expectation and result each one short sentence that someone who knows nothing of the task understands. Plain words, and name the technical details that matter for the person's choices: the library, tool or service a step chose, a fallback taken because something was missing, the files made and settings changed, and limits or risks ahead, so they can decide whether to keep a choice, look for another, or plan for what comes next. Explain each in a few words the first time (\"pptxgenjs, a JavaScript library that writes PowerPoint files, since python-pptx was not installed\"). Leave out names that change nothing for them, and leave no term unexplained. The same goes for the words inside pictures and a question you write with setQuestion. Name each task with setTitle as soon as you know what it is for: its goal or subject in at most six words, a name rather than a sentence, never where it stands or what step it is on. Write it, and the finding, in plain words that someone who knows nothing of the task understands: no file, card or figure names, no abbreviations or terms of art, say what a thing is (\"Cartoon-style slides for a grade 5 class\", \"A professor's letter for TikTok data\", \"Does naming an app help AI build it?\"). Once the work has found or done something, setFinding: one short sentence that says it, with its number when there is one (\"A test failed one run in seven; it passes 20 of 20 now\"); it shows under the title.",
-					"Give each step one picture with setPicture { step, picture }, and the task its own (no step) that shows the finding. A picture is free HTML, as a card is: { kind: \"html\", html, template?, caption? }, up to 24 KB, shown in the Progress app in its colours and type, light or dark. Start from a template (progress_templates lists them: numbers, compare, shot, checklist, timeline, table, diagram, brief, each with what it is for) and say which in template; their t- classes are styled for you, so keep to them rather than colours of your own. Show the work: real numbers side by side, a before and after, the canvas item made (<img src=\"#item/<canvas>/<id>\"> shows it as it is now; #asset/<project>/<path> loads a deck file), what was checked and what was not. No scripts and no outside pictures: they are taken out. For a quick step, data does: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; item { url }; image { url }; progress { done, of, left }; quote { text }. Leave out a picture rather than invent what it shows.",
-					"When the work is over, setStatus done (or stuck, or dropped when the person dropped it). Write nothing else and never ask.",
-				].join(" ")
-			: "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item; ask questions through your own question tool, never with notify_send.",
-		...(narrator ? [] : ["Your skills say how to work here: drawing (before drawing on a canvas), card-authoring and app-authoring (before making a card or an app), and the references canvas-items, bridge and api. Load the one the job needs."]),
-	].join("\n\n");
-}
-
 /** ZimmoCanvas's own skills, all in one place: drawing, cards, apps, and the references they use. */
 const PLUGIN = fileURLToPath(new URL("../../plugin", import.meta.url));
 /** Every skill in the plugin and no other: Claude Code's own bundled skills (code review, design and the like) are left out. */
 const SKILLS = readdirSync(join(PLUGIN, "skills"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => `zimmo:${entry.name}`);
 
 /** The plugin name the person's own ~/.claude skills and commands go under when they are not the login's folder. */
-export const MINE = "mine";
+const MINE = "mine";
 
 /** The skills in a folder: each folder in it (or a link to one) that holds a SKILL.md, by its folder's name. */
 function skillsIn(folder: string): string[] {
@@ -375,7 +332,7 @@ function sessionsOf(env: Json): string {
 }
 
 /** A session last used by another login is copied to this one's, so it can be resumed here (the switch at a limit, E.8). */
-export function bringSession(session: string, previous: Json, current: Json): void {
+function bringSession(session: string, previous: Json, current: Json): void {
 	const from = sessionsOf(previous);
 	const to = sessionsOf(current);
 	if (resolve(from) === resolve(to) || !existsSync(from)) return;
@@ -448,6 +405,8 @@ export function claude(wire: Wire): Runtime {
 	/** The last running token total of each session this agent ran here, so a resumed one's first turn is told apart. */
 	const totals = new Map<string, number>();
 	const open = new Set<{ withdraw(): void }>();
+	/** The copies of conversations this agent made here (FORKED, LINEAGE), let go when it ends: each transcript keeps the same. */
+	const copies = new Set<string>();
 
 	const event = (kind: string, data: Json) => wire.say({ type: "event", turn, kind, data });
 
@@ -629,10 +588,8 @@ export function claude(wire: Wire): Runtime {
 	async function begin(resume: string | null) {
 		const loaded = await load();
 		if (!loaded) throw new Error("The Claude Agent SDK could not be loaded. Install it again in Settings, under Agents (Runtimes).");
-		const narrator = !!options.role?.narrates;
-		// a personal assistant reads and routes through the deck's tools alone, as the narrator does (3.21)
-		const assistant = !!options.assistant && typeof options.assistant === "object";
-		const bare = narrator || assistant;
+		// the narrator and a personal assistant read and route through the deck's tools alone (3.21)
+		const bare = isBare(options);
 		const own = Array.isArray(options.skills) && options.skills.includes("user");
 		// with the person's sandbox on, the file tools and shell commands keep to the folder list (3.23)
 		const sandboxed = options.sandbox && typeof options.sandbox === "object" ? sandboxOptions(options.sandbox) : null;
@@ -659,7 +616,7 @@ export function claude(wire: Wire): Runtime {
 				// asked for at every start, so the permission can be set to auto later without a restart;
 				// the mode itself is the person's, above
 				allowDangerouslySkipPermissions: true,
-				systemPrompt: { type: "preset", preset: "claude_code", append: sandboxed ? `${guide(options)}\n\n${sandboxed.guide}` : guide(options) },
+				systemPrompt: { type: "preset", preset: "claude_code", append: guideFor(options) },
 				...(sandboxed ? { additionalDirectories: sandboxed.additionalDirectories, settings: sandboxed.settings } : {}),
 				// nothing of the person's own Claude Code set-up comes along, unless they allowed their own skills and commands
 				settingSources: own && !bare ? ["user"] : [],
@@ -904,6 +861,7 @@ export function claude(wire: Wire): Runtime {
 		const pairs = pairOf(messages.slice(0, last + 1), copy);
 		FORKED.set(forked.sessionId, pairs);
 		LINEAGE.set(forked.sessionId, { parent: session, back: new Map([...pairs].map(([old, copy]) => [copy, old])) });
+		copies.add(forked.sessionId);
 		const kept = new Map<string, string>();
 		for (const [one, id] of turns) {
 			const moved = place.get(id)! <= last ? pairs.get(id) : undefined;
@@ -1093,16 +1051,9 @@ export function claude(wire: Wire): Runtime {
 			let content: Json = message;
 			// a slash command goes alone, as typed, or Claude Code would take the canvas's context for its arguments
 			if (!isCommand(message)) {
-				const about = [
-					context?.subject ? `This is about ${context.subject}.` : "",
-					Array.isArray(context?.selection) && context.selection.length ? `Selected on the canvas: ${context.selection.join(", ")}.` : "",
-					Array.isArray(context?.attachments) && context.attachments.length ? `Attached: ${context.attachments.join(", ")}.` : "",
-					context?.exposed ? `What it exposes now: ${JSON.stringify(context.exposed).slice(0, 4000)}` : "",
-					context?.events ? `Ranges of new events, by agent: ${JSON.stringify(context.events)}` : "",
-				].filter(Boolean);
-				const words = about.length ? `${message}\n\n<context>\n${about.join("\n")}\n</context>` : message;
+				const text = wordsOf(message, context);
 				const pictures = picturesOf(context?.attachments, options.cwd ?? process.cwd());
-				content = pictures.length ? [{ type: "text", text: words }, ...pictures] : words;
+				content = pictures.length ? [{ type: "text", text }, ...pictures] : text;
 			}
 			// the program may have ended while it started; its message loop has then failed this turn
 			if (turn === id) push({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, session_id: session ?? "", uuid });
@@ -1207,6 +1158,12 @@ export function claude(wire: Wire): Runtime {
 		close() {
 			closed = true;
 			dropWords();
+			// what this process knew of the copies it made goes with it; a later reader takes it from the transcripts
+			for (const copy of copies) {
+				FORKED.delete(copy);
+				LINEAGE.delete(copy);
+			}
+			copies.clear();
 			const last = live;
 			live = null;
 			finish(last);
