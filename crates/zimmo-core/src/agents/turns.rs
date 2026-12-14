@@ -3,11 +3,15 @@
 //!
 //! A turn starts with a status event and ends with usage. Between them come the runtime's events,
 //! each written to the conversation as it arrives; a question waits for `agent.answer`.
+//!
+//! The person's words during a turn are added to it when the runtime can be steered (E.8), else
+//! they queue. The queue is kept in the agent's runtime state, so it outlives a restart of the
+//! core, and Stop holds it rather than dropping it: nothing more starts until it is let go (3.22).
 
-use crate::agents::{conversations, progress, set_live};
+use crate::agents::{abilities, assistants, conversations, progress, set_live};
 use crate::api::{ApiError, ApiResult, Caller, Who};
 use crate::urls::Url;
-use crate::{Core, files, now};
+use crate::{Core, files, notifications, now};
 use serde_json::{Value, json};
 use std::future::Future;
 use std::pin::Pin;
@@ -33,21 +37,202 @@ impl Default for Waiting {
 	}
 }
 
+impl Waiting {
+	/// As it is kept in the agent's runtime state.
+	fn to_json(&self, turn: &str) -> Value {
+		json!({ "turn": turn, "message": self.message, "subject": self.subject, "selection": self.selection, "attachments": self.attachments, "more": self.more, "caller": self.caller.to_json() })
+	}
+
+	/// Read back from the runtime state; None for anything that is not one.
+	fn from_json(kept: &Value) -> Option<(String, Waiting)> {
+		let turn = kept["turn"].as_str()?.to_string();
+		let waiting = Waiting {
+			message: kept["message"].as_str()?.to_string(),
+			subject: kept["subject"].as_str().map(str::to_string),
+			selection: kept.get("selection").cloned().filter(Value::is_array).unwrap_or_else(|| json!([])),
+			attachments: kept.get("attachments").cloned().filter(Value::is_array).unwrap_or_else(|| json!([])),
+			more: kept.get("more").cloned().filter(Value::is_object).unwrap_or_else(|| json!({})),
+			caller: serde_json::from_value(kept["caller"].clone()).unwrap_or_else(|_| Caller::core()),
+		};
+		Some((turn, waiting))
+	}
+
+	/// As the API shows it: a Queued.
+	pub fn queued(&self, turn: &str) -> Value {
+		json!({ "turn": turn, "message": self.message, "subject": self.subject, "attachments": self.attachments, "from": self.caller.to_json() })
+	}
+}
+
+/// The most messages an agent's queue holds (3.22).
+pub const QUEUE_MOST: usize = 8;
+
 /// How long a stopped turn has to end by itself before its runtime is ended for it.
 const STOPS_WITHIN: Duration = Duration::from_secs(5);
 
 /// Queues a message for an agent and answers the turn it will be. The turn starts at once when
-/// the agent is idle.
+/// the agent is idle and its queue is not held.
 pub fn send(core: &Arc<Core>, agent: &str, waiting: Waiting) -> ApiResult<String> {
 	if waiting.message.trim().is_empty() {
 		return Err(ApiError::bad_args("a message needs words"));
 	}
+	if core.agents.live.lock().get(agent).is_some_and(|live| live.queue.len() >= QUEUE_MOST) {
+		return Err(ApiError::new(
+			"conflict",
+			format!("{QUEUE_MOST} messages already wait for this agent: send one now, remove one, or wait for its turn to end"),
+		));
+	}
 	let state = conversations::set_runtime_state(core, agent, |state| state["turns"] = json!(state["turns"].as_u64().unwrap_or(0) + 1));
 	let turn = format!("u{}", state["turns"]);
 	core.agents.live.lock().entry(agent.to_string()).or_default().queue.push_back((turn.clone(), waiting));
+	queue_changed(core, agent);
 	let (core, agent) = (core.clone(), agent.to_string());
 	tokio::spawn(async move { pump(&core, &agent).await });
 	Ok(turn)
+}
+
+/// The person's message: added to the running turn when the runtime can be steered and they did
+/// not ask for it to wait, else queued. Answers the turn and whether it was added to it.
+pub async fn send_now(core: &Arc<Core>, agent: &str, waiting: Waiting, after: bool) -> ApiResult<(String, bool)> {
+	if waiting.message.trim().is_empty() {
+		return Err(ApiError::bad_args("a message needs words"));
+	}
+	let running = {
+		let live = core.agents.live.lock();
+		live.get(agent).and_then(|live| live.turn.clone().filter(|_| abilities::can_steer(&live.can)))
+	};
+	match running {
+		Some(turn) if !after => {
+			steer(core, agent, &turn, waiting).await?;
+			Ok((turn, true))
+		}
+		_ => Ok((send(core, agent, waiting)?, false)),
+	}
+}
+
+/// Adds the person's words to the turn in progress, taken at its next step (E.8).
+async fn steer(core: &Arc<Core>, agent: &str, turn: &str, waiting: Waiting) -> ApiResult<()> {
+	let line = json!({
+		"type": "steer", "turn": turn, "message": waiting.message,
+		"context": { "subject": waiting.subject, "selection": waiting.selection, "attachments": waiting.attachments },
+	});
+	core.agents.runtimes.tell(core, agent, &line).await?;
+	conversations::append(
+		core,
+		agent,
+		turn,
+		"message",
+		"person",
+		json!({ "text": waiting.message, "attachments": waiting.attachments, "from": waiting.caller.to_json(), "steered": true }),
+	);
+	Ok(())
+}
+
+/// Keeps an agent's queue in its runtime state and tells whoever watches it.
+pub(crate) fn queue_changed(core: &Core, agent: &str) {
+	let (kept, shown, held) = {
+		let live = core.agents.live.lock();
+		let Some(entry) = live.get(agent) else { return };
+		(
+			Value::Array(entry.queue.iter().map(|(turn, waiting)| waiting.to_json(turn)).collect()),
+			Value::Array(entry.queue.iter().map(|(turn, waiting)| waiting.queued(turn)).collect()),
+			entry.held,
+		)
+	};
+	conversations::set_runtime_state(core, agent, |state| {
+		state["queue"] = kept;
+		state["held"] = json!(held);
+	});
+	core.emit("queue.changed", json!({ "agent": agent, "queue": shown, "held": held }), Some(&crate::agents::url(agent)));
+	crate::agents::changed(core, agent);
+}
+
+/// Puts back the queues kept before the core stopped, held: what waited is not started by a
+/// restart, the person lets it go.
+pub fn restore_queues(core: &Arc<Core>) {
+	for agent in crate::agents::all(core) {
+		let Some(id) = agent["id"].as_str() else { continue };
+		let state = conversations::runtime_state(core, id);
+		let kept: Vec<(String, Waiting)> = state["queue"].as_array().into_iter().flatten().filter_map(Waiting::from_json).collect();
+		if kept.is_empty() {
+			continue;
+		}
+		{
+			let mut live = core.agents.live.lock();
+			let entry = live.entry(id.to_string()).or_default();
+			entry.queue = kept.into();
+			entry.held = true;
+		}
+		queue_changed(core, id);
+	}
+}
+
+/// What the person does to an agent's queue (agent.queue). Answers the queue after it.
+pub async fn change_queue(core: &Arc<Core>, agent: &str, action: &str, turn: Option<&str>, message: Option<&str>, to: Option<usize>) -> ApiResult<Value> {
+	let missing = || ApiError::not_found(format!("the queued message {}", turn.unwrap_or("(none named)")));
+	let place = |entry: &crate::agents::Live| turn.and_then(|turn| entry.queue.iter().position(|(queued, _)| queued == turn));
+	match action {
+		"list" => {}
+		"release" => {
+			core.agents.live.lock().entry(agent.to_string()).or_default().held = false;
+			queue_changed(core, agent);
+			spawn_pump(core, agent);
+		}
+		"edit" | "remove" | "move" => {
+			{
+				let mut live = core.agents.live.lock();
+				let entry = live.entry(agent.to_string()).or_default();
+				let at = place(entry).ok_or_else(missing)?;
+				match action {
+					"edit" => {
+						let words = message
+							.map(str::trim)
+							.filter(|words| !words.is_empty())
+							.ok_or_else(|| ApiError::bad_args("edit takes the new words in message"))?;
+						entry.queue[at].1.message = words.to_string();
+					}
+					"remove" => {
+						entry.queue.remove(at);
+					}
+					_ => {
+						let one = entry.queue.remove(at).ok_or_else(missing)?;
+						let to = to.unwrap_or(0).min(entry.queue.len());
+						entry.queue.insert(to, one);
+					}
+				}
+			}
+			queue_changed(core, agent);
+		}
+		"now" => {
+			let steering = {
+				let mut live = core.agents.live.lock();
+				let entry = live.entry(agent.to_string()).or_default();
+				let at = place(entry).ok_or_else(missing)?;
+				let one = entry.queue.remove(at).ok_or_else(missing)?;
+				match entry.turn.clone().filter(|_| abilities::can_steer(&entry.can)) {
+					Some(current) => Some((current, one.1)),
+					None => {
+						// nothing to add it to: it goes first, and a held queue goes on
+						entry.queue.push_front(one);
+						entry.held = false;
+						None
+					}
+				}
+			};
+			if let Some((current, waiting)) = steering {
+				steer(core, agent, &current, waiting).await?;
+			}
+			queue_changed(core, agent);
+			spawn_pump(core, agent);
+		}
+		other => return Err(ApiError::bad_args(format!("{other} is not something to do to a queue: list, edit, remove, move, now or release"))),
+	}
+	let live = core.agents.live.lock();
+	Ok(Value::Array(live.get(agent).map(|entry| entry.queue.iter().map(|(turn, waiting)| waiting.queued(turn)).collect()).unwrap_or_default()))
+}
+
+fn spawn_pump(core: &Arc<Core>, agent: &str) {
+	let (core, agent) = (core.clone(), agent.to_string());
+	tokio::spawn(async move { pump(&core, &agent).await });
 }
 
 /// Starts the next waiting turn when none is in progress.
@@ -55,7 +240,7 @@ async fn pump(core: &Arc<Core>, agent: &str) {
 	let next = {
 		let mut live = core.agents.live.lock();
 		let entry = live.entry(agent.to_string()).or_default();
-		if entry.turn.is_some() {
+		if entry.turn.is_some() || entry.held {
 			return;
 		}
 		let next = entry.queue.pop_front();
@@ -65,6 +250,7 @@ async fn pump(core: &Arc<Core>, agent: &str) {
 		next
 	};
 	let Some((turn, waiting)) = next else { return };
+	queue_changed(core, agent);
 	set_live(core, agent, |live| {
 		live.status = "working".into();
 		live.line = String::new();
@@ -79,7 +265,8 @@ async fn pump(core: &Arc<Core>, agent: &str) {
 		author,
 		json!({ "text": waiting.message, "attachments": waiting.attachments, "from": waiting.caller.to_json() }),
 	);
-	progress::turn_started(core, agent, &waiting.message);
+	progress::turn_started(core, agent, &waiting);
+	notifications::agent_resumed(core, agent);
 	// what a card or app exposes goes along when the message is about one
 	let exposed = waiting.subject.as_deref().and_then(|subject| match Url::parse(subject).whole() {
 		holder @ (Url::Card { .. } | Url::App { .. }) => {
@@ -97,6 +284,15 @@ async fn pump(core: &Arc<Core>, agent: &str) {
 	}
 }
 
+/// The agent's line while only its helpers work: empty when none does.
+fn helpers_line(helpers: &[Value]) -> String {
+	match helpers.len() {
+		0 => String::new(),
+		1 => format!("Helper working: {}", helpers[0]["title"].as_str().unwrap_or("a helper")),
+		count => format!("{count} helpers working"),
+	}
+}
+
 /// Ends a turn that could not run or whose runtime went away.
 fn fail(core: &Arc<Core>, agent: &str, turn: &str, why: &str) {
 	conversations::append(core, agent, turn, "status", "agent", json!({ "turn": turn, "failed": why }));
@@ -108,6 +304,9 @@ fn fail(core: &Arc<Core>, agent: &str, turn: &str, why: &str) {
 		live.asks.clear();
 	});
 	progress::turn_ended(core, agent, false);
+	notifications::asks_ended(core, agent);
+	notifications::agent_stopped(core, agent, turn, why);
+	assistants::turn_ended(core, agent, turn, "failed");
 }
 
 /// One line an agent's runtime said. Boxed and named as sendable, because what a line leads to
@@ -122,12 +321,47 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 	match said["type"].as_str().unwrap_or_default() {
 		"event" => {
 			let kind = said["kind"].as_str().unwrap_or("message");
-			if !matches!(kind, "message" | "tool.call" | "tool.result" | "file.changed" | "status") {
+			// words as they are written go straight to whoever watches the agent, and are not kept (E.2 delta)
+			if kind == "delta" {
+				if let Some(text) = said["data"]["text"].as_str().filter(|text| !text.is_empty()) {
+					core.emit("agent.delta", json!({ "agent": agent, "turn": turn, "text": text }), Some(&crate::agents::url(agent)));
+				}
 				return;
 			}
-			let data = said.get("data").cloned().unwrap_or(Value::Null);
+			if !matches!(kind, "message" | "tool.call" | "tool.result" | "file.changed" | "status" | "helper" | "todo") {
+				return;
+			}
+			let mut data = said.get("data").cloned().unwrap_or(Value::Null);
+			// a helper's step is kept under the turn that started it, marked as the helper's (E.2 helpers)
+			let helper = said["helper"].as_str().map(str::to_string);
+			if let (Some(id), Some(fields)) = (helper.as_ref(), data.as_object_mut()) {
+				fields.insert("helper".into(), json!(id));
+			}
 			conversations::append(core, agent, &turn, kind, "agent", data.clone());
 			match kind {
+				"helper" => {
+					let id = data["id"].as_str().unwrap_or_default().to_string();
+					let running = data["state"] == "running";
+					set_live(core, agent, |live| {
+						live.helpers.retain(|one| one["id"] != id.as_str());
+						if running {
+							live.helpers.push(json!({ "id": id, "title": data["title"], "turn": turn }));
+						}
+						// with no turn of its own running, the agent's line says its helpers are working
+						if live.turn.is_none() && live.asks.is_empty() {
+							live.line = helpers_line(&live.helpers);
+						}
+					});
+				}
+				"tool.call" if helper.is_some() => {
+					// a helper's step changes the line only while the agent itself is not working
+					let line = format!("Helper: {}", data["title"].as_str().or(data["name"].as_str()).unwrap_or("working"));
+					set_live(core, agent, |live| {
+						if live.turn.is_none() && live.asks.is_empty() {
+							live.line = line;
+						}
+					});
+				}
 				"tool.call" => {
 					let line = data["title"].as_str().or(data["name"].as_str()).unwrap_or("Working").to_string();
 					set_live(core, agent, |live| {
@@ -157,13 +391,20 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 				&turn,
 				"ask",
 				"agent",
-				json!({ "ask": ask, "question": said["question"], "choices": said["choices"], "detail": said.get("detail") }),
+				// whose question: the line's helper, or one a runtime put in the detail
+				json!({ "ask": ask, "question": said["question"], "choices": said["choices"], "detail": said.get("detail"), "helper": said.get("helper").or_else(|| said["detail"].get("helper")).filter(|helper| helper.is_string()) }),
 			);
 			set_live(core, agent, |live| {
-				live.asks.push(ask);
+				live.asks.push(ask.clone());
 				live.status = "asking".into();
 			});
 			progress::asked(core, agent, said["question"].as_str().unwrap_or_default(), said["ask"].as_str());
+			let choices: Vec<String> = said["choices"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+			let question = said["question"].as_str().unwrap_or_default();
+			let posted = notifications::agent_asked(core, agent, &ask, question, &choices, said.get("detail"));
+			// on a task an assistant sent, the assistant hears the question too and may answer it (3.21)
+			let approval = said.get("detail").is_some_and(|detail| detail.get("tool").is_some());
+			assistants::worker_asked(core, agent, &turn, posted.as_deref(), question, &choices, approval);
 		}
 		// a question the runtime no longer needs answered (the turn was stopped under it)
 		"withdrawn" => {
@@ -171,15 +412,46 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 			set_live(core, agent, |live| {
 				live.asks.retain(|open| *open != ask);
 				if live.asks.is_empty() && live.status == "asking" {
-					live.status = "working".into();
+					// a helper's question after the turn ended leaves the agent idle again, not working
+					live.status = if live.turn.is_some() { "working" } else { "idle" }.into();
 				}
 			});
 			progress::asked(core, agent, "", None);
+			notifications::ask_closed(core, agent, &ask, None);
 		}
 		"session" => {
 			conversations::set_runtime_state(core, agent, |state| state["session"] = said["session"].clone());
 		}
+		// the runtime began a turn itself: a helper's result came back and the agent goes on (E.2 helpers)
+		"begun" => {
+			let begun = said["turn"].as_str().filter(|turn| !turn.is_empty()).map(str::to_string).unwrap_or_else(|| format!("r-{}", crate::new_id(6)));
+			let why = said["why"].as_str().unwrap_or("It went on by itself").to_string();
+			let took = {
+				let mut live = core.agents.live.lock();
+				let entry = live.entry(agent.to_string()).or_default();
+				if entry.turn.is_none() {
+					entry.turn = Some(begun.clone());
+					true
+				} else {
+					false
+				}
+			};
+			conversations::append(core, agent, &begun, "status", "agent", json!({ "turn": begun, "begun": why }));
+			if took {
+				set_live(core, agent, |live| {
+					live.status = "working".into();
+					live.line = why.clone();
+				});
+				notifications::agent_resumed(core, agent);
+			}
+		}
 		"done" => {
+			// the end of a turn other than the current one (a turn the runtime began while another ran): kept, nothing else changes
+			let current_other = current.as_deref().is_some_and(|now| said["turn"].as_str().is_some_and(|ended| !ended.is_empty() && ended != now));
+			if current_other {
+				conversations::append(core, agent, &turn, "usage", "agent", json!({ "usage": said["usage"], "error": said.get("error") }));
+				return;
+			}
 			let failed = said.get("error").filter(|e| !e.is_null()).cloned();
 			conversations::append(core, agent, &turn, "usage", "agent", json!({ "usage": said["usage"], "error": failed }));
 			if let Some(session) = said.get("session").filter(|s| s.is_string()) {
@@ -203,33 +475,61 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 				if let Some(error) = failed.as_ref() {
 					live.line = error.as_str().map(str::to_string).unwrap_or_else(|| error.to_string());
 				} else if !stopped {
-					live.line = String::new();
+					// its helpers may still be at work after the turn
+					live.line = helpers_line(&live.helpers);
 				}
 			});
 			progress::turn_ended(core, agent, failed.is_none() && !stopped);
+			notifications::asks_ended(core, agent);
+			if let Some(error) = failed.as_ref().filter(|_| agent != crate::agents::NARRATOR) {
+				notifications::agent_stopped(core, agent, &turn, &error.as_str().map(str::to_string).unwrap_or_else(|| error.to_string()));
+			}
+			assistants::turn_ended(
+				core,
+				agent,
+				&turn,
+				if stopped {
+					"stopped"
+				} else if failed.is_some() {
+					"failed"
+				} else {
+					"done"
+				},
+			);
 			pump(core, agent).await;
 		}
-		_ => {}
+		kind => abilities::heard(core, agent, kind, &turn, &said).await,
 	}
 }
 
 /// An agent's runtime ended. A turn in progress is marked failed; the next message starts the
 /// runtime anew, resumed from its session.
 pub fn runtime_ended(core: &Arc<Core>, agent: &str) {
-	let turn = core.agents.live.lock().get(agent).and_then(|live| live.turn.clone());
+	let (turn, helpers) = core.agents.live.lock().get(agent).map(|live| (live.turn.clone(), live.helpers.clone())).unwrap_or_default();
+	// its helpers went with it: each is told as stopped under the turn that started it
+	for helper in &helpers {
+		let started = helper["turn"].as_str().unwrap_or_default();
+		conversations::append(core, agent, started, "helper", "agent", json!({ "id": helper["id"], "title": helper["title"], "state": "stopped", "summary": "Its runtime stopped" }));
+	}
+	if !helpers.is_empty() {
+		set_live(core, agent, |live| live.helpers.clear());
+	}
 	if let Some(turn) = turn {
 		fail(core, agent, &turn, "Its runtime stopped before the turn ended");
 	}
 }
 
-/// Stops an agent's turn, and drops what was queued behind it.
+/// Stops an agent's turn, and holds what was queued behind it until the person lets it go.
 pub async fn stop(core: &Arc<Core>, agent: &str, caller: &Caller) {
-	let turn = {
+	let (turn, queued) = {
 		let mut live = core.agents.live.lock();
 		let entry = live.entry(agent.to_string()).or_default();
-		entry.queue.clear();
-		entry.turn.clone()
+		entry.held = !entry.queue.is_empty();
+		(entry.turn.clone(), !entry.queue.is_empty())
 	};
+	if queued {
+		queue_changed(core, agent);
+	}
 	let Some(turn) = turn else { return };
 	conversations::append(
 		core,
@@ -249,7 +549,7 @@ pub async fn stop(core: &Arc<Core>, agent: &str, caller: &Caller) {
 		tokio::time::sleep(Duration::from_millis(100)).await;
 	}
 	// it did not end by itself: its runtime goes, and the session resumes on the next message
-	core.agents.runtimes.end(agent).await;
+	core.agents.runtimes.end(core, agent).await;
 	conversations::append(core, agent, &turn, "usage", "agent", json!({ "stopped": true }));
 	set_live(core, agent, |live| {
 		live.turn = None;
@@ -257,6 +557,8 @@ pub async fn stop(core: &Arc<Core>, agent: &str, caller: &Caller) {
 		live.status = "stopped".into();
 	});
 	progress::turn_ended(core, agent, false);
+	notifications::asks_ended(core, agent);
+	assistants::turn_ended(core, agent, &turn, "stopped");
 }
 
 /// Answers a question an agent's runtime asked.
@@ -274,10 +576,11 @@ pub async fn answer(core: &Arc<Core>, agent: &str, ask: &str, value: &Value, cal
 	set_live(core, agent, |live| {
 		live.asks.retain(|a| a != ask);
 		if live.asks.is_empty() {
-			live.status = "working".into();
+			live.status = if live.turn.is_some() { "working" } else { "idle" }.into();
 		}
 	});
 	progress::asked(core, agent, "", None);
+	notifications::ask_closed(core, agent, ask, Some(value));
 	Ok(())
 }
 

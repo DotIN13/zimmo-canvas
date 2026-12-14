@@ -20,11 +20,12 @@ import { glideList } from "../shared/rows.ts";
 import { count } from "../shared/values.ts";
 import { accountsPage } from "./accounts.ts";
 import { agentPage } from "./agent-page.ts";
-import { agentFields } from "./fields.ts";
-import { apart, createArgs, newDraft, statusWord, type Account, type Runtime } from "./model.ts";
+import { agentFields, modelLister } from "./fields.ts";
+import { apart, createArgs, isAssistant, newDraft, statusWord, type Account, type ListedFolder, type Runtime } from "./model.ts";
 
 const accent = useAccent("agents");
 const zimmo = await startApp();
+const listModels = modelLister(zimmo);
 accent(zimmo);
 const root = document.getElementById("app")!;
 
@@ -35,6 +36,8 @@ let agents: Agent[] = [];
 let stories: Story[] = [];
 let runtimes: Runtime[] = [];
 let accounts: Account[] = [];
+/** With the agents' sandbox on, the person's folder list, which each agent's settings narrow (3.23); null with it off. */
+let sandbox: ListedFolder[] | null = null;
 let failure = "";
 /** What the page beside the list was last made for; an agent's own page is kept and only told the agent anew. */
 let made = "";
@@ -70,8 +73,15 @@ const showNarrator = glideList(narratorRows);
 
 const row = (agent: Agent) => ({
 	key: agent.id,
-	shown: [agent.name, agent.brief, agent.status, agent.face],
-	draw: () => h("button", { class: "a-item", type: "button", onclick: () => choose({ kind: "agent", id: agent.id }) }, face(agent, 28), h("span", { class: "a-item-words" }, h("b", null, agent.name), h("span", null, agent.brief || statusWord(agent.status)))),
+	shown: [agent.name, agent.brief, agent.status, agent.face, isAssistant(agent)],
+	draw: () =>
+		h(
+			"button",
+			{ class: "a-item", type: "button", onclick: () => choose({ kind: "agent", id: agent.id }) },
+			face(agent, 28),
+			h("span", { class: "a-item-words" }, h("b", null, agent.name), h("span", null, agent.brief || statusWord(agent.status))),
+			isAssistant(agent) ? h("span", { class: "z-chip g-assistant-chip" }, "Assistant") : null,
+		),
 });
 
 /** The form for a new agent; made once when it opens, so a read of the core does not take away what was typed. */
@@ -97,8 +107,8 @@ function newAgentPage(): Child {
 		h(
 			"div",
 			{ class: "a-page" },
-			h("header", { class: "g-head a-head" }, iconButton(ArrowLeft, "Back to the agents", () => choose({ kind: "none" }), { className: "a-back" }), h("div", { class: "a-title" }, h("h1", null, "New agent"), h("div", { class: "a-sub" }, "A name, a face, what runs it and what it is for."))),
-			h("div", { class: "a-fields" }, agentFields(draft, { runtimes, chooseRuntime: true, changed: valid, settled: valid })),
+			h("header", { class: "g-head a-head" }, iconButton(ArrowLeft, "Back to the agents", () => choose({ kind: "none" }), { className: "a-back" }), h("div", { class: "a-title" }, h("h1", null, "New agent"),)),
+			h("div", { class: "a-fields" }, agentFields(draft, { runtimes, chooseRuntime: true, changed: valid, settled: valid, listModels, sandbox })),
 		),
 		h("div", { class: "a-foot" }, make),
 	);
@@ -128,7 +138,7 @@ function draw(): void {
 	if (view.kind === "agent") {
 		const agent = agents.find((one) => one.id === chosen);
 		if (key !== made) fill(main, page.element);
-		if (agent) page.show(agent, runtimes, stories.find((story) => story.agent === `#agent/${agent.id}`));
+		if (agent) page.show(agent, runtimes, stories.find((story) => story.agent === `#agent/${agent.id}`), sandbox);
 	} else if (key !== made) {
 		page.stop();
 		if (view.kind === "new") fill(main, newAgentPage());
@@ -168,7 +178,9 @@ function wanted(): View {
 let first = true;
 const reading = whileAwake(zimmo, 3000, async () => {
 	try {
-		[agents, runtimes, accounts, stories] = await Promise.all([zimmo.call("agent.list", {}), zimmo.call("runtime.list", {}), zimmo.call("account.list", {}), zimmo.call("progress.read", {})]);
+		let settings: { agents?: { sandbox?: boolean; folders?: ListedFolder[] } };
+		[agents, runtimes, accounts, stories, settings] = await Promise.all([zimmo.call("agent.list", {}), zimmo.call("runtime.list", {}), zimmo.call("account.list", {}), zimmo.call("progress.read", {}), zimmo.call("settings.read", {}) as Promise<typeof settings>]);
+		sandbox = settings.agents?.sandbox === true ? (settings.agents.folders ?? []) : null;
 		failure = "";
 	} catch (error) {
 		failure = said(error);

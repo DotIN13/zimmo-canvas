@@ -1,18 +1,74 @@
 // The echo runtime: it says back what it is told. It needs no account, so ZimmoCanvas can be
 // tried out, and its checks run, with nothing signed in. A message that starts with "ask" makes
 // it ask a question first, so asks can be seen end to end; one that starts with "slow" takes three
-// seconds over three steps, so work in progress can be seen.
+// seconds over three steps, so work in progress can be seen. As a personal assistant (3.21), "route
+// <task> to <agent>" plans that task for the agent named, through the deck's own tools, so the whole
+// way of an assistant can be tried and checked with nothing signed in. One that starts with "helper"
+// hands part of the work to a helper that goes on after the turn ends, and then goes on by itself when
+// the helper is done (E.2 helpers), so helper work can be seen and checked end to end. One that starts
+// with "steps" keeps a to-do list it ticks off and writes its reply word by word (E.2 todo, delta).
 
-import type { Runtime, Wire } from "./main.ts";
+import type { Json, Runtime, Wire } from "./main.ts";
+
+/** Echo does turns and nothing more: its words during a turn queue, it lists no commands or models (E.8); it reaches no file and runs no command, so a sandbox has nothing to confine. */
+export const ECHO_CAN = { steer: "none", commands: false, compact: "none", usage: ["tokens"], rewind: false, fork: false, resume: false, models: "fixed", effort: [], images: false, skills: [], mcp: false, live: [], helpers: true, todo: true, stream: true, sandbox: { files: true, commands: "all" } };
+
+/** Calls one of the deck's tools as this agent, over its MCP endpoint; answers what the tool said. */
+async function tool(mcp: { url?: string; key?: string } | undefined, name: string, args: Json): Promise<Json> {
+	if (!mcp?.url) throw new Error("no tools: the runtime was started without the deck's endpoint");
+	const answer = await fetch(mcp.url, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${mcp.key ?? ""}` },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+	});
+	const said = (await answer.json()) as Json;
+	const text = said?.result?.content?.[0]?.text ?? said?.error?.message ?? "";
+	if (said?.result?.isError || said?.error) throw new Error(String(text));
+	return text ? JSON.parse(text) : null;
+}
+
+/** "route <task> to <agent>": the task and the agent's name, when a message says it. */
+export function routeOf(message: string): { task: string; to: string } | undefined {
+	const found = /^route\s+(.+?)\s+to\s+(.+?)[.!]?$/i.exec(message.trim().split("\n")[0] ?? "");
+	return found ? { task: found[1]!, to: found[2]! } : undefined;
+}
 
 export function echo(wire: Wire): Runtime {
 	let stopped = false;
+	let options: Json = {};
 	let turns = 0;
 	let current = "";
 	let asking: { withdraw(): void } | null = null;
+	let closed = false;
+	let helpers = 0;
+	/** A helper: says it began, takes two steps (the last after the turn that started it ended), ends, and the agent goes on by itself. */
+	const help = (turn: string, title: string) => {
+		const id = `h${++helpers}`;
+		const event = (kind: string, data: unknown) => wire.say({ type: "event", turn, kind, data, ...(kind === "helper" ? {} : { helper: id }) });
+		event("helper", { id, title, state: "running" });
+		event("tool.call", { id: `${id}-1`, name: "Search", title: "Looking it up", input: { title } });
+		setTimeout(() => {
+			if (closed) return;
+			event("tool.result", { use: `${id}-1`, content: "found it", error: false });
+			event("tool.call", { id: `${id}-2`, name: "Write", title: "Writing it down", input: {} });
+			setTimeout(() => {
+				if (closed) return;
+				event("tool.result", { use: `${id}-2`, content: "done", error: false });
+				event("message", { text: `${title}: done.` });
+				event("helper", { id, title, state: "done", summary: `${title}: done.` });
+				// the helper's result comes back, and the agent goes on by itself
+				const begun = `r-${Date.now().toString(36)}`;
+				wire.say({ type: "begun", turn: begun, why: `${title} finished` });
+				wire.say({ type: "event", turn: begun, kind: "message", data: { text: `My helper finished: ${title}.` } });
+				wire.say({ type: "done", turn: begun, usage: { tokens: 1, ms: 1, cost: 0 } });
+			}, 900);
+		}, 600);
+	};
 	return {
-		async start() {
+		async start(given) {
+			options = given ?? {};
 			wire.say({ type: "session", session: `echo-${Date.now().toString(36)}` });
+			wire.say({ type: "ready", can: ECHO_CAN });
 		},
 		async turn(turn, message, context) {
 			stopped = false;
@@ -31,6 +87,25 @@ export function echo(wire: Wire): Runtime {
 					return wire.say({ type: "done", turn, usage: { tokens: 0, ms: Date.now() - started } });
 				}
 			}
+			const route = options.assistant ? routeOf(message) : undefined;
+			if (route) {
+				// as an assistant: the named agent takes the task whole, and the plan shows for the person
+				event("tool.call", { id: `t${turns}`, name: "assistant_plan", title: `Planning "${route.task}" for ${route.to}`, input: route });
+				let words: string;
+				try {
+					const roster = (await tool(options.mcp, "agent_roster", {})) as { agent: string; name: string }[];
+					const agent = roster.find((one) => one.name.toLowerCase() === route.to.toLowerCase());
+					if (!agent) throw new Error(`no agent named ${route.to}`);
+					const planned = await tool(options.mcp, "assistant_plan", { tasks: [{ title: route.task, brief: route.task, to: agent.agent, how: "start", why: "named by you", sure: true }] });
+					words = planned?.sent ? `Sent "${route.task}" to ${agent.name}.` : `The plan is above: send it when you are ready.`;
+					event("tool.result", { use: `t${turns}`, content: "planned", error: false });
+				} catch (error) {
+					words = `I could not plan that: ${(error as Error).message}`;
+					event("tool.result", { use: `t${turns}`, content: words, error: true });
+				}
+				event("message", { text: words });
+				return wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
+			}
 			event("tool.call", { id: `t${turns}`, name: "Think", title: "Reading the message", input: { about: context?.subject ?? null } });
 			await new Promise((resolve) => setTimeout(resolve, 350));
 			if (stopped) return;
@@ -44,6 +119,22 @@ export function echo(wire: Wire): Runtime {
 					event("tool.result", { use: `t${turns}-${at}`, content: "done", error: false });
 				}
 			}
+			if (/^steps\b/i.test(message.trim())) {
+				// a to-do list ticked off step by step, then the reply written word by word
+				const items = ["Read the message", "Think it over", "Write it back"];
+				for (let at = 0; at <= items.length; at += 1) {
+					event("todo", { items: items.map((text, index) => ({ text, state: index < at ? "done" : index === at ? "active" : "pending" })) });
+					if (at < items.length) await new Promise((resolve) => setTimeout(resolve, 500));
+					if (stopped) return;
+				}
+				const words = `You said: ${message}`.split(" ");
+				for (const [index, word] of words.entries()) {
+					event("delta", { text: `${index ? " " : ""}${word}` });
+					await new Promise((resolve) => setTimeout(resolve, 120));
+					if (stopped) return;
+				}
+			}
+			if (/^helper\b/i.test(message.trim())) help(turn, message.trim().replace(/^helper\s*/i, "") || "A side task");
 			event("message", { text: `You said: ${message}${context?.subject ? `\n\nIt was about ${context.subject}.` : ""}` });
 			wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
 		},
@@ -54,6 +145,7 @@ export function echo(wire: Wire): Runtime {
 		},
 		close() {
 			stopped = true;
+			closed = true;
 		},
 	};
 }

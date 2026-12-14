@@ -76,6 +76,11 @@ sees the error over the last good drawing and can go back a version.
   `--z-raised`, `--z-line`, `--z-accent`, `--z-green`, `--z-amber`, `--z-red`, `--z-font`,
   `--z-mono`. Old Decks names (`--b-fg`, `--b-muted`, `--b-bg`, `--b-border`, `--b-accent`…) work too.
   The host carries `data-theme="light" | "dark"` for anything else.
+- A card's accent (`--z-accent`, with `--z-accent-soft` and `--z-on-accent`) is yours to choose in
+  card.json: `"accent": "#rrggbb"`, a colour that suits what the card is about (shades for light and
+  dark are worked out from it), or `"accent": "app"` to follow the colour the person chose in Settings.
+  Left out, it is the theme's own blue, with ink as the second colour. The person's colour is also
+  in `zimmo.view.accent` ("#rrggbb" or null) for anything else.
 - **The outer corners are the card item's.** On a canvas a card sits in a box that clips what is
   inside, rounded by its card item's `cornerRadius` (12 when it sets none), on a white or dark
   ground from the theme. Fill to the edges (`.doc { padding: 0 }`, a full-bleed `<svg>` with a

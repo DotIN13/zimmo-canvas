@@ -3,7 +3,7 @@
 // both; a person's app may give them in its app.json). Cards, canvases, items and files keep quiet
 // neutral icons. An agent is always its own face, never a stand-in picture.
 
-import { Activity, AppWindow, AudioLines, BookOpen, Bookmark, Bug, Calculator, Calendar, Camera, ChartColumn, Clock, Code, Database, FileText, Folder, Gamepad2, Globe, Heart, History, Image, Kanban, LayoutGrid, ListChecks, Mail, Map, MessageCircle, Mic, Music, NotebookPen, Palette, PanelTop, Rocket, Search, Settings, Shapes, ShoppingCart, SlidersHorizontal, SquareTerminal, Star, StickyNote, Table, Type, Users, Video, Wallet, WandSparkles } from "lucide";
+import { Activity, AppWindow, AudioLines, BookOpen, Bookmark, Bug, Calculator, Calendar, Camera, ChartColumn, Clock, Code, Database, FileText, Folder, Gamepad2, Globe, Heart, History, Image, Kanban, LayoutGrid, ListChecks, Mail, Map, MessageCircle, MessagesSquare, Mic, Music, NotebookPen, Palette, PanelTop, Rocket, Search, Settings, Shapes, ShoppingCart, SlidersHorizontal, SquareTerminal, Star, StickyNote, Table, Type, Users, Video, Wallet, WandSparkles } from "lucide";
 import type { IconNode } from "lucide";
 import { deck, type App } from "./deck.ts";
 import { Icon } from "./Icon.tsx";
@@ -59,7 +59,7 @@ const BY_NAME: Record<string, IconNode> = {
 export const appIconOf = (app: Pick<App, "icon"> | undefined): IconNode => BY_NAME[app?.icon ?? ""] ?? AppWindow;
 
 /** The quiet icon of each kind that is not an app. */
-export const KIND_ICONS: Record<string, IconNode> = { canvas: LayoutGrid, card: PanelTop, item: Shapes, asset: FileText, agent: Users, note: StickyNote, text: Type };
+export const KIND_ICONS: Record<string, IconNode> = { canvas: LayoutGrid, card: PanelTop, item: Shapes, asset: FileText, agent: Users, note: StickyNote, text: Type, conversation: MessagesSquare };
 
 /** The app a URL names, as the deck knows it. */
 export function appOf(url: string): App | undefined {

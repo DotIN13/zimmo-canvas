@@ -7,7 +7,7 @@
 
 use crate::canvas::cards;
 use crate::urls::decode;
-use crate::{Core, apps, deck, mcp, pictures, socket};
+use crate::{Core, apps, compile, deck, mcp, pictures, socket};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
@@ -15,7 +15,6 @@ use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
-use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::Arc;
@@ -31,6 +30,7 @@ pub fn router(core: Arc<Core>) -> Router {
 			"/zimmo.js",
 			get(|State(core): Shared, headers: HeaderMap| async move { file(&core.options.install.join("shell").join("zimmo.js"), &headers).await }),
 		)
+		.route("/zimmo/{file}", get(kit))
 		.route("/ws", get(ws))
 		.route("/cards/{name}/{*path}", get(card_part))
 		.route("/assets/{*path}", get(asset))
@@ -68,7 +68,7 @@ fn own_page(core: &Core, headers: &HeaderMap) -> bool {
 
 fn content_type(path: &FilePath) -> String {
 	match path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase().as_str() {
-		"js" | "mjs" | "jsx" => "text/javascript; charset=utf-8".to_string(),
+		"js" | "mjs" | "jsx" | "ts" | "tsx" | "mts" => "text/javascript; charset=utf-8".to_string(),
 		"pen" => "application/json; charset=utf-8".to_string(),
 		"wasm" => "application/wasm".to_string(),
 		_ => {
@@ -190,7 +190,7 @@ async fn ws(State(core): Shared, headers: HeaderMap, Query(query): Query<HashMap
 // ---- cards
 
 /// A card's part: as it is on disk, or as it was at `?version=` from the card's history (D.8).
-/// `index.html.m<n>.js` is the nth inline module script of its index.html, and a `.jsx` part is
+/// `index.html.m<n>.js` is the nth inline module script of its index.html, and a `.ts`, `.tsx` or `.jsx` part is
 /// served as the JavaScript it turns into (D.9).
 async fn card_part(
 	State(core): Shared,
@@ -224,7 +224,7 @@ async fn card_part(
 	let Some(found) = inside(&folder, &path) else { return not_found("That part") };
 	let text = match from_history {
 		Some(text) => Some(text),
-		None if module.is_some() || path.ends_with(".jsx") => tokio::fs::read_to_string(&found).await.ok(),
+		None if module.is_some() || compile::compiles(&path) => tokio::fs::read_to_string(&found).await.ok(),
 		None => None,
 	};
 	match (text, module) {
@@ -232,13 +232,8 @@ async fn card_part(
 			Some(script) => bytes(script.into_bytes(), "text/javascript; charset=utf-8", &headers),
 			None => not_found("That script"),
 		},
-		(Some(source), None) if path.ends_with(".jsx") => match core.jsx.to_js(&source, &path) {
-			Ok(js) => bytes(js.into_bytes(), "text/javascript; charset=utf-8", &headers),
-			// a part that will not turn into JavaScript fails where the card loads it, with why
-			Err(why) => {
-				bytes(format!("throw new SyntaxError({});", Value::String(format!("{path}: {why}"))).into_bytes(), "text/javascript; charset=utf-8", &headers)
-			}
-		},
+		// a part that will not compile fails where the card loads it, with why
+		(Some(source), None) if compile::compiles(&path) => bytes(core.compile.module(&source, &path).into_bytes(), "text/javascript; charset=utf-8", &headers),
 		(Some(text), None) => bytes(text.into_bytes(), &content_type(&found), &headers),
 		(None, _) => file(&found, &headers).await,
 	}
@@ -280,7 +275,7 @@ async fn outside(State(core): Shared, Query(query): Query<HashMap<String, String
 	if !listed {
 		return (StatusCode::FORBIDDEN, "No card lists that file").into_response();
 	}
-	file(FilePath::new(path), &headers).await
+	file(&crate::files::local_path(path), &headers).await
 }
 
 /// The PDF as it came, kept for a file opened in Preview (D.13): the page reads it from here,
@@ -329,10 +324,29 @@ async fn app(State(core): Shared, Path(params): Path<Vec<String>>, request: Requ
 				(_, Err(error)) => (StatusCode::BAD_GATEWAY, error.message).into_response(),
 			};
 		}
+		// a page file in its serve folder is the core's to serve, compiled, while the process starts (D.14)
+		if (request.method() == Method::GET || request.method() == Method::HEAD)
+			&& let Some(root) = apps::serve_root(&core, &name)
+		{
+			if path.is_empty() && !request.uri().path().ends_with('/') {
+				return (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, format!("/app/{name}/"))]).into_response();
+			}
+			if let Err(error) = core.apps.ready_to_serve(&core, &name).await {
+				return (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], error).into_response();
+			}
+			let wanted = if path.is_empty() || path.ends_with('/') { format!("{path}index.html") } else { path.clone() };
+			if let Some(found) = inside(&root, &wanted).filter(|found| found.is_file()) {
+				return app_file(&core, &name, &found, &wanted, request.headers()).await;
+			}
+		}
 		return proxy(&core, &name, &path, request).await;
 	}
 	if request.method() != Method::GET && request.method() != Method::HEAD {
 		return (StatusCode::METHOD_NOT_ALLOWED, "A static app only serves files").into_response();
+	}
+	// an app that builds is served from what it built: its first build comes first (D.14)
+	if let Err(error) = core.apps.ready_to_serve(&core, &name).await {
+		return (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, "text/plain; charset=utf-8")], error).into_response();
 	}
 	// an app's page loads its files beside itself, so its address ends in a slash
 	if path.is_empty() && !request.uri().path().ends_with('/') {
@@ -341,9 +355,55 @@ async fn app(State(core): Shared, Path(params): Path<Vec<String>>, request: Requ
 	let Some(root) = apps::root(&core, &name) else { return not_found("That app") };
 	let wanted = if path.is_empty() || path.ends_with('/') { format!("{path}index.html") } else { path };
 	match inside(&root, &wanted) {
-		Some(found) => file(&found, request.headers()).await,
+		Some(found) => app_file(&core, &name, &found, &wanted, request.headers()).await,
 		None => not_found("That file"),
 	}
+}
+
+/// What every app page the core serves imports by bare name (D.14): the kit, and the names cards
+/// import, as the shell's own page maps them (src/index.html).
+const IMPORT_MAP: &str = r#"<script type="importmap">{"imports":{"zimmo/kit":"/zimmo/kit.js","zimmo/jsx":"/shell/lib/jsx.mjs","d3":"/shell/lib/d3.mjs","three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","gsap":"https://cdn.jsdelivr.net/npm/gsap@3.15.0/+esm","chart.js":"https://cdn.jsdelivr.net/npm/chart.js@4.5.1/+esm"}}</script>"#;
+
+/// An app page with the import map put first in its head, before any script can import.
+pub fn with_import_map(html: &str) -> String {
+	if html.contains("\"zimmo/kit\"") {
+		return html.to_string();
+	}
+	let lower = html.to_ascii_lowercase();
+	let at = ["<head>", "<head "]
+		.iter()
+		.filter_map(|tag| lower.find(tag).and_then(|start| lower[start..].find('>').map(|end| start + end + 1)))
+		.min()
+		.or_else(|| lower.find("<html").and_then(|start| lower[start..].find('>').map(|end| start + end + 1)))
+		.unwrap_or(0);
+	format!("{}{IMPORT_MAP}{}", &html[..at], &html[at..])
+}
+
+/// A file of an app that the core serves itself: TypeScript and JSX compiled, a page given the
+/// import map, anything else as it is (D.14). ZimmoCanvas's own apps are served as built.
+async fn app_file(core: &Arc<Core>, name: &str, found: &FilePath, wanted: &str, headers: &HeaderMap) -> Response {
+	let own = apps::manifest(core, name).is_some_and(|m| m["builtin"] == true);
+	if !own && compile::compiles(wanted) {
+		return match tokio::fs::read_to_string(found).await {
+			Ok(source) => bytes(core.compile.module(&source, &format!("{name}/{wanted}")).into_bytes(), "text/javascript; charset=utf-8", headers),
+			Err(_) => not_found("That file"),
+		};
+	}
+	if !own && (wanted.ends_with(".html") || wanted.ends_with(".htm")) {
+		return match tokio::fs::read_to_string(found).await {
+			Ok(html) => bytes(with_import_map(&html).into_bytes(), "text/html; charset=utf-8", headers),
+			Err(_) => not_found("That file"),
+		};
+	}
+	file(found, headers).await
+}
+
+/// The kit every app may use (D.14): /zimmo/kit.js and /zimmo/kit.css, built with the page.
+async fn kit(State(core): Shared, Path(name): Path<String>, headers: HeaderMap) -> Response {
+	if !matches!(name.as_str(), "kit.js" | "kit.css") {
+		return not_found("That part of the kit");
+	}
+	file(&core.options.install.join("shell").join("kit").join(&name), &headers).await
 }
 
 /// Passes a request on to a server app and its answer back, body by body as it streams.
@@ -423,6 +483,18 @@ mod tests {
 	fn inline_modules_are_counted_in_order() {
 		let html = "<div></div><script type=\"module\">one</script><script src=\"x.js\" type=\"module\"></script><script>plain</script><SCRIPT type='module'>two</SCRIPT>";
 		assert_eq!(module_scripts(html), vec!["one", "two"]);
+	}
+
+	#[test]
+	fn an_app_page_gets_the_import_map_first_in_its_head() {
+		let page = with_import_map("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><script src=\"/zimmo.js\"></script></head><body></body></html>");
+		let map = page.find("type=\"importmap\"").expect("a map");
+		assert!(map < page.find("/zimmo.js").unwrap() && map > page.find("<head>").unwrap(), "{page}");
+		assert!(page.contains("\"zimmo/kit\":\"/zimmo/kit.js\""));
+		// a page with no head still gets it before anything else, and a page mapping the kit itself is left alone
+		assert!(with_import_map("<script type=module src=main.ts></script>").starts_with("<script type=\"importmap\">"));
+		let own = "<head><script type=\"importmap\">{\"imports\":{\"zimmo/kit\":\"./kit.js\"}}</script></head>";
+		assert_eq!(with_import_map(own), own);
 	}
 
 	#[test]

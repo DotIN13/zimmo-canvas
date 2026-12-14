@@ -4,6 +4,7 @@
 // Nothing is made until there is something to show, so a card that runs well has no element and
 // no listener from here. The words a person reads are all in this file.
 
+import { switchTheme } from "../look/theme.ts";
 import tokens from "../look/tokens.css?raw";
 import chromeCss from "./chrome.css?raw";
 import { sharedStyles } from "./styles.ts";
@@ -110,7 +111,7 @@ export function makeChrome(frame: HTMLElement, theme: "light" | "dark"): Chrome 
 		},
 		setTheme(next) {
 			shownTheme = next;
-			if (host) host.dataset.theme = next;
+			if (host && root && host.dataset.theme !== next) switchTheme(root, () => (host!.dataset.theme = next));
 		},
 		dispose() {
 			host?.remove();

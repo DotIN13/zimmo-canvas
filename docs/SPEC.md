@@ -1,6 +1,6 @@
 # ZimmoCanvas: the spec
 
-Version 0.40, 2026-12-12. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
+Version 0.53, 2026-12-13. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
 
 ## 1. What it is
 
@@ -15,7 +15,7 @@ What it is for:
 ## 2. Principles
 
 1. **One page.** The whole app is one web page. Canvases and cards are drawn in it; only apps run in iframes.
-2. **No sandbox.** Everything is written by the person or their agents. Cards run in the page with full access; apps run in same-origin iframes with full access. Safety comes from history: every change is attributed and can be undone (sections 3.12 and 12).
+2. **No sandbox, unless the person asks for one.** Everything is written by the person or their agents. Cards run in the page with full access; apps run in same-origin iframes with full access. Safety comes from history: every change is attributed and can be undone (sections 3.12 and 12). The person may switch on a sandbox for agents, which keeps them to the deck and the folders the person lists (3.23).
 3. **A canvas is a desktop.** One canvas fills the screen as the background; apps open on it as windows, as on a Mac, and each canvas keeps its own windows. Cards and apps can also sit on a canvas itself.
 4. **Minimal chrome.** No sidebar, no permanent panels. Controls float, appear when needed, and get out of the way.
 5. **One engine.** One set of Rust crates owns the document, layout, text, picking and the editor. It runs in every page as wasm, where each frame and gesture is handled, and again inside the core, natively, for work no page is part of.
@@ -97,11 +97,14 @@ Always there, on every screen:
 
 ### 3.7 Progress
 
-- The **Progress** app (3.17), opened from an agent's bubble (3.6), shows that agent's story: the task's title; who wrote the story (the narrator) and how fresh it is; overall progress; the steps, each with its goal, how it was done and the result, the current one marked; what the work made so far as links; the agent's latest question if it has one.
-- Its window lists every agent's story, so the whole deck's work can be followed in one place, with how agents' work connects.
-- Actions: place the story on a canvas as a progress card, talk (points the composer at this agent), stop, and open the full conversation.
-- The app and the card are updated in place as the story changes, so nothing in them blinks while an agent works.
-- **Progress card** (placed from the app): the same story, kept on a canvas and updated live while the work runs; the steps on one side, the log on the other, each log line with what it was for, how far it got, and its pictures or links.
+Progress follows tasks, not agents. A task is what the person asked for; it can pass from one agent to another, and its report says what the work found, with pictures.
+
+- The **Progress** app (3.17) lists every task, grouped: **Needs you** (a task whose agent asks something, or that is stuck), **Working**, and **Done** (finished or dropped). Each row is the task's title (what was asked until the narrator names it), a line of where it stands, and the faces of the agents on it. Opened from an agent's bubble (3.6), it shows that agent's task now; opened from a finished task's notification (3.20), that task.
+- **A task's report**: its title, which names what the task is for (its goal or subject in at most six words and 40 characters, never where it stands), with its finding under it (one short sentence, with its number when there is one) and what was asked; title and finding, and every step's title, goal, method, expectation and result and the words in its picture, and the question it waits on, are short and in plain words that someone who knows little of the task understands (a step title is at most six words, each detail one short sentence). The technical details that matter for the person's choices are named, each explained in a few words: the library, tool or service a step chose, a fallback taken because something was missing, the files made and settings changed, and limits or risks ahead, so the person can keep a choice, look for another, or plan ahead ("pptxgenjs, a JavaScript library that writes PowerPoint files, since python-pptx was not installed"); names that change nothing for the person, and terms left unexplained, are left out; who worked on it ("Ada, then Bo"), where it stands, its steps and how long it took; who told the report and how fresh it is; the question it waits on, answered in place; the one picture that shows the finding; the steps, each with its own small picture under it and its goal, method and result one press away; what it made.
+- The narrator makes each picture from what the step did (E.4), as free HTML in the kit's look, often begun from a template: large numbers, a before and after, a screenshot with its caption, what was checked, a small diagram; or as data the page draws (checks as squares, a diff, a chart, sources, a canvas item as it is now, a long run as a ring). Words say only what a picture cannot.
+- Actions: place the lead agent's progress card on the canvas in front, talk (points the composer at the agent on the task now), open the whole conversation, stop it, or drop the task.
+- The app and the card are updated in place as the report changes, so nothing in them blinks while an agent works.
+- **Progress card** (placed from the app): the agent's task now, kept on a canvas and updated live while the work runs; the steps on one side, the log on the other, each log line with what it was for, how far it got, and its pictures or links.
 
 ### 3.8 Inspector (state and controls)
 
@@ -126,6 +129,7 @@ Always there, on every screen:
 - **New agent**: name, face (picture or drawn), which runtime and model, which account pays, a short brief of what it is for.
 - **An agent's page** (from its bubble or the launcher): its conversations, its current work, its settings (model, account, brief), reset, delete.
 - **Accounts**: the person's Claude and other accounts, which agents use which, sign in and out; keys for apps.
+- **Add account** is a modal wizard, as in Decks. First the kind, two words each: "<provider> subscription" for each sign-in a runtime's Descriptor lists (`auth.login`, E.2), and "<provider> API" for its key, the provider named by the key's title (`auth.keyTitle`, "OpenAI API key" is OpenAI), runtime by runtime with Claude's first: Claude subscription, Claude API, ChatGPT subscription, OpenAI API, Google AI subscription, Gemini API, OpenCode Zen API, Any provider API (Pi). An API choice asks for a name and the key; a sign-in billed by use (`api: true`, Claude's Anthropic Console) is offered inside it as "No key? Sign in with Anthropic Console" rather than as a choice of its own. A login's folder is always the core's to make and keep: the person never names one. A sign-in runs the runtime's own CLI (the sidecar's `login <runtime> <method> <folder>` mode) into a new folder of its own, `.zc/logins/<id>/`, after installing the runtime if ZimmoCanvas has not yet. Two shapes: a page to open and a code it shows at the end to paste back (Claude: `claude auth login`; Antigravity: its own ACP terminal sign-in, asked for at initialize (`terminal-login`, which names `--login` after the agent's own arguments); each ends on a page of the provider's own that shows the code, so the browser can be on a phone; the wizard has the link to copy and a code field), or a device code (Codex: `codex login --device-auth`): the wizard shows the code large with Copy, and the page to open on any device, and waits, since nothing comes back to paste (`account.signin`: start, code, status, cancel; start answers `{ url, code?, paste }`). A sign-in finished in the browser alone is noticed, since the folder is new. The sign-in folders and the API keys are never reachable by an agent's commands while the sandbox is on, though the deck is open: every account's folder but the one paying for that agent is blocked (3.23). It ends with who signed in and their plan ("Claude Max"), or the runtime's own words and Try again; closing it mid-way stops the sign-in and leaves no folder. Signing in again as the same person the same way takes the old account's place, so the agents it pays for stay with it. ZimmoCanvas keeps no tokens: the runtime writes its credentials into the folder (Codex is told to keep them in a file there, never the keychain), and an agent paid by the account runs with the runtime's folder variables (`auth.folderEnv`) pointing at it. Codex then reads that folder's settings, not the server's own `~/.codex`. Antigravity is the exception: Google's Antigravity terms (section 6) allow wrapping the unmodified harness through its supported interfaces such as ACP, and suspend Antigravity access for using its credentials in other software, modifying or bypassing it, or sharing one person's entitlement. So ZimmoCanvas never moves or reads its sign-in and sets none of its internal switches: its Google sign-in (`auth.login` `shared`) signs in the server's one Antigravity login, which Antigravity keeps itself and the person's own `agy` shares; no account or folder is kept, and agents with no account of their own use it.
 - Opens as a window, the Agents app (3.17); never a permanent panel.
 
 ### 3.11 Arranging windows
@@ -142,15 +146,15 @@ Always there, on every screen:
 
 ### 3.13 Settings
 
-- Theme (light, dark, follow the system), the accent colour, language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, and the places on this device that apps list files from.
-- **Accent colour**: the colour every app uses for what is chosen or primary (the chosen row, the primary button, a bar that fills), chosen from a row of swatches beside the theme: each app's own (the default), eight colours, or any colour picked. Chosen, it replaces each app's own colour in every app at once, and the page's own accent (the shell's chosen controls, and cards, which take their tokens from the page) follows it; set back to each app's own, every app has its own colour again. Each app's icon keeps its own colour, so apps can still be told apart. Shades are worked out from the one colour so that words on it and in it read in light and in dark. Kept as `accent` in the settings, "#rrggbb" or null; anything else is refused. The canvas's selection outline, drawn by the engine, keeps its own blue for now.
-- **Places**: folders of this device that Documents and Preview list beside the deck's own files, added by typing a folder's whole path (checked that it can be read) and taken out with a press. A file there is opened where it is and written back there.
+- Theme (light, dark, follow the system), the accent colour, quiet hours (when no banner comes in, 3.20), language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, the places on the server that apps list files from, and the agents' sandbox with its folder list (3.23).
+- **Accent colour**: the colour every app uses for what is chosen or primary (the chosen row, the primary button, a bar that fills), chosen from a row of swatches beside the theme: each app's own (the default), eight colours, or any colour picked. Chosen, it replaces each app's own colour in every app at once, and the page's own accent (the shell's chosen controls) follows it. A card's accent is its own: the colour its card.json names to suit its content (`"accent": "#rrggbb"`), the chosen colour when it says `"accent": "app"`, and the theme's own blue, with ink as the second colour, when it says nothing (D.3). Every card is also told the chosen colour in its view (`view.accent`, D.1); set back to each app's own, every app has its own colour again. Each app's icon keeps its own colour, so apps can still be told apart. Shades are worked out from the one colour so that words on it and in it read in light and in dark. Kept as `accent` in the settings, "#rrggbb" or null; anything else is refused. The canvas's selection outline, drawn by the engine, keeps its own blue for now.
+- **Places**: folders on the server that Documents and Preview list beside the deck's own files, added with the folder chooser (3.23), where a path can also be typed the server's way (/Users/me/Notes, or C:\Notes on Windows), and taken out with a press. A file there is opened where it is and written back there.
 - **Experimental**: features still being tried, each off until the person switches it on (`experimental` in the settings). For now one: zoom into and out of canvases (C.7).
 - An app like any other, opening as a window (3.17).
 
 ### 3.14 First run and empty states
 
-- First run: open or make a deck, sign in to an agent account, make a first canvas; one screen each, skippable.
+- First run: open or make a deck, sign in to an agent account, make a first canvas, make a personal assistant (3.21); one screen each, skippable.
 - Each screen's empty state says what goes there and the one action that starts it.
 
 ### 3.15 Phone and tablet
@@ -180,17 +184,17 @@ ZimmoCanvas's own tools are apps, built on the same bridge as anyone's, so they 
 
 - **Progress**: every agent's story, kept by the narrator (3.7).
 - **Shadowheart**: the voice companion, talking aloud with the person about the deck and its agents' work.
-- **Documents**: opens markdown files, from the deck or anywhere on this device, each in a window of its own, written as they will read, with agents' edits shown to accept or reject (3.18).
-- **Preview**: opens PDFs, from the deck or anywhere on this device, each in a window of its own, to read, mark up, fill in and rearrange (3.19).
+- **Documents**: opens markdown files, from the deck or anywhere on the server, each in a window of its own, written as they will read, with agents' edits shown to accept or reject (3.18).
+- **Preview**: opens PDFs, from the deck or anywhere on the server, each in a window of its own, to read, mark up, fill in and rearrange (3.19).
 - **Inspector**: a card's or app's state and controls (3.8), opened on the one it shows.
 - **Agents**: agents' pages and accounts (3.10).
 - **History** (3.12) and **Settings** (3.13).
 
 ### 3.18 Documents
 
-A built-in app for writing. It opens real files where they are: a markdown file in the deck's assets, or anywhere on this device. A document is always Documents opened on its file, `#app/documents?open=<URL>`, a window or a canvas item of its own (D.10); the app opened on nothing is the list of files. A file picked in the list opens where the list is: that window, or that item on a canvas, becomes Documents opened on the file, the list kept open beside it, the same way Preview's library opens a PDF (3.19, D.10). Markdown is the one kind for now; Word and Google Docs come later through the same door (section 9).
+A built-in app for writing. It opens real files where they are: a markdown file in the deck's assets, or anywhere on the server. A document is always Documents opened on its file, `#app/documents?open=<URL>`, a window or a canvas item of its own (D.10); the app opened on nothing is the list of files. A file picked in the list opens where the list is: that window, or that item on a canvas, becomes Documents opened on the file, the list kept open beside it, the same way Preview's library opens a PDF (3.19, D.10). Markdown is the one kind for now; Word and Google Docs come later through the same door (section 9).
 
-- **The files** (the sidebar's first tab): the places documents live, the deck's assets and each folder of this device added in Settings, under Places (3.13), as small tabs over the list; the folder shown, step by step back up; its markdown files, newest change and size beside each; and a field to start a new document by its title. Recent documents and search by name are designed and not built.
+- **The files** (the sidebar's first tab): the places documents live, the deck's assets and each folder on the server added in Settings, under Places (3.13), as small tabs over the list; the folder shown, step by step back up; its markdown files, newest change and size beside each; and a field to start a new document by its title. Recent documents and search by name are designed and not built.
 - **A document's top row**: the sidebar button, its name and where it lives, read only when it is, and how saving stands (a quiet word with a dot: saved, saving, not saved with why); then formatted or plain markdown, find, and a menu to rename it or move it to the trash. Nothing else at rest.
 - **One sidebar**: the files, the outline (the headings, a press goes to one) and the versions, as three tabs at its top, the one shown kept in the app's state. A sidebar button at the start of the document's top row, or `⌘\`, slides it closed so the page has the whole window, and slides it back, quickly (120 ms). With no document open the files always show, and the outline and versions say there is no document; in a narrow window the sidebar and the page take turns instead, with a way back.
 - **The sidebar as wide as it is dragged**: a divider at its edge sets its width (180 to 480 px); at its narrowest its three tabs still fit, and nothing in it scrolls sideways. A divider is a hairline that takes no room, lit in the accent under the pointer; a double press puts its width back, and the arrow keys move it. The width is the app's own state, so every Documents window has it. In a narrow window there is no divider.
@@ -208,9 +212,9 @@ A built-in app for writing. It opens real files where they are: a markdown file 
 
 ### 3.19 Preview
 
-A built-in app for PDFs, carried from ZimmoOS's Preview: a reader, and the place to mark a PDF up, fill it in, sign it and rearrange its pages. It opens the real file where it is, in the deck's assets or anywhere on this device, and each PDF has a window of its own (section 9).
+A built-in app for PDFs, carried from ZimmoOS's Preview: a reader, and the place to mark a PDF up, fill it in, sign it and rearrange its pages. It opens the real file where it is, in the deck's assets or anywhere on the server, and each PDF has a window of its own (section 9).
 
-- **The library** (the app opened on nothing): the same places Documents lists (the deck's assets and the folders of this device added in Settings, under Places, 3.13), showing their PDFs, and recent ones. Pressing a PDF opens it where the library is, as Documents does: that window, or that item on a canvas (Preview placed from edit mode), becomes Preview opened on the PDF. Open another PDF, in its ⋯ menu, goes back to the library in the same place.
+- **The library** (the app opened on nothing): the same places Documents lists (the deck's assets and the folders on the server added in Settings, under Places, 3.13), showing their PDFs, and recent ones. Pressing a PDF opens it where the library is, as Documents does: that window, or that item on a canvas (Preview placed from edit mode), becomes Preview opened on the PDF. Open another PDF, in its ⋯ menu, goes back to the library in the same place.
 - **A PDF's window**: its pages in a column, scrolled and zoomed (fit the width, fit a page, a pinch); its name, the page being read and the tools in a row of the app's own, under the window's title bar. Words select and copy, links work, and the PDF's own outline is one press away. A selection starts anywhere: a drag from a page's margin, from between lines or from between pages selects from the words nearest where it started, and above a page's words counts as their start, below them as their end; the highlighter, underline and strike take words the same way.
 - **Marks on words**: highlight, underline and strike through, by selecting words and pressing the mark, or by picking the mark and dragging over words.
 - **Marks anywhere**: a pen, a box, an oval, a line, an arrow, typed words, and a sticky note that holds a comment. Each tool keeps the colour and width it was last used with.
@@ -221,8 +225,70 @@ A built-in app for PDFs, carried from ZimmoOS's Preview: a reader, and the place
 - **Agents**: an agent reads a PDF's words, finds in it and lists its marks, and can mark a passage by quoting it, leave a note, write on a page, fill a field and change pages. Its marks carry its name and colour, and one press removes all of one agent's. Only the person signs.
 - **Find** on ⌘F, across the whole PDF.
 - **On a canvas**: a PDF dropped or inserted on a canvas becomes Preview opened on it there (`#app/preview?open=…`), live, a page tall, as an item to move and resize; its window is one press away (Open in a window).
-- States: a PDF that asks for a password (asked once, then remembered on this device), a file that is gone, a file that cannot be written (read only: marks are kept beside it and said to be), a PDF that cannot be read (says why), a very large PDF (pages are drawn as they come near).
+- States: a PDF that asks for a password (asked once, then remembered on the server), a file that is gone, a file that cannot be written (read only: marks are kept beside it and said to be), a PDF that cannot be read (says why), a very large PDF (pages are drawn as they come near).
 - Left out: rewriting the PDF's own words, blacking words out for good, signing with a certificate, and reading words out of a scan.
+
+### 3.20 Notification center
+
+One place for what agents and apps need from the person, and what finished while they were away. It is opened from a bell in the top bar, beside the person's button; the bell counts what needs the person, and nothing else.
+
+- **What goes in**: questions an agent asks and permissions it wants (answered in place), edits to review, an agent that stopped, a task finished (its title, with its finding and its picture, E.4), and what an app or a card asks or tells. Not progress: how far a task has got is in its report, the bubbles and the composer (3.5 to 3.7).
+- **The center**: a panel over the right of the desktop, at the floating controls' level (3.1), in two groups: **Needs you** (questions, permissions, reviews, an agent that stopped, newest first, each answerable where it is) and **Done** (finished tasks and what was only said). Each item names who sent it, its task, its canvas and how long ago, and has its answers as buttons. Filters: All, Needs you, Done. In All, past four, Needs you shows three and "N more need you", and Done folds into one row.
+- **Going there**: pressing an item, or its arrow, takes the person to its place: the canvas becomes the desktop and the camera flies to the item, which is outlined in the sender's colour for a few seconds (E.6); an app or a document opens at the place inside it (a heading, an edit to review, a page, a mark); an agent's question opens its conversation at the question. The center stays open until the person closes it or presses elsewhere.
+- **Banners**: when something new needs the person and they are not already looking at its place, a banner comes in at the top right for 5 seconds, with its answers, then settles into the center. One at a time; others wait their turn or fold into "and 2 more". None while the person is typing, presenting or in quiet hours (3.13), when the bell alone counts.
+- **Answering anywhere**: an answer given in a banner, the center, the conversation or the app itself is the same answer; the others follow at once, on every device the deck syncs to (B.7).
+- **On a phone**: the center is a sheet from the top; the bell is in the head bar (3.15).
+- Detailed design: B.9 Notifications (appendix).
+
+### 3.21 Personal assistants
+
+An agent of the person's own that looks after the rest, without running their work for them. A personal assistant takes what the person asks, finds out what it needs, chooses who does it, sends it or asks first, answers the workers' questions for the person when it knows the answer, follows the work and reports back. It does no canvas work itself: it talks to the person and to the other agents.
+
+- **Made at first run**: the first-run screens (3.14) end with "Your assistant": its name, its face (a colour with an emoji, a drawing or a photo, as any agent's), its model and thinking level, and whether it sends work on its own. Each has a ready value (Assistant, a violet face, Opus 5.5 at Medium, the level it runs at by default, sending when sure), so Continue alone makes one; Skip makes none.
+- **As many as the person wants**: an assistant is an agent like any other, made in the Agents app with New agent and the Assistant switch, or at first run. Each may have a brief of its own ("quick fixes, cheap models", "my writing work"). The composer talks to whichever one is chosen; naming a worker with `@` still talks to that worker directly.
+- **Asking before guessing**: when it is not sure what the person means, it asks the person; when it is not sure about a worker (how far it has got, whether it can take more, what it found), it asks that worker. A question to a worker is short and does not start work: a busy worker gets it added to its running turn, a free one answers in a short turn. The answers come back to the assistant, and the card it shows the person says what it learned and from whom ("Ada: the slides are half done").
+- **One agent per task, never an orchestrator**: each task goes whole to one agent, which plans it and divides it however it likes (its runtime's subagents, which stay inside its report, 3.22). The assistant never splits a task into parts for several agents, never makes one agent wait on another, and never hands results between them. It sends to several agents only when the person asked for distinct, separate tasks in one message ("add a pricing slide, and fix the typo in the handout"); each then is a task of its own.
+- **Queue or steer**: a worker already at work is not interrupted blindly. When the new work is about what it is doing now (the same task, canvas or file: a correction, an addition), the assistant adds it to the running turn (steering, 3.22); otherwise the work waits in the worker's queue for its turn to end, and the card says how many are ahead. A worker whose runtime cannot be steered is always queued.
+- **Send or ask**: each assistant has a rule: ask me first, send when sure, or always send. Sure means the best worker is a clear choice (E.7). When it asks, its answer is a routing card in the conversation, a row for each separate task: the task in a few plain words, the worker with their face, how it goes to them (starts now, added to its current work, or waits behind 2), why in a few words ("made the last slides", "free now", "already on this canvas"), and how sure it is. The person sends, changes a worker (a menu of the others, best first, each with its reason), drops a row, or says what to change in words.
+- **How it chooses** (E.7): what each worker is for (its brief and skills), what it finished before that was like this, whether it is already on that canvas or file, whether it is free or how many messages wait for it, and how fast and costly its model is for the work's size. It never sends to the narrator or to another assistant.
+- **A new worker when none fits**: when no worker fits the work, or every one that fits is busy for long and the work can run alongside, the assistant proposes one on the card: its name, face, brief, model and thinking level, each editable. Create and send makes it and sends the work in one press. It never makes an agent without the person, whatever its rule.
+- **Answering workers for the person**: a worker's question on work the assistant sent reaches the assistant at the same moment as the person, and whoever answers first settles it, so a person who is watching never waits on the assistant. It answers when the answer is in what the person has said, on the canvases and cards the work uses, or in an earlier answer, and its reply says where it comes from ("from your message at 10:02"); the question and answer show in the notification center (3.20) as answered, and the person can change the answer. What it cannot answer, and every decision that is only the person's (a permission, money, deleting or sending outside the deck), goes on to the person as it always does. On by default; a setting turns it off.
+- **While the work runs**: each task is its own task in Progress (E.4), run by its agent as if the person had sent it. The routing card in the assistant's conversation shows where each task is, and the agent's closing words once it ends.
+- **Steering**: the person tells the assistant in words ("give the letter to Bo", "stop the slides", "how is the report going?"). It moves, stops or asks; moved work takes its report and what was made with it, and the new worker is told where it stands.
+- **When it is over**: each task closes with its own notification (3.20); the assistant adds a short message saying what came back, once every task it sent from that message is done.
+- **Its settings** (Agents app, 3.10): the same page as any agent (name, face, brief, model, thinking level, account), with two rows in place of Permissions: Send tasks (Ask first, When confident, Always) and Answer questions (on). There are no teams: an assistant may send to every agent but the narrator and other assistants. The list of agents marks each assistant.
+- Detailed design: E.7 Personal assistants (appendix).
+
+### 3.22 Working with an agent
+
+What the person can do with an agent while it works, the same for every runtime that can do it (E.8). A control shows only when the agent's runtime can do what it asks; the rest is done by the core for all of them.
+
+- **Steering**: Enter while an agent works adds the words to its running turn, taken at its next step; the message is marked "added to the turn". With a runtime that cannot be steered, Enter queues and says so.
+- **The queue**: Cmd+Enter queues a message for when the turn ends. Queued messages show above the field, up to 8, each one editable, removable, movable and sendable now. Stop holds the queue rather than dropping it, with a button to let it go on.
+- **Slash commands**: typing / opens a menu of the runtime's own commands (for Claude, Claude Code's built-ins, skills and commands) and ZimmoCanvas's (/status, /usage, /model, /rewind, /context where the runtime can say it, /help), each marked by where it comes from. /compact with notes shortens a long conversation; a line marks where it was cut.
+- **Usage**: a ring on the composer shows how full the conversation is; a press on it shows what fills the window, part by part: the system prompt, built-in tools, ZimmoCanvas and MCP tools, skills, memory files, helper agents, the conversation, what is kept for compacting and what is free, each with its tokens and share in one bar, and for the larger parts what is inside (ZimmoCanvas's tools by their calls, agent.create, canvas.insert…); tools loaded only when used are listed apart. /context says the same in words. A Usage panel in Settings shows each account's plan limits and when they reset, and the cost by agent and by day. Near a limit a notification warns; at a limit it offers each other account, or waiting for the reset (3.20). Switching keeps the conversation.
+- **Rewind and fork**: a message's menu offers Rewind to here (the person's words go back in the field, and the canvas and card changes after it can be undone with them) and Fork from here (a second agent that starts from that point).
+- **Model and thinking**: the model list is what the agent's account can use, Default first; the thinking level (low to max) sits beside it, in a chip on the composer and in the agent's settings. The level is always a level: one chosen, else the level its model runs at, which the agent then keeps as its own. Changes apply at once when the runtime allows, else at its next start.
+- **Pictures**: a picture dropped in (PNG, JPEG, GIF or WebP, up to 5 MB as the API takes them) is sent as a picture the agent sees; a larger one, and other files, go by their address.
+- **Search and export**: deck search finds words in agents' conversations and opens the conversation at the message; a conversation can be saved as a Markdown file.
+- **Skills and tools of the person's own**: per agent, the person may allow their own Claude Code skills and commands, or another runtime's equivalent, and add MCP servers.
+- **Voice**: Ctrl+M dictates into the composer.
+- Not planned: plan mode and more permission modes; spending limits stay as they are (the narrator's own); helper agents' work and to-do lists stay inside the narrator's report.
+- Detailed design: E.8 Runtime capabilities (appendix).
+
+### 3.23 The agents' sandbox
+
+Off by default: an agent reaches anything on the server, as the person can (principle 2). Switched on in Settings, under Agents, every agent works only in the deck, the system's temporary folders and the folders the person lists, and never in a path the person blocked. The switch and the list are the person's alone: agents and cards are refused them; Settings, acting for the person, may change them.
+
+- **The folder list**: the deck and the temporary folders (`$TMPDIR` and `/tmp` on macOS and Linux, `%TEMP%` on Windows) are always read and write and are not listed. **Add folder…** adds a folder, read only to start with, switched to read and write in its row; **Block path…** keeps a file or folder out even inside a listed folder. Each is taken out with a press. Paths are the server's.
+- **The deck's sign-ins stay closed**: though the deck is open, an agent never reaches `.zc/keys` (the API keys) or another account's sign-in folder in `.zc/logins/`; only the folder of the account paying for it, which its runtime reads its credentials from. These are blocked paths the person does not list.
+- **The folder chooser**, ZimmoOS's, chooses them, and Places too: the person's own folders (Home, Desktop, Documents, Downloads…) and the server's disks (C:, D: on Windows; the disk and mounted disks on macOS and Linux) at the side, Back and Up with the folders it goes through, a filter, the folder's list, New folder, Show hidden, a field to go to a typed path, and Choose naming what it takes. It is drawn by the app over the core's own listing, so it is the same from a phone.
+- **Enforced in layers.** The core refuses a sandboxed agent any call that names a `file:///` path outside its folders (writes need a read-and-write folder). Each runtime is started with the rules: Claude's file tools refuse reads and writes outside the working directories in every permission mode; shell commands run in the system's sandbox, writing only in the read-and-write folders, reading nothing of the home folder but the listed folders, blocked paths neither way, with no way to step outside it. The agent is told its folders and asked to stay inside.
+- **Per system**: macOS confines commands with its own sandbox, nothing to install; Linux needs bubblewrap and socat; Windows runs them as a separate user given the listed folders, and cannot keep them out of a path blocked inside one, which the agent is asked to keep out of instead. Settings says what this server enforces, as the runtime reports it.
+- **It fails closed**: a server that cannot confine a command stops the agent's turn with a notification saying why, rather than run it unconfined; a runtime that says nothing of what it can confine is not started while the sandbox is on.
+- **Beside it**: the person's own MCP servers do not run for a sandboxed agent, and a server app's commands run only once the person allowed them in the notification center, and again after they change.
+- **Per agent**: an agent's settings show the listed folders as switches, so one agent can be let use fewer of them, never more. A change to the switch, the list or an agent's folders reaches each agent when it starts again, between turns.
+- Detailed design: E.9 The agents' sandbox (appendix).
 
 ## 4. Desktops and windows
 
@@ -291,7 +357,7 @@ The parts the program is built from, at the versions its Cargo.toml and package.
 | pdf.js | Preview | 6 | Drawing a PDF's pages, its words, links and form fields | ZimmoOS |
 | pdf-lib | Preview | 1 | Rewriting a PDF's pages: remove, move, add, take out | ZimmoOS |
 | lopdf | Core | 0.47 | Writing marks into a PDF as an update at its end, and reading them back | ZimmoOS |
-| Node sidecar | Agents | 24 | One process per agent, lines of JSON in and out | ZimmoOS |
+| Node sidecar | Agents | 24 | One process per agent, or one per runtime and account for Codex, OpenCode and Pi; lines of JSON in and out | ZimmoOS |
 | Claude Agent SDK | Agents | 0.3 | The first agent runtime; Codex and others after | both |
 | Tauri | Mac app | 2 | The Mac app: not built yet | ZimmoOS |
 
@@ -488,9 +554,9 @@ Detailed designs: D.1 The bridge, D.3 A card's folder, D.4 The card's state, D.8
 - **Opened on something**: an app can be opened on a URL: a file, a card, anything (`#app/documents?open=<URL>`). Each thing an app is opened on is an **instance** of it with a URL of its own, so it has its own window, can be linked to, and can sit on a canvas. Opened on nothing, the app is its plain self. An app can open itself on something else in the place it is (open here): its window, or its item on a canvas, becomes that instance.
 - **Says what it opens**: `app.json` lists the kinds of file an app opens. Opening a file's URL, from a link, the launcher, a drop or an agent, opens the app set for its kind on that file. Settings keeps which app that is; until the person chooses, it is the first app that opens the kind.
 - **Three places for a value**: the app's own state, one for the whole app, shared by every instance (a preference: the type size); each instance's own state, one for each thing the app is opened on, the same wherever that instance shows (a choice made for this file: formatted or plain, where it was left); and the page's own memory, for what only one open page needs (the caret as it moves), which is not saved. The first two are kept in the app's one history, keyed by the URL opened on, and are saved, exposed, undone and told to an agent alike. Two windows on two files share only the app's own state; a window and a canvas placement of the same file share the instance's too (D.12).
-- **Files anywhere on this device** are read and written through the API by their `file:///` URL, as the deck's own are by theirs. There is no sandbox (principle 2), and a file outside the deck is never copied into it.
+- **Files anywhere on the server** are read and written through the API by their `file:///` URL, as the deck's own are by theirs. There is no sandbox (principle 2), and a file outside the deck is never copied into it.
 
-Detailed designs: D.2 The bridge in an app, D.5 app.json, D.10 Instances, D.11 Documents, D.12 Instance state, D.13 Preview (appendix).
+Detailed designs: D.2 The bridge in an app, D.5 app.json, D.10 Instances, D.11 Documents, D.12 Instance state, D.13 Preview, D.14 Building an app (appendix).
 
 ## 10. Exposing state and controls: `zimmo.expose`
 
@@ -521,13 +587,13 @@ Detailed designs: D.6 zimmo.expose, D.7 The controls descriptor (appendix).
 
 What the person sees of an agent at work is in 3.6 and 3.7. Behind it:
 
-- A bubble's one line and its ring come from that agent's progress story (11.2, E.4).
-- When an agent works on the canvas in front, a small cursor in its colour shows the item it is changing (E.5).
+- A bubble's one line and its ring come from the report of the task that agent is on now (11.2, E.4).
+- When an agent works on the canvas in front, a small cursor in its colour shows the item it is changing (E.5), and every change it makes moves into place rather than appearing, so the person can follow its work without reading its log (E.6).
 
 ### 11.2 The narrator: one agent for the deck
 
 - One narrator for the whole deck: an ordinary Claude agent, run by the same runtime adapter as any other, on Claude Haiku 5.5, with auto permission, so it never stops to ask.
-- The core wakes it with a turn whenever any agent has new events, naming whose and which. It reads them, and anything else it wants (the files changed, the canvas, a card's state), through its tools, and keeps one **progress story** per agent's task with the progress.update API call: a title, steps written as goal, method and result, the current step, and links to what the work made.
+- The core wakes it with a turn whenever any agent has new events, naming whose and which. It reads them, and anything else it wants (the files changed, the canvas, a card's state), through its tools, and keeps one **report** per task with the progress.update API call: what was asked, a finding once there is one, steps written as goal, method and result with one picture each, the current step, and links to what the work made (E.4).
 - Because it sees every agent, it can say how their work connects: one agent waiting on another, two changing the same canvas.
 - It writes only the stories, and only it does: an agent at work is neither told to plan nor given progress.plan or progress.update; the narrator writes its plan and steps from its events. Each story shows in its agent's bubble and in the Progress app (3.7), which can place one on a canvas as a progress card.
 - It starts a fresh conversation each day, or when its context fills, carrying the open stories over, so it stays cheap.
@@ -537,11 +603,11 @@ What the person sees of an agent at work is in 3.6 and 3.7. Behind it:
 
 - The composer and the conversation are in 3.5: one agent at a time, chosen in place or by typing `@name`, with the agent's status on the composer's one line, and on the folded composer while it works, and its replies in the thread the line opens.
 - What is sent along: the subject (the window in front, or the canvas), the selection on it, and, for a card or app, its exposed state and controls.
-- Agents act through the API: on canvases (insert, update, link), on cards and apps (their controls), and through their own tools (shell, files, web) with no sandbox, all of Claude Code's own tools included.
+- Agents act through the API: on canvases (insert, update, link), on cards and apps (their controls), and through their own tools (shell, files, web), all of Claude Code's own tools included: anywhere on the server, unless the person switched on the sandbox (3.23).
 - **Skills, in one place**: what an agent knows of working here is ZimmoCanvas's own skills, in `plugin/skills/`: drawing, card-authoring and app-authoring, written by hand, and the references canvas-items, bridge and api, generated from the schemas. A Claude agent loads each when its job comes up, and gets no others; the core copies them into every deck at `.zc/skills/` for any runtime to read.
 - **Seeing its work**: picture.get waits for the picture and hands an agent the picture itself, so it can look at what it drew and fix it. Inserting a frame of children that say where they go keeps them there, and words under a wrong name (`text`, `label`, `radius`) are refused with the name to use.
 
-Detailed designs: E.1 Agent records, E.2 The runtime adapter, E.3 The narrator, E.4 The progress story, E.5 Agent presence (appendix).
+Detailed designs: E.1 Agent records, E.2 The runtime contract, E.3 The narrator, E.4 Tasks and their reports, E.5 Agent presence, E.6 Agent work, animated (appendix).
 
 ## 12. Data and files
 
@@ -550,19 +616,19 @@ Detailed designs: E.1 Agent records, E.2 The runtime adapter, E.3 The narrator, 
 - Each card's history, of its code and its state, lives in its folder the same way; undoing an agent's turn takes back its canvas, code and state changes together.
 - Sync with other machines, when wanted, sends changes, not files.
 - `.zc/skills/` holds a copy of ZimmoCanvas's skills, written at each start, for agents to read.
-- A file opened as a document or a PDF keeps its history in `.zc/documents/`, one folder per file, whether the file is in the deck or elsewhere on this device; the file itself is never moved (D.11, D.13).
+- A file opened as a document or a PDF keeps its history in `.zc/documents/`, one folder per file, whether the file is in the deck or elsewhere on the server; the file itself is never moved (D.11, D.13).
 
-Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on disk, B.7 Sync (appendix).
+Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on disk, B.7 Sync, B.9 Notifications (appendix).
 
 ## 13. What is built
 
-The program runs from its own repository, and answers 97 API calls and 21 events as the API schema lists them (all of them on the running program since 2026-12-12). Each of the 38 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished: 23 are built, 14 partly, 1 not. All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
+The program runs from its own repository, and answers 105 API calls and 23 events as the API schema lists them (all of them on the running program since 2026-12-12). Each of the 42 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished: 25 are built, 14 partly, 3 not (E.6, designed on 2026-12-12, and E.7, designed on 2026-12-13, are two). All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
 
 | | Design | State | What is missing |
 |---|---|---|---|
 | A.1 | URLs | Partly | A card opened on something (D.10) |
 | A.2 | The API schema | Partly | The zc command line. No call has been replaced yet, so the rule for a deprecated call is untried |
-| A.3 | Who is calling | Partly | Signing in: the core listens on this machine only, and whoever opens the page is the person |
+| A.3 | Who is calling | Partly | Signing in: the core listens on the server only, and whoever opens the page is the person |
 | A.4 | The WebSocket | Built | |
 | B.1 | The pen schema, with two additions | Built |  |
 | B.2 | Links | Built |  |
@@ -572,9 +638,10 @@ The program runs from its own repository, and answers 97 API calls and 21 events
 | B.6 | The deck on disk | Partly | The upgrade from a Decks deck; emptying the trash after 30 days |
 | B.7 | Sync | Not built | All of it: there is no sync server |
 | B.8 | Arrows | Built |  |
+| B.9 | Notifications | Built | Built 2026-12-13: the counts and lists are worked out in memory from the history, not in core.sqlite; `notify.dismiss` added for the person |
 | C.1 | The engine boundary | Built | Nothing. The build added calls the design does not list yet (tool, command, resize, theme), noted in DECISIONS.md |
 | C.2 | Placing cards and apps | Built |  |
-| C.3 | Pictures | Partly | Pictures of apps. A card's picture needs Chrome, or a browser like it, on this machine |
+| C.3 | Pictures | Partly | Pictures of apps. A card's picture needs Chrome, or a browser like it, on the server |
 | C.4 | Workspace state | Built |  |
 | C.5 | Windows | Built |  |
 | C.6 | Text on demand | Built | |
@@ -593,11 +660,16 @@ The program runs from its own repository, and answers 97 API calls and 21 events
 | D.11 | Documents | Built | Two ways it differs from the design: a page sends its Loro updates with the document.sync call (at once after typing, and every 400 ms) rather than as binary frames on the socket, since an app's bridge has no binary channel; and edits waiting to review are not kept when every window of the document closes with them unsettled (their words stay in the text, as accepted) |
 | D.12 | Instance state | Partly | Restoring one instance's state; undoing an agent's turn in it; telling the last editor; the state written out to read |
 | D.13 | Preview | Built | |
+| D.14 | Building an app | Built | Built 2026-12-13: compile.rs, the served kit (/zimmo/kit.js 607 KB with every lucide icon), build and serve in app.json, app.build; Disk cleaner and Draft review use it |
 | E.1 | Agent records | Built | |
-| E.2 | The runtime adapter | Partly | Codex and other runtimes: there is Claude, and an echo runtime for trying things out |
+| E.2 | The runtime contract | Built | Claude, Codex, OpenCode 2, Pi and Antigravity (ACP), each installed by ZimmoCanvas itself and kept up to date, and echo for debugging alone. To build: the conformance checks as one suite run against every adapter (each has its own tests and stand-in today); a full ChatGPT and Google sign-in run through by a person (each has been checked as far as its real code or link) |
 | E.3 | The narrator | Built | |
-| E.4 | The progress story | Built | |
+| E.4 | Tasks and their reports | Built | Tasks since 2026-12-13: one task can pass between agents, with a finding and a picture a step, free HTML from templates or data |
 | E.5 | Agent presence | Built | |
+| E.6 | Agent work, animated | Not built | Designed 2026-12-12 with a mockup on the canvas |
+| E.7 | Personal assistants | Built | Designed 2026-12-13 as dispatchers, redesigned the same day as personal assistants, with mockups on the canvas: named at first run, they ask before guessing, route each separate task whole to one agent, never orchestrating, queue or steer busy ones, propose new workers and answer workers' questions (3.21) |
+| E.8 | Runtime capabilities | Built | Built 2026-12-13: runtimes declare what they can do (Claude all of it, Echo turns only); steering, the queue, commands, usage and limits, rewind and fork, models and thinking, pictures, search and export, the person's own skills and servers, dictation (3.22) |
+| E.9 | The agents' sandbox | Built | Built 2026-12-13: the folder list with read only, read and write and blocked paths, the folder chooser, the core's check, the Claude adapter's file-tool and system sandbox settings, apps asked before they run, per-agent narrowing (3.23) |
 
 Beyond the designs:
 
@@ -701,6 +773,39 @@ Each is the person's to decide. A question its design has since answered is no l
 - 2026-12-12: The selection's handles go back to small squares, 8 px, as they were before the whiteboard, and there are eight again: a corner each and the middle of each edge (none on an edge under 32 px on the screen; a card or an app keeps its four corners). A joined arrow end is the square stood on its corner. A drag from a side dot let go on nothing asks what to link to, as the link handle did. Also settled for the build: an arrow's label is drawn on its line, and a region with no stroke shows a faint outline in edit mode. The side dots are four link handles, as the link handle looked (the accent at 55%, 20 px out), always all four. Version 0.18. (The person: "add: 8 resize handles for objects; feature: give me back the link to feature on outreach handles; fix: I want the original square handle styles"; "implement all on the card".)
 - 2026-12-12: Back to four corner handles, with the four link handles and the sides resizing, a card's too. In edit mode a card or an app is pressed and dragged as an item; only a click (a press let go in place) makes it active, its content then taking that click, the pointer and the keyboard; a secondary press on it opens the canvas's menu. Version 0.19. (The person: "let's go back to 4 corner handles, 4 link handles, then in edit mode, drag on card/item moves it, only click on card activates and interact with its content, right click on card show right click menu"; "then four sides are used to resize as well, not drag".)
 - 2026-12-12: The spec brought up to what is built of Documents and Preview: 3.18's window, files, saving through the shared Loro text, agents' edits and what an agent reads; D.11's history, review, versions, telling agents, exposure and controls, state and code, with what was designed and not built said as such; Preview's places and its place on a canvas (3.19, D.13). (The person: "make sure the spec is updated for our documents updates including loro and agent controls, and also preview updates".)
+- 2026-12-13: The notification center (3.20, B.9) and tasks in Progress (3.7, E.4) built, hand in hand. Notifications: the core's own history per person, every call, the core sending agents' questions and permissions, stopped turns and finished tasks by itself, answers going back to the agent or running a control on the app that sent them, folding past a sender's share, expiry and keeping; the page's bell, center and banners in the kit, with quiet hours in Settings. Tasks: one task can pass between agents, the narrator writes a finding and one picture a step, and the Progress app lists tasks by what needs the person with an illustrated report; a finished task's notification opens its report. Two differences from the design: the counts and lists are worked out in memory rather than in core.sqlite, and notify.dismiss was added for setting one aside. Version 0.43. (The person: "sounds good, implement this based on our design, make sure visual styles match the zimmocanvas style use ui kit, and code should be production grade"; "implement both notification and the progress app, they should go hand in hand".)
+- 2026-12-13: A task has a title of its own that names what it is for, its goal or subject in at most six words (the core cuts it at 40 characters on a word), set by the narrator with setTitle; the finding is one short sentence under it. The list, the report and a finished task's notification are headed by the title. (The person: "task title way shorter"; "the title should tell the task's main content or goal, these ones you had are procedural"; "it should be in plain language, self explaining, someone who know little about the task should still be able to understand"; "rewrite and instruct the step titles and details following the same guidelines as the task titles"; "mention critical technical details, like naming the ppt builder lib you used"; "include crucial ones in there that helps user make decisions whether to keep them or not or look for alternatives, or help user plan ahead".)
+- 2026-12-13: Dispatchers designed (3.21, E.7): an agent the person talks to that splits what they ask into parts and routes each to the worker best placed for it, shows a routing card with its reasons before sending, follows the parts as lanes of one task, takes steering in words, and closes with one summary and one notification. It does no canvas work itself; the core checks only who may be sent what. Not built. Version 0.45. (The person: "I want to be able to talk to dispatcher agents that can smartly route tasks to worker agents, show me designs and mockups".)
+- 2026-12-13: What agents can do beyond a turn is designed for every runtime (3.22, E.8): a runtime declares what it can do when it starts (steering, its own commands and compacting, usage and limits, rewind and fork, models and thinking level, pictures, the person's own skills and tools), the core does the rest for all runtimes (the queue, ZimmoCanvas's commands, usage by day, the switch at a limit, search and export, undo with rewind), and the page shows only what the runtime declares. Plan mode, more permission modes, spending limits and showing helper agents' work are left as they are. Not built. Version 0.46. (The person, on the comparison with Decks: "for all other gaps make a list in a card, design how to implement"; "add all runtime capability designs into spec, abstract it to make way for more runtimes".)
+- 2026-12-13: The runtime capabilities (3.22, E.8) built. Three choices made while building: a queue kept across a restart of the core comes back held, so nothing starts by itself; the thinking level is the agent's (a chip on the composer sets it), not one message's; pictures go as pictures up to the API's 5 MB rather than being shrunk. A runtime's `cost` is its session's running total, and a turn costs what it added, since the Claude SDK reports a running total. Version 0.47. (The person: "go ahead and implement"; "make sure ui follows app and may use exsiting ui kits, also make sure code is production grade".)
+- 2026-12-13: Claude agents compact where the SDK tunes it (400k tokens by default) rather than at the 1M the adapter had set since the first build: long turns cost less and answer sooner, at the price of compacting sooner. Version 0.48. (The person: "claude sdk has lowered the auto compact to 400k, did we follow that?"; then, of following the SDK: yes.)
+- 2026-12-13: A thinking level is always a level, never "Default": the runtime says the level a session runs at, an agent with none keeps it as its own, and the level is remembered for the model so a new agent's form starts on it. Until a model has run once, a new agent's level is set by its first turn. Version 0.49. (The person: "could you simply apply the default level, so we don't have to have an ambiguous default thinking level".)
+- 2026-12-13: Dispatchers become personal assistants (3.21, E.7): one is made at first run with its own name, face, model and thinking level, and the person may have several. It asks the person when their meaning is unclear and asks workers (assistant.ask) when it lacks a detail, before it plans. It is never a multi-agent orchestrator: each task goes whole to one agent, which divides its own work; it sends to several agents only when the person asked for distinct, separate tasks, and keeps no parts, dependencies or hand-overs between them. A busy worker is steered when the work is about what it is doing now, else queued. Each assistant asks first, sends when sure, or always sends; it proposes a new worker with a model and thinking level when none fits, and never makes one without the person. It answers workers' questions for the person by default, naming where the answer comes from, and passes on what it cannot answer and every decision only the person can make. Its settings are an agent's page with an Assistant group; teams are gone. A new assistant starts on Opus 5.5 at Medium, its default thinking level (the person: "default to opus 5.5"; "thinking is default which is medium"; "never let personal assistant to be multi-agent work orchestrator, let agents handle it themselves, so only dispatch to multiple agents when for distinct separate tasks"). Version 0.50. (The person: "during onboarding let user customize name avatar etc for the dispatch agent; user can have multiple dispatch agents ... it is preferred to have one agent to do work and ask themselves to divide work in subagents unless it is obviously splittable among existing workers ... no teams setup, just models etc."; then: "allow it to answer questions for the workers, and when it's unsure, it dispatch questions to them to get more details. actually, it should feel more like the Personal Assistant, not Dispatch".)
+- 2026-12-13: Personal assistants built (3.21, E.7): the agent record's `assistant`, ten calls and three events in the core (agents/assistants.rs), the assistant's guide and bare tools in the Claude adapter, the Assistant group in the Agents app, "Your assistant" at first run, the routing card and relayed messages in the conversation, and answers given for the person in the notification center. Two things settled while building: a task an assistant sends starts a task of its own in Progress (a message from another agent used to pull the worker onto that agent's task, which is orchestration by another name), and a worker's question reaches the assistant and the person at once rather than the assistant first, so a person who is watching never waits on it. Pausing an agent and per-place permissions do not exist yet, so the core checks neither. (The person: "ok, implement this".)
+- 2026-12-13: Settings and the Agents app carry no description lines: the hints trailing a field (what each permission does, what a setting is for, "Not built yet", an On or Off echoing a switch) are gone, and the few section notes left are one short sentence in product language ("When on, agents can only access files in the deck folder."). Labels say the setting plainly: Permissions, Send tasks (Ask first, When confident, Always), Answer questions, Your skills. (The person: "remove busy description texts from settings and agents config, especially ones that trails behind a field as a long line, for the remaining, reword it into professional language you see in openai/gemini apps".)
+- 2026-12-13: Claude accounts are added with a modal wizard, as Decks does it: a Claude subscription or Anthropic Console account is signed in with Claude Code's own `claude auth login` into a folder of the account's own, run by the sidecar for the core, with the browser's code handed back; an API key is the wizard's third kind. The inline form on the Accounts page is gone. (The person: "use a modal wizard like decks to add claude accounts".)
+- 2026-12-13: A Claude login's folder is managed by ZimmoCanvas alone: the wizard no longer offers another Claude Code login's folder, and account.add refuses a folder; signing in makes one in `.zc/logins/`. An account with a folder from before still runs and can be removed. (The person: "you should not allow user to use customized claude login dir, it should be automatically managed".)
+- 2026-12-13: The interface names the machine ZimmoCanvas runs on as the server, never "this Mac" or "this device", since the page may be open on another device and the server may run Windows, macOS or Linux: the default account is the "Server's Claude login", Places are folders on the server, Theme follows "System". The code that assumed macOS or Linux works on all three: an app's commands run through `cmd /C` on Windows and `sh -c` elsewhere, the browser opens with `start` on Windows, card pictures find Chrome, Edge, Chromium or Brave where each system installs them or on the PATH, `file:///C:/…` URLs and Windows paths typed in Places are read as Windows paths, the default deck folder comes from USERPROFILE when there is no HOME, and Claude Code is found as `claude.cmd` too. (The person: "some settings mention on this mac, this mac, actually the app is designed to run cross platform, so reword to server, and also see if any function is not cross platform, make them cross platform".)
+- 2026-12-13: The agents' sandbox built (3.23, E.9): off by default; on, agents keep to the deck, the temporary folders and the folders the person adds (read only, or read and write) and never reach a blocked path. Enforced by the core for its own calls, by Claude Code for its file tools, by the system's sandbox for shell commands (Seatbelt on macOS, bubblewrap on Linux, a separate user on Windows), and by telling the agent, which is what keeps Windows commands out of a blocked path inside a listed folder. It fails closed. The person's MCP servers are off for sandboxed agents; a server app's commands wait for the person's yes. Folders are chosen with ZimmoOS's folder chooser, which Places uses too; an agent's own settings can narrow the list. (The person: "design how it can be built?", "can we configure what the agent have access to for these 3 platforms", "like give it a folder list", "temp dirs are always allowed by default", "also add zimmoOS style dir picker", "use Block path", "you can always add it to system prompt asking model to stay in, this will likely be useful for windows", "good, implement this, make sure ui is consistent with the app, use ui kit when necessary, production grade code", "and add this to spec".)
+- 2026-12-13: The context window broken down (3.22, E.8): a press on the composer's ring opens a panel of what fills it, from Claude Code's own count (getContextUsage), asked of the runtime through the core (agent.context) and answered even while a turn runs; a runtime declares it with can.context. With a real agent: 40k of a 1M window in use, 4k system prompt, 17k built-in tools, 15k ZimmoCanvas tools, 0.5k skills, 3k conversation, 33k kept for compacting. (The person: "can you also add a context breakdown, show how much each component take for the agent".)
+- 2026-12-13: The runtime spec refined into one contract (E.2) and a capability catalogue (E.8), so a runtime is added by writing one adapter module and passing its checks: where an adapter lives and the two things it exports, the three modes the sidecar is run in (list, one agent, login), the lifecycle, every line each way with when it is required, what the core provides (the deck's tools over MCP with the agent's key, the account's environment, the working folder and skills, the sandbox's rules, the person in the loop), errors, eight conformance checks, and the steps to add one. It now matches the code: commands go as a turn's words, rewind and fork name turns with the runtime's own marks, and session, mark, forked, withdrawn, limit, effort and context are written down. To build for it: a Descriptor's `accounts` (the key's variable and login methods, now fixed to Claude's), and the conformance checks as one suite run against each adapter. (The person: "refine the agent runtime spec, better prepare the abstraction needed to add more agent runtimes".)
+- 2026-12-13: Five runtimes added beside Claude, by four subagents working at once, each in its own module: Codex (app-server), OpenCode 2 (its server), Pi (its SDK), and Antigravity and Gemini CLI through one generic ACP client. ZimmoCanvas installs every runtime for itself, on first use, into a folder of its own, and keeps them up to date daily unless Settings turns that off; the person never installs one on the server. Each runtime names the variable its API key goes in (`auth`), and the Add account wizard asks which runtime a key is for. Checked through the real core: Pi, OpenCode and Antigravity installed on first use and answered; Codex installed and asked to be signed in, as this server has no OpenAI login. (The person: "use subagents to add pi, opencode 2, antigravity acp (search for latest acp integrations), codex, one caveat, it should ask me to go and install these on server, zimmo should install them for itself and auto update (allow turn off)".)
+- 2026-12-13: Signing in to Codex and Google from ZimmoCanvas. A runtime's sign-ins are part of its Descriptor (`auth.login`, and `auth.folderEnv` for where its home goes), the sidecar's login mode names the runtime, and the module runs the runtime's own CLI. Codex signs in to ChatGPT by a device code (`codex login --device-auth` with `CODEX_HOME` the account's folder, kept in a file there); the wizard shows the code and waits. Antigravity and Gemini CLI sign in to Google with a code pasted back from Google's own page: Gemini CLI into the account's folder, Antigravity only through its own ACP terminal sign-in, into the server's one Antigravity login, so ZimmoCanvas stays within Google's Antigravity terms. Checked through the live core: all three reached their real sign-in page, and cancelling left no CLI running and no folder. account.signin takes the runtime and checks the method; an account remembers its runtime. With the sandbox on, `.zc/keys` and every other account's sign-in folder are blocked for an agent, since its commands could otherwise read their tokens. (The person: "build it: Signing in to Codex or Google from inside ZimmoCanvas.")
+- 2026-12-13: Antigravity's sign-in goes only through Antigravity's own ACP: the agent is asked at initialize for its auth method of type "terminal" and run with the arguments it names, and nothing else. The undocumented token-storage switch and the per-account `--gemini-dir` are gone, since Google's Antigravity terms permit wrapping the unmodified harness over ACP but suspend access for using its credentials elsewhere or modifying or bypassing it; the sign-in is the server's one Antigravity login and keeps no account. (The person: "make sure the antigravity login method is gone through antigravity acp and doesn't break google use agreements, bans has been reported".)
+- 2026-12-13: Gemini CLI removed as a runtime. Google stopped serving it for personal Google accounts (free, AI Pro, AI Ultra) on 2026-06-18 and moved them to Antigravity CLI, which ZimmoCanvas runs and which also takes a Gemini API key. With it went the pseudo-terminal sign-in and per-account folders for ACP agents; an ACP agent signs in only through its own ACP terminal sign-in. Its installed copy in ZimmoCanvas's runtimes folder is left on disk. (The person: "I thought gemini cli is deprecated?", then chose to remove it.)
+- 2026-12-13: Codex, OpenCode and Pi run their agents in one process per runtime and account (`process: "shared"`, `--shared`, lines naming their agent with `for`), sharing one Codex app-server, one OpenCode server or one loaded Pi SDK, each agent keeping its own session and tools key. The core groups agents by runtime, account and sandbox rules, and ends a process by closing its input before killing it. (The person: "I think opencode 2 and pi has moved to one server multiple agent setup? codex also? please confirm and modify ours accordingly to save resources".)
+- 2026-12-13: Add account's choices read "<provider> subscription" or "<provider> API" (Claude subscription, Claude API, ChatGPT subscription, OpenAI API, Google AI subscription, Gemini API, OpenCode Zen API, Any provider API); the generic API key choice and its For list are gone, and the Anthropic Console sign-in moved inside Claude API. (The person: "cleanup the account choices, xxx subscription, xxx API, not the current ones too confusing".)
+- 2026-12-13: Claude is installed and kept up to date by ZimmoCanvas like every other runtime, no longer bundled in its package: its Agent SDK (with its Claude Code program) goes into the runtimes folder, installed at core start when missing, with Update now in Settings; its agents share one sidecar. Echo is for debugging alone, hidden from the page unless ZIMMO_DEBUG. (The person: "does claude sdk allow similar? also, claude should be handled like the others, install, update etc; then echo should be debug only and shouldn't be shown in ui.")
+- 2026-12-13: Helpers (`can.helpers`): a runtime reports the helper agents it starts (start, steps, questions, end) and a turn it begins itself when a helper's result comes back; the core tracks them past the turn's end and the page shows each helper as a live row. Built for OpenCode, Claude and Codex. (The person: "the helper keeps working after the agent's turn has ended. I think it's fine, it's great if you can track and visualize helper's work after agent".)
+- 2026-12-13: A Claude agent's Auto permission is Claude Code's Auto mode (a safety classifier) rather than skipping every permission: routine steps run, risky ones are stopped and told, unclear ones ask. Checked on this server's login: Claude Code started in Auto mode. Plan mode left out. (The person: "only do the auto mode upgrade, plan mode is unnecessary".)
+- 2026-12-14: Four additions to the contract for the runtime work after the audit: `todo` events (the agent's to-do list), `delta` events (streamed words, not kept), `rewind` with `files: true` (`can.rewindFiles`), and `can.fork: "latest"` (Antigravity, whose ACP fork copies the whole session). (The person: "continue to do the other add nexts".)
+- 2026-12-13: Light and dark fade as one: every surface's colours ease to the new theme over the kit's calm time (260 ms), the canvas's ground included, since the engine now leaves its drawing canvas clear and the ground is the page's background; what is drawn on the canvas changes at once. With reduced motion everything switches at once. A view transition of the whole screen was tried first and dropped: the engine throws its painted tiles away on a change of theme, so the canvas showed bare for a moment whatever faded over it. (The person: "make sure light dark change is consistent across ui"; "I want to keep the fade everywhere including canvas"; "I'm okay with stuff on canvas snaps change, but canvas bg should fade".)
+- 2026-12-13: A task's pictures are free HTML, as Decks's cards are, begun from templates the core lists (progress.templates: numbers, compare, shot, checklist, timeline, table, diagram, brief) and shown in a shadow root in the kit's look with scripts and outside addresses taken out; the eight data kinds stay for quick steps. The four tasks on the deck were written again this way. Version 0.44. (The person: "I hope the schema would be free form html with some template to choose like the current decks"; "design it as spec, implement and redo".)
+- 2026-12-13: Cards keep the theme's own blue. The accent the person chooses no longer reaches a card's tokens, so a card brought over from Decks reads in blue and ink whatever colour the apps wear; the colour still reaches every card as view.accent, and following it is the card author's choice (the card-authoring skill says how). Version 0.51. (The person: "for cards still use blue and black as main accent color, more lively", "or canonical accent colors based on theme", "don't block it, it would be a choice for the author agents".)
+- 2026-12-13: A card chooses its accent in card.json: a hex colour that suits its content, "app" to follow the person's colour, or nothing for the theme's blue. Shades for light and dark are worked out from the one colour as for apps. A hex accent also colours the card's box on Home when it names no color. Version 0.52. (The person: "cards accent color can be based on the content theme, falls back to blue accent, and can use app accent as a choice".)
+- 2026-12-13: Apps build in three ways (D.14): as written; compiled when served, so an app (and a card) can be TypeScript or JSX with no step to run; or by a build command app.json names, whose output is served and rebuilt when its sources change. Every app page gets an import map, and the built-in apps' kit is served to every app as zimmo/kit, so a deck app wears the kit without copying it. A server app's page files may be served by the core itself (serve). The compiler is compile.rs, which grows from jsx.rs. Version 0.53. (The person: "design how to add build steps to zimmocanvas apps", "compile/jscompile might be better names", "build this whole design and update the two new apps".)
+- 2026-12-12: A notification center designed (3.20, B.9): a bell in the top bar counts what needs the person; the center holds questions, permissions, reviews, stopped agents and finished tasks, each answered in place and each taking the person to its exact place. Notifications are the person's own, kept by the core as one Loro document in .zc/people/<person>/ (synced to their devices, answers merging), indexed in core.sqlite, kept 30 days once settled. The core sends agents' questions, failures, reviews and finished tasks by itself; agents send only what they want looked at, apps and cards send with notify.send, and an answer can run a control on the app that sent it. Not built; a mockup on the canvas. Version 0.42. (The person: "also design a notification center for zimmocanvas, so that agent's work and needs me can go there, and I can easily open it and let it take me to where the relevant stuff are"; "detail how these notifications are persisted, and how can agents and apps properly use the notification system".)
+- 2026-12-12: Agent work, animated, designed (E.6): every change an agent makes on the canvas in front moves into place (made things grow or draw in, moved things glide, removed things fade leaving an outline a moment), its cursor travels between them, what it works on breathes in its colour, many changes follow one another in reading order, and the turn ends with a glow on what changed. The core says who made each canvas update so the engine can tell an agent's change from the person's. Reduced motion fades in place. Not built; a mockup on the canvas plays each moment. Version 0.41. (The person: "design: agent work on canvas should be visualized in animations, show me spec and mockup".)
 - 2026-12-12: The codebase audited and cleaned: unused imports and exports removed and TypeScript's unused-code checks turned on, the unused generated rules.ts no longer written, two dated audit documents removed (section 13 holds what is built), the documents' version notes brought up to date, clippy's fixes applied and the Rust formatted to its rustfmt.toml, generated Rust left as its tools write it. Everything was then committed and pushed to dev and main. Version 0.40. (The person: "do audit and cleanup for the codebase"; "verify and merge and push to main"; "when you're done, push to dev and main".)
 - 2026-12-12: The checks were gone through: overlapping ones merged (the card's bars, the top row, the person's menu, a canvas's mode, an edge and its middle handle, a card's drag and tab, a PDF placed on a canvas, picking in place in Preview and Documents, the two socket test files), ones that only repeated others removed, and ones for finished, steady features made smaller (a race checked three times, not ten; a long PDF of 60 pages, not 150; going into a canvas by zooming once, not twice). The composer's fold no longer reads animations mid-flight, which was not steady. 127 live checks became 115. One real race was found and fixed on the way: a control could reach a page that had loaded but not yet offered its controls (D.6). Version 0.39. (The person: "merge similar tests and checks, remove unused or duplicates, reduce ones that are not actively changing or stable".)
 - 2026-12-12: Selecting drawn text on the canvas in browse mode is smooth and starts anywhere: with a mouse, a press on words, beside them or on empty canvas, with no rest first, and a drag make the lines of what the drag sweeps at once, and select from the words nearest the press to the words nearest the pointer; two presses take a word, three a line (C.6). A finger keeps the browser's own. Version 0.38. (The person: "canvas text selection on vector items is not smooth enough, it should also allow starting anywhere".)
@@ -740,6 +845,7 @@ Every API, protocol and data structure, grouped by layer. The sections above say
 | B.6 | The deck on disk | Data | 12 |
 | B.7 | Sync | Protocol | 12 |
 | B.8 | Arrows | Data | 7 |
+| B.9 | Notifications | Data and API | 12 |
 | C.1 | The engine boundary | API | 6 |
 | C.2 | Placing cards and apps | Protocol | 6 |
 | C.3 | Pictures | API | 6 |
@@ -761,11 +867,16 @@ Every API, protocol and data structure, grouped by layer. The sections above say
 | D.11 | Documents | API | 9 |
 | D.12 | Instance state | Data | 9 |
 | D.13 | Preview | API | 9 |
+| D.14 | Building an app | API | 9 |
 | E.1 | Agent records | Data | 11 |
-| E.2 | The runtime adapter | Protocol | 11 |
+| E.2 | The runtime contract | Protocol | 11 |
 | E.3 | The narrator | API | 11 |
-| E.4 | The progress story | Data | 11 |
+| E.4 | Tasks and their reports | Data | 11 |
 | E.5 | Agent presence | Protocol | 11 |
+| E.6 | Agent work, animated | Protocol | 11 |
+| E.7 | Personal assistants | Protocol | 11 |
+| E.8 | Runtime capabilities | Protocol | 11 |
+| E.9 | The agents' sandbox | Protocol | 5, 11 |
 
 ### A. Foundations
 
@@ -884,6 +995,7 @@ WebSocket /ws
 → { "type": "watch", "id": "w3", "url": "#canvas/launch-plan", "version": "<version>" }
 ← { "type": "event", "seq": 4121, "name": "agent.progress", "data": { … } }
 ← binary: [1 byte kind][2 bytes length][canvas name][Loro update bytes]
+← binary: [kind 2][2 bytes length][canvas name][1 byte length][who made it][Loro update bytes]   (E.6)
 ```
 
 - Document changes travel as binary Loro updates; everything else is JSON.
@@ -1071,6 +1183,53 @@ End = { "item": id, "side"?: "top" | "right" | "bottom" | "left", "along"?: numb
 - Copied with the items it joins, an arrow joins the copies; copied alone, its joined ends become points.
 - links[].show: "arrow" is gone. A call that writes it is refused, with the arrow item's shape in the answer. A file that still has one, or a link with no show to an item of its own canvas (which used to draw as an arrow), is upgraded when the core opens the canvas: each becomes an arrow item just above its source, in one change named "arrows become items".
 
+
+#### B.9 Notifications
+
+*Data and API, sections 11 and 12.* What a notification is, where it is kept, who sends which, how an answer gets back, and how agents, apps and cards should use it. The screen is 3.20.
+
+```
+// one notification, as the core keeps it
+{ "id": "n_8f2c41",                       // the core's
+  "key": "ask/#agent/7f3c/a12",           // the sender's: sent again with the same key, it is changed, never repeated
+  "kind": "ask",                          // ask | approval | review | stopped | done | info
+  "from": { "kind": "agent", "id": "7f3c" },   // an agent, an app, a card, or the core
+  "task": "t_41",                         // the task it belongs to (E.4), when it has one
+  "title": "Hero picture for pricing?",   // one line, up to 80 characters: the question, or the finding
+  "text": "The page is laid out; this is the last thing it waits on.",   // up to 200
+  "picture": "#asset/launch/hero-pick.png",   // optional: a small picture, a deck URL
+  "where": "#item/launch-plan/pricing-card",  // what Go there opens: any deck URL; &at=<place> for a place inside an app
+  "answers": [ { "id": "warm", "label": "Warm", "main": true },
+               { "id": "cool", "label": "Cool" } ],   // up to three; for an app or a card, each may name a control
+  "state": "waiting",                     // waiting | answered | done | withdrawn | expired
+  "answer": null,                         // { "id": "warm", "by": "#person/tiger", "at": …, "on": "center" }
+  "seen": false, "created": 1765150312000, "updated": 1765150312000, "expires": null }
+
+// kept, per person
+.zc/people/<person>/notifications.loro    one Loro document: a map of notifications by id
+(in memory)                               the counts and lists, worked out from it once it is read
+
+// the calls (designed, not built)
+call notify.send     { key?, kind, title, text?, picture?, where, answers?, task?, expires? }   → { id }
+call notify.update   { id | key, title?, text?, picture?, where?, answers?, state? }            // the sender's own
+call notify.withdraw { id | key }                // not needed any more: it leaves the center
+call notify.list     { state?, kind?, since?, limit? }    → newest first; a sender sees only its own
+call notify.answer   { id, answer }              // the person only
+call notify.seen     { ids }                     // the person only
+call notify.dismiss  { ids }                     // the person sets them aside; one that waited stops waiting
+event notify.changed  { notification }           // to the person's pages, and to its sender
+event notify.answered { id, key, answer }        // to its sender
+```
+
+- **Kept by the core, one history per person.** Notifications are the person's, not the deck's drawing: they live in `.zc/people/<person>/`, beside the workspace and the settings, as a Loro document, so an answer given on two devices merges and sync (B.7) carries the center to the person's other devices. The bell's count and the lists are worked out in memory from the document, read once; each change is appended to its file as it is made, and the file is written afresh from what remains once it grows past half a megabyte. Nothing about a notification is written into a canvas, a card or a file.
+- **How long.** Waiting ones stay until answered, withdrawn or past `expires`. Answered, done, withdrawn and expired ones stay 30 days, then are dropped from the document (its history keeps a count per day). A notification survives a restart of the core, of the page and of the sender: an agent's question asked before a restart is still answerable after it, and the answer reaches the agent's next turn if its turn has ended (below).
+- **The count** on the bell is the waiting ones of kind ask, approval, review and stopped. **Seen** is set when one shows in the open center or its place is opened; seen changes nothing else.
+- **What the core sends by itself**, so agents never need to: an agent's question or permission request (E.2), as an `ask` or an `approval` keyed by the question, and answered with `agent.answer`; an agent's turn that failed or a runtime that stopped, as `stopped`, where its conversation is; edits from outside waiting to be reviewed in a document no window has open (D.11), as `review`, where the first edit is; a task the narrator closes (E.4), as `done`, headed by the task's title with its finding under it, and its hero picture. When the agent's question is answered elsewhere (in its conversation), withdrawn because the turn moved on, or the document's edits are settled in a window, the core changes or withdraws the notification to match.
+- **An agent may send** `info` or `review` with `notify.send` when it wants the person to look at something it made and is not asking anything: "The press list is ready to read", where = the card. At most one a turn, and three an hour; past that its sends are folded into one ("Ada sent 4 more"). It never sends progress, and never a question by notify.send: a question is asked through its runtime, so its answer comes back into the turn.
+- **An app or a card** sends with `zimmo.call("notify.send", …)` as itself; `where` is its own URL or an instance of it (with `&at=` for a place inside it), or a canvas item. An answer may name a control and its arguments: pressing it runs that control on the sender (D.6, control.run), opening its page behind the others if none is open, as a control for a PDF with no window does (D.13). A sender that gives no controls hears the answer as `notify.answered`. Its sends are folded like an agent's past ten an hour.
+- **Going there** opens `where` as open anything does (3.4), on the desktop the item is on: a canvas item is flown to and outlined in the sender's colour for 3 s; an app or a document is opened, or brought forward, at its instance, and `at` is handed to it as part of its instance's URL, which it reads to go to the place (Documents: a heading or an edit; Preview: a page or a mark). A `where` that no longer points at anything says so in the item, and the item stays answerable.
+- **Answering**: the person answers with a button in the center, a banner or the place itself; `notify.answer` records it once, whichever came first, and the rest show it answered. An answer to an agent's question goes to it as the question's answer; to an `info` or `review`, an answer is only a press of Go there or Dismiss, and nothing is sent.
+- **Using it well**, for agents and apps alike (the agents' skill and the app guide say it): send only what needs the person or what they would want to know when they come back; one notification per thing, kept current under its key rather than sent again; a title that is the question or the finding, a line of why, at most three answers with the one most likely first; `where` the exact place, never just the canvas; withdraw it as soon as it is not needed. A notification is not a log.
 ### C. Engine and screen
 
 #### C.1 The engine boundary
@@ -1430,7 +1589,7 @@ await zimmo.ready
 cards/pricing/                  at the deck's root, shared by every canvas
   card.json                     the manifest
   index.html                    the card's HTML, nothing else
-  style.css, chart.jsx, data.json  its other parts: html, css, js, jsx, json only
+  style.css, chart.jsx, data.json  its other parts: html, css, js, jsx, ts, tsx, json only
   card.loro, state.json         its history (D.8), its state written out; not watched
   cache.json, …                 anything else it keeps: not in files, so never watched
 // cards/pricing/card.json
@@ -1442,7 +1601,8 @@ cards/pricing/                  at the deck's root, shared by every canvas
             "#asset/launch/logo.png", "#asset/shared/d3.js",  // in the deck's assets/
             "file:///Volumes/Media/launch-cut.mp4"],       // outside the deck
   "notify": "last-editor",           // who is told when the person changes its state
-  "color": "#0891b2" }               // optional: the hue of its box on Home (C.7)
+  "accent": "#0d9488",               // optional: its accent, a colour for its content, or "app" (3.13)
+  "color": "#0891b2" }               // optional: the hue of its box on Home (C.7); else a hex accent
 ```
 
 - Shared: every canvas places the card by its URL (#card/pricing); one folder, however many placements, and a change shows on all of them. Duplicate makes a new folder when a separate copy is wanted.
@@ -1499,6 +1659,8 @@ cards/pricing/state.json    the current state, written out for people and git
 { "title": "Notes",
   "kind": "server",               // static | server
   "root": ".",                    // what is served for static
+  "build": { "run": "npm run build", "out": "dist", "watch": ["src"] },   // optional (D.14)
+  "serve": "public",              // a server app's page files, served by the core (D.14)
   "start": "node server.js",      // gets PORT, ZIMMO_WS, ZIMMO_KEY
   "install": "npm install",
   "idleMinutes": 10,
@@ -1513,6 +1675,7 @@ cards/pricing/state.json    the current state, written out for people and git
 - zc apps add <git url> clones into apps/ and runs install.
 - opens lists the kinds of file the app can be opened on, each with the file endings that mean it (D.10). Left out, the app opens no files.
 - A built-in app says what it is in its own app.json too; the core lists apps from what it finds, with no table of them.
+- build and serve are D.14's: an app may be written in TypeScript and JSX with no build at all, import the kit by name, or name a build command whose output is served.
 
 #### D.6 zimmo.expose
 
@@ -1822,6 +1985,38 @@ add_blank_page { before }
 - The places the library lists are settings.places: file:/// URLs of folders added in Settings, under Places (3.13), each checked to be readable when added, shared with Documents.
 - Where the code goes: crates/zimmo-core/src/pdf.rs holds the file's form (reading the line back, writing the update, with lopdf) and the calls; documents.rs shares the history for each file and its watching; src/apps/preview/ is engine.ts, view.ts, model.ts, marks.ts, links.ts, pages.ts, adding.ts (another PDF's pages), find.ts, side.ts, controls.ts, library.ts and main.ts, carried from ZimmoOS's Preview.
 
+#### D.14 Building an app
+
+*API, section 9.* How an app's code reaches the browser: as written, compiled as it is served, or built by a command of its own; the kit every app may import; what app.json says; what the person and agents see while it builds.
+
+```
+// 1. compiled when served: no step to run
+apps/notes/index.html            <script type="module" src="main.ts"></script>
+apps/notes/main.ts               import { start, h, icon, askFirst } from "zimmo/kit";
+GET /app/notes/main.ts           -> JavaScript: types taken out, JSX made calls on the kit's h
+
+// 2. the kit, served to every app
+/zimmo/kit.js                    start, h, icon, askFirst, notice, button, choice, rows, ...
+/zimmo/kit.css                   tokens, the kit's z- controls, the apps' a- frame
+import map in every app page     "zimmo/kit", and the cards' names (d3, three, gsap, chart.js)
+
+// 3. a build command, for an app with its own toolchain
+app.json  "build": { "run": "npm run build", "out": "dist", "watch": ["src", "package.json"] }
+          "serve": "dist"        // a server app: the core serves these files itself
+
+App.status  += "building" | "ready" | "failed"     App.built?: number   App.error?: string
+app.build { app } -> { ok, error? }                // build now
+```
+
+- Compiled when served: a file ending .ts, .tsx or .jsx that the core serves, from a static app, a server app's serve folder or a card, comes back as JavaScript, compiled once per version of the file (by its hash) and kept in memory. Types are taken out and nothing is checked; JSX becomes calls on the kit's h unless the file brings its own. Imports name their files whole (./util.ts). A file that does not compile comes back as a module that throws, naming the file, the line and why, so the error shows where it loads.
+- The import map: every HTML page the core serves for an app starts with one import map, so a bare name works in any module, compiled or not: zimmo/kit, and the names cards import (d3, three, three/addons/, gsap, chart.js).
+- The kit: what the built-in apps share (src/apps/shared), built with the page into /zimmo/kit.js and /zimmo/kit.css. start(name) waits for the bridge, keeps data-theme in step and gives the page the app's colour or the person's accent, as a built-in app's; icon takes a lucide icon by name; askFirst asks in the app's own page. A deck app links kit.css and imports the module instead of copying either; what the kit exports is listed in the bridge schema, each with a since, and an export that changes takes a new name.
+- A build command: run after install, before the app is first served or started, and again when a file under watch changes (the app's folder less out and node_modules, when watch is left out), 300 ms after the last change; one build at a time for each app, a change during a build runs it once more after. Its output goes to the app's log.
+- While it builds, app.list says building; when it fails, failed with the last lines of its log, and the last good output stays served, the window showing the error over it with Build again. A server app is started after its first good build and restarted after each later one; a failed build leaves the running process alone.
+- serve names a server app's folder of page files. The core serves a file that is there itself, compiling and adding the import map as for a static app; every other request (its API, its WebSocket) goes to the process, so the page shows while the process starts. Without serve, every request goes to the process, as before.
+- The sandbox (3.23): a build command runs on the server like install and start, so it is part of what the person allows, and a change to it asks again.
+- A failed build is told once to the agent that last wrote the app's files, as a card's failed refresh is (D.9).
+
 ### E. Agents
 
 #### E.1 Agent records
@@ -1845,28 +2040,126 @@ agents/<id>/conversations/<conversation>.jsonl, one event per line
 - A turn starts with { kind: "status", data: { turn, subject, selection } } and ends with usage.
 - Kept until reset; reset deletes conversations and the runtime's session, keeps agent.json; delete removes the folder, and history keeps the name it had.
 
-#### E.2 The runtime adapter
+#### E.2 The runtime contract
 
-*Protocol, section 11.* How the core drives each runtime (Claude, Codex, others) as its own process: start, a turn in, events out, an ask and its answer, stop, rewind, fork.
+*Protocol, section 11.* Everything a runtime (Claude, Codex, Gemini, OpenCode, the echo stand-in) must and may do to run ZimmoCanvas agents, so a new one is added by writing one adapter against this section and passing its checks, with no change to the core or the page. What the core does for every runtime, and what a runtime may add, is E.8.
+
+**Where an adapter lives.** All runtimes share one sidecar program, `src/sidecar/main.ts`, run by Node; each runtime is one module beside it (`claude.ts`, `echo.ts`, later `codex.ts`…) exporting two things, registered by name in `main.ts`:
 
 ```
-one process per agent, JSON lines on stdin and stdout
-core → { "type": "start", "agent": "7f3c…", "session": "…", "cwd": "…", "permission": "ask",
-         "mcp": { "url": "http://127.0.0.1:4800/mcp", "key": "…" } }
-core → { "type": "turn", "turn": "u9", "message": "…",
-         "context": { "subject": "#card/…", "selection": [], "exposed": { … } } }
-core → { "type": "answer", "ask": "a3", "value": "yes" }
-core → { "type": "stop" } | { "type": "rewind", "toTurn": "u7" } | { "type": "fork", "fromTurn": "u7" }
-rt   → { "type": "event", "turn": "u9", "kind": "tool.call", "data": { … } }
-rt   → { "type": "ask", "ask": "a3", "question": "…", "choices": ["yes", "no"] }
-rt   → { "type": "done", "turn": "u9", "usage": { "tokens": …, "ms": … } }
+export const <name>Module: RuntimeModule = {           // listed in src/sidecar/runtimes.ts
+  id, title,
+  install?: { npm: ["@openai/codex"], bin?: "codex" },  // ZimmoCanvas installs it for itself (below)
+  selfInstall?: { installed(), install(say) },          // or installs it some other way: a signed download
+  listed(): Promise<Descriptor>,                        // can it run here, its models, its can; installs nothing
+  make(wire: Wire): Runtime,                            // one agent's runtime
+}
+
+interface Wire    { say(line): void; ask(turn, question, choices, detail?): { id, answer: Promise<value>, withdraw() } }
+interface Runtime { start(options); turn(turn, message, context); stop();                       // required
+                    steer?(turn, message, context); set?(changes); rewind?(toTurn, marks);      // optional, by can (E.8)
+                    fork?(fromTurn, agent, marks); context?(ask); close() }
 ```
 
-- Tools reach ZimmoCanvas through the MCP endpoint, generated from the API schema, with the agent's key.
-- A crashed runtime is restarted with backoff and resumed from its session; the turn in progress is marked failed.
-- First adapters: Claude (Agent SDK), then Codex and others.
-- A Claude agent keeps all of Claude Code's own tools and is given ZimmoCanvas's skills, plugin/skills/ and no others, to load as a job needs one. The core copies them to the deck's .zc/skills/ for any runtime.
+The sidecar's own code turns lines into those calls and back, keeps one line at a time in order, lets `answer`, `stop`, `steer` and `context` through ahead of a running turn, and answers an optional message the runtime lacks with a refusal, so an adapter only writes what its runtime does.
+
+**Four ways the sidecar is run**, each `node main.ts <mode>`:
+
+- `list`: prints `[Descriptor]` for every runtime and ends. Run by the core at start and when asked (runtime.list, kept a minute). A Descriptor is `{ runtime, title, ready, why?, models: [{ id, title, effort? }], can, auth?, process?, install? }`: whether it can run on this server now (a runtime ZimmoCanvas installs for itself counts as ready before it is installed), why not in words a person can act on, the models it offers without asking an account, what it can do (E.8), how it is paid for (`auth: { key, keyTitle, login, folderEnv }`: the environment variable an API key goes in, what to call such a key, the sign-ins it offers as `[{ method, title, sub }]`, and the variables set to a signed-in account's folder), and for one ZimmoCanvas installs, `install: { managed, installed, versions }`. runtime.list adds `accounts`, the person's accounts for it.
+- `install <runtime>`: installs a runtime ZimmoCanvas keeps for itself, or brings it up to date, and prints `{ type: "installing" }` then `{ type: "installed", versions }` or `{ type: "failed", message }`.
+- `<runtime>`: one agent's runtime, one process per agent, speaking JSON lines on stdin and stdout until stdin closes. Started by the core at the agent's first message and after a restart; ended when the agent is deleted, reset, or its settings need a new start.
+- `<runtime> --shared`: for a runtime whose Descriptor says `process: "shared"` (its module's `shared`; Claude, Codex, OpenCode, Pi, and echo, so the checks exercise it), one process runs every agent of that runtime paid by one account under one set of sandbox rules, so they share one environment and one confinement. Every line each way carries `"for": <agent>` (apart from a line's own `agent`, which `fork` and `forked` use for the new agent); a `start` adds an agent; `{ "type": "end", "for" }` ends one agent, whose tools key is revoked; the process ends when its last agent ends. The module's `make` is called once per agent in the process and shares what is costly among them: one Codex app-server for all their threads, one OpenCode server for all their sessions, one loaded Pi SDK; each agent keeps its own session, tools key, model, thinking level and permission. Measured on 2026-12-13, one agent cost OpenCode 473 MB (its server 363 MB), Pi 162 MB, Codex 86 MB before its app-server starts.
+- Ending a process, either way: the core closes its input, and kills it only if it is still there after 3 s, so the runtime can stop what it started (an OpenCode server was found left running after its sidecar was killed outright).
+- `login <runtime> <method> <folder>`: signs an account in, for a runtime whose `auth.login` names the method (3.10, signin.rs), into the empty folder the core made; the module's `login(method, folder)` runs the runtime's own CLI with its home there. Prints `{ type: "link", url, code?, paste? }`: a page to open, and either a code to paste back (`paste` left out or true; it then takes `{ type: "code", code }`) or a device code to enter on the page (`paste: false`; it ends by itself). Ends with `{ type: "done", email?, org?, plan?, kind? }` or `{ type: "failed", message }` in words a person can act on, and exits. Closing its input is a cancel: it stops the CLI and ends. Never prints a token. `login <method> <folder>`, Claude's from before, still works.
+
+**The lifecycle of one agent's process**
+
+```
+core starts the process with the account's environment (below)
+core → start            once, first
+rt   → session          when it has a session to resume later (any time)
+rt   → ready { can }    once started; again whenever what it can do changes
+  core → turn  ……  rt → event*, ask*, usage*, … done        one turn at a time; the core queues the rest
+  core → steer | answer | stop | context | set               any time, also during a turn
+core closes stdin       the process ends within 5 s, or is killed
+```
+
+A process that ends by itself during a turn fails that turn ("Its runtime stopped before the turn ended"); the next message starts it again, resumed from its session. One that ends within 5 s of starting, again and again, is not restarted at once: the core waits longer each time and says so.
+
+**What the core sends** (every line has `type`)
+
+| Line | When | Fields | Required |
+|---|---|---|---|
+| `start` | first | `agent`, `session` (to resume, or null), `cwd` (the deck), `permission` (ask, edit, auto), `mcp { url, key }`, `name`, `brief`, `model`, `effort`, `role`, `assistant`, `skills`, `servers` (the person's MCP servers, null when sandboxed), `marks`, `previous` (the environment of the account a session was last used on), `sandbox` (E.9, or null) | yes |
+| `turn` | to start a turn | `turn` ("u9"), `message` (the words; a slash command is words like any other), `context { subject, selection, attachments, exposed }` | yes |
+| `answer` | a question was answered | `ask`, `value` | yes, when the runtime asks |
+| `stop` | the person stopped the turn | (none) | yes |
+| `steer` | words added to the running turn | `turn`, `message`, `context` | if `can.steer` |
+| `set` | a setting changed, live | `model`, `effort`, `permission`: only those in `can.live` | if `can.live` |
+| `rewind` | back to before a turn | `toTurn`, `marks`, `files` (true: also put back the files its own tools changed since then, when the person chose to undo changes) | if `can.rewind`; `files` if `can.rewindFiles` |
+| `fork` | a second agent from a turn | `fromTurn`, `agent`, `marks` | if `can.fork` |
+| `context` | what fills the window | `ask` | if `can.context` |
+
+**What a runtime says**
+
+| Line | Meaning | Fields | Required |
+|---|---|---|---|
+| `ready` | it started; what it can do | `can` (E.8) | yes |
+| `event` | something happened in a turn | `turn`, `kind`: `message` { text } (its words), `tool.call` { id, name, title, input }, `tool.result` { use, content, error }, `file.changed` { path, tool }, `status` { … } | yes: at least its closing `message` |
+| `done` | the turn ended | `turn`, `usage { tokens, ms, cost? }`, `session?`, `error?` (words), `stopped?` | yes: exactly one per turn, also after a stop |
+| `ask` | a question for the person, waiting | `ask` (its id), `turn`, `question`, `choices`, `detail?` (`{ tool, input }` for a permission) | when it asks |
+| `withdrawn` | a question no longer needs an answer | `ask` | when it took one back |
+| `session` | the id to resume from | `session` | if `can.resume` |
+| `mark` | where a turn starts in its own conversation | `turn`, `message` | if `can.rewind` or `can.fork` |
+| `forked` | a fork's session | `agent`, `session` | if `can.fork` |
+| `usage` | figures during or after a turn | `turn`, `tokens`, `cost` (its session's running total), `context { used, max }`, `limits [{ window, used, resets, status }]` | if `can.usage` |
+| `limit` | a plan limit ran out | `window`, `resets` | if `can.usage` has `limits` |
+| `commands` | its own slash commands | `commands [{ name, args, about, from }]` | if `can.commands` |
+| `models` | the models its account can use | `models [{ id, title, window?, effort?, about? }]` | if `can.models` is `listed` |
+| `effort` | the thinking level it runs at | `level`, `model` | if `can.effort` |
+| `compacted` | it shortened its conversation | `before`, `after` | if `can.compact` |
+| `context` | what fills its window | `ask`, `breakdown` (E.8) or `error` | if `can.context` |
+| `event` of kind `helper` | a helper agent the runtime started began, changed or ended | `turn` (the turn that started it), `data { id, title, state: running \| done \| failed \| stopped, summary? }` | if `can.helpers` |
+| any `event` or `ask` with `helper` | a step or a question of a helper | `helper` (its id), `turn` (the turn that started it, also after that turn's `done`) | if `can.helpers` |
+| `begun` | the runtime began a turn itself (a helper's result came back and the agent goes on) | `turn` (an id it makes, `r-…`), `why` (words); then events and one `done` as for any turn | if `can.helpers` |
+| `event` of kind `todo` | the agent's to-do list for the turn, whole, each time it changes | `turn`, `data { items: [{ text, state: pending \| active \| done }] }` | if `can.todo` |
+| `event` of kind `delta` | words of the reply as they are written; not kept: the closing `message` holds them whole | `turn`, `data { text }` (only the new words) | if `can.stream` |
+
+**Helpers** (`can.helpers`). A helper is an agent a runtime starts for part of a turn's work (Claude's Task tool and background tasks, Codex's sub-agents, OpenCode's subagent sessions). It may go on after the turn that started it has ended. The runtime announces it with an `event` of kind `helper` (`state: running`), tags every step and question of it with `helper: <id>` and the turn that started it, and ends it with another `helper` event (`done`, `failed` or `stopped`, with a one-line `summary`). The core keeps each step in that turn's conversation, keeps the agent's running helpers in its live state (`helpers: [{ id, title, turn }]`), and leaves the agent free for new turns meanwhile; a helper's file changes are the agent's, under the turn that started it. When a helper's result makes the agent go on by itself, the runtime says `begun` with a turn id of its own and runs it as any turn; the core takes it as the current turn (a message waiting queues behind it).
+
+Unknown lines are ignored on both sides, so either side can be newer than the other.
+
+**What the core provides every runtime**
+
+- **The deck's tools**, every call of the API as an MCP server at `mcp.url`, answering only for `mcp.key`, so each call is the agent's own, under its turn (mcp.rs). A runtime must let its model call them. One whose SDK cannot load an MCP server is not supported until it can.
+- **The account**: the process is started with the account's environment (accounts.rs): an API key in the variable its runtime's Descriptor names (`auth.key`: `OPENAI_API_KEY` for Codex, `GEMINI_API_KEY` for Antigravity; Claude's `ANTHROPIC_API_KEY` when it names none), each variable its Descriptor's `auth.folderEnv` names set to the account's folder for a login made here (`CODEX_HOME` for Codex; Claude's `CLAUDE_CONFIG_DIR` and the keychain's folder when it names none), nothing for the server's own login, which each runtime then uses as it would on its own.
+- **Installing it**: the person never installs a runtime. One whose module declares `install` (npm packages) or `selfInstall` (a signed download, as Antigravity's from the ACP registry, checked against its SHA-256) is installed into a folder of ZimmoCanvas's own (Application Support on macOS, `$XDG_DATA_HOME` or `~/.local/share` on Linux, `%LOCALAPPDATA%` on Windows, or `ZIMMO_RUNTIMES`) before its first agent's first start, the agent's line saying "Installing Codex, once" meanwhile; installed ones are brought up to date once a day unless Settings, under Agents, turns updates off (`agents.updates`), and runtime.install does it on request. Agents of a runtime that changed start anew between turns. One install runs at a time; a core being checked (`ZIMMO_NO_UPDATES`) never updates.
+- **The deck as its working folder** (`cwd`), ZimmoCanvas's skills in `.zc/skills/` to read, and the rules of the sandbox when it is on (E.9), for the adapter to hand its runtime's own sandbox, or to refuse to start when it has none (`can.sandbox`).
+- **The person in the loop**: a permission or a question is an `ask`; the core puts it in the notification center and the conversation, and sends the `answer`. A runtime never waits on a terminal.
+
+**Errors.** A turn that fails ends with `done { error }`, in words a person can act on ("The Claude Agent SDK is not installed. Run npm install…"). A runtime that cannot start says so in its Descriptor (`ready: false, why`) rather than failing turns. A plan limit is `limit`, not an error, so the core can offer another account (3.20). A runtime that cannot confine an agent while the sandbox is on stops the turn with an error naming what is missing, never runs unconfined.
+
+**Checks every adapter passes** (the conformance list, run against a stand-in of the runtime's SDK where the real one costs money):
+
+1. `list` answers within 20 s, with `ready: false` and a `why` when its SDK or sign-in is missing.
+2. `start` then `ready` within 30 s; `can` declares only what the adapter handles.
+3. A turn streams at least one `event` and ends with exactly one `done`, with usage.
+4. A question is an `ask`; its `answer` lets the turn go on; a `stop` under it is `withdrawn`, then `done { stopped }`.
+5. `stop` ends a running turn within 5 s.
+6. Closing stdin ends the process; restarted with `session`, the conversation goes on.
+7. Every MCP tool call carries the agent's key, and a file it writes is told as `file.changed`.
+8. Each capability it declares passes its own line in E.8.
+
+**Adding a runtime**, in order: write `<name>.ts` exporting its RuntimeModule; list it in `runtimes.ts` and the core's fallback list; declare `install` (or `selfInstall`) so ZimmoCanvas installs it; declare `can` honestly; give its key variable in `auth`; map the sandbox rules (E.9) to its own, or leave `can.sandbox` out; bridge the deck's tools if it cannot load an MCP server; add its stand-in to `src/sidecar/stand-ins/`. The page and the core need nothing more: controls show by `can`, and what it lacks the core does or leaves out (E.8).
+
+- A Claude agent's conversation compacts where the SDK tunes it (400k tokens by default); ZimmoCanvas sets no window of its own. It keeps all of Claude Code's own tools and is given ZimmoCanvas's skills, plugin/skills/ and no others.
 - The tools endpoint answers in compact JSON; an inserted or changed item comes back as its own fields and the ids inside it.
+- **The runtimes**, each a module in `src/sidecar/`:
+  - **Claude** (`claude.ts`, Anthropic's Agent SDK, installed by ZimmoCanvas into its runtimes folder like the others, with the Claude Code program it runs; installed as soon as the core starts when missing, since new agents start on it): everything in E.8. Its Auto permission is Claude Code's own Auto mode: a safety classifier approves or stops each step, a stopped step is told in words ("Auto's safety check stopped …"), and a step it cannot decide asks the person; an account without Auto mode runs every step unasked, as Auto did before, and the agent says so once. Its SDK has no server of many sessions: each session runs its own Claude Code program (about 250 MB), and a shared sidecar saves the Node process (about 98 MB) per agent after the first.
+  - **Codex** (`codex.ts`, `@openai/codex`, one `codex app-server` per shared process over JSON-RPC, each agent its own thread with its own tools key as a per-thread header): steer, commands (`/compact`, `/review`, its skills by name), compact, usage with limits and cost (from its own usage figures, which need a Codex account), rewind, fork, resume, models, effort and model changed inside a running turn (its experimental step switching), images, MCP, helpers, its plan as a to-do list, streamed words; approvals as asks, offering only the decisions Codex allows; the person's own Codex skills only when allowed; the folder list as a Codex permission profile on macOS and Linux. An API key is passed through a model provider of its own, since the app-server ignores the usual variable.
+  - **OpenCode** (`opencode.ts`, `@opencode/cli` 2.x, one `opencode serve` per shared process behind a random password, its HTTP API; each agent its own session, its own MCP entry `zimmo_<tag>` and session rules, which its helper sessions follow): steer, commands, compact, usage with cost (helpers' tokens included) and plan limits, what fills the window part by part, rewind (also putting files back, which OpenCode can do only in a git repository), fork, resume, models, effort, images, the person's skills and MCP servers, helpers, to-do lists, streamed words; permissions as asks; the sandbox by confining the whole server (Seatbelt on macOS, bubblewrap on Linux), started under a watchdog that ends it with its sidecar. Its database is its own, in ZimmoCanvas's runtime folder, so the person's own OpenCode is not migrated under them.
+  - **Pi** (`pi.ts`, `@earendil-works/pi-coding-agent`, its SDK in a shared sidecar): steer, commands (its templates, skills and extension commands), compact, usage, rewind and fork from its session tree, resume, models across providers, effort, images, the person's MCP servers through its MCP extension, streamed words; the deck's tools bridged in as pi tools; permissions by a gate in pi's tool pipeline; the sandbox by confining its commands (Seatbelt or bubblewrap, through its bash tool's spawn hook) and refusing its file tools outside the folders, with no extensions while sandboxed. An account's key goes only to its own provider.
+  - **Antigravity** (`acp*.ts`, one generic Agent Client Protocol v1 client; a row in `acp-agents.ts` adds another ACP agent): Antigravity from Google's signed builds in the ACP registry, launched as `agy acp --app-data-dir zimmocanvas --disable-telemetry`, signed in only through its own ACP terminal sign-in. Gemini CLI was removed on 2026-12-13: Google stopped serving it for personal accounts on 2026-06-18 and moved them to Antigravity. Commands, compact (when it lists /compact), usage, resume, fork from the newest message (`fork: "latest"`: ACP's fork copies the whole session), models, effort, images, MCP (the deck's tools bridged over stdio when the agent has no HTTP MCP), its plan as a to-do list, streamed words; permissions as asks; on macOS the whole agent runs under Seatbelt for the sandbox, with only its own data folder open.
 
 #### E.3 The narrator
 
@@ -1894,25 +2187,45 @@ progress.update { agent, changes: [ addStep | setStep | setCurrent | addMade | s
 - Auto permission: it never asks. It may read anything; by its brief it writes only the stories.
 - Budget: 0.05 US dollars per working agent per hour, pooled for the deck; over it, woken at most every 60 s. A failed turn keeps the last stories, and each bubble shows its agent's last tool.
 
-#### E.4 The progress story
+#### E.4 Tasks and their reports
 
-*Data, section 11.* The narrator's output: title, steps (goal, method, expected, result, status), the current step, what was made (URLs), the agent's open question.
+*Data, section 11.* A task: what was asked, the agents on it, the finding, steps with goal, method, expectation, result and one picture each, what was made, the open question. The narrator writes each report; the core keeps a plain one until it does.
 
 ```
-{ "version": 1, "agent": "#agent/7f3c…", "task": "Redesign the pricing page",
-  "status": "working",                       // working | done | stuck
+// .zc/tasks/<id>.json, one file a task; an agent's runtime state names the task it is on now
+{ "version": 2, "id": "t_k3m9q2", "task": "Fix the flaky composer check",
+  "title": "A test that fails now and then",            // what it is for: at most six words, 40 characters
+  "finding": "The check failed one run in seven; it passes 20 of 20 now",
+  "status": "working",                        // working | done | stuck | dropped
+  "agent": "#agent/7f3c…", "agents": ["#agent/7f3c…", "#agent/b2a1…"],   // the lead now; everyone, in order
+  "from": { "kind": "message" },               // message | agent | card | app
+  "hero": { "kind": "chart", "title": "Runs passed", "unit": "of 20", "labels": ["Before", "After"], "values": [17, 20] },
   "current": 3,
-  "steps": [ { "id": 3, "title": "Compare them", "goal": "…", "method": "…",
-               "expect": "…", "result": null, "verdict": null,   // held | failed
-               "status": "active" } ],        // todo | active | done
+  "steps": [ { "id": 3, "title": "Rewrote the check", "goal": "…", "method": "…", "expect": "…",
+               "result": null, "verdict": null, "status": "active", "agent": "#agent/7f3c…",
+               "picture": { "kind": "diff", "files": [{ "path": "suite/screens.test.mjs", "added": 9, "removed": 14 }] } } ],
   "made": [ { "url": "#card/pricing", "title": "Pricing card" } ],
-  "question": null,                          // { "text", "ask" }
-  "range": [1, 46], "updated": 1765150312000 }
+  "question": null,                          // { "text", "ask", "agent" }
+  "started": 1765150000000, "updated": 1765150312000 }
+
+// a picture: free HTML, or data the page draws; any may have a caption under it
+html { html, template? }      // up to 24 KB, often begun from a template (progress.templates)
+checks { passed, runs }   diff { files: [{ path, added, removed }] }   chart { title, unit, labels, values }
+sources { items: [{ title, url }] }   item { url }   image { url }   progress { done, of, left }   quote { text }
+
+call progress.templates {}  → [{ name, use, html }]     // the templates to start a picture from
 ```
 
-- The same fields as Decks's progress.json (task, steps with goal, method, expect), so one progress card shows both.
-- The narrator writes it with progress.update: changes (add step, set step, set current, add made), applied to the story, so steps keep their ids.
-- Only the narrator writes stories: an agent at work is not given progress.plan or progress.update.
+- **A picture is free HTML, as a Decks card is.** The narrator writes whatever shows the work best: numbers side by side, a before and after, a screenshot with what to see in it marked, a small table, an SVG diagram. The page shows it in a box of its own (a shadow root) in the kit's colours and type, light or dark, so nothing in it reaches the report around it. What may not be in it is taken out before it is shown: scripts, handlers, frames, forms, and any address outside the deck; a picture is a still. `#asset/…` addresses load the deck's files, and an `<img>` of an `#item/…` or `#card/…` address is that item's picture as it is now (C.3); a link to a deck address opens it, as anywhere else.
+- **Templates to start from.** `progress.templates` lists them, each with what it is for and its HTML: numbers (two to four large figures), compare (before and after), shot (a screenshot with its caption), checklist (what was checked, each held or not), timeline (steps with times), table, diagram (boxes and arrows in SVG), brief (the words asked, quoted). Their classes (`t-…`) are styled by the page, so a template stays short and every report reads as one family. The narrator fills one in or writes its own; it says which it began from in `template`.
+- **Data still works.** The eight data kinds are drawn by the page as before, for a small agent or a quick step; on a step a picture is small (about 200 px high at most), the task's own up to about 360 px, and anything taller is cut, with the report one press away.
+
+- A task starts with what was asked. A message from the person, a card or an app starts a new one, unless the agent's own task is still open (working or stuck), when the message goes on with it. A message from another agent brings the agent onto that agent's task, as its lead now.
+- The narrator writes reports with progress.update, change by change, so steps keep their ids: setTask, setTitle, setFinding, setStatus, addStep, setStep, setCurrent, setPicture (a step's, or the task's own with no step; an HTML picture or data), addMade, setQuestion, relate. It names the task by its id, or an agent for the task it is on now. An agent may say its own plan first with progress.plan.
+- Until either has spoken, the core keeps a plain report from what it sees (the message that started the turn, whether it ended), marked inferred, which ends with the turn. A turn ending does not close a task while another agent on it is still at its turn.
+- A task that ends is put in the notification center (B.9), headed by its title with its finding under it, and its picture, and stays as its report says it.
+- The same fields as Decks's progress.json (task, steps with goal, method, expect), so one progress card shows both. An agent's story from before tasks becomes its task the first time it is read.
+- Only the narrator writes reports: an agent at work is not given progress.update.
 
 #### E.5 Agent presence
 
@@ -1928,3 +2241,174 @@ call presence.set { canvas, items?, position?, status? }     // an agent may say
 
 - The core sends one whenever an agent's call changes items on a canvas: those items, the middle of the last one, and the narrator's current step title.
 - Marks last 5 s after the last touch.
+
+#### E.6 Agent work, animated
+
+*Protocol, section 11.* What the person sees while an agent changes the canvas in front: its cursor travels between the things it touches, what it is working on glows in its colour, and every change it makes moves into place rather than appearing. The person can follow the work at a glance, and tell an agent's change from their own.
+
+```
+who made it     the core sends each canvas update with its maker (a frame of kind 2,
+                A.4): "#agent/<id>", or the person's own pages; the page's engine applies
+                it and compares each item it changed, before and after
+
+arrives         the cursor (an arrow in the agent's colour, its name beside it) comes in
+                from the screen's edge nearest the agent's bubble             400 ms
+travels         to the middle of each change, on a gentle curve, never jumping;
+                quicker for a short way                                       250 to 600 ms
+works on        the items it is changing are outlined in its colour, breathing
+                slowly while they stay marked (5 s after the last touch, E.5)  1.6 s a breath
+makes           a shape or a note grows from 92 % and fades in, from the cursor   220 ms
+                words are typed on                                            up to 600 ms
+                an arrow draws itself along its line                          300 ms
+                a card or an app rises into place                             220 ms
+changes         a moved item glides from where it was                         250 ms
+                a resized one grows to its new box                            250 ms
+                a new colour fades in                                         200 ms
+                changed words are lit in the agent's colour, then fade        1.5 s
+removes         an item shrinks a little and fades, leaving its outline a moment   180 ms, 600 ms
+many at once    the changes of one call follow in reading order, 30 ms apart, all
+                begun within 600 ms; past 40 items, one sweep across them instead
+off the screen  nothing moves where the person is not looking; a chip at the screen's
+                edge, "Ada is working here", points the way, and a press flies there
+turn ends       what the turn changed glows softly and fades                  3 s
+                the cursor leaves                                             1.5 s later
+                the bubble says what changed ("Changed 4 things"); pressing it lights them again
+```
+
+- The person's camera never moves for an agent, and nothing is in the way: an agent's animation takes no pointer, and the person can press, select and drag through it.
+- What is moving is drawn live over the tiles, as an item being dragged is (C.1, lifted items), and lands in the tiles when it stops; at most 60 items move at once, and past that the rest simply land.
+- Only what is in view moves. A change off the screen is there when the person looks, without replaying.
+- An item the person is dragging or typing in is not taken from them: the agent's change to it lands when they let go, and their own change wins where the two meet.
+- Two agents on one canvas each have their own cursor and colour; two on one item each outline it, one just outside the other.
+- The person's own changes, and their undo and redo, do not animate this way; an agent's turn undone does, backwards, in the agent's colour.
+- Reduced motion (the system's setting): nothing travels or grows; each change fades in place in 120 ms, outlines stay still, and the cursor moves from place to place without flying.
+- The mockup on the canvas plays each moment: arriving and making, changing, removing, many at once, two agents, off the screen and the turn's end, with reduced motion beside them.
+
+#### E.7 Personal assistants
+
+*Protocol, section 11.* How an assistant is made, reads the agents, asks the person and the workers, chooses one agent for each separate task, sends, queues or steers, proposes new workers, answers workers' questions and follows the work. Built on agent records (E.1), steering and the queue (E.8), notifications (B.9), messages between agents, and tasks that pass between them (E.4).
+
+```
+// an assistant's agent record (E.1): an agent with "assistant"; workers have none
+"assistant": { "send": "ask" | "sure" | "always",    // send work without the person's yes
+               "answers": true }                      // answer workers' questions for the person
+// made at first run or with New agent: agent.create { name, face, model, effort, brief?, assistant: { send } }
+
+call agent.roster {}  → [{ agent, name, brief, runtime, model, effort, status, line,
+                           working: { turn, task, title } | null, waiting: 2, queue: [{ turn, from }],
+                           steer: true, recent: [{ task, title, status, finding }], cost: "low" | "medium" | "high" }]
+     // every agent but the narrator and the assistants
+
+call assistant.ask { agent, question, about? }  → { asked, agent, turn, steered }
+     // a short question that starts no work: steered into a running turn, else a short turn; at most
+     // three out; the worker's closing words come back as a message   event assistant.answered { agent, asked, from, answer }
+
+call assistant.plan { learned?: [{ from, said }], tasks: [{ title, brief,
+                      to: "<agent id>" | { new: { name, brief, model, effort, face?, account? } },
+                      how: "start" | "steer" | "queue", why, sure }] }  → { plan, sent, tasks? }
+     // one row per distinct task the person asked for, never parts of one task, at most 8; shows the
+     // routing card unless the rule lets it go: "always", or "sure" with every row sure; `new` always waits
+call assistant.send { plan, changes?: [{ task, to?, how?, drop?, new? }] }  → { plan, sent, tasks: [{ task, agent, turn, steered }] }
+     // the person from the card, or the assistant only for a plan its rule lets go; any new agent is made
+     // first, as the person, then each task goes whole from the assistant: start and queue wait in the
+     // agent's queue (at once when it is free), steer is added to its running turn when it can be
+call assistant.drop { plan }        call assistant.plans { agent? }  → newest first
+call assistant.move { agent, turn, to }      call assistant.stop { agent, turn }
+     // by the assistant that sent it, or the person; a task added to a running turn is that turn's work
+     // and is not moved or stopped alone
+call assistant.reply { id, answer, from }          // id: the question's notification; from: "your message at 10:02"
+call assistant.overrule { id, answer }             // the person changes an answer an assistant gave; the worker is told
+event assistant.planned { agent, plan }    event assistant.sent { agent, plan, tasks }
+
+// plans are kept in agents/<assistant>/plans.json (the newest 50, and every one with work out), so what
+// was sent is followed again after a restart; a plan shows in the assistant's conversation as a "plan"
+// event, written again each time it changes
+
+```
+
+- **Asking first**: before it plans, the assistant settles what it does not know. A doubt about the person's meaning is a question to the person in its conversation. A doubt about a worker (its progress, whether it can take more, what it already found) is assistant.ask to that worker, with at most three asks at a time and none to a worker it is about to send to anyway. What it learned goes in the plan's `learned` and shows on the card.
+- **Choosing a worker**: for the work the assistant weighs every worker on the roster and writes down why: fit with the brief and skills (40 of 100), work like it finished well (20), already on that canvas or file (15), free now or few messages waiting (15), model speed and cost for the work's size (10). It is sure when its best worker scores 60 or more and leads the next by 15; when it is not, it asks (above) before it falls back on the person. The scores are the assistant's own judgment, written down so the card can show why; the core checks only the rules: the worker exists, and is neither the narrator nor an assistant.
+- **One agent per task**: the assistant routes, it does not orchestrate. A task goes whole to one agent, which decides itself how to divide it, among its own helpers or otherwise. Several rows only when the person's message holds distinct tasks, each of which would make sense sent alone; work that needs another's result, or pieces of one result, stays one task with one agent. There are no parts, no dependencies and no hand-overs between agents.
+- **Start, steer or queue**: a free worker starts a turn. A busy one gets `steer` when the work concerns its running turn (the same task, or the canvas or file it is changing now) and its runtime can be steered (`can.steer`, E.8); otherwise `queue`, behind what already waits, and the card shows the place in line. A queued task counts as waiting when the next piece of work is weighed.
+- **A new worker**: proposed when no worker scores 40 or more for fit, or when every worker that does has three or more messages waiting or a turn running long and the work does not depend on theirs. The proposal fills `new`: a name and face unlike the others, a brief from the work, and a model and thinking level for its size (a fast model at a low level for small edits; a strong model at a high level for writing and design); the account is the assistant's own unless the person picks another. assistant.send with it calls agent.create as the person, who pressed it, then sends.
+- **Sending**: each task reaches its agent as a message from the assistant, as its own task (E.4). The agent's closing message comes back to the assistant's next turn.
+- **Answering for the person**: with `answers` on, a worker's question (B.9) on work the assistant sent is put in the notification center as always and, unless it asks to be allowed something, told to the assistant at once with the notification's id; whoever answers first settles it. It answers with assistant.reply only from what the person said in its conversations, the items the work uses, or earlier answers, and names where; the notification shows as answered by the assistant, and the person can change the answer, which the worker gets as a correction. It never answers a permission (the core refuses: only an `ask` is the assistant's), a choice about money, deleting, or sending outside the deck. The notification keeps the question's choices, so the person changes the answer with one press (assistant.overrule).
+- **No loops**: a worker cannot send work to others, and an assistant never sends to another assistant; a worker's message back to its assistant is a reply or a question, never new work.
+- **What an assistant is given**: agent.roster, the assistant calls, and the deck's reading calls (canvases, cards, documents, files, links, search, tasks, agents' conversations, models), and talking to the person; no other agent is given the assistant calls. It is not given tools that change canvases, cards or files, nor agent.create; its runtime starts with no tools of its own (for Claude, no files and no shell), none of the person's skills or servers, and needs no permission. It has no tasks of its own in Progress.
+- **Several assistants** each keep their own conversation and plans; they share the same workers, and the roster shows what any of them queued, so two never take a busy worker for free. A worker's question goes to the assistant that sent the work.
+- **Steering**: assistant.move hands a task to another worker: taken out of the first one's queue, or its turn stopped (what waited behind goes on), and the new worker's message says who had it and where it stands. assistant.stop stops it the same way.
+- **Hearing back**: when a task's turn ends, the assistant is told the agent's closing words; when every task of a plan is done, failed, stopped or dropped, it is told so and asked to tell the person in a few sentences what came back. Each task closes with its own notification (B.9).
+- **Settings**: the Agents app shows an assistant's page as any agent's (name, face, brief, model, thinking level, account) with an Assistant group (send work, answer workers' questions) in place of permissions; agent.update takes `assistant`. There is no team field: who it may send to is the rule above.
+- The mockups on the canvas show the first-run screen, the routing card for two separate tasks with what it learned, queue and steer, a new worker proposed, a worker's question answered, and the settings page.
+
+#### E.8 Runtime capabilities
+
+*Protocol, section 11.* What a runtime may do beyond turns, declared in `ready.can` (and the Descriptor's `can`), the lines each uses (E.2), and what the core and the page do when a runtime lacks it. Nothing a runtime lacks is pretended: it is done by the core for every runtime, or left out of the page.
+
+```
+can = { steer: "next-step" | "none",               commands: true,      compact: "manual" | "auto" | "none",
+        usage: ["tokens", "cost", "context", "limits"],                  rewind: true,   fork: true,   resume: true,
+        models: "listed" | "fixed",                effort: ["low", "medium", "high", "xhigh", "max"],
+        images: true,  skills: ["own", "user"],    mcp: true,           live: ["model", "effort", "permission"],
+        context: true, sandbox: { files: true, commands: "all" | "folders" | "none", why? } }
+```
+
+| Capability | Lines | The page | Without it |
+|---|---|---|---|
+| `steer` | core `steer` | Enter adds to the running turn, marked "added to the turn" | Enter queues, and the field says so |
+| `commands` | rt `commands`; a command is a turn's words | its commands in the / menu, by where they come from | ZimmoCanvas's own commands only |
+| `compact` | rt `compacted`; /compact as words | a line where the conversation was cut | nothing shown |
+| `usage` | rt `usage`, `limit` | the ring, Usage in Settings, the warning near a limit and the switch at one | what the core counts from `done.usage` |
+| `rewind`, `fork` | core `rewind`, `fork`; rt `mark`, `forked` | a message's menu: Rewind to here, Fork from here | the menu offers undoing canvas changes alone |
+| `resume` | rt `session` | a restart goes on where it was | a restart starts a new conversation, said in a note |
+| `models` | rt `models` | the model list is what the account can use | the Descriptor's list |
+| `effort` | rt `effort`; `set` | the thinking level chip | no chip |
+| `live` | core `set` | a change applies at once | applied at the next start, between turns |
+| `images` | pictures in `turn.context.attachments` | a dropped picture is sent as one (up to 5 MB) | sent by its address |
+| `skills` | `start.skills` | the person's own skills, allowed per agent | ZimmoCanvas's own only |
+| `mcp` | `start.servers` | the person's own MCP servers, per agent | none |
+| `context` | core `context`; rt `context` | the ring opens what fills the window, part by part; /context | how full the window is, from `usage` |
+| `sandbox` | `start.sandbox` | Settings says what the server enforces | with the sandbox on, the agent is not started |
+| `helpers` | rt `event` kind `helper`, `helper` on events and asks, `begun` | each helper agent is a live row under the message that started it, opening to its steps, also while it works on after the turn; the agent's status says how many are working; a turn the runtime begins itself is shown as begun on its own | helper work is not shown |
+| `todo` | rt `event` kind `todo` | the turn's to-do list as a checklist in the thread, ticking as it goes; the status says how far it is | none shown |
+| `stream` | rt `event` kind `delta` | the reply appears as it is written | the reply appears when it is done |
+| `rewindFiles` | core `rewind` with `files: true` | "Rewind and undo changes" also puts back the files the agent changed with its own tools since that turn | only the canvas changes ZimmoCanvas recorded are undone |
+| `fork: "latest"` | core `fork` | Fork from here on the newest message only | (with `true`) from any message |
+
+The context breakdown is `{ model, used, max, parts: [{ id, name, tokens, kind: used | free | reserve | deferred, items?: [{ name, tokens }] }] }`, parts in the order the window holds them.
+
+```
+// the API, for every runtime
+agent.send     { agent, message, when?: "now" | "after" }     // now: a steer during a turn, when the runtime can
+agent.queue    { agent, action: list | edit | remove | move | now | release, turn?, message?, to? }  → the queue      event queue.changed
+agent.commands { agent }  → its own and ZimmoCanvas's          agent.rewind { agent, message }    agent.fork { agent, message, name }
+agent.context  { agent }  → the breakdown                       usage.read { agent?, days?, offset? }  → { days, accounts }
+models.list    { runtime?, account? }                           agent.export { agent }  → Markdown
+agent record:  "effort", "skills": ["own"] | ["own", "user"], "mcp": { … }, "folders"      event agent.usage
+```
+
+- **The core does these for every runtime**, whatever it can: the queue (kept in the agent's runtime state, listed, edited, held on Stop), ZimmoCanvas's own commands (/status, /usage, /model, /rewind, /context where the runtime can, /help, answered without a turn), usage kept by agent and day from the turns' usage (a turn costs what it added to its session's running total; a smaller total than the last is a new session), the warning near a limit and the switch at one (a restart on the other account, resumed when the runtime can resume), search over conversations (a full-text index in core.sqlite) and export, undoing canvas and card changes with a rewind (B.5), notifications for questions and permissions, the sandbox's check on its own calls (E.9), personal assistants (E.7), progress stories (E.3, E.4), and voice (the page's own).
+- **Settings the runtime cannot change live** are applied at its next start, when the agent is between turns, with the conversation resumed.
+- **The Claude adapter** declares all of it: steering pushes into the SDK's open input stream, taken at the next step; commands from `supportedCommands()` and `commands_changed`; compacting with `/compact`; usage from each result, `getContextUsage()` and the SDK's rate-limit events; rewind and fork with `forkSession`; models from `supportedModels()`, or the models API for an API key; effort with the `effort` option and `applyFlagSettings`; pictures as image parts, up to 5 MB; the person's skills with `settingSources: ["user"]` and extra `mcpServers`; the context breakdown with `getContextUsage`; the sandbox with Claude Code's file-tool settings and its system sandbox (E.9).
+- **The echo stand-in** is for debugging and the checks alone: its Descriptor says `debug: true`, and runtime.list leaves it out unless the core runs with ZIMMO_DEBUG (the live suite sets it), so the page never offers it. It declares turns and a sandbox with nothing to confine (it reaches no file and runs no command), and, as a personal assistant, routes "route <task> to <agent>" through the deck's tools.
+
+#### E.9 The agents' sandbox
+
+*Protocol, sections 5 and 11.* The rules, where each is enforced, and how a runtime declares what it can confine.
+
+```
+settings.agents = { "sandbox": true, "folders": [{ "path": "/Users/me/Research", "access": "read" | "write" | "block" }] }
+agent record:     "folders": ["/Users/me/Research"] | null        // the listed folders it may use; null for all
+
+core → start { …, "sandbox": { "deck", "temp": [..], "home", "folders": [{ path, access }] } | null,
+               "servers": null when sandboxed }
+runtime.list →   can.sandbox = { files: true, commands: "all" | "folders" | "none", why? }
+file.places {} → { home, places: [{ name, path, url, kind }], drives: [..] }     file.folder { url } → { url, path }
+```
+
+- **The core's check**, before any call runs: for an agent's call with the sandbox on, every `file:///` URL in its arguments must lie in its folders, read for a call that changes nothing, read and write for one that changes the deck; a blocked path is refused either way, and a path is judged where its links lead too. Letter case is ignored on Windows and macOS.
+- **The Claude adapter** (sidecar/sandbox.ts): read-and-write folders and the temporary folders become `additionalDirectories`; `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories` are on, read-only folders are `blockReadsExemptPaths`, blocked paths `workingDirectoriesExclude`; the `sandbox` is enabled with `failIfUnavailable`, no `allowUnsandboxedCommands`, `filesystem.allowWrite` the writable folders, `denyRead` the home folder with `allowRead` every listed folder, blocked paths in `denyWrite` and as `credentials.files` denied. The words for the agent list its folders and blocked paths.
+- **Checked on macOS** with a real agent: the Read tool and `head ~/.zshrc` refused by Claude Code, Python opening and writing in the home folder refused by the system ("Operation not permitted"), a write in /tmp let through.
+- **Apps**: `.zc/apps/allowed.json` keeps, by app, a hash of the install and start commands the person allowed; a server app whose commands are not allowed posts an `approval` notification (Allow, Don't allow) and does not start; Allow keeps the hash and starts it.
+- The design cards on the canvas show the layers, the folder list, the chooser and each system's limits.
+

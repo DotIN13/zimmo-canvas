@@ -1,0 +1,37 @@
+import { expect, test } from "vitest";
+import { cleanCss, cleanHtml } from "./html-picture.ts";
+
+const shown = (html: string) => {
+	const box = document.createElement("div");
+	box.append(cleanHtml(html));
+	return box.innerHTML;
+};
+
+test("a picture keeps its markup, classes and deck addresses", () => {
+	const html = `<div class="t-numbers"><div class="t-num t-key"><b>20 of 20</b><span>runs pass</span></div></div><img src="#item/plan/hero" alt=""><a href="#card/pricing">Pricing</a><a href="https://example.com/paper">Paper</a>`;
+	const out = shown(html);
+	expect(out).toContain(`class="t-num t-key"`);
+	expect(out).toContain(`src="#item/plan/hero"`);
+	expect(out).toContain(`href="#card/pricing"`);
+	expect(out).toContain(`href="https://example.com/paper"`);
+});
+
+test("scripts, handlers, frames and outside addresses are taken out", () => {
+	const out = shown(
+		`<script>alert(1)</script><p onclick="alert(1)" onmouseover="x()">Hi</p><iframe src="https://x.test"></iframe><form><input></form><img src="https://x.test/t.png"><img src="javascript:alert(1)"><a href="javascript:alert(1)">bad</a><svg><use href="https://x.test/s.svg#a"/><a href="#x"><text>ok</text></a></svg><!-- note -->`,
+	);
+	expect(out).not.toMatch(/script|onclick|onmouseover|iframe|form|input|x\.test|javascript|note/);
+	expect(out).toContain("<p>Hi</p>");
+	expect(out).toContain("<text>ok</text>");
+});
+
+test("a picture's own image data stays, on an image only", () => {
+	expect(shown(`<img src="data:image/png;base64,AAAA">`)).toContain("data:image/png");
+	expect(shown(`<a href="data:text/html,hi">x</a>`)).not.toContain("data:");
+});
+
+test("CSS loads nothing from outside", () => {
+	expect(cleanCss(`@import url(https://x.test/a.css); .a { background: url("https://x.test/b.png"); fill: url(#grad) }`)).toBe(` .a { background: none; fill: url(#grad) }`);
+	expect(shown(`<div style="background:url(https://x.test/p.png);color:red">x</div>`)).toContain(`style="background:none;color:red"`);
+	expect(shown(`<style>@import "https://x.test/a.css"; .t-key { color: red }</style>`)).not.toContain("x.test");
+});

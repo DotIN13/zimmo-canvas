@@ -14,8 +14,27 @@ cargo run -p zimmod -- --deck ~/ZimmoCanvas --open
 ```
 
 The core listens on http://127.0.0.1:4747 and keeps everything in the deck's folder as ordinary
-files. Agents run on this Mac's own Claude login unless you add an account (your menu, Agents and
+files. Agents run on the server's own Claude login unless you add an account (your menu, Agents and
 accounts). With no account, the `echo` runtime lets you try everything.
+
+## Deploy it
+
+ZimmoCanvas runs on a server with Windows, macOS or Linux, and its page opens in a browser on any
+device. On the server:
+
+- Node 24 or newer, for the agents' sidecar, and Claude Code (installed, or the copy the Agent SDK
+  brings with `npm install`).
+- Nothing else for the other agent runtimes (Codex, OpenCode, Pi, Antigravity): ZimmoCanvas
+  installs each on its first use into a folder of its own and keeps it up to date (Settings, Agents).
+  The server needs to reach npm and, for Antigravity, Google's download server.
+- Chrome, Edge, Chromium or Brave, for pictures of cards; or set `ZIMMO_BROWSER` to one.
+- For the agents' sandbox (Settings, Agents; spec 3.23):
+  - **Linux:** shell commands need bubblewrap and socat installed (`apt install bubblewrap socat`,
+    or your system's packages). Without them a sandboxed agent's turn stops rather than run a
+    command unconfined, and Settings says so.
+  - **macOS:** nothing to install; the system's own sandbox is used.
+  - **Windows:** nothing to install; shell commands are kept to the listed folders, but not out of a
+    path blocked inside one, which agents are asked to keep out of instead.
 
 ## Check it
 

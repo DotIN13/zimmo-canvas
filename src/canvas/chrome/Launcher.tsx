@@ -19,7 +19,7 @@ import { Icon } from "../core/Icon.tsx";
 import { Kbd } from "../core/Kbd.tsx";
 
 /** The groups, in the order they are listed, with the kinds each holds. */
-const GROUPS: [string, string[]][] = [["Recent", ["recent"]], ["Canvases", ["canvas"]], ["Cards and items", ["card", "item"]], ["Agents and apps", ["agent", "app"]], ["Values", ["state"]], ["Files", ["asset"]], ["Commands", ["command"]]];
+const GROUPS: [string, string[]][] = [["Recent", ["recent"]], ["Canvases", ["canvas"]], ["Cards and items", ["card", "item"]], ["Agents and apps", ["agent", "app"]], ["Conversations", ["conversation"]], ["Values", ["state"]], ["Files", ["asset"]], ["Commands", ["command"]]];
 const SHOWS: [LinkShow, string][] = [["chip", "Chip"], ["none", "Hidden"]];
 
 interface Row extends Found {

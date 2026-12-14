@@ -105,6 +105,18 @@ fn find(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 			}
 		}
 	}
+	// words in agents' conversations, opened at the message (3.22)
+	if wanted("conversation") && typed.len() >= 2 {
+		for row in core.db.find_said(&typed, limit) {
+			let name = crate::agents::name(core, &row.agent).unwrap_or_else(|| row.agent.clone());
+			let place = if row.author == "person" { format!("You, to {name}") } else { name };
+			found.push((
+				2,
+				6,
+				json!({ "url": format!("{}?at={}", Url::Agent(row.agent.clone()), row.seq), "kind": "conversation", "title": row.piece, "where": place, "turn": row.turn }),
+			));
+		}
+	}
 	// by how well it answers, then by kind; among equals by name, or as they came when nothing is typed
 	if typed.is_empty() {
 		found.sort_by_key(|row| (row.0, row.1));

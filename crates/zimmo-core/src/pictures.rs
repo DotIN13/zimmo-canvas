@@ -7,7 +7,7 @@
 //! ```
 //!
 //! Canvases and items are drawn by the engine itself, natively (`engine-shot`). HTML cards are
-//! drawn by a headless browser: this machine's own Chrome, opened on a page that shows the card
+//! drawn by a headless browser: the server's own Chrome, opened on a page that shows the card
 //! alone. One worker draws them one at a time, so pictures never crowd out the person's own work.
 //! Until a new picture is ready the last one is served with `stale: true`, and a picture is
 //! remade at most every two seconds.
@@ -172,7 +172,7 @@ fn work(jobs: mpsc::Receiver<Job>) {
 				}
 				match shooter.as_mut() {
 					Some(shooter) => canvas_picture(core, shooter, icons.get_or_insert_with(|| icon_file(core)), &job),
-					None => Err("this machine has no graphics device to draw on".to_string()),
+					None => Err("the server has no graphics device to draw on".to_string()),
 				}
 			}
 			_ => Err("nothing to picture".to_string()),
@@ -262,23 +262,48 @@ fn canvas_picture(core: &Core, shooter: &mut Shooter, icons: &Value, job: &Job) 
 	shooter.picture(&ask).map(|picture| picture.bytes)
 }
 
-/// This machine's Chrome, or a browser built on it.
+/// The server's Chrome, or a browser built on it.
+/// ZIMMO_BROWSER first, then where each system installs one, then one on the PATH.
 fn browser() -> Option<PathBuf> {
-	let known = [
+	let mut known: Vec<PathBuf> = [
+		// macOS
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 		"/Applications/Chromium.app/Contents/MacOS/Chromium",
 		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+		// Linux
 		"/usr/bin/google-chrome",
+		"/usr/bin/google-chrome-stable",
 		"/usr/bin/chromium",
 		"/usr/bin/chromium-browser",
-	];
-	std::env::var_os("ZIMMO_BROWSER").map(PathBuf::from).into_iter().chain(known.iter().map(PathBuf::from)).find(|path| path.is_file())
+		"/snap/bin/chromium",
+		"/usr/bin/microsoft-edge",
+		"/usr/bin/brave-browser",
+	]
+	.iter()
+	.map(PathBuf::from)
+	.collect();
+	// Windows: under Program Files, Program Files (x86) and the person's own programs
+	for root in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(std::env::var_os).map(PathBuf::from) {
+		for inside in [
+			"Google/Chrome/Application/chrome.exe",
+			"Microsoft/Edge/Application/msedge.exe",
+			"Chromium/Application/chrome.exe",
+			"BraveSoftware/Brave-Browser/Application/brave.exe",
+		] {
+			known.push(root.join(inside));
+		}
+	}
+	let names: &[&str] = if cfg!(windows) { &["chrome.exe", "msedge.exe"] } else { &["google-chrome", "chromium", "chromium-browser", "microsoft-edge"] };
+	let on_path = std::env::var_os("PATH")
+		.map(|path| std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |name| dir.join(name))).collect::<Vec<_>>())
+		.unwrap_or_default();
+	std::env::var_os("ZIMMO_BROWSER").map(PathBuf::from).into_iter().chain(known).chain(on_path).find(|path| path.is_file())
 }
 
 /// A card drawn by a headless browser, on the page that shows one card alone.
 fn card_picture(core: &Core, name: &str, width: u32, dark: bool) -> Result<Vec<u8>, String> {
-	let browser = browser().ok_or("no Chrome was found on this machine to draw cards with (set ZIMMO_BROWSER to one)")?;
+	let browser = browser().ok_or("no Chrome, Edge, Chromium or Brave was found on the server to draw cards with (set ZIMMO_BROWSER to one)")?;
 	let manifest = cards::manifest(core, name);
 	let size = |key: &str, fallback: f64| manifest["size"][key].as_f64().filter(|n| *n >= 40.0).unwrap_or(fallback);
 	let (card_width, card_height) = (size("width", 1000.0), size("height", 625.0));

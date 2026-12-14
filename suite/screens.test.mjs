@@ -362,25 +362,93 @@ test("3.13 an accent colour chosen in Settings is every app's, and the page's; e
 	await closeWindows();
 });
 
-test("3.13 Settings keeps the places of this device that apps list files from", async () => {
+test("3.13 Settings keeps the places on the server that apps list files from, chosen in the folder chooser", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "zc-place-"));
 	await me.call("window.open", { url: "#app/settings" });
 	const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
 	await settings.locator(".a-item:has-text('Places')").click();
-	await settings.locator("text=No folders yet.").waitFor({ timeout: 15_000 });
-	// a path that is not whole is refused
-	await settings.locator(".s-place-add input").fill("notes");
-	await settings.locator(".s-place-add button:has-text('Add')").click();
-	await settings.locator(".a-error:has-text('whole path')").waitFor();
-	await settings.locator(".s-place-add input").fill(folder);
-	await settings.locator(".s-place-add button:has-text('Add')").click();
+	await settings.locator("text=No folders added").waitFor({ timeout: 15_000 });
+	await settings.locator(".s-place-add button:has-text('Add folder')").click();
+	const chooser = settings.locator(".a-chooser[role='dialog']");
+	await chooser.waitFor();
+	// a path that is not whole is refused; a whole one opens, and Choose takes the folder open
+	await chooser.locator(".a-chooser-go").fill("notes");
+	await chooser.locator(".a-chooser-go").press("Enter");
+	await chooser.locator(".a-error:has-text('full path')").waitFor();
+	await chooser.locator(".a-chooser-go").fill(folder);
+	await chooser.locator(".a-chooser-go").press("Enter");
+	await chooser.locator(".a-chooser-empty:has-text('This folder is empty')").waitFor();
+	await chooser.locator(".a-chooser-foot button:has-text('Choose')").click();
+	await chooser.waitFor({ state: "detached" });
 	await until(async () => ((await me.call("settings.read")).places ?? []).includes(`file://${folder}`), 4000, "the folder kept as a place");
 	await settings.locator(".s-places button[title='Take this folder out of the places']").click();
 	await until(async () => ((await me.call("settings.read")).places ?? []).length === 0, 4000, "taken out again");
 	await closeWindows();
 });
 
-test("3.18 Documents: outline and versions, find, places of this device, and files read only, gone, not text or changed while closed", async () => {
+test("3.23 the agents' sandbox: switched on, the deck and temporary folders are always open, folders are added through the chooser, read only or read and write, and a path is blocked", async () => {
+	try {
+		const folder = mkdtempSync(join(tmpdir(), "zc-agents-"));
+		writeFileSync(join(folder, ".env"), "KEY=1");
+		await me.call("window.open", { url: "#app/settings" });
+		const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
+		await settings.locator(".a-item:has-text('Agents')").click();
+		await settings.locator("button[role='switch'][aria-label='Agents sandbox']").click();
+		await until(async () => (await me.call("settings.read")).agents.sandbox === true, 4000, "the sandbox on");
+		await settings.locator(".s-enforced").waitFor();
+		assert.match(await settings.locator(".s-enforced").textContent(), /Enforced on this server|Shell commands/);
+		await settings.locator(".s-folder:has-text('The deck, always read and write')").waitFor();
+		await settings.locator(".s-folder:has-text('Temporary folders')").waitFor();
+		// a folder, through the chooser, starts read only; New folder makes one inside it
+		await settings.locator(".s-folder-add button:has-text('Add folder')").click();
+		const chooser = settings.locator(".a-chooser[role='dialog']");
+		await chooser.locator(".a-chooser-go").fill(folder);
+		await chooser.locator(".a-chooser-go").press("Enter");
+		await chooser.locator(".a-chooser-foot button:has-text('New folder')").click();
+		await settings.locator(".a-ask input[aria-label='Name']").fill("drafts");
+		await settings.locator(".a-ask button:has-text('Make it')").click();
+		await chooser.locator(".a-chooser-on:has-text('drafts')").waitFor();
+		await chooser.locator(".a-chooser-foot button:has-text('Choose “drafts”')").click();
+		await chooser.waitFor({ state: "detached" });
+		const drafts = join(folder, "drafts");
+		await until(async () => ((await me.call("settings.read")).agents.folders ?? []).some((one) => one.path === drafts && one.access === "read"), 4000, "drafts listed, read only");
+		const row = settings.locator(`.s-folder:has-text('${drafts}')`);
+		await row.locator("button:has-text('Read and write')").click();
+		await until(async () => ((await me.call("settings.read")).agents.folders ?? []).some((one) => one.path === drafts && one.access === "write"), 4000, "drafts read and write");
+		// a path blocked, through the chooser, a file this time; hidden files are shown on asking
+		await settings.locator(".s-folder-add button:has-text('Block path')").click();
+		await chooser.locator(".a-chooser-go").fill(folder);
+		await chooser.locator(".a-chooser-go").press("Enter");
+		await chooser.locator(".a-chooser-foot button:has-text('Show hidden')").click();
+		await chooser.locator(".a-chooser-row:has-text('.env')").click();
+		await chooser.locator(".a-chooser-foot button:has-text('Block “.env”')").click();
+		await settings.locator(".s-folder-blocked:has-text('.env')").waitFor();
+		assert.ok(((await me.call("settings.read")).agents.folders ?? []).some((one) => one.access === "block" && one.path.endsWith(".env")));
+		// an agent's own settings narrow the list: Fen is let use none of it
+		const fen = await me.call("agent.create", { name: "Fen", runtime: "echo" });
+		await me.call("state.set", { url: "#app/agents", key: "agent", value: `#agent/${fen.id}` });
+		await me.call("window.open", { url: "#app/agents" });
+		const agentsApp = page.frameLocator(".z-window[data-url='#app/agents'] iframe");
+		await agentsApp.locator(`button[role='switch'][aria-label='Let it use ${drafts}']`).click({ timeout: 15_000 });
+		await until(async () => JSON.stringify((await me.call("agent.list")).find((one) => one.id === fen.id).folders) === "[]", 4000, "Fen narrowed to none of the list");
+		await me.call("agent.remove", { agent: fen.id });
+		const agentsWindow = (await me.call("window.list")).find((one) => one.url === "#app/agents");
+		if (agentsWindow) await me.call("window.close", { window: agentsWindow.window });
+		await settings.locator(".s-folder-blocked").waitFor();
+		// taken out, and the sandbox off again
+		await settings.locator(".s-folder-blocked button[title^='Take']").click();
+		await row.locator("button[title^='Take']").click();
+		await until(async () => ((await me.call("settings.read")).agents.folders ?? []).length === 0, 4000, "the list empty");
+		await settings.locator("button[role='switch'][aria-label='Agents sandbox']").click();
+		await until(async () => (await me.call("settings.read")).agents.sandbox === false, 4000, "the sandbox off");
+		await closeWindows();
+	} finally {
+		// the sandbox is left off for every check after this one, whatever happened
+		await me.call("settings.update", { set: { agents: { sandbox: false, folders: [] } } });
+	}
+});
+
+test("3.18 Documents: outline and versions, find, places on the server, and files read only, gone, not text or changed while closed", async () => {
 	const deckFile = (path) => join(core.deck, path);
 	await me.call("file.write", { url: "assets/fold/story.md", content: "# Story\n\nThe first part.\n\n## Middle\n\nWords in the middle.\n\n## End\n\nThe last words.\n" });
 	let app = await openDoc("assets/fold/story.md");
@@ -853,6 +921,188 @@ test("3.5 and 3.6 an agent's question is answered from its bubble", async () => 
 	await page.waitForSelector(`.z-bubble-slot.z-bubble-quiet[data-agent='${bo.id}']`);
 });
 
+test("3.22 while an agent works: words queue for a runtime that cannot be steered, / lists the commands, Stop holds the queue and it is let go", async () => {
+	const dee = await me.call("agent.create", { name: "Dee", runtime: "echo" });
+	await me.call("workspace.update", { set: { composer: { agent: `#agent/${dee.id}`, open: true } } });
+	await page.waitForSelector(".z-composer-field");
+	await page.fill(".z-composer-field", "ask me first");
+	await page.keyboard.press("Enter");
+	await until(async () => (await me.call("agent.list")).find((agent) => agent.id === dee.id).status === "asking", 8000, "Dee asking");
+	// Echo cannot be steered: Enter queues, and the field says so
+	await page.waitForFunction(() => /for after this turn/.test(document.querySelector(".z-composer-field")?.getAttribute("placeholder") ?? ""));
+	await page.fill(".z-composer-field", "second");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-composer-queued:has-text('second')");
+	// / lists ZimmoCanvas's own commands; Tab takes one, Enter sends it, and its answer shows over the field
+	await page.fill(".z-composer-field", "/st");
+	await page.waitForSelector(".z-commands .z-menu-item:has-text('/status')");
+	await page.keyboard.press("Tab");
+	assert.equal(await page.inputValue(".z-composer-field"), "/status ");
+	await page.keyboard.press("Enter");
+	await page.waitForSelector(".z-composer-answer:has-text('Dee is asking')");
+	assert.match(await page.textContent(".z-composer-answer"), /1 message waiting/);
+	// Stop holds the queue; letting it go runs what waited
+	await page.click(".z-stop");
+	await page.waitForSelector(".z-composer-queue-held button:has-text('Let it go')");
+	await page.click(".z-composer-queue-held button");
+	await until(async () => (await me.call("agent.events", { agent: dee.id })).some((event) => event.kind === "message" && /^You said: second/.test(event.data?.text ?? "")), 8000, "the held message ran");
+	await page.waitForSelector(".z-composer-queue", { state: "detached" });
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-composer-folded");
+});
+
+test("3.10 Add account is a modal wizard: choose the kind, give what it needs, and the account is listed; Escape puts it away", async () => {
+	await closeWindows();
+	await me.call("window.open", { url: "#app/agents" });
+	const agents = page.frameLocator(".z-window[data-url='#app/agents'] iframe");
+	await agents.locator("button:has-text('Accounts')").first().click({ timeout: 15_000 });
+	await agents.locator(".g-accounts-head button:has-text('Add account')").click();
+	const wizard = agents.locator(".g-wiz[role='dialog']");
+	await wizard.waitFor();
+	// two words each, "<provider> subscription" or "<provider> API", Claude's first; a Claude subscription chosen to
+	// start with; no folder of the person's choosing
+	await wizard.locator(".g-wiz-option:has-text('ChatGPT subscription')").waitFor();
+	const kinds = await wizard.locator(".g-wiz-option b").allTextContents();
+	assert.deepEqual(kinds.slice(0, 2), ["Claude subscription", "Claude API"]);
+	assert.ok(["OpenAI API", "Google AI subscription", "Gemini API"].every((one) => kinds.includes(one)), kinds.join(", "));
+	assert.ok(kinds.every((one) => / (subscription|API)$/.test(one)), kinds.join(", "));
+	assert.equal(await wizard.locator(".g-wiz-option[aria-checked='true'] b").textContent(), "Claude subscription");
+	// Escape puts it away, and nothing was added
+	await page.keyboard.press("Escape");
+	await wizard.waitFor({ state: "detached" });
+	const before = (await me.call("account.list")).length;
+	// an API key: a name and the key, then the account is listed by its kind
+	await agents.locator(".g-accounts-head button:has-text('Add account')").click();
+	await wizard.locator(".g-wiz-option:has-text('ChatGPT subscription')").waitFor();
+	await wizard.locator(".g-wiz-option:has-text('Claude API')").click();
+	await wizard.locator("button:has-text('Continue')").click();
+	await wizard.locator(".g-wiz-title:has-text('Claude API')").waitFor();
+	// no key: the Anthropic Console sign-in is offered in its place
+	await wizard.locator("button:has-text('Sign in with Anthropic Console')").waitFor();
+	await wizard.locator("input[aria-label='Account name']").fill("Wizard key");
+	await wizard.locator("input[aria-label='API key']").fill("sk-ant-test-0000");
+	await wizard.locator("button:has-text('Add account')").click();
+	await wizard.locator(".g-wiz-title:has-text('Account added')").waitFor();
+	await wizard.locator("button:has-text('Done')").click();
+	await wizard.waitFor({ state: "detached" });
+	const after = await me.call("account.list");
+	assert.equal(after.length, before + 1);
+	const made = after.find((one) => one.title === "Wizard key");
+	assert.equal(made.kind, "api");
+	await agents.locator(".g-account:has-text('Wizard key') span:has-text('API key')").waitFor();
+	await me.call("account.remove", { account: made.id });
+	await closeWindows();
+});
+
+test("E.2 a helper works on after the turn as one live row, and the agent goes on by itself when it is done", async () => {
+	const hal = await me.call("agent.create", { name: "Hal Helper", runtime: "echo" });
+	try {
+		await me.call("workspace.update", { set: { composer: { agent: `#agent/${hal.id}`, open: true } } });
+		await page.waitForSelector(".z-composer-field[placeholder^='Message Hal Helper,']", { timeout: 10_000 });
+		await me.call("agent.send", { agent: hal.id, message: "helper Find the colour" });
+		await me.call("workspace.update", { set: { composer: { line: true, thread: true } } });
+		// while it works, after its turn ended: a running row, and the agent is free
+		const row = page.locator(".z-helper").first();
+		await row.waitFor({ timeout: 10_000 });
+		await until(async () => (await me.call("agent.list")).find((one) => one.id === hal.id)?.helpers?.length === 1, 5_000, "a running helper");
+		// then it is done, its steps inside, and the agent went on by itself
+		await page.locator(".z-helper .z-did-result:has-text('Done, 2 steps')").waitFor({ timeout: 10_000 });
+		await page.locator(".z-said-note:has-text('Went on by itself: Find the colour finished')").waitFor({ timeout: 10_000 });
+		await row.locator(".z-helper-line").click();
+		assert.deepEqual(await row.locator(".z-helper-step .z-did-title").allTextContents(), ["Looking it up", "Writing it down"]);
+		assert.equal((await me.call("agent.list")).find((one) => one.id === hal.id)?.helpers?.length ?? 0, 0);
+	} finally {
+		await me.call("workspace.update", { set: { composer: { thread: false } } });
+		await me.call("agent.remove", { agent: hal.id }).catch(() => undefined);
+	}
+});
+
+test("3.21 a personal assistant routes a task whole to the agent named: its card waits for you, you send it, and it says where the task is", async () => {
+	const ada = await me.call("agent.create", { name: "Ada Route", runtime: "echo" });
+	const pip = await me.call("agent.create", { name: "Pip", runtime: "echo", assistant: { send: "ask" } });
+	assert.deepEqual(pip.assistant, { send: "ask", answers: true });
+	try {
+	await me.call("workspace.update", { set: { composer: { agent: `#agent/${pip.id}`, open: true } } });
+	await page.waitForSelector(".z-composer-field");
+	// the composer talks to Pip before anything is typed
+	await page.waitForSelector(".z-composer-field[placeholder^='Message Pip,']", { timeout: 10_000 });
+	await page.fill(".z-composer-field", "route Fix the handout typo to Ada Route");
+	await page.keyboard.press("Enter");
+	// a message from the composer folds the thread to its line; it is opened again to see the card
+	const said = async () => (await me.call("agent.events", { agent: pip.id })).filter((event) => event.kind === "message" || event.kind === "plan");
+	await until(async () => (await said()).some((event) => event.kind === "plan"), 10_000, "Pip's plan").catch(async (error) => assert.fail(`${error.message}: ${JSON.stringify(await said())}`));
+	await me.call("workspace.update", { set: { composer: { thread: true } } });
+	// the routing card, in Pip's conversation: one task, the agent chosen, how it goes
+	const card = page.locator(".z-plan");
+	await card.waitFor({ timeout: 10_000 });
+	await card.locator(".z-plan-head:has-text('One task, for your yes')").waitFor();
+	await card.locator(".z-plan-title:has-text('Fix the handout typo')").waitFor();
+	assert.equal(await card.locator(".z-plan-select").inputValue(), ada.id);
+	await card.locator(".z-plan-chip:has-text('Starts now')").waitFor();
+	await card.locator("button:has-text('Send')").click();
+	// Ada gets the task whole, from Pip, as a task of her own; the card follows it to the end
+	await until(async () => (await me.call("agent.events", { agent: ada.id })).some((event) => event.kind === "message" && event.data?.from?.id === pip.id && /Fix the handout typo/.test(event.data?.text ?? "")), 10_000, "Ada got the task");
+	await card.locator(".z-plan-head:has-text('One task, sent')").waitFor({ timeout: 10_000 });
+	await card.locator(".z-plan-chip:has-text('Done')").waitFor({ timeout: 10_000 });
+	const [task] = await me.call("progress.read", { agent: ada.id });
+	assert.equal(task.from.kind, "assistant");
+	// what came back reaches Pip as news of the work, shown apart from Pip's own words
+	await page.locator(".z-said-relayed .z-said-from:has-text('News of the work')").first().waitFor({ timeout: 10_000 });
+	} finally {
+		await me.call("workspace.update", { set: { composer: { thread: false } } });
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("Escape");
+		await me.call("agent.remove", { agent: pip.id });
+		await me.call("agent.remove", { agent: ada.id });
+	}
+});
+
+test("3.20 the bell counts what needs you, a banner brings it, the center answers it in place, and a finished task takes you to its report", async () => {
+	await closeWindows();
+	const bo = (await me.call("agent.list")).find((agent) => agent.name === "Bo");
+	const waitingAsks = async () => (await me.call("notify.list", { state: "waiting" })).filter((n) => n.kind === "ask");
+	await page.mouse.move(640, 400);
+	await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+	await me.call("agent.send", { agent: bo.id, message: "ask me about the hero" });
+	await until(async () => (await waitingAsks()).length === 1, 8000, "the question in the center");
+	// a banner brings it, with its answers, and the bell counts it
+	await page.waitForSelector(".z-nc-banner .z-nc-title:has-text('Shall I say it back?')", { timeout: 8000 });
+	assert.equal((await page.textContent(".z-nc-count")).trim(), "1");
+	await page.click(".z-nc-banner button[title='Later']");
+	await page.waitForSelector(".z-nc-banner", { state: "detached" });
+	assert.equal((await page.textContent(".z-nc-count")).trim(), "1", "Later only puts the banner away");
+	// the center: the question under Needs you, answered in place
+	await page.click(".z-nc-bell");
+	await page.waitForSelector(".z-nc .z-nc-group:has-text('Needs you')");
+	const item = page.locator(".z-nc-item", { hasText: "Shall I say it back?" });
+	await item.locator("button:has-text('Yes')").click();
+	await until(async () => (await waitingAsks()).length === 0, 8000, "answered");
+	await until(async () => (await me.call("agent.events", { agent: bo.id })).some((event) => event.kind === "answer" && event.data?.value === "Yes"), 8000, "the agent heard the answer");
+	await page.waitForSelector(".z-nc-count", { state: "detached" });
+	// the turn over, its task is done: under Done, and pressing it opens the task's report in Progress
+	await until(async () => (await me.call("notify.list", {})).some((n) => n.kind === "done" && n.text === undefined && /ask me about the hero/.test(n.title)), 8000, "the finished task in the center");
+	const task = (await me.call("progress.read", { agent: bo.id }))[0];
+	await me.call("progress.update", { task: task.id, changes: [{ setTitle: "The hero question" }, { setFinding: "Said it back, in one go" }, { addStep: { title: "Said it back", status: "done", picture: { kind: "checks", passed: 3, runs: 3 } } }] });
+	await page.click(".z-nc-filters button:has-text('Done')");
+	const done = page.locator(".z-nc-item", { hasText: "The hero question" });
+	await done.waitFor({ timeout: 8000 });
+	await done.locator(".z-nc-text:has-text('Said it back, in one go')").waitFor();
+	await done.locator(".z-nc-title").click();
+	await page.waitForSelector(".z-window[data-url='#app/progress']", { timeout: 15_000 });
+	const progress = page.frameLocator(".z-window[data-url='#app/progress'] iframe");
+	// named by what it was for, with what it found under it
+	await progress.locator(".p-title:has-text('The hero question')").waitFor({ timeout: 15_000 });
+	await progress.locator(".p-finding:has-text('Said it back, in one go')").waitFor();
+	await progress.locator(".p-asked:has-text('ask me about the hero')").waitFor();
+	await progress.locator(".p-pic-checks svg").waitFor();
+	await progress.locator(".p-group:has-text('Done')").waitFor();
+	// Escape puts the center away
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-nc", { state: "detached" });
+	await closeWindows();
+});
+
 test("3.6 bubbles: pinned open, dragged to another place, and a press opens the story beside the bubble", async () => {
 	assert.ok((await page.locator(".z-bubble-slot.z-bubble-quiet").count()) >= 1, "an idle agent is its face alone");
 	await page.click(".z-bubble-tools .z-icon-button:first-child");
@@ -952,9 +1202,9 @@ test("3.1 the person's menu renames the canvas, and light and dark switch", asyn
 	// light and dark, and back
 	{
 		const before = await page.evaluate(() => document.documentElement.dataset.theme);
-		await page.click(".z-pair .z-icon-button:first-child");
+		await page.click(".z-pair button[title^='Switch to']");
 		await page.waitForFunction((was) => document.documentElement.dataset.theme !== was, before);
-		await page.click(".z-pair .z-icon-button:first-child");
+		await page.click(".z-pair button[title^='Switch to']");
 	}
 });
 
@@ -1153,17 +1403,26 @@ test("3.15 on a phone the same screen fits: agents tucked, words folded to icons
 	await page.waitForSelector(".z-mode");
 });
 
-test("3.14 first run: three named steps, each skippable", async () => {
+test("3.14 first run: four named steps, each skippable, the last a personal assistant ready to make", async () => {
+	const assistantsBefore = (await me.call("agent.list")).filter((agent) => agent.assistant).length;
 	await me.call("settings.update", { set: { firstRun: { done: false } } });
 	await page.waitForSelector(".z-first");
-	assert.deepEqual((await page.locator(".z-first-steps li").allTextContents()).map((words) => words.replace(/^\d/, "").trim()), ["A deck", "An agent account", "A first canvas"]);
+	assert.deepEqual((await page.locator(".z-first-steps li").allTextContents()).map((words) => words.replace(/^\d/, "").trim()), ["A deck", "An agent account", "A first canvas", "Your assistant"]);
 	await page.click(".z-first .z-button-primary");
 	await page.waitForSelector(".z-first-steps li.z-on:has-text('An agent account')");
 	await page.click(".z-first-actions .z-button:has-text('Skip')");
 	await page.waitForSelector(".z-first-steps li.z-on:has-text('A first canvas')");
 	await page.click(".z-first-actions .z-button:has-text('Skip')");
+	// the assistant's step starts filled: a name, a face, sending when sure (3.21)
+	await page.waitForSelector(".z-first-steps li.z-on:has-text('Your assistant')");
+	assert.equal(await page.inputValue(".z-first-assistant input[aria-label='Its name']"), "Assistant");
+	assert.equal(await page.getAttribute(".z-first-sends button[aria-checked='true']", "data-label"), "When confident");
+	await page.click(".z-first-sends button:has-text('Ask first')");
+	assert.equal(await page.getAttribute(".z-first-sends button[aria-checked='true']", "data-label"), "Ask first");
+	await page.click(".z-first-actions .z-button:has-text('Skip')");
 	await page.waitForSelector(".z-first", { state: "detached" });
 	assert.equal((await me.call("settings.read")).firstRun.done, true);
+	assert.equal((await me.call("agent.list")).filter((agent) => agent.assistant).length, assistantsBefore, "Skip makes no assistant");
 });
 
 test("nothing went wrong in the page's console", () => {

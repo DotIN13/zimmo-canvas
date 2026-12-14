@@ -108,7 +108,8 @@ export function Bubbles() {
 	/** Opens the agent's story beside its bubble (3.6): to its left when there is room, else under the top row. */
 	const openStory = (agent: Agent, bubble: HTMLElement) => {
 		if (justDragged) return;
-		const subject = { agent: agentUrl(agent.id) };
+		// its task now: the agent asked for, and no task left over from before
+		const subject = { task: null, agent: agentUrl(agent.id) };
 		if (phone()) return void openApp("progress", subject);
 		const app = deck.apps.find((known) => known.name === "progress");
 		const [width, height] = [Math.min(app?.window?.width ?? 460, window.innerWidth - 32), Math.min(app?.window?.height ?? 620, window.innerHeight - 96)];

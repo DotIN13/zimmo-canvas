@@ -893,11 +893,11 @@ impl Canvas {
 		Mat([scale, 0.0, 0.0, scale, -self.camera.x * scale, -self.camera.y * scale])
 	}
 
-	/// The drawing canvas: the ground, the tiles, each host's picture or each portal's boxes, and
-	/// what a drag has lifted.
+	/// The drawing canvas: the tiles, each host's picture or each portal's boxes, and what a drag
+	/// has lifted. Its ground is clear: the page's own background shows under it, so light and dark
+	/// fade there while what is drawn changes at once (spec 3.13).
 	fn drawing(&mut self, want: f32, show_now: bool) -> DrawList {
-		let look = Look::of(self.dark);
-		let mut list = DrawList::new(Color::straight(look.desk, 1.0));
+		let mut list = DrawList::new(Color::TRANSPARENT);
 		self.screen.tiles(self.camera, self.dpr, self.size.0, self.size.1, want, show_now, &mut list.ops);
 		let live: HashSet<String> = self.lifted.union(&self.landing).cloned().collect();
 		let window = view(self.camera, self.size.0, self.size.1);

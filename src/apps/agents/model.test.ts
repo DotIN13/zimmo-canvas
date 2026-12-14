@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Agent, AgentEvent } from "../../api/gen/api.ts";
-import { accountKind, apart, changes, choicesFor, COLOURS, conversations, createArgs, draftOf, eventLine, isNarrator, newDraft, statusWord, workLine, type Runtime } from "./model.ts";
+import { accountWords, apart, foldersAfter, changes, choicesFor, COLOURS, conversations, createArgs, draftOf, eventLine, isAssistant, isNarrator, newDraft, serversOf, statusWord, workLine, type Runtime } from "./model.ts";
 
 const ada: Agent = { id: "a1", name: "Ada", face: { color: "#17a673" }, runtime: "claude", model: "claude-haiku-5-5", brief: "Pricing pages", permission: "edit", status: "idle" };
 const narrator: Agent = { id: "narrator", name: "Narrator", runtime: "claude", role: { narrates: "deck" }, status: "idle" };
@@ -19,7 +19,7 @@ test("the narrator is listed apart from the agents", () => {
 });
 
 test("a form starts from the agent as saved; the defaults are empty", () => {
-	expect(draftOf(ada)).toEqual({ name: "Ada", color: "#17a673", emoji: "", svg: "", runtime: "claude", model: "claude-haiku-5-5", account: "", brief: "Pricing pages", permission: "edit" });
+	expect(draftOf(ada)).toEqual({ name: "Ada", color: "#17a673", emoji: "", svg: "", runtime: "claude", model: "claude-haiku-5-5", account: "", brief: "Pricing pages", permission: "edit", effort: "", ownSkills: false, servers: "", assistant: false, sends: "sure", answers: true, folders: null });
 	expect(draftOf({ ...narrator, model: "default", account: "machine" })).toMatchObject({ model: "", account: "", permission: "ask", color: COLOURS[0] });
 });
 
@@ -35,7 +35,7 @@ test("only what differs from the saved agent is set", () => {
 });
 
 test("a new agent's form takes the first runtime that can run, and a colour not just used", () => {
-	expect(newDraft(runtimes, 0)).toEqual({ name: "", color: COLOURS[0], emoji: "", svg: "", runtime: "claude", model: "", account: "", brief: "", permission: "ask" });
+	expect(newDraft(runtimes, 0)).toEqual({ name: "", color: COLOURS[0], emoji: "", svg: "", runtime: "claude", model: "", account: "", brief: "", permission: "ask", effort: "", ownSkills: false, servers: "", assistant: false, sends: "sure", answers: true, folders: null });
 	expect(newDraft([{ runtime: "claude", ready: false }, { runtime: "echo", ready: true }], 9)).toMatchObject({ runtime: "echo", color: COLOURS[1] });
 	expect(newDraft([], 0).runtime).toBe("claude");
 });
@@ -47,10 +47,10 @@ test("what a new agent is made with leaves out what was not chosen", () => {
 
 test("a runtime's models and accounts are offered with the default first", () => {
 	expect(choicesFor(runtimes, "claude")).toEqual({
-		models: [{ id: "", title: "Claude's own default" }, { id: "claude-haiku-5-5", title: "Haiku 5.5" }],
-		accounts: [{ id: "", title: "This Mac's own login" }, { id: "k1", title: "Work key" }],
+		models: [{ id: "", title: "Default" }, { id: "claude-haiku-5-5", title: "Haiku 5.5" }],
+		accounts: [{ id: "", title: "Server's Claude login" }, { id: "k1", title: "Work key" }],
 	});
-	expect(choicesFor(runtimes, "echo")).toEqual({ models: [{ id: "", title: "The runtime's own default" }], accounts: [{ id: "", title: "This Mac's own login" }] });
+	expect(choicesFor(runtimes, "echo")).toEqual({ models: [{ id: "", title: "Default" }], accounts: [{ id: "", title: "Server's Claude login" }] });
 	expect(choicesFor(runtimes, "gone").models).toHaveLength(1);
 });
 
@@ -68,7 +68,9 @@ test("an event of a conversation reads as a line, and what says nothing to a per
 });
 
 test("how an account pays and what an agent is doing are said in words", () => {
-	expect([accountKind("machine"), accountKind("api"), accountKind("folder"), accountKind(undefined)]).toEqual(["This Mac's own login", "An API key", "Another Claude Code login", ""]);
+	expect([accountWords({ kind: "machine" }), accountWords({ kind: "api" }), accountWords({ kind: "folder" }), accountWords({})]).toEqual(["Signed in on the server", "API key", "Claude login", ""]);
+	// a Claude sign-in made from the wizard says its plan, or that it is a Console account
+	expect([accountWords({ kind: "login", method: "subscription", plan: "max" }), accountWords({ kind: "login", method: "subscription" }), accountWords({ kind: "login", method: "api" })]).toEqual(["Claude Max", "Claude subscription", "Anthropic Console"]);
 	expect([statusWord("idle"), statusWord("asking"), statusWord("failed")]).toEqual(["Idle", "Asks a question", "Failed"]);
 });
 
@@ -94,4 +96,55 @@ test("what an agent is doing is said under its name", () => {
 	expect(workLine({ status: "failed", line: "Out of credit" }, undefined)).toBe("Failed: out of credit");
 	expect(workLine({ status: "stopped" }, undefined)).toBe("Stopped");
 	expect(workLine({ status: "idle" }, "An old task")).toBe("Idle");
+});
+
+test("thinking level, the person's own skills and MCP servers are saved as the runtime takes them (3.22)", () => {
+	const ada = { id: "a1", name: "Ada", runtime: "claude", status: "idle" as const, face: { color: "#17a673" }, permission: "edit" as const, effort: "high", skills: ["own", "user"] as ("own" | "user")[], mcp: { files: { type: "stdio", command: "files-mcp" } } };
+	const draft = draftOf(ada);
+	expect((({ effort, ownSkills }) => ({ effort, ownSkills }))(draft)).toEqual({ effort: "high", ownSkills: true });
+	expect(changes(ada, draft)).toEqual({});
+	expect(changes(ada, { ...draft, effort: "", ownSkills: false })).toEqual({ effort: null, skills: ["own"] });
+	expect(changes(ada, { ...draft, servers: "" })).toEqual({ mcp: null });
+	// what does not read as servers is not saved
+	expect(changes(ada, { ...draft, servers: "{ broken" })).toEqual({});
+	expect(createArgs({ ...draft, name: "Bo" })).toMatchObject({ effort: "high", skills: ["own", "user"], mcp: { files: { type: "stdio", command: "files-mcp" } } });
+});
+
+test("MCP servers as typed say what is wrong with them", () => {
+	expect(serversOf("")).toEqual({ servers: null });
+	expect(serversOf('{ "files": { "command": "x" } }')).toEqual({ servers: { files: { command: "x" } } });
+	expect(serversOf("[1]")).toEqual({ error: "Servers are an object, each by its name" });
+	expect(serversOf('{ "zimmo": {} }')).toEqual({ error: "zimmo is ZimmoCanvas's own server" });
+	expect(serversOf('{ "files": 3 }')).toMatchObject({ error: expect.stringContaining("files is not a server") });
+	expect(serversOf("{ nope")).toMatchObject({ error: expect.stringContaining("Not JSON") });
+});
+
+test("a personal assistant's settings are read, changed and made as the form says (3.21)", () => {
+	const pip: Agent = { ...ada, id: "p1", name: "Pip", permission: "auto", assistant: { send: "always", answers: false } };
+	expect(isAssistant(pip)).toBe(true);
+	expect(isAssistant(ada)).toBe(false);
+	expect(draftOf(pip)).toMatchObject({ assistant: true, sends: "always", answers: false });
+	const draft = draftOf(pip);
+	expect(changes(pip, draft)).toEqual({});
+	expect(changes(pip, { ...draft, sends: "ask" })).toEqual({ assistant: { send: "ask", answers: false } });
+	// turned off, it is an agent again; the permission is the core's to set, not sent beside it
+	expect(changes(pip, { ...draft, assistant: false, permission: "edit" })).toEqual({ assistant: null });
+	expect(changes(ada, { ...draftOf(ada), assistant: true })).toEqual({ assistant: { send: "sure", answers: true } });
+	expect(createArgs({ ...newDraft(runtimes, 0), name: "Pip", assistant: true, sends: "sure", answers: true })).toMatchObject({ name: "Pip", assistant: { send: "sure", answers: true } });
+	expect(createArgs({ ...newDraft(runtimes, 0), name: "Ada" })).not.toHaveProperty("assistant");
+});
+
+test("an agent's folders narrow the person's list: switching one off lists the rest, and all on is null again (3.23)", () => {
+	const listed = [
+		{ path: "/a", access: "read" as const },
+		{ path: "/b", access: "write" as const },
+		{ path: "/b/.env", access: "block" as const },
+	];
+	expect(foldersAfter(listed, null, "/b", false)).toEqual(["/a"]);
+	expect(foldersAfter(listed, ["/a"], "/b", true)).toBeNull();
+	expect(foldersAfter(listed, ["/a"], "/a", false)).toEqual([]);
+	const pip: Agent = { ...ada, folders: ["/a"] };
+	expect(draftOf(pip).folders).toEqual(["/a"]);
+	expect(changes(pip, { ...draftOf(pip), folders: null })).toEqual({ folders: null });
+	expect(createArgs({ ...newDraft(runtimes, 0), name: "Bo", folders: ["/a"] })).toMatchObject({ folders: ["/a"] });
 });

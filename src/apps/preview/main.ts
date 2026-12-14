@@ -66,7 +66,7 @@ function askPassword(name: string, wrong: boolean): Promise<string | null> {
 				"form",
 				{ class: "z-panel a-ask z-pop", role: "dialog", "aria-label": "Password", onsubmit: (e: SubmitEvent) => (e.preventDefault(), field.value && done(field.value)) },
 				h("h2", null, `${name} is locked`),
-				h("p", { class: "z-muted" }, wrong ? "That is not its password. Try again." : "Its password opens it here once; Preview remembers it on this device."),
+				h("p", { class: "z-muted" }, wrong ? "That is not its password. Try again." : "Enter it once; it's remembered on the server."),
 				field,
 				h("div", { class: "a-ask-buttons" }, h("button", { class: "z-button", type: "button", onclick: () => done(null) }, "Cancel"), h("button", { class: "z-button z-button-primary", type: "submit" }, "Open")),
 			),

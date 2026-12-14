@@ -78,11 +78,17 @@ async fn call(core: &Arc<Core>, params: &Value, caller: Caller) -> Value {
 /// Whether an agent is given a tool. The progress story is the narrator's to keep (E.3): an agent
 /// at work does its task, and the narrator writes the plan and the steps from its events, so only
 /// the narrator is given the calls that write a story.
+/// A personal assistant (3.21) is given its own calls and the deck's reading ones; no other agent
+/// is given an assistant's calls.
 fn given(core: &Core, caller: &Caller, call: &str) -> bool {
-	if caller.kind != Who::Agent || !matches!(call, "progress.plan" | "progress.update") {
+	let Some(id) = caller.id.as_deref().filter(|_| caller.kind == Who::Agent) else { return true };
+	if !crate::agents::assistants::given(core, id, call) {
+		return false;
+	}
+	if !matches!(call, "progress.plan" | "progress.update") {
 		return true;
 	}
-	caller.id.as_deref().and_then(|id| crate::agents::record(core, id)).is_some_and(|agent| agent["role"].get("narrates").is_some())
+	crate::agents::record(core, id).is_some_and(|agent| agent["role"].get("narrates").is_some())
 }
 
 /// What an agent is told back. An item it just inserted or changed is its own fields and its

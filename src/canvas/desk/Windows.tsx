@@ -138,7 +138,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	// true once a drag has moved the window: from then on it is drawn where the drag puts it
 	const [moved, setMoved] = createSignal(false);
 	const [snap, setSnap] = createSignal<{ x: number; y: number; width: number; height: number } | null>(null);
-	const [appState, setAppState] = createSignal<{ status?: string; error?: string }>({});
+	const [appState, setAppState] = createSignal<{ status?: string; error?: string; built?: number }>({});
 	const [failed, setFailed] = createSignal<string | null>(null);
 	const [menu, setMenu] = createSignal(false);
 	const [pulled, setPulled] = createSignal(0);
@@ -147,6 +147,20 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	/** A window on something that is gone stays, marked, until it is closed (C.4). */
 	const gone = () => deck.ready && (isCard() ? !deck.cards.some((card) => card.url === props.window.url) : app() === undefined);
 	const serverState = () => appState().status ?? app()?.status ?? "stopped";
+	/** An app that builds (D.14): building, or a build that failed, with why. */
+	const building = () => serverState() === "building";
+	const buildFailed = () => serverState() === "failed" && (appState().error ?? app()?.error ?? "").startsWith("The build failed");
+	const everBuilt = () => (appState().built ?? (app() as { built?: number } | undefined)?.built) !== undefined;
+	const buildAgain = () => {
+		const name = app()?.name;
+		if (name) void call("app.build", { app: name }).catch(() => undefined);
+	};
+	// a good build is loaded at once: the window shows what was just built
+	let lastStatus = "";
+	createEffect(serverState, (status) => {
+		if (lastStatus === "building" && (status === "ready" || status === "stopped" || status === "running")) mounted?.refresh("");
+		lastStatus = status;
+	});
 	const hidden = () => props.window.mode === "minimized";
 	const sheet = () => phone() && sheetApp(props.window.url);
 	const full = () => !sheet() && (props.window.mode === "full" || phone());
@@ -363,8 +377,12 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 						</div>
 					</Show>
 					<span class="z-window-name"><WindowIcon url={props.window.url} size={20} /><span class="z-window-title">{titleOf(props.window.url)}</span></span>
-					<Show when={app()?.kind === "server"}>
-						<span class={["z-chip z-window-state", { "z-chip-bad": serverState() === "failed" }]}>Server {serverState()}</span>
+					<Show when={building() || buildFailed()} fallback={
+						<Show when={app()?.kind === "server"}>
+							<span class={["z-chip z-window-state", { "z-chip-bad": serverState() === "failed" }]}>Server {serverState()}</span>
+						</Show>
+					}>
+						<span class={["z-chip z-window-state", { "z-chip-bad": buildFailed() }]}>{building() ? "Building" : "Build failed"}</span>
 					</Show>
 					<span class="z-space" />
 					<Show when={isCard()}>
@@ -390,6 +408,10 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 				<div class="z-window-body" ref={body} />
 				{/* what the body cannot show for itself: a server still starting, one that failed, a page that did not start, a target that is gone */}
 				<Show when={gone()} fallback={
+					<Show when={!buildFailed()} fallback={
+						<div class="z-window-cover z-window-build"><strong>Its build failed</strong><span>The last good build is behind this. Fix what the log says, and it builds again by itself.</span><pre>{appState().error ?? app()?.error}</pre><button class="z-button" onClick={buildAgain}><Icon icon={RotateCw} size={14} /> Build again</button></div>
+					}>
+					<Show when={!(building() && !everBuilt())} fallback={<div class="z-window-cover"><span class="z-spinner" /><span>Building</span></div>}>
 					<Show when={app()?.kind === "server" && serverState() === "failed"} fallback={
 						<Show when={failed()} fallback={
 							<Show when={app()?.kind === "server" && serverState() === "starting"}>
@@ -400,6 +422,8 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 						</Show>
 					}>
 						<div class="z-window-cover"><strong>Its server failed</strong><span>{appState().error ?? app()?.error ?? "It stopped as it started."}</span><button class="z-button" onClick={reload}><Icon icon={RotateCw} size={14} /> Restart</button></div>
+					</Show>
+					</Show>
 					</Show>
 				}>
 					<div class="z-window-cover"><strong>This is gone</strong><span>{isCard() ? "The card this window showed was removed." : "The app this window showed was removed."}</span><button class="z-button" onClick={close}>Close the window</button></div>

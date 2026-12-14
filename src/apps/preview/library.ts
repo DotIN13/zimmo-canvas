@@ -1,5 +1,5 @@
 // The library (3.19): Preview opened on nothing. The same places Documents lists (the deck's
-// assets, and the folders of this device the person added in Settings) showing their PDFs, and
+// assets, and the folders on the server the person added in Settings) showing their PDFs, and
 // the recent ones, read from the app's instances (D.12). Pressing a PDF opens it where the library
 // is: on a canvas the item becomes Preview on that PDF, in a window the window does (openHere).
 
@@ -32,7 +32,7 @@ export async function pdfsUnder(zimmo: Bridge, folder: string, depth = 3): Promi
 
 export async function showLibrary(zimmo: Bridge, root: HTMLElement): Promise<void> {
 	const list = h("div", { class: "p-library" });
-	root.append(h("div", { class: "a-top" }, h("h1", { class: "a-title" }, "Preview"), h("span", { class: "z-muted" }, "PDFs in the deck and on this device")), list);
+	root.append(h("div", { class: "a-top" }, h("h1", { class: "a-title" }, "Preview"), h("span", { class: "z-muted" }, "PDFs in the deck and on the server")), list);
 	zimmo.expose({ title: "Preview" });
 	const open = (url: string) => openHere(zimmo, url);
 	const row = (url: string, name: string, line: string, drawing = FileText) => h("button", { class: "a-item", type: "button", "data-url": url, onclick: () => open(url) }, icon(drawing, ICON.row), h("span", { class: "a-item-words" }, h("b", null, name), h("span", null, line)));
@@ -48,5 +48,5 @@ export async function showLibrary(zimmo: Bridge, root: HTMLElement): Promise<voi
 		groups.push([decodeURIComponent(place.replace(/^file:\/\//, "").split("/").filter(Boolean).pop() ?? place), found.length ? found.map((f) => row(f.url, f.name, f.size ? size(f.size) : "")) : [h("p", { class: "a-hint" }, "No PDFs here.")]]);
 	}
 	list.replaceChildren(...groups.map(([title, rows]) => h("section", { class: "a-section" }, h("h2", null, title), rows)));
-	if (!(settings.places ?? []).length) list.append(h("p", { class: "a-hint p-places" }, icon(Folder, ICON.small), " Folders of this device are added in Settings, under places."));
+	if (!(settings.places ?? []).length) list.append(h("p", { class: "a-hint p-places" }, icon(Folder, ICON.small), " Add folders on the server in Settings, under Places."));
 }

@@ -21,15 +21,19 @@ pub fn read(core: &Core) -> Value {
 		"theme": "system",
 		// the colour every app, card and the page use, "#rrggbb"; null while each app keeps its own (3.13)
 		"accent": null,
+		// when no banner comes in, "HH:MM" to "HH:MM" in the person's own time; null for never (3.20)
+		"quiet": null,
 		"language": "en",
 		"shortcuts": {},
 		"sync": { "on": false, "server": null },
 		"screenReader": false,
-		"agents": { "sandbox": false },
+		// with the sandbox on, agents work only in the deck, the temporary folders and these (3.23)
+		// updates: keep the runtimes ZimmoCanvas installs for itself up to date (E.2)
+		"agents": { "sandbox": false, "folders": [], "updates": true },
 		"firstRun": { "done": false },
 		// features still being tried, each off until the person switches it on (3.13)
 		"experimental": { "zoomCrossing": false },
-		// which app opens each kind of file, and the folders of this device apps list files from (3.13, D.10)
+		// which app opens each kind of file, and the folders on the server apps list files from (3.13, D.10)
 		"openWith": {},
 		"places": [],
 	});
@@ -46,8 +50,13 @@ pub fn bind(table: &mut Table) {
 	table.now("settings.update", update);
 }
 
-fn update(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
-	let mut settings = read(core);
+fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
+	// what agents may reach is the person's alone to say (3.23)
+	if matches!(caller.kind, crate::api::Who::Agent | crate::api::Who::Card) && (args["set"].get("agents").is_some() || args["set"].get("places").is_some()) {
+		return Err(crate::api::ApiError::refused("what agents may reach, and the places apps list, are the person's to change"));
+	}
+	let before = read(core);
+	let mut settings = before.clone();
 	merge(&mut settings, &args["set"]);
 	if !matches!(settings["theme"].as_str(), Some("light" | "dark" | "system")) {
 		return Err(crate::api::ApiError::bad_args("theme is \"light\", \"dark\" or \"system\""));
@@ -58,6 +67,22 @@ fn update(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	{
 		return Err(crate::api::ApiError::bad_args("accent is a colour as \"#rrggbb\", or null for each app's own"));
 	}
+	let quiet = &settings["quiet"];
+	let clock = |value: &Value| {
+		value.as_str().is_some_and(|t| {
+			t.len() == 5 && t.as_bytes()[2] == b':' && t[..2].parse::<u8>().is_ok_and(|h| h < 24) && t[3..].parse::<u8>().is_ok_and(|m| m < 60)
+		})
+	};
+	if !quiet.is_null() && !(clock(&quiet["from"]) && clock(&quiet["to"])) {
+		return Err(crate::api::ApiError::bad_args("quiet is { \"from\": \"HH:MM\", \"to\": \"HH:MM\" }, or null for never"));
+	}
+	if !settings["agents"]["updates"].is_boolean() {
+		return Err(crate::api::ApiError::bad_args("agents.updates is true or false"));
+	}
+	if !settings["agents"]["sandbox"].is_boolean() {
+		return Err(crate::api::ApiError::bad_args("agents.sandbox is true or false"));
+	}
+	crate::sandbox::check_folders(&settings["agents"]["folders"])?;
 	// where the deck is belongs to how the core was started, not to the file
 	let mut kept = settings.clone();
 	if let Some(fields) = kept.as_object_mut() {
@@ -70,5 +95,13 @@ fn update(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	}
 	fs::write(&file, deck::pretty(&kept))?;
 	core.emit("settings.changed", json!({ "settings": settings }), None);
+	// a change to what agents may reach reaches each agent when it starts again, between turns
+	if before["agents"] != settings["agents"] {
+		for agent in crate::agents::all(core) {
+			if let Some(id) = agent["id"].as_str() {
+				core.agents.runtimes.restart_when_idle(id);
+			}
+		}
+	}
 	Ok(Value::Null)
 }

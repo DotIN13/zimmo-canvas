@@ -12,17 +12,19 @@ import { face } from "../shared/face.ts";
 import { askFirst, attempt } from "../shared/panels.ts";
 import { whileAwake, type Poll } from "../shared/poll.ts";
 import { clock, dayWhen, moment } from "../shared/time.ts";
-import { agentFields } from "./fields.ts";
-import { changes, conversations, draftOf, isNarrator, workLine, type Conversation, type Runtime } from "./model.ts";
+import { agentFields, modelLister } from "./fields.ts";
+import { changes, conversations, draftOf, isNarrator, workLine, type Conversation, type ListedFolder, type Runtime } from "./model.ts";
 
 export interface AgentPage {
 	element: HTMLElement;
 	/** The agent as the core has it now; its settings are made again only when its saved settings differ from what the rows show. */
-	show(agent: Agent, runtimes: Runtime[], story: Story | undefined): void;
+	/** With the agents' sandbox on, the person's folder list, which this agent's settings narrow (3.23); null with it off. */
+	show(agent: Agent, runtimes: Runtime[], story: Story | undefined, sandbox: ListedFolder[] | null): void;
 	stop(): void;
 }
 
 export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; back(): void }): AgentPage {
+	const listModels = modelLister(zimmo);
 	const head = h("header", { class: "g-head a-head" });
 	const fields = h("div", { class: "a-fields" });
 	const talks = h("section", { class: "a-section" });
@@ -31,6 +33,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 
 	let agent: Agent | undefined;
 	let runtimes: Runtime[] = [];
+	let sandbox: ListedFolder[] | null = null;
 	/** What the rows were last made from, or saved as: the agent's settings and the runtimes on offer. */
 	let rowsKey = "";
 	/** The conversation that is open, by its turn. */
@@ -45,14 +48,14 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 		h(
 			"div",
 			{ class: "g-head-buttons" },
-			iconButton(Activity, "Its story in the Progress app", () => void attempt(zimmo.call("state.set", { url: "#app/progress", key: "agent", value: `#agent/${shown.agent.id}` }).then(() => zimmo.call("window.open", { url: "#app/progress" })))),
+			iconButton(Activity, "Its story in the Progress app", () => void attempt(zimmo.call("state.delete", { url: "#app/progress", key: "task" }).then(() => zimmo.call("state.set", { url: "#app/progress", key: "agent", value: `#agent/${shown.agent.id}` })).then(() => zimmo.call("window.open", { url: "#app/progress" })))),
 			button("Talk", () => void attempt(zimmo.call("workspace.update", { set: { composer: { agent: `#agent/${shown.agent.id}`, open: true } } })), { icon: MessageCircle, primary: true }),
 		),
 	]);
 
 	/** The settings rows. Each is saved when it is settled, and only what differs is sent. */
 	const drawRows = (shown: Agent) => {
-		rowsKey = JSON.stringify([draftOf(shown), runtimes]);
+		rowsKey = JSON.stringify([draftOf(shown), runtimes, sandbox]);
 		const draft = draftOf(shown);
 		let saved = shown;
 		let saving = Promise.resolve();
@@ -63,14 +66,14 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 				try {
 					saved = await zimmo.call("agent.update", { agent: saved.id, set });
 					// the rows already show what was saved: they are not made again for it
-					rowsKey = JSON.stringify([draftOf(saved), runtimes]);
+					rowsKey = JSON.stringify([draftOf(saved), runtimes, sandbox]);
 					done.reread();
 				} catch (error) {
 					void attempt(Promise.reject(error));
 				}
 			});
 		};
-		fill(fields, agentFields(draft, { runtimes, chooseRuntime: false, changed: () => undefined, settled: save }));
+		fill(fields, agentFields(draft, { runtimes, chooseRuntime: false, changed: () => undefined, settled: save, listModels, sandbox }));
 	};
 
 	const drawTalks = part(talks, (shown: { name: string; talks: Conversation[]; open: string }): Child => [
@@ -94,7 +97,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 						];
 					}),
 				)
-			: h("p", { class: "a-hint" }, `Nothing has been said to ${shown.name} yet. Talk starts a conversation.`),
+			: h("p", { class: "a-hint" }, "No conversations yet"),
 	]);
 
 	const drawFoot = part(foot, (shown: { id: string; name: string; narrator: boolean }): Child => {
@@ -106,7 +109,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 			const agreed = await askFirst({ title: `Delete ${shown.name}?`, words: "The agent and its conversations are deleted. What it made on canvases and in cards stays.", action: "Delete", danger: true });
 			if (agreed && (await attempt(zimmo.call("agent.remove", { agent: shown.id }), "Deleted"))) done.gone();
 		};
-		return [button("Reset", () => void reset(), { icon: RotateCcw, small: true }), shown.narrator ? h("span", { class: "a-hint" }, "The narrator is part of the deck and cannot be deleted.") : button("Delete", () => void remove(), { icon: Trash2, small: true, danger: true })];
+		return [button("Reset", () => void reset(), { icon: RotateCcw, small: true }), shown.narrator ? h("span", { class: "a-hint" }, "The narrator can't be deleted") : button("Delete", () => void remove(), { icon: Trash2, small: true, danger: true })];
 	});
 
 	const readTalks = (shown: Agent) => {
@@ -116,15 +119,16 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 
 	return {
 		element,
-		show(next, offered, story) {
+		show(next, offered, story, folders) {
 			const other = agent?.id !== next.id;
 			agent = next;
 			runtimes = offered;
+			sandbox = folders;
 			drawHead({ agent: next, work: workLine(next, story?.status === "working" ? story.task : undefined) });
 			drawFoot({ id: next.id, name: next.name, narrator: isNarrator(next) });
 			if (other) openTurn = "";
 			// the rows are left alone, with what the person is typing, unless the saved settings themselves changed elsewhere
-			if (other || rowsKey !== JSON.stringify([draftOf(next), offered])) drawRows(next);
+			if (other || rowsKey !== JSON.stringify([draftOf(next), offered, folders])) drawRows(next);
 			if (other || away) readTalks(next);
 			away = false;
 		},

@@ -25,12 +25,13 @@ const USAGE: &str = "zimmod --deck <folder> [--port 4747] [--install <folder>] [
               no sign-in: whoever can open that address is the person";
 
 fn options() -> Result<(Options, bool), String> {
-	let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+	// the person's own folder: HOME on macOS and Linux, USERPROFILE on Windows
+	let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
 	let mut options = Options {
 		deck: home.join("ZimmoCanvas"),
 		install: std::env::var_os("ZIMMO_INSTALL").map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default(),
 		port: 4747,
-		person: std::env::var("USER").unwrap_or_else(|_| "you".to_string()),
+		person: std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "you".to_string()),
 		sidecar: None,
 		narrate: true,
 		origins: vec![],
@@ -94,7 +95,17 @@ async fn main() -> ExitCode {
 		let address = format!("http://127.0.0.1:{}", core.port());
 		println!("ZimmoCanvas is at {address}\nThe deck is {}", core.deck.root.display());
 		if open {
-			let _ = std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&address).spawn();
+			// the system's own way to open an address: open on macOS, start on Windows, xdg-open elsewhere
+			let opened = if cfg!(target_os = "macos") {
+				std::process::Command::new("open").arg(&address).spawn()
+			} else if cfg!(windows) {
+				std::process::Command::new("cmd").args(["/C", "start", "", &address]).spawn()
+			} else {
+				std::process::Command::new("xdg-open").arg(&address).spawn()
+			};
+			if opened.is_err() {
+				println!("Open {address} in a browser");
+			}
 		}
 	}
 	let ended = serving.await;

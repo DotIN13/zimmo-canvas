@@ -2,13 +2,16 @@
 // narrator, what a settings form holds, what of it differs from the agent as saved, and how one
 // event of a conversation reads as a line.
 
+import { DEFAULT } from "../../api/words.ts";
 import type { Agent, AgentEvent, Answer } from "../../api/gen/api.ts";
 
 export type Runtime = Answer<"runtime.list">[number];
 export type Account = Answer<"account.list">[number];
 export type Permission = "ask" | "edit" | "auto";
+/** How a personal assistant sends work (3.21): only after the person's yes, by itself when sure, or always by itself. */
+export type Sends = "ask" | "sure" | "always";
 
-/** What a settings form holds. An empty model or account stands for the runtime's own default and this Mac's own login. */
+/** What a settings form holds. An empty model or account stands for the runtime's own default and the server's own Claude login. */
 export interface Draft {
 	name: string;
 	color: string;
@@ -20,15 +23,74 @@ export interface Draft {
 	account: string;
 	brief: string;
 	permission: Permission;
+	/** Its thinking level; empty for the model's own (3.22). */
+	effort: string;
+	/** May it load the person's own skills and commands, beside ZimmoCanvas's. */
+	ownSkills: boolean;
+	/** MCP servers of the person's own, as JSON text; empty for none. */
+	servers: string;
+	/** Is it a personal assistant (3.21): it hands the person's work to the other agents. */
+	assistant: boolean;
+	/** For an assistant: how it sends work. */
+	sends: Sends;
+	/** For an assistant: does it answer workers' questions for the person. */
+	answers: boolean;
+	/** With the agents' sandbox on: the listed folders it may use, by path; null for all of them (3.23). */
+	folders: string[] | null;
+}
+
+/** A folder of the person's list, as the agent's settings offer it (3.23). */
+export interface ListedFolder {
+	path: string;
+	access: "read" | "write" | "block";
+}
+
+/** The folders an agent may use, once one is switched: null again when every listed folder is on. */
+export function foldersAfter(listed: ListedFolder[], now: string[] | null, path: string, on: boolean): string[] | null {
+	const open = listed.filter((one) => one.access !== "block").map((one) => one.path);
+	const kept = new Set(now ?? open);
+	if (on) kept.add(path);
+	else kept.delete(path);
+	const next = open.filter((one) => kept.has(one));
+	return next.length === open.length ? null : next;
+}
+
+/** The model a new assistant starts on, at the level that model runs at by default (3.21). */
+export const ASSISTANT_MODEL = { model: "claude-opus-5-5", effort: "medium" };
+
+export const SENDS: Record<Sends, { label: string }> = {
+	ask: { label: "Ask first" },
+	sure: { label: "When confident" },
+	always: { label: "Always" },
+};
+
+/** Is an agent a personal assistant. */
+export const isAssistant = (agent: Pick<Agent, "assistant">): boolean => typeof agent.assistant === "object" && agent.assistant !== null;
+
+/** MCP servers as typed: the object to save, null for none, or what is wrong with them. */
+export function serversOf(typed: string): { servers: Record<string, unknown> | null } | { error: string } {
+	if (!typed.trim()) return { servers: null };
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(typed);
+	} catch {
+		return { error: "Not JSON: servers are an object, each by its name" };
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { error: "Servers are an object, each by its name" };
+	for (const [name, server] of Object.entries(parsed)) {
+		if (name === "zimmo") return { error: "zimmo is ZimmoCanvas's own server" };
+		if (!server || typeof server !== "object" || Array.isArray(server)) return { error: `${name} is not a server: each is an object, as Claude Code takes them` };
+	}
+	return { servers: parsed as Record<string, unknown> };
 }
 
 /** The colours a face may take: the look's own, so a face sits well on any canvas. */
 export const COLOURS = ["#2563eb", "#17a673", "#7c5cf5", "#e59a0c", "#e5484d", "#0ea5a8", "#d6409f", "#6b7280"];
 
-export const PERMISSIONS: Record<Permission, { label: string; says: string }> = {
-	ask: { label: "Ask", says: "It asks before it changes anything." },
-	edit: { label: "Edit", says: "It changes the deck without asking, and asks before anything else." },
-	auto: { label: "Auto", says: "It never asks." },
+export const PERMISSIONS: Record<Permission, { label: string }> = {
+	ask: { label: "Ask" },
+	edit: { label: "Edit" },
+	auto: { label: "Auto" },
 };
 
 /** The narrator is one agent with a role of its own: listed apart, never deleted. */
@@ -52,13 +114,25 @@ export function draftOf(agent: Agent): Draft {
 		account: kept(agent.account),
 		brief: agent.brief ?? "",
 		permission: agent.permission ?? "ask",
+		effort: agent.effort ?? "",
+		ownSkills: Array.isArray(agent.skills) && agent.skills.includes("user"),
+		servers: agent.mcp && Object.keys(agent.mcp).length ? JSON.stringify(agent.mcp, null, 2) : "",
+		...assistantOf(agent),
+		folders: Array.isArray(agent.folders) ? agent.folders : null,
 	};
+}
+
+/** An agent's assistant settings as the form holds them. */
+function assistantOf(agent: Pick<Agent, "assistant">): Pick<Draft, "assistant" | "sends" | "answers"> {
+	const settings = isAssistant(agent) ? (agent.assistant as { send?: string; answers?: boolean }) : null;
+	const sends = settings?.send === "ask" || settings?.send === "always" ? settings.send : "sure";
+	return { assistant: !!settings, sends, answers: settings?.answers !== false };
 }
 
 /** A form for a new agent: the first runtime that can run now, and nothing else chosen. */
 export function newDraft(runtimes: Runtime[], taken: number): Draft {
 	const runtime = runtimes.find((one) => one.ready) ?? runtimes[0];
-	return { name: "", color: COLOURS[taken % COLOURS.length]!, emoji: "", svg: "", runtime: runtime?.runtime ?? "claude", model: "", account: "", brief: "", permission: "ask" };
+	return { name: "", color: COLOURS[taken % COLOURS.length]!, emoji: "", svg: "", runtime: runtime?.runtime ?? "claude", model: "", account: "", brief: "", permission: "ask", effort: "", ownSkills: false, servers: "", assistant: false, sends: "sure", answers: true, folders: null };
 }
 
 /** What agent.update must set to make the agent as the form says: only what differs, and nothing when nothing does. */
@@ -71,12 +145,31 @@ export function changes(agent: Agent, draft: Draft): Record<string, unknown> {
 	if (draft.account !== was.account) set.account = draft.account || null;
 	if (draft.brief !== was.brief) set.brief = draft.brief;
 	if (draft.permission !== was.permission) set.permission = draft.permission;
+	if (draft.effort !== was.effort) set.effort = draft.effort || null;
+	if (draft.ownSkills !== was.ownSkills) set.skills = draft.ownSkills ? ["own", "user"] : ["own"];
+	if (draft.servers.trim() !== was.servers.trim()) {
+		const typed = serversOf(draft.servers);
+		// what does not read as servers is not saved; the form says what is wrong
+		if ("servers" in typed) set.mcp = typed.servers;
+	}
+	if (JSON.stringify(draft.folders) !== JSON.stringify(was.folders)) set.folders = draft.folders;
+	if (draft.assistant !== was.assistant || (draft.assistant && (draft.sends !== was.sends || draft.answers !== was.answers))) {
+		set.assistant = draft.assistant ? { send: draft.sends, answers: draft.answers } : null;
+		// an assistant needs no permission; the core sets it, so the form does not send one beside it
+		delete set.permission;
+	}
 	return set;
 }
 
 /** What agent.create is given for a new agent's form. */
-export function createArgs(draft: Draft): { name: string; runtime: string; model?: string; account?: string; brief?: string; face: Record<string, unknown>; permission: Permission } {
+export function createArgs(draft: Draft): { name: string; runtime: string; model?: string; account?: string; brief?: string; face: Record<string, unknown>; permission: Permission; effort?: string; skills?: ("own" | "user")[]; mcp?: Record<string, unknown>; assistant?: { send: Sends; answers: boolean }; folders?: string[] } {
+	const typed = serversOf(draft.servers);
 	return {
+		...(draft.folders ? { folders: draft.folders } : {}),
+		...(draft.assistant ? { assistant: { send: draft.sends, answers: draft.answers } } : {}),
+		...(draft.effort ? { effort: draft.effort } : {}),
+		...(draft.ownSkills ? { skills: ["own", "user"] as ("own" | "user")[] } : {}),
+		...("servers" in typed && typed.servers ? { mcp: typed.servers } : {}),
 		name: draft.name.trim(),
 		runtime: draft.runtime,
 		...(draft.model ? { model: draft.model } : {}),
@@ -90,10 +183,9 @@ export function createArgs(draft: Draft): { name: string; runtime: string; model
 /** The models and accounts a runtime offers, the default first under a name that says what it is. */
 export function choicesFor(runtimes: Runtime[], runtime: string): { models: { id: string; title: string }[]; accounts: { id: string; title: string }[] } {
 	const found = runtimes.find((one) => one.runtime === runtime);
-	const own = found?.models?.find((model) => model.id === "default");
-	return {
-		models: [{ id: "", title: own?.title ?? "The runtime's own default" }, ...(found?.models ?? []).filter((model) => kept(model.id)).map((model) => ({ id: model.id, title: model.title ?? model.id }))],
-		accounts: [{ id: "", title: "This Mac's own login" }, ...(found?.accounts ?? []).filter((account) => kept(account.id)).map((account) => ({ id: account.id, title: account.title ?? account.id }))],
+		return {
+		models: [{ id: "", title: DEFAULT }, ...(found?.models ?? []).filter((model) => kept(model.id)).map((model) => ({ id: model.id, title: model.title ?? model.id }))],
+		accounts: [{ id: "", title: "Server's Claude login" }, ...(found?.accounts ?? []).filter((account) => kept(account.id)).map((account) => ({ id: account.id, title: account.title ?? account.id }))],
 	};
 }
 
@@ -109,9 +201,14 @@ export function eventLine(event: AgentEvent, name: string): { speaker: string; w
 	return { speaker: event.kind === "tool.call" ? "Did" : "Got", words, tone: "tool" };
 }
 
-/** How an account pays, in words. */
-export function accountKind(kind: string | undefined): string {
-	return kind === "machine" ? "This Mac's own login" : kind === "api" ? "An API key" : kind === "folder" ? "Another Claude Code login" : (kind ?? "");
+/** How an account pays, in words: a Claude plan by its name, a Console account, a key or a login folder. */
+export function accountWords(account: { kind?: string; method?: string; plan?: string }): string {
+	if (account.kind === "login") {
+		if (account.method === "api") return "Anthropic Console";
+		const plan = account.plan ? account.plan.charAt(0).toUpperCase() + account.plan.slice(1) : "";
+		return plan ? `Claude ${plan}` : "Claude subscription";
+	}
+	return account.kind === "machine" ? "Signed in on the server" : account.kind === "api" ? "API key" : account.kind === "folder" ? "Claude login" : (account.kind ?? "");
 }
 
 /** What an agent is doing, in a word. */

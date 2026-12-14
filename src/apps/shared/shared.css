@@ -150,3 +150,41 @@ button.a-item:active { background: color-mix(in srgb, var(--z-ink) 10%, transpar
 :root .z-menu-item { min-height: var(--a-hit); cursor: pointer; color: inherit; font-size: 14px; }
 
 [hidden] { display: none !important; }
+
+/* the folder chooser (chooser.ts, 3.23): an open panel over the server's own folders, as ZimmoOS's */
+.a-chooser { width: min(760px, 100%); height: min(560px, calc(100vh - 32px)); display: flex; flex-direction: column; overflow: hidden; }
+.a-chooser-head { padding: 16px 18px 10px; display: flex; flex-direction: column; gap: 2px; }
+.a-chooser-head h2 { font-size: 15px; font-weight: 600; }
+.a-chooser-head p { font-size: 12px; }
+.a-chooser-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 170px minmax(0, 1fr); border-top: 1px solid var(--z-line); }
+.a-chooser-side { display: flex; flex-direction: column; gap: 1px; padding: 8px; overflow: auto; background: var(--z-raised); border-right: 1px solid var(--z-line); }
+.a-chooser-group { padding: 8px 8px 4px; }
+.a-chooser-place { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background var(--z-fast); }
+.a-chooser-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a-chooser-place:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
+.a-chooser-place[aria-current="true"] { background: var(--a-soft); font-weight: 600; }
+.a-chooser-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.a-chooser-bar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--z-line); }
+.a-chooser-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+.a-chooser-crumb { min-height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--z-muted); font-size: 13px; cursor: pointer; }
+.a-chooser-crumb:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); color: var(--z-ink); }
+.a-chooser-crumb[aria-current="page"] { color: var(--z-ink); font-weight: 600; }
+.a-chooser-filter { width: 150px; flex: none; }
+.a-chooser-list { flex: 1; min-height: 0; overflow: auto; padding: 4px 0; outline: none; }
+.a-chooser-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 30px; padding: 0 12px; font-size: 13px; cursor: default; user-select: none; -webkit-user-select: none; }
+.a-chooser-row svg { color: var(--z-accent); }
+.a-chooser-row:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
+.a-chooser-on, .a-chooser-on:hover { background: var(--a-soft); }
+.a-chooser-off { color: var(--z-faint); }
+.a-chooser-off svg { color: var(--z-faint); }
+.a-chooser-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a-chooser-when { font-size: 12px; color: var(--z-muted); }
+.a-chooser-empty { padding: 16px 12px; }
+.a-chooser-error { padding: 6px 12px; }
+.a-chooser-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--z-line); }
+.a-chooser-go { width: 200px; min-width: 0; flex: 0 1 auto; font-size: 12px; }
+@media (max-width: 620px) {
+	.a-chooser-body { grid-template-columns: 1fr; }
+	.a-chooser-side { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--z-line); }
+	.a-chooser-group, .a-chooser-go, .a-chooser-filter { display: none; }
+}

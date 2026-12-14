@@ -129,17 +129,41 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `runtime.list` | The agent runtimes this core can run, with their models and accounts. | none | person, agent, card, app | none |
+| `runtime.install` | Installs a runtime ZimmoCanvas keeps for itself (its Descriptor's install.managed), or brings it up to date, into ZimmoCanvas's own folder; the person never installs one. Done on a runtime's first use and once a day unless Settings, Agents, turns updates off. Agents of a runtime that changed start anew between turns. | `runtime` | person, app | none |
 
 ## agent
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `agent.list` | Every agent. | none | person, agent, card, app | none |
-| `agent.create` | Make an agent. | `name`, `runtime?`, `model?`, `account?`, `brief?`, `face?`, `permission?` | person, agent, card, app | deck |
-| `agent.update` | Change an agent's name, face, model, account, brief or permission. | `agent`, `set` | person, agent, card, app | deck |
+| `agent.create` | Make an agent. | `name`, `runtime?`, `model?`, `account?`, `brief?`, `face?`, `permission?`, `effort?`, `skills?`, `mcp?`, `assistant?`, `folders?` | person, agent, card, app | deck |
+| `agent.update` | Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. | `agent`, `set` | person, agent, card, app | deck |
 | `agent.reset` | Forget an agent's conversations and its runtime's session; keep the agent. | `agent` | person, agent, card, app | deck |
 | `agent.remove` | Delete an agent. | `agent` | person, agent, card, app | deck |
-| `agent.send` | Send an agent a message; it starts a turn, or queues behind the one running. | `agent`, `message`, `subject?`, `selection?`, `attachments?` | person, agent, card, app | none |
+| `agent.send` | Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not "after"; else it queues behind the turn. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core. | `agent`, `message`, `subject?`, `selection?`, `attachments?`, `when?` | person, agent, card, app | none |
+| `agent.queue` | An agent's queue: list it, edit or remove one message, move one, send one now (added to the turn when the runtime can be steered), or let a held queue go on. | `agent`, `action?`, `turn?`, `message?`, `to?` | person, agent, card, app | none |
+| `agent.commands` | The slash commands an agent takes: ZimmoCanvas's own and its runtime's. | `agent` | person, agent, card, app | none |
+| `agent.rewind` | Take an agent's conversation back to before one of its turns. With undo, the changes its turns made from there on are taken back too. | `agent`, `turn`, `undo?` | person, agent, card, app | none |
+| `agent.fork` | Start a second agent from one of an agent's turns: the same record, a copy of the conversation up to that turn. | `agent`, `turn`, `name?` | person | none |
+| `agent.export` | An agent's conversation as Markdown. | `agent` | person, agent, card, app | none |
+| `agent.context` | What fills an agent's context window, part by part, as its runtime says it: the system prompt, built-in tools, ZimmoCanvas and MCP tools, skills, memory files, helper agents, the conversation, what is kept for compacting and what is free, each with its tokens and, for the larger ones, what is inside. The runtime is started for it when it is not running. Only a runtime whose can.context is true answers. | `agent` | person, agent, card, app | none |
+
+## usage
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `usage.read` | What agents' turns used: tokens and cost, by agent and by day, and each account's plan limits as last told. | `agent?`, `days?`, `offset?` | person, agent, card, app | none |
+
+## models
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `models.list` | The models an account can use, as its runtime last listed them, else the runtime's own list. | `runtime?`, `account?` | person, agent, card, app | none |
+
+## agent
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
 | `agent.stop` | Stop an agent's turn. | `agent` | person, agent, card, app | none |
 | `agent.answer` | Answer a question an agent's runtime asked. | `agent`, `ask`, `value` | person, card, app | none |
 | `agent.events` | The events of an agent's conversation, in a range. | `agent`, `range?`, `brief?` | person, agent, card, app | none |
@@ -148,9 +172,10 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `progress.read` | One agent's progress story, or every agent's. | `agent?` | person, agent, card, app | none |
-| `progress.plan` | An agent says what it is about to do, before it starts: the task and its steps with goal and expectation. | `task`, `steps` | agent | none |
-| `progress.update` | Change a progress story step by step; the narrator's call. | `agent`, `changes` | person, agent, card, app | none |
+| `progress.read` | Tasks and their reports, newest first: one task, an agent's tasks, or all of them. | `task?`, `agent?`, `limit?` | person, agent, card, app | none |
+| `progress.plan` | An agent says what it is about to do on its task, before it starts: the task and its steps with goal and expectation. | `task`, `steps` | agent | none |
+| `progress.update` | Change a task's report step by step; the narrator's call. | `task?`, `agent?`, `changes` | person, agent, card, app | none |
+| `progress.templates` | The templates a task's picture may start from: free HTML with the page's t- classes, each with what it is for. | none | person, agent, card, app | none |
 
 ## presence
 
@@ -174,9 +199,11 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `file.read` | Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10). | `url` | person, agent, card, app | none |
+| `file.read` | Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). | `url` | person, agent, card, app | none |
 | `file.write` | Write a text file of the deck. A card's part written this way is taken into its history. | `url`, `content` | person, agent, card, app | deck |
-| `file.list` | The files in a folder of the deck, or of this device by a file:/// URL. | `path` | person, agent, card, app | none |
+| `file.list` | The files in a folder of the deck, or on the server by a file:/// URL. | `path` | person, agent, card, app | none |
+| `file.places` | Where a folder chooser starts (3.23): the person's own folders on the server (Home, Desktop, Documents, Downloads and the like) and its disks (C:, D: on Windows; / and mounted disks on macOS and Linux), each with its path and file:/// URL. | none | person, app | none |
+| `file.folder` | Makes a folder on the server by its file:/// URL: a folder chooser's New folder. | `url` | person, app | deck |
 | `file.move` | Move or rename a file of the deck. A moved asset leaves a line in .zc/moves.json, so URLs written before still resolve. | `url`, `to` | person, agent, card, app | deck |
 | `file.remove` | Move a file of the deck to the trash, where it waits 30 days. | `url` | person, agent, card, app | deck |
 
@@ -218,22 +245,56 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `app.list` | Every app, built in and the person's own. | none | person, agent, card, app | none |
 | `app.openers` | The apps that open a file, the one chosen for its kind first (D.10): "Open with". | `url` | person, agent, card, app | none |
 | `app.restart` | Stop and start a server app. | `app` | person, agent, card, app | none |
+| `app.build` | Build an app now with the command its app.json names (D.14), or once more after a build that runs; answers how it ended. | `app` | person, agent, card, app | none |
 | `app.logs` | The last lines a server app wrote. | `app`, `lines?` | person, agent, card, app | none |
 
 ## settings
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `settings.read` | The person's settings: theme, accent colour, language, shortcuts, sync, screen reader support. | none | person, agent, card, app | none |
-| `settings.update` | Change settings. | `set` | person, agent, card, app | none |
+| `settings.read` | The person's settings: theme, accent colour, quiet hours, language, shortcuts, sync, screen reader support. | none | person, agent, card, app | none |
+| `settings.update` | Change settings. What agents may reach (agents: { sandbox, folders: [{ path, access: read | write | block }], updates }) and the places apps list are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. | `set` | person, agent, card, app | none |
 
 ## account
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `account.list` | The accounts agents can be paid by, per runtime. | none | person, agent, card, app | none |
-| `account.add` | Add an account for agents to be paid by: an API key, or the folder of another Claude Code login. | `title`, `runtime?`, `key?`, `folder?` | person, card, app | none |
-| `account.remove` | Remove an account. Agents it paid for go back to this Mac's own login. | `account` | person, card, app | none |
+| `account.add` | Add an API key for agents to be paid by. A Claude subscription or Console account is signed in with account.signin instead, into a folder ZimmoCanvas makes and keeps. | `title`, `runtime?`, `key?` | person, card, app | none |
+| `account.signin` | Signs in to an account of an agent runtime, the way the runtime's own CLI does, into a folder of its own: start answers the sign-in page to open (and, for a device code, the code to enter there); code hands the runtime the code the browser shows at the end and answers the account; status says where it is (a sign-in can finish in the browser alone, as a device code always does); cancel stops it. One at a time. ZimmoCanvas keeps no tokens: the runtime writes its credentials into the account's folder. | `action`, `runtime?`, `method?`, `code?` | person, card, app | none |
+| `account.remove` | Remove an account. Agents it paid for go back to the server's Claude login. | `account` | person, card, app | none |
+
+## notify
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `notify.send` | Send the person a notification (spec B.9): a question, something to review, or something to know. Sent again with the same key, the one already sent is changed. | `key?`, `kind`, `title`, `text?`, `picture?`, `where`, `answers?`, `task?`, `expires?` | agent, card, app | none |
+| `notify.update` | Change a notification you sent, by its id or your key. | `id?`, `key?`, `title?`, `text?`, `picture?`, `where?`, `answers?`, `state?` | agent, card, app | none |
+| `notify.withdraw` | Take back a notification you sent that is not needed any more. | `id?`, `key?` | agent, card, app | none |
+| `notify.list` | Notifications, newest first: every one for the person, a sender's own for anyone else. | `state?`, `since?`, `limit?` | person, agent, card, app | none |
+| `notify.answer` | The person answers a notification with one of its answers. | `id`, `answer`, `on?` | person | none |
+| `notify.seen` | The person has seen these notifications. | `ids` | person | none |
+| `notify.dismiss` | The person sets these aside: settled ones leave the center, and one that waited stops waiting. | `ids` | person | none |
+
+## agent
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `agent.roster` | Every agent a personal assistant may send work to (not the narrator, not an assistant): what it is for, its model and how costly it is, what it is doing now, how much waits for it, whether it can take words into a running turn, and its recent tasks. | none | person, agent | none |
+
+## assistant
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `assistant.ask` | An assistant asks a worker a short question that starts no work: added to its running turn when it can be, else answered in a short turn. At most three out at once. The answer comes back to the assistant as a message. | `agent`, `question`, `about?` | agent | none |
+| `assistant.plan` | An assistant's routing card: one row for each separate task the person asked for, never parts of one task. Each goes whole to one agent (to: its id), or to a new agent it proposes (to: { new: { name, brief, model, effort } }). Shown in the conversation for the person to send, unless the assistant's rule lets it go at once (always; or sure, with every row sure). A new agent always waits for the person. | `tasks`, `learned?` | agent | none |
+| `assistant.send` | Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes; the assistant itself only a plan its rule lets go alone. | `plan`, `changes?` | person, agent | none |
+| `assistant.drop` | Drops a waiting plan: nothing is sent. | `plan` | person, agent | none |
+| `assistant.move` | Hands a task an assistant sent to another worker: taken off the first (out of its queue, or its turn stopped), and sent to the other with where it stands. A task added to a running turn cannot be moved alone. | `agent`, `turn`, `to` | person, agent | none |
+| `assistant.stop` | Stops a task an assistant sent: out of its worker's queue, or its turn stopped. | `agent`, `turn` | person, agent | none |
+| `assistant.reply` | An assistant answers a worker's question for the person, on a task it sent, and says where the answer comes from. Never a permission: those are the person's. The person can change the answer. | `id`, `answer`, `from` | agent | none |
+| `assistant.overrule` | The person changes an answer an assistant gave a worker; the worker is told. | `id`, `answer` | person | none |
+| `assistant.plans` | An assistant's plans, newest first. | `agent?` | person, agent | none |
 
 ## Events
 
@@ -251,12 +312,21 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `workspace.changed` | The workspace changed on another device. | the person |
 | `agent.changed` | An agent was made, changed or removed, or its status changed. | everyone |
 | `agent.event` | One more event of an agent's conversation. | watchers |
+| `agent.delta` | Words of an agent's reply as they are written (E.2 delta): only the new words, not kept; the closing message holds them whole. | watchers |
 | `agent.presence` | Where an agent is working on a canvas. | everyone |
-| `progress.changed` | A progress story changed. | everyone |
+| `progress.changed` | A task or its report changed. | everyone |
 | `link.broken` | A link's target is gone. | everyone |
-| `app.changed` | A server app's state changed. | everyone |
+| `app.changed` | A server app's state changed, or an app's build started, ended or failed. | everyone |
 | `settings.changed` | Settings changed. | the person |
 | `picture.changed` | A newer picture of a canvas, a card or a frame is ready. | everyone |
 | `outline.changed` | A canvas's outline was remade, at most every 500 ms for one canvas: the canvas changed, or the colour of a card on it did. | everyone |
 | `pdf.changed` | What is put on a PDF changed, or the PDF was rewritten; pages showing it hear it. | everyone |
 | `open.changed` | A file an app or card is opened on changed (D.10): written by a page, an agent or another program. Every page showing an instance on it hears on("open"). | everyone |
+| `notify.changed` | A notification was sent, changed, answered or settled. | everyone |
+| `notify.answered` | The person answered a notification; for its sender. | everyone |
+| `queue.changed` | An agent's queue changed. | watchers |
+| `agent.usage` | An agent's runtime told its usage. | watchers |
+| `assistant.planned` | An assistant's plan was made or changed. | watchers |
+| `assistant.sent` | An assistant's plan was sent. | watchers |
+| `assistant.answered` | A worker answered an assistant's question. | watchers |
+| `runtime.changed` | A runtime ZimmoCanvas keeps for itself was installed or brought up to date. | everyone |

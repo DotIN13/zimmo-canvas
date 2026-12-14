@@ -1,6 +1,8 @@
 // Settings (spec 3.13): the theme, the language, the deck's folder, sync, the keyboard shortcuts as
-// a list to read, screen reader support, whether agents work in a sandbox, the places of this device
-// apps list files from (Documents, Preview), and experimental features. Read with
+// a list to read, screen reader support, whether agents work in a sandbox and the folders they may
+// use (3.23, folders.ts, chosen with the shared folder chooser), what agents used and
+// their accounts' plan limits (3.22, usage.ts), the places on the server apps list files from
+// (Documents, Preview), and experimental features. Read with
 // settings.read and changed with settings.update, one setting at a time, the moment it is set.
 //
 // The page is made once. What the core answers is then put into the controls that are there, so
@@ -11,16 +13,21 @@ import "../../look/kit.css";
 import "../shared/shared.css";
 import "./settings.css";
 
-import { Accessibility, Copy, FlaskConical, Folder, FolderSync, Keyboard, Settings2, Trash2, WandSparkles } from "lucide";
+import { Accessibility, Ban, Copy, FlaskConical, Folder, FolderPlus, FolderSync, Gauge, Keyboard, Settings2, Trash2, WandSparkles } from "lucide";
 import type { IconNode } from "lucide";
 import { useAccent } from "../shared/accent.ts";
-import { said, startApp } from "../shared/app.ts";
+import { chooseOnServer } from "../shared/chooser.ts";
+import { pathOf } from "../shared/places.ts";
+import { runtimesPane } from "./runtimes.ts";
+import { enforcedWords, ordered, withFolder, without, type Access, type Confines, type Folder as AgentFolder } from "./folders.ts";
+import { said, startApp, stateText } from "../shared/app.ts";
 import { button, choice, fieldRow, ICON, iconButton, keys, toggle } from "../shared/controls.ts";
 import { copy, fill, h, icon, type Child } from "../shared/dom.ts";
 import { attempt, notice } from "../shared/panels.ts";
 import { whileAwake } from "../shared/poll.ts";
 import { glideList } from "../shared/rows.ts";
 import { shortcutsWith } from "./shortcuts.ts";
+import { usagePane } from "./usage.ts";
 
 /** The settings as the core answers them. */
 interface Settings {
@@ -29,22 +36,17 @@ interface Settings {
 	shortcuts: Record<string, string>;
 	sync: { on: boolean; server?: string | null };
 	screenReader: boolean;
-	agents: { sandbox: boolean };
+	agents: { sandbox: boolean; folders?: AgentFolder[]; updates?: boolean };
 	experimental?: { zoomCrossing?: boolean };
 	/** The accent colour every app uses ("#rrggbb"); null while each app keeps its own (3.13). */
 	accent?: string | null;
-	/** Folders of this device apps list files from, as file:/// URLs (3.13, D.13). */
+	/** When no banner comes in, "HH:MM" to "HH:MM"; null for never (3.20). */
+	quiet?: { from: string; to: string } | null;
+	/** Folders on the server apps list files from, as file:/// URLs (3.13, D.13). */
 	places?: string[];
 	deck: { folder: string; name: string };
 }
 
-/** A folder typed as a path, as the file:/// URL kept; null when it is not a whole path from the top. */
-export function placeOf(typed: string): string | null {
-	const trimmed = typed.trim().replace(/\/+$/, "");
-	if (trimmed.startsWith("file:///")) return trimmed;
-	if (!trimmed.startsWith("/") || trimmed.length < 2) return null;
-	return `file://${trimmed.split("/").map(encodeURIComponent).join("/")}`;
-}
 
 const accent = useAccent("settings");
 const zimmo = await startApp();
@@ -62,7 +64,7 @@ const theme = choice(
 	[
 		{ value: "light", label: "Light" },
 		{ value: "dark", label: "Dark" },
-		{ value: "system", label: "As the Mac" },
+		{ value: "system", label: "System" },
 	],
 	undefined,
 	(value) => void set({ theme: value }),
@@ -99,32 +101,97 @@ const name = h("span", null);
 const copyFolder = () => iconButton(Copy, "Copy the folder's path", () => void copy(folders[0]!.textContent ?? "").then((done) => notice(done ? "Path copied" : "The browser would not copy it", !done)));
 const server = h("input", { class: "z-input", placeholder: "https://sync.example.com", "aria-label": "Sync server", onchange: () => void set({ sync: { server: server.value.trim() || null } }) });
 const reader = [0, 1].map(() => toggle("Screen reader support", false, (next) => void set({ screenReader: next })));
-const readerSays = h("span", null);
 const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: next } }));
-const sandboxSays = h("span", null);
+// ---- the folders a sandboxed agent may use (3.23): the deck and the temporary folders always, then the list
+let deckNow = "";
+let foldersNow: AgentFolder[] = [];
+const enforced = h("p", { class: "s-enforced" });
+const folderList = h("div", { class: "a-fields s-folders" });
+const sandboxed = h(
+	"div",
+	{ class: "s-sandboxed", hidden: true },
+	enforced,
+	h("h2", { class: "z-label s-group" }, "Folders agents can use"),
+	folderList,
+	h(
+		"div",
+		{ class: "s-folder-add" },
+		button("Add folder…", () => void addFolder(), { icon: FolderPlus, small: true }),
+		button("Block path…", () => void blockPath(), { icon: Ban, small: true }),
+	),
+);
+const saveFolders = (next: AgentFolder[]) => set({ agents: { folders: next } });
+async function addFolder(): Promise<void> {
+	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a folder for agents", lead: "Agents can read what is in it; you choose whether they may write" });
+	if (chosen) await saveFolders(withFolder(foldersNow, chosen.path, "read", deckNow));
+}
+async function blockPath(): Promise<void> {
+	const chosen = await chooseOnServer(zimmo, { pick: "any", title: "Block a path for agents", lead: "Agents never read or write it, even inside a folder they may use", button: "Block" });
+	if (chosen) await saveFolders(withFolder(foldersNow, chosen.path, "block", deckNow));
+}
+const fixedRow = (path: string, says: string) => h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: path }, path), h("span", { class: "s-folder-says" }, says), h("span"));
+function folderRow(folder: AgentFolder): HTMLElement {
+	const remove = iconButton(Trash2, `Take ${folder.path} out of the list`, () => void saveFolders(without(foldersNow, folder.path)));
+	if (folder.access === "block") {
+		return h("div", { class: "s-folder s-folder-blocked" }, icon(Ban, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), h("span", { class: "s-folder-says" }, "Blocked"), remove);
+	}
+	const access = choice<Access>(
+		[
+			{ value: "read", label: "Read only" },
+			{ value: "write", label: "Read and write" },
+		],
+		folder.access,
+		(next) => void saveFolders(withFolder(foldersNow, folder.path, next, deckNow)),
+		`What agents may do in ${folder.path}`,
+	);
+	return h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), access.element, remove);
+}
+function showFolders(now: Settings): void {
+	const next = (now.agents.folders ?? []).filter((one) => one && typeof one.path === "string");
+	const on = now.agents.sandbox === true;
+	sandboxed.hidden = !on;
+	if (JSON.stringify(next) === JSON.stringify(foldersNow) && deckNow === now.deck.folder && folderList.childElementCount) return;
+	foldersNow = next;
+	deckNow = now.deck.folder;
+	fill(folderList, [fixedRow(deckNow, "The deck, always read and write"), fixedRow("Temporary folders", "The system's, always read and write"), ordered(foldersNow).map(folderRow)]);
+}
+/** What this server's runtime says it can enforce, read once the section is shown. */
+async function readEnforced(): Promise<void> {
+	try {
+		const runtimes = (await zimmo.call("runtime.list", {})) as unknown as { runtime: string; can?: { sandbox?: Confines } }[];
+		const shown = enforcedWords(runtimes.find((one) => one.runtime === "claude")?.can?.sandbox);
+		enforced.textContent = shown.words;
+		enforced.dataset.tone = shown.tone;
+	} catch (failure) {
+		enforced.textContent = said(failure);
+		enforced.dataset.tone = "bad";
+	}
+}
+void readEnforced();
+// the runtimes agents run on, and whether ZimmoCanvas keeps the ones it installs up to date (E.2)
+const runtimes = runtimesPane(zimmo, set);
+void runtimes.read();
+// Quiet hours (3.20): when no banner comes in; the bell still counts
+const quietFrom = h("input", { class: "z-input s-time", type: "time", value: "22:00", "aria-label": "Quiet from", onchange: () => void setQuiet() });
+const quietTo = h("input", { class: "z-input s-time", type: "time", value: "08:00", "aria-label": "Quiet until", onchange: () => void setQuiet() });
+const quiet = toggle("Quiet hours", false, (next) => void setQuiet(next));
+const quietTimes = h("span", { class: "s-times" }, quietFrom, h("span", { class: "z-muted" }, "to"), quietTo);
+function setQuiet(turned?: boolean): Promise<void> {
+	const on = turned ?? quiet.element.getAttribute("aria-checked") === "true";
+	return set({ quiet: on ? { from: quietFrom.value || "22:00", to: quietTo.value || "08:00" } : null });
+}
 const zoomCrossing = toggle("Zoom into and out of canvases", false, (next) => void set({ experimental: { zoomCrossing: next } }));
-const zoomCrossingSays = h("span", null);
 const shortcuts = h("div", { class: "a-fields" });
 let placesNow: string[] = [];
 const placeList = h("div", { class: "a-fields s-places" });
-const placeTyped = h("input", { class: "z-input", placeholder: "/Users/you/Notes", "aria-label": "A folder of this device", spellcheck: false });
-const placeSays = h("p", { class: "a-error", hidden: true });
+/** Adds a place, chosen in the folder chooser (3.13, 3.23). */
 async function addPlace(): Promise<void> {
-	const place = placeOf(placeTyped.value);
-	placeSays.hidden = place !== null;
-	if (!place) return void (placeSays.textContent = "Type the folder's whole path, starting with /");
-	if (placesNow.includes(place)) return void (placeTyped.value = "");
-	const listed = await zimmo.call("file.list", { path: place }).catch((error: unknown) => error);
-	if (!Array.isArray(listed)) {
-		placeSays.hidden = false;
-		placeSays.textContent = `That folder could not be read: ${said(listed)}`;
-		return;
-	}
-	placeTyped.value = "";
-	await set({ places: [...placesNow, place] });
+	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a place", lead: "Documents and Preview list its files beside the deck's" });
+	if (chosen && !placesNow.includes(chosen.url)) await set({ places: [...placesNow, chosen.url] });
 }
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
 const general = h("div", { class: "a-fields" });
+const usage = usagePane();
 
 const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 	{
@@ -137,12 +204,13 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 				{ class: "a-fields" },
 				fieldRow("Theme", theme.element),
 				fieldRow("Accent colour", accents),
-				fieldRow("Language", language, "Only English for now"),
+				fieldRow("Quiet hours", h("span", { class: "s-quiet" }, quiet.element, quietTimes)),
+				fieldRow("Language", language),
 				fieldRow("Deck folder", folders[0], copyFolder()),
-				fieldRow("Sync", toggle("Sync this deck", false, () => undefined, true).element, "Not built yet"),
+				fieldRow("Sync", toggle("Sync this deck", false, () => undefined, true).element),
 			),
 			general,
-			h("div", { class: "a-fields" }, fieldRow("Screen reader support", reader[0]!.element, readerSays)),
+			h("div", { class: "a-fields" }, fieldRow("Screen reader support", reader[0]!.element)),
 		],
 	},
 	{
@@ -150,33 +218,38 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 		title: "Deck and sync",
 		icon: FolderSync,
 		body: [
-			h("p", { class: "a-hint" }, "A deck is a folder on this Mac. Which folder is chosen when ZimmoCanvas starts, not here."),
+			h("p", { class: "a-hint" }, "The deck folder is chosen when ZimmoCanvas starts."),
 			h(
 				"div",
 				{ class: "a-fields" },
 				fieldRow("Name", name),
 				fieldRow("Folder", folders[1], copyFolder()),
-				fieldRow("Sync", toggle("Sync this deck", false, () => undefined, true).element, "Not built yet"),
-				fieldRow("Server", server, "Kept for when sync is built"),
+				fieldRow("Sync", toggle("Sync this deck", false, () => undefined, true).element),
+				fieldRow("Server", server),
 			),
 		],
 	},
-	{ id: "shortcuts", title: "Shortcuts", icon: Keyboard, body: [h("p", { class: "a-hint" }, "A list to read: the keys cannot be changed here yet. Control stands in for Command on other keyboards."), shortcuts] },
+	{ id: "shortcuts", title: "Shortcuts", icon: Keyboard, body: [h("p", { class: "a-hint" }, "On Windows and Linux, use Ctrl instead of Command."), shortcuts] },
 	{
 		id: "agents",
 		title: "Agents",
 		icon: WandSparkles,
-		body: [h("p", { class: "a-hint" }, "With the sandbox on, agents work inside the deck's folder only. With it off, they can reach the files of this Mac, as you can."), h("div", { class: "a-fields" }, fieldRow("Sandbox", sandbox.element, sandboxSays))],
+		body: [h("p", { class: "a-hint" }, "When on, agents can only use the deck, temporary folders and the folders you add."), h("div", { class: "a-fields" }, fieldRow("Sandbox", sandbox.element)), sandboxed, runtimes.element],
+	},
+	{
+		id: "usage",
+		title: "Usage",
+		icon: Gauge,
+		body: [h("p", { class: "a-hint" }, "Usage and plan limits, as last reported by each agent."), usage.element],
 	},
 	{
 		id: "places",
 		title: "Places",
 		icon: Folder,
 		body: [
-			h("p", { class: "a-hint" }, "Folders of this device that Documents and Preview list beside the deck's own files. A file there is opened where it is, and written back there."),
+			h("p", { class: "a-hint" }, "Folders on the server shown in Documents and Preview alongside the deck. Files are edited in place."),
 			placeList,
-			h("form", { class: "s-place-add", onsubmit: (event: SubmitEvent) => { event.preventDefault(); void addPlace(); } }, placeTyped, button("Add", null, { small: true, type: "submit" })),
-			placeSays,
+			h("div", { class: "s-place-add" }, button("Add folder…", () => void addPlace(), { icon: FolderPlus, small: true })),
 		],
 	},
 	{
@@ -184,16 +257,15 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 		title: "Experimental",
 		icon: FlaskConical,
 		body: [
-			h("p", { class: "a-hint" }, "Features still being tried. Each is off until you switch it on."),
-			h("div", { class: "a-fields" }, fieldRow("Zoom into and out of canvases", zoomCrossing.element, zoomCrossingSays)),
-			h("p", { class: "a-hint" }, "On Home, zooming in on a tile goes into its canvas, and zooming far out of a canvas comes back to Home. Off, a click on a tile, a link or the Home button still goes in and out."),
+			h("div", { class: "a-fields" }, fieldRow("Zoom into and out of canvases", zoomCrossing.element)),
+			h("p", { class: "a-hint" }, "Zoom into a tile on Home to open its canvas, and zoom out of a canvas to return Home."),
 		],
 	},
 	{
 		id: "accessibility",
 		title: "Accessibility",
 		icon: Accessibility,
-		body: [h("p", { class: "a-hint" }, "Keeps a reading copy of what is on the canvas, as an outline a screen reader can follow."), h("div", { class: "a-fields" }, fieldRow("Screen reader support", reader[1]!.element))],
+		body: [h("p", { class: "a-hint" }, "Provides a text outline of the canvas for screen readers."), h("div", { class: "a-fields" }, fieldRow("Screen reader support", reader[1]!.element))],
 	},
 ];
 
@@ -204,7 +276,9 @@ const sections = SECTIONS.map((section) => h("section", { class: "s-section", "d
 const page = h("main", { class: "a-page" }, failed, sections);
 root.append(h("div", { class: "a-split s-split" }, side, h("div", { class: "a-main" }, page)));
 
-let chosen = "general";
+/** The section the window was opened on (state "view"), else General. */
+const asked = () => (SECTIONS.some((section) => section.id === stateText(zimmo, "view")) ? stateText(zimmo, "view") : "");
+let chosen = asked() || "general";
 const showRows = glideList(rows);
 function showSection(id: string): void {
 	chosen = id;
@@ -214,34 +288,44 @@ function showSection(id: string): void {
 	);
 	for (const section of sections) section.dataset.on = String(section.dataset.id === chosen);
 	page.scrollTop = 0;
+	if (id === "usage") void usage.read(zimmo);
 }
 showSection(chosen);
+zimmo.on("state", () => {
+	const wanted = asked();
+	if (wanted && wanted !== chosen) showSection(wanted);
+});
 
 /** Puts what the core answered into the controls that are there. */
 function apply(now: Settings): void {
 	theme.set(now.theme);
 	showAccent(now.accent ?? null);
+	quiet.set(!!now.quiet);
+	quietTimes.hidden = !now.quiet;
+	if (now.quiet) {
+		if (document.activeElement !== quietFrom) quietFrom.value = now.quiet.from;
+		if (document.activeElement !== quietTo) quietTo.value = now.quiet.to;
+	}
 	language.value = now.language;
 	for (const folder of folders) folder.textContent = now.deck.folder;
 	name.textContent = now.deck.name;
 	if (document.activeElement !== server) server.value = now.sync.server ?? "";
 	for (const one of reader) one.set(now.screenReader);
-	readerSays.textContent = now.screenReader ? "On" : "Off";
 	sandbox.set(now.agents.sandbox);
-	sandboxSays.textContent = now.agents.sandbox ? "On" : "Off";
+	showFolders(now);
+	runtimes.show(now.agents.updates !== false);
 	const nextPlaces = (now.places ?? []).filter((place) => typeof place === "string");
 	if (nextPlaces.join("\n") !== placesNow.join("\n") || !placeList.childElementCount) {
 		placesNow = nextPlaces;
 		fill(
 			placeList,
 			placesNow.length
-				? placesNow.map((place) => fieldRow(decodeURIComponent(place.replace(/^file:\/\//, "")), iconButton(Trash2, "Take this folder out of the places", () => void set({ places: placesNow.filter((one) => one !== place) }))))
-				: h("p", { class: "a-hint" }, "No folders yet."),
+				? placesNow.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the places", () => void set({ places: placesNow.filter((one) => one !== place) }))))
+				: h("p", { class: "a-hint" }, "No folders added"),
 		);
 	}
 	const crossing = now.experimental?.zoomCrossing === true;
 	zoomCrossing.set(crossing);
-	zoomCrossingSays.textContent = crossing ? "On" : "Off";
 	const shown = JSON.stringify(now.shortcuts);
 	if (shortcuts.dataset.shown === shown) return;
 	shortcuts.dataset.shown = shown;
@@ -256,6 +340,7 @@ const reading = whileAwake(zimmo, 4000, async () => {
 	try {
 		apply((await zimmo.call("settings.read", {})) as unknown as Settings);
 		failed.hidden = true;
+		if (chosen === "usage") await usage.read(zimmo);
 	} catch (error) {
 		failed.textContent = said(error);
 		failed.hidden = false;

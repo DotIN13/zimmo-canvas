@@ -18,9 +18,8 @@
 	.s-section + .s-section { margin-top: 16px; }
 	:root .s-shortcut .a-field-name { width: auto; font-size: 14px; font-weight: 400; }
 }
-/* places: the folders of this device apps list files from, and a field to add one */
+/* places: the folders on the server apps list files from, and a field to add one */
 .s-place-add { display: flex; gap: 8px; max-width: 560px; }
-.s-place-add .z-input { flex: 1; min-width: 0; font-family: var(--z-mono); }
 .s-places .a-field-name { font-family: var(--z-mono); font-size: 13px; overflow-wrap: anywhere; }
 
 /* the accent colour: a row of round swatches, the chosen one ringed (3.13) */
@@ -69,3 +68,38 @@
 	opacity: 0;
 	cursor: pointer;
 }
+
+/* quiet hours: a switch, and the two times beside it while it is on (3.20) */
+.s-quiet { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.s-times { display: inline-flex; align-items: center; gap: 6px; }
+.s-times[hidden] { display: none; }
+.s-time { width: 110px; }
+
+/* usage (3.22): a bar of how much is used; amber near a limit */
+.s-meter { display: inline-block; width: min(220px, 100%); height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--z-ink) 9%, transparent); overflow: hidden; vertical-align: middle; }
+.s-meter-fill { display: block; height: 100%; border-radius: inherit; background: var(--a-fill); transition: width var(--z-calm) var(--z-ease); }
+.s-meter-warn .s-meter-fill { background: var(--z-amber); }
+
+/* the agents' sandbox (3.23): what this server enforces, and the folders agents may use */
+.s-sandboxed { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.s-enforced { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--z-green) 14%, transparent); }
+.s-enforced[data-tone="warn"] { background: color-mix(in srgb, var(--z-amber) 18%, transparent); }
+.s-enforced[data-tone="bad"] { background: color-mix(in srgb, var(--z-red) 14%, transparent); color: var(--z-red); }
+.s-folder { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 32px; gap: 10px; align-items: center; min-height: 48px; padding: 6px 0; }
+.s-folder + .s-folder { border-top: 1px solid var(--z-line); }
+.s-folder > svg { color: var(--z-accent); }
+.s-folder-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.s-folder-says { font-size: 12px; color: var(--z-muted); }
+.s-folder-blocked > svg { color: var(--z-amber); }
+.s-folder-blocked .s-folder-path { color: var(--z-muted); text-decoration: line-through; }
+.s-folder-add { display: flex; gap: 8px; }
+@media (max-width: 560px) { .s-folder { grid-template-columns: 18px minmax(0, 1fr) 32px; } .s-folder > :nth-child(3) { grid-column: 2; } }
+
+/* the agents' runtimes (E.2): what each is and how it is kept */
+.s-runtimes-pane { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.s-runtime { display: grid; grid-template-columns: 150px minmax(0, 1fr) 130px; gap: 12px; align-items: center; min-height: 44px; }
+.s-runtime > .z-button { justify-self: end; }
+.s-runtime + .s-runtime { border-top: 1px solid var(--z-line); }
+.s-runtime-name { font-weight: 600; font-size: 13px; }
+.s-runtime-says { font-size: 12px; color: var(--z-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-runtime-bad { color: var(--z-red); }

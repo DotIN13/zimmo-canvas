@@ -1,5 +1,5 @@
 //! A history for each file opened in an app (spec D.11, D.13), wherever the file is: in the deck's
-//! assets or anywhere on this device. The file stays the truth; what an app puts on it lives here,
+//! assets or anywhere on the server. The file stays the truth; what an app puts on it lives here,
 //! beside it, under the caller, and the file is written from it.
 //!
 //! ```text

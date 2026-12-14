@@ -31,47 +31,73 @@ named after its folder.
 
 ## A static app
 
-Its files are served as they are, at `/app/<name>/`.
+Its files are served at `/app/<name>/`. Write it in TypeScript or JSX if you like: a `.ts`,
+`.tsx` or `.jsx` file is compiled to JavaScript as the core serves it (types taken out, nothing
+checked), with no step to run. Import your own files by their whole name (`./rows.ts`).
 
 ```html
 <!doctype html>
-<html data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Reading list</title>
   <script src="/zimmo.js"></script>
+  <link rel="stylesheet" href="/zimmo/kit.css" />
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
-  <ul id="books"></ul>
-  <form id="add"><input name="title" placeholder="A book" /> <button>Add</button></form>
-  <script type="module">
-    await zimmo.ready;
-    const theme = (view) => (document.documentElement.dataset.theme = view.theme);
-    theme(zimmo.view);
-    zimmo.on("view", theme);
-
-    const list = document.getElementById("books");
-    const show = () => list.replaceChildren(...(zimmo.state.get("books") ?? []).map((title) => Object.assign(document.createElement("li"), { textContent: title })));
-    show();
-    zimmo.on("state", show);
-    document.getElementById("add").addEventListener("submit", (event) => {
-      event.preventDefault();
-      const title = new FormData(event.target).get("title").trim();
-      if (title) zimmo.state.set("books", [...(zimmo.state.get("books") ?? []), title]);
-      event.target.reset();
-    });
-  </script>
+  <div id="app"></div>
+  <script type="module" src="main.ts"></script>
 </body>
 </html>
 ```
 
-- Load `/zimmo.js` with a plain script tag, before your own code, then `await zimmo.ready`.
-  `window.zimmo` is then the bridge, the same one a card gets, without `root`: the app has its own
-  document.
-- Keep `data-theme` in step with `zimmo.view.theme`, and style both themes yourself. The shell's
-  kit is not served to your own apps: bring your own stylesheet.
-- `root` in app.json serves a folder inside the app's own instead (`"root": "dist"` for a built app).
+```ts
+// main.ts
+import { start, h, fill, button, icon } from "zimmo/kit";
+
+const zimmo = await start("reading-list");          // the app's folder name
+const root = document.getElementById("app")!;
+const books = (): string[] => (zimmo.state.get("books") as string[] | undefined) ?? [];
+const draw = () => fill(root,
+  h("header", { class: "a-top" }, h("span", { class: "a-mark" }, icon("book-open", 15)), h("h1", null, "Reading list")),
+  h("main", { class: "a-page" }, ...books().map((title) => h("div", { class: "a-item" }, title)),
+    button("Add one", () => zimmo.state.set("books", [...books(), "A book"]), { icon: "plus", primary: true })),
+);
+draw();
+zimmo.on("state", draw);
+```
+
+- Load `/zimmo.js` with a plain script tag before your own code. `window.zimmo` is then the bridge,
+  the same one a card gets, without `root`: the app has its own document.
+- **Use the kit.** `/zimmo/kit.css` is the shell's look: its tokens, the `z-` controls (z-button,
+  z-choice, z-input, z-chip, z-switch, z-menu...) and the apps' `a-` frame (a-top, a-mark, a-split,
+  a-side, a-page, a-item, a-fields, a-veil, a-ask, a-empty). `zimmo/kit` is the built-in apps' own
+  code: `start(name)` waits for the bridge, keeps `data-theme` in step and gives the page the
+  app's colour (app.json `color`) or the accent the person chose; `h`, `icon` (a lucide name),
+  `button`, `choice`, `askFirst`, `notice`, `glideList` and the rest are listed in the **bridge**
+  skill. Every app page the core serves has an import map, so the bare name works in any module.
+  Write your own styles only for what is the app's own, on the kit's `--z-` and `--a-` tokens.
+- `root` in app.json serves a folder inside the app's own instead.
+
+## A build command
+
+For an app with its own toolchain (npm packages, a bundler, a framework), app.json names a build:
+
+```json
+{ "title": "Charts", "kind": "static", "install": "npm install",
+  "build": { "run": "npm run build", "out": "dist", "watch": ["src", "package.json"] } }
+```
+
+- It runs after install, before the app is first opened, and again when a watched file changes
+  (the whole folder less `out` and node_modules, when `watch` is left out). What it writes to
+  `out` is served, unless `root` says otherwise. `app_build { app }` builds now and answers how
+  it went; its output goes to the app's log (`app_logs`).
+- While it builds the app is listed as building; when it fails, failed with the log's last lines,
+  and the last good build stays served under the error. You are told when a build of an app you
+  edited fails.
+- Most apps need none of this: TypeScript and JSX are compiled as they are served.
 
 ## A server app
 
@@ -82,9 +108,14 @@ outside service.
 { "title": "Feeds", "kind": "server", "install": "npm install", "start": "node server.mjs", "idleMinutes": 10 }
 ```
 
-- `start` is run in the app's folder when it is first opened, after `install` has run once. It
-  must listen on `127.0.0.1` at the port in `PORT`. The core passes every request for
-  `/app/<name>/…` on to it, so its pages load `/zimmo.js` and get the bridge just as a static app's do.
+- `start` is run in the app's folder when it is first opened, after `install` has run once (and
+  after its first good build, when it has one). It must listen on `127.0.0.1` at the port in
+  `PORT`. The core passes every request for `/app/<name>/…` on to it, so its pages load
+  `/zimmo.js` and get the bridge just as a static app's do.
+- **`serve`** names its folder of page files (`"serve": "public"`): the core serves those itself,
+  compiling TypeScript and adding the import map, and passes only the rest (its `/api/…`, its
+  WebSocket) to the process. Its page then shows while the process starts. Fetch the server with
+  addresses relative to the page (`fetch("api/rows")`).
 - It is stopped after `idleMinutes` unused and started again when next opened. Keep what matters on
   disk or in the bridge's state, not in memory.
 - To make calls from the server itself, connect to the core's WebSocket at `ZIMMO_WS` with

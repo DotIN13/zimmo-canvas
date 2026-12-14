@@ -147,6 +147,8 @@ function bridgeReference() {
 		out += `\n## ${file}\n\n${manifest.description}\n\n| Field | Value | What it does |\n|---|---|---|\n`;
 		for (const [field, f] of Object.entries(manifest.fields)) out += `| \`${field}\` | ${cell(f.type)} | ${cell(f.description)} |\n`;
 	}
+	out += `\n## zimmo/kit\n\n${bridge.kit.description}\n\n| Export | Value | What it does |\n|---|---|---|\n`;
+	for (const [name, e] of Object.entries(bridge.kit.exports)) out += `| \`${name}\` | ${cell(e.type)} | ${cell(e.description)} |\n`;
 	return out;
 }
 
@@ -163,6 +165,13 @@ function bridgeDrift() {
 	for (const [file, manifest] of Object.entries(bridge.manifests)) {
 		for (const field of Object.keys(manifest.fields)) if (!readers[file].includes(`"${field}"`)) problems.push(`${file} field ${field} is never read by the core`);
 	}
+	// what zimmo/kit exports against src/kit/kit.ts
+	const kit = readFileSync(join(root, "src/kit/kit.ts"), "utf8");
+	const exported = new Set([...kit.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]));
+	for (const list of kit.matchAll(/^export \{([^}]*)\} from/gm)) for (const name of list[1].split(",")) exported.add(name.trim().split(/\s+as\s+/).pop());
+	const listed = new Set(Object.keys(bridge.kit.exports));
+	problems.push(...[...exported].filter((name) => name && !listed.has(name)).map((name) => `zimmo/kit export ${name} is in src/kit/kit.ts but not the schema`));
+	problems.push(...[...listed].filter((name) => !exported.has(name)).map((name) => `zimmo/kit export ${name} is in the schema but not src/kit/kit.ts`));
 	return problems;
 }
 

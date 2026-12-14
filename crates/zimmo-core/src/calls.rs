@@ -67,6 +67,8 @@ impl Core {
 			return Err(ApiError::refused(format!("{name} is not a call {} makes", who_in_words(caller))));
 		}
 		api::check_args(name, &args)?;
+		// a sandboxed agent works only in its folders (3.23)
+		crate::sandbox::check_call(self, name, &args, caller, info.changes)?;
 		let handler = self.table_handler(name)?;
 		handler(self.clone(), args, caller.clone()).await
 	}

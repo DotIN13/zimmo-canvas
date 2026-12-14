@@ -81,7 +81,8 @@ export function openWindow(url: Url, place?: { x?: number; y?: number; width?: n
 export async function openApp(name: string, subject?: Record<string, unknown>, place?: { x: number; y: number; width?: number; height?: number }) {
 	const url = `#app/${name}`;
 	try {
-		for (const [key, value] of Object.entries(subject ?? {})) await call("state.set", { url, key, value: value as never });
+		// a key given as null is taken away: the app is told nothing is chosen there
+		for (const [key, value] of Object.entries(subject ?? {})) await (value === null ? call("state.delete", { url, key }) : call("state.set", { url, key, value: value as never }));
 		await call("window.open", { url, ...place });
 	} catch (error) {
 		notice(said(error));
@@ -109,9 +110,22 @@ export async function openUrl(href: string, from?: Url) {
 		setFlight({ canvas: decodeURIComponent(canvas), item: decodeURIComponent(item) });
 		return;
 	}
-	if (url.startsWith("#agent/")) return talkTo(decodeURIComponent(url.slice("#agent/".length)));
+	if (url.startsWith("#agent/")) {
+		// "#agent/<id>?at=<n>": a message found in its conversation, shown in the whole thread (3.22)
+		const [, agent = "", at] = /^#agent\/([^?]+)(?:\?at=(\d+))?/.exec(url) ?? [];
+		talkTo(decodeURIComponent(agent));
+		if (at) {
+			setComposerThread(true);
+			setFoundMessage(Number(at));
+		}
+		return;
+	}
+	// a task's report, in the Progress app (E.4, 3.7)
+	if (url.startsWith("#task/")) return void openApp("progress", { task: decodeURIComponent(url.slice("#task/".length)), agent: null });
 	if (url.startsWith("#asset/") || /^file:\/\//i.test(url)) return void window.open(fileAddress(from ?? "#card/none", url), "_blank", "noopener");
 	if (url.startsWith("#card/") || url.startsWith("#app/")) {
+		// an app or a card opened on something is its own window (D.10); what it is opened on may hold slashes
+		if (url.includes("?open=")) return void openWindow(url);
 		// a value or a control under a card or app opens the inspector on it
 		const whole = /^#(card|app)\/[^/]+/.exec(url)?.[0] ?? url;
 		if (whole !== url) return void openApp("inspector", { subject: whole });
@@ -119,6 +133,9 @@ export async function openUrl(href: string, from?: Url) {
 	}
 	notice(`${url} does not point at anything this deck can open`);
 }
+
+/** A message to show in the whole thread, found by search: its number in the conversation, until it is shown. */
+export const [foundMessage, setFoundMessage] = createSignal<number | null>(null);
 
 /** Points the composer at an agent and opens it. */
 export function talkTo(agent: string) {

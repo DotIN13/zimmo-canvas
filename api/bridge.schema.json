@@ -1,118 +1,411 @@
 {
-  "description": "The bridge: the one object every card and app gets from ZimmoCanvas, and the manifests that say what a card or an app is. A card's module and an app's page reach the deck only through it. tools/gen-api.mjs writes the bridge skill (plugin/skills/bridge) from this file, and checks that the bridge's members here are exactly those of src/bridge/face.ts and that every manifest field is one the core reads.",
-  "receiving": {
-    "card": {
-      "description": "A card's index.html runs in a shadow root on the canvas. Each <script type=\"module\"> exports a default function, called with the bridge once the card's state is loaded. A function it returns is called when the card is taken down. Scripts that are not modules do not run.",
-      "example": "<script type=\"module\">\n  export default function (zimmo) {\n    const count = zimmo.root.querySelector(\"#count\");\n    const show = () => (count.textContent = String(zimmo.state.get(\"count\") ?? 0));\n    show();\n    zimmo.root.querySelector(\"button\").addEventListener(\"click\", () => zimmo.state.set(\"count\", (zimmo.state.get(\"count\") ?? 0) + 1).then(show), { signal: zimmo.signal });\n    zimmo.on(\"state\", show);\n  }\n</script>"
-    },
-    "app": {
-      "description": "An app is a page in its own frame. It loads /zimmo.js with a plain script tag before its own code; window.zimmo is the bridge once window.zimmo.ready has resolved. In a plain browser tab /zimmo.js opens its own connection and gives the same bridge.",
-      "example": "<script src=\"/zimmo.js\"></script>\n<script type=\"module\">\n  await zimmo.ready;\n  document.documentElement.dataset.theme = zimmo.view.theme;\n  zimmo.on(\"view\", (view) => (document.documentElement.dataset.theme = view.theme));\n  const canvases = await zimmo.call(\"canvas.list\", {});\n</script>"
-    }
-  },
-  "members": {
-    "self": { "type": "Url", "description": "Who it is: \"#card/pricing\" or \"#app/notes\". Calls it makes are made as this." },
-    "view": { "type": "View", "description": "How it is shown right now; kept current." },
-    "signal": { "type": "AbortSignal", "description": "Aborted when it is taken down: pass it to addEventListener and fetch so they end with it." },
-    "root": { "type": "ShadowRoot", "description": "A card only: its place in the page. Query its elements here, never on document. An app has a document of its own." },
-    "call": { "type": "(name, args) => Promise<answer>", "description": "Any call of the API (the api skill), made as this card or app. Rejects with { code, message }." },
-    "expose": { "type": "(what: Exposed) => Exposure", "description": "Says what it offers beyond its saved state: a title, values worked out from its state, controls the inspector and agents can run." },
-    "on": { "type": "(\"view\" | \"state\" | \"instance\" | \"open\", listener) => stop", "description": "on(\"view\", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on(\"state\", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. on(\"instance\", (keys, caller) => …) when the state of what it is opened on changed in another page showing it, or by an agent (D.12); opened on nothing, it hears what \"state\" hears. on(\"open\", (version, caller) => …) when what it is opened on changed: a file written by another page, an agent or another program (D.10); read it again. The answer stops listening." },
-    "frame": { "type": "(draw: (time) => void) => stop", "description": "A drawing loop that runs only while awake, paused when it is out of sight. Use it for every animation instead of requestAnimationFrame." },
-    "file": { "type": "(name) => string", "description": "An address the page can load: one of its own files (\"data.json\"), an #asset/<project>/<path>, or a file outside the deck its manifest lists. Needed for addresses set from a script; addresses written in its HTML and CSS are made whole for it." },
-    "state": { "type": "State", "description": "Saved values that matter (a form, a choice), shared by every placement, kept in its history, seen by agents." },
-    "instance": { "type": "Instance", "description": "What it is opened on (D.10): { url, open, state }. url is its own URL (#app/preview?open=%23asset/a.pdf), open the URL it is opened on or null, state that instance's own saved values (the page and zoom a PDF was left at); opened on nothing, state is the app's own." }
-  },
-  "shapes": {
-    "View": {
-      "description": "How a card or app is shown.",
-      "fields": {
-        "theme": "\"light\" | \"dark\"",
-        "accent": "string | null: the accent colour the person chose in Settings (\"#rrggbb\"), which every app uses for what is chosen or primary; null while each app keeps its own colour. A change is heard with on(\"view\")",
-        "scale": "number: how large it is shown, in screen pixels per CSS pixel of its own beyond the screen's pixel density: 1 in a window, the canvas's zoom on a canvas (2 zoomed in, 0.5 out), told once the canvas is still. Draw pixels of your own (a canvas, a picture made to size) at scale times devicePixelRatio to stay sharp",
-        "width": "number: its width in CSS pixels",
-        "height": "number: its height in CSS pixels",
-        "active": "boolean: the person has it selected or open in a window; the time to start what is heavy (a 3D scene, a video, a big chart)",
-        "awake": "boolean: false while it is kept but out of sight; loops and animations stop"
-      }
-    },
-    "State": {
-      "description": "Its saved values: JSON under string keys.",
-      "fields": {
-        "get(key)": "the value, at once; undefined when there is none",
-        "set(key, value)": "shows at once everywhere it is placed; resolves when the core has it on disk. Waits and retries while the core is out of reach. set(key, value, { quiet: true }) is told to no agent: where the person left something",
-        "delete(key)": "takes the key away",
-        "keys()": "the keys it has",
-        "all()": "every key and value"
-      }
-    },
-    "Instance": {
-      "description": "What a card or app is opened on, and that instance's own state (D.10, D.12).",
-      "fields": {
-        "url": "Url: its own URL; self when opened on nothing",
-        "open": "string | null: the URL it is opened on",
-        "state": "State: this instance's own saved values; the app's own when opened on nothing"
-      }
-    },
-    "Exposed": {
-      "description": "What expose() takes.",
-      "fields": {
-        "title": "string: the title it shows; its <title> otherwise",
-        "computed": "() => Record<string, Json>: values worked out from its state, read on demand",
-        "controls": "Record<string, Control>: things the person (from the inspector) and agents (control.run) can make it do"
-      }
-    },
-    "Control": {
-      "description": "One thing it can be asked to do.",
-      "fields": {
-        "label": "string: what the button says",
-        "args": "Record<string, ControlArg | string[]>: its arguments; a list of words is a choice among them",
-        "progress": "boolean: true when run reports how far it has got",
-        "run(args, report, caller)": "does it; report(fraction, message?) says how far; caller says who asked; what it answers goes back to whoever asked"
-      }
-    },
-    "ControlArg": {
-      "description": "One argument of a control, as the inspector draws it.",
-      "fields": {
-        "type": "\"choice\" (with values) | \"number\" (min, max, step) | \"text\" (multiline) | \"switch\" | \"file\" (accept) | \"list\" (of: \"number\" or \"text\"; typed in the inspector as values with commas between)",
-        "label": "string",
-        "hint": "string",
-        "required": "boolean",
-        "default": "Json"
-      }
-    },
-    "Exposure": {
-      "description": "What expose() answers.",
-      "fields": { "changed(keys?)": "says a computed value moved, so the inspector and agents read it again" }
-    }
-  },
-  "manifests": {
-    "card.json": {
-      "description": "Beside a card's index.html in cards/<name>/. card.create writes it; edit it to change the size or list more files.",
-      "fields": {
-        "version": { "type": "1", "description": "The manifest's own version." },
-        "title": { "type": "string", "description": "Its title, said as a finding." },
-        "size": { "type": "{ width, height }", "description": "Its size when placed, in canvas units; 1000 by 625 by default." },
-        "grow": { "type": "boolean", "description": "True: as tall as its content, instead of its size's height." },
-        "files": { "type": "string[]", "description": "Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load." },
-        "notify": { "type": "\"last-editor\" | \"none\" | \"#agent/<id>\"", "description": "Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named." },
-        "color": { "type": "string", "description": "Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, the main colour of the card's picture is taken; with neither, the box is grey." }
-      }
-    },
-    "app.json": {
-      "description": "In an app's folder, apps/<name>/. With none, the app is a static page named after its folder.",
-      "fields": {
-        "title": { "type": "string", "description": "What the person sees." },
-        "kind": { "type": "\"static\" | \"server\"", "description": "static: its files are served as they are. server: start runs its own server, reached through /app/<name>/." },
-        "root": { "type": "string", "description": "A static app's folder of files to serve, inside its own; \".\" by default." },
-        "start": { "type": "string", "description": "A server app's shell command. It is given PORT to listen on (127.0.0.1), ZIMMO_WS (the core's WebSocket) and ZIMMO_KEY (who it is, for calls of its own)." },
-        "install": { "type": "string", "description": "A shell command run once, before the first start (npm install, say)." },
-        "idleMinutes": { "type": "number", "description": "A server app unused this long is stopped, and started again when next opened; 10 by default." },
-        "icon": { "type": "string", "description": "A lucide icon's name, for its tile and window." },
-        "color": { "type": "string", "description": "A hex colour for its icon." },
-        "window": { "type": "{ width, height }", "description": "Its window's first size." },
-        "opens": { "type": "{ kind, extensions }[]", "description": "The kinds of file it opens (D.10): a file's URL opens in the app Settings names for its kind, else the first that opens it, as #app/<name>?open=<URL>." }
-      }
-    }
-  }
+	"description": "The bridge: the one object every card and app gets from ZimmoCanvas, and the manifests that say what a card or an app is. A card's module and an app's page reach the deck only through it. tools/gen-api.mjs writes the bridge skill (plugin/skills/bridge) from this file, and checks that the bridge's members here are exactly those of src/bridge/face.ts and that every manifest field is one the core reads.",
+	"receiving": {
+		"card": {
+			"description": "A card's index.html runs in a shadow root on the canvas. Each <script type=\"module\"> exports a default function, called with the bridge once the card's state is loaded. A function it returns is called when the card is taken down. Scripts that are not modules do not run.",
+			"example": "<script type=\"module\">\n  export default function (zimmo) {\n    const count = zimmo.root.querySelector(\"#count\");\n    const show = () => (count.textContent = String(zimmo.state.get(\"count\") ?? 0));\n    show();\n    zimmo.root.querySelector(\"button\").addEventListener(\"click\", () => zimmo.state.set(\"count\", (zimmo.state.get(\"count\") ?? 0) + 1).then(show), { signal: zimmo.signal });\n    zimmo.on(\"state\", show);\n  }\n</script>"
+		},
+		"app": {
+			"description": "An app is a page in its own frame. It loads /zimmo.js with a plain script tag before its own code; window.zimmo is the bridge once window.zimmo.ready has resolved. In a plain browser tab /zimmo.js opens its own connection and gives the same bridge.",
+			"example": "<script src=\"/zimmo.js\"></script>\n<script type=\"module\">\n  await zimmo.ready;\n  document.documentElement.dataset.theme = zimmo.view.theme;\n  zimmo.on(\"view\", (view) => (document.documentElement.dataset.theme = view.theme));\n  const canvases = await zimmo.call(\"canvas.list\", {});\n</script>"
+		}
+	},
+	"members": {
+		"self": {
+			"type": "Url",
+			"description": "Who it is: \"#card/pricing\" or \"#app/notes\". Calls it makes are made as this."
+		},
+		"view": {
+			"type": "View",
+			"description": "How it is shown right now; kept current."
+		},
+		"signal": {
+			"type": "AbortSignal",
+			"description": "Aborted when it is taken down: pass it to addEventListener and fetch so they end with it."
+		},
+		"root": {
+			"type": "ShadowRoot",
+			"description": "A card only: its place in the page. Query its elements here, never on document. An app has a document of its own."
+		},
+		"call": {
+			"type": "(name, args) => Promise<answer>",
+			"description": "Any call of the API (the api skill), made as this card or app. Rejects with { code, message }."
+		},
+		"expose": {
+			"type": "(what: Exposed) => Exposure",
+			"description": "Says what it offers beyond its saved state: a title, values worked out from its state, controls the inspector and agents can run."
+		},
+		"on": {
+			"type": "(\"view\" | \"state\" | \"instance\" | \"open\", listener) => stop",
+			"description": "on(\"view\", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on(\"state\", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. on(\"instance\", (keys, caller) => …) when the state of what it is opened on changed in another page showing it, or by an agent (D.12); opened on nothing, it hears what \"state\" hears. on(\"open\", (version, caller) => …) when what it is opened on changed: a file written by another page, an agent or another program (D.10); read it again. The answer stops listening."
+		},
+		"frame": {
+			"type": "(draw: (time) => void) => stop",
+			"description": "A drawing loop that runs only while awake, paused when it is out of sight. Use it for every animation instead of requestAnimationFrame."
+		},
+		"file": {
+			"type": "(name) => string",
+			"description": "An address the page can load: one of its own files (\"data.json\"), an #asset/<project>/<path>, or a file outside the deck its manifest lists. Needed for addresses set from a script; addresses written in its HTML and CSS are made whole for it."
+		},
+		"state": {
+			"type": "State",
+			"description": "Saved values that matter (a form, a choice), shared by every placement, kept in its history, seen by agents."
+		},
+		"instance": {
+			"type": "Instance",
+			"description": "What it is opened on (D.10): { url, open, state }. url is its own URL (#app/preview?open=%23asset/a.pdf), open the URL it is opened on or null, state that instance's own saved values (the page and zoom a PDF was left at); opened on nothing, state is the app's own."
+		}
+	},
+	"shapes": {
+		"View": {
+			"description": "How a card or app is shown.",
+			"fields": {
+				"theme": "\"light\" | \"dark\"",
+				"accent": "string | null: the accent colour the person chose in Settings (\"#rrggbb\"), which every app uses for what is chosen or primary; null while each app keeps its own colour. A change is heard with on(\"view\")",
+				"scale": "number: how large it is shown, in screen pixels per CSS pixel of its own beyond the screen's pixel density: 1 in a window, the canvas's zoom on a canvas (2 zoomed in, 0.5 out), told once the canvas is still. Draw pixels of your own (a canvas, a picture made to size) at scale times devicePixelRatio to stay sharp",
+				"width": "number: its width in CSS pixels",
+				"height": "number: its height in CSS pixels",
+				"active": "boolean: the person has it selected or open in a window; the time to start what is heavy (a 3D scene, a video, a big chart)",
+				"awake": "boolean: false while it is kept but out of sight; loops and animations stop"
+			}
+		},
+		"State": {
+			"description": "Its saved values: JSON under string keys.",
+			"fields": {
+				"get(key)": "the value, at once; undefined when there is none",
+				"set(key, value)": "shows at once everywhere it is placed; resolves when the core has it on disk. Waits and retries while the core is out of reach. set(key, value, { quiet: true }) is told to no agent: where the person left something",
+				"delete(key)": "takes the key away",
+				"keys()": "the keys it has",
+				"all()": "every key and value"
+			}
+		},
+		"Instance": {
+			"description": "What a card or app is opened on, and that instance's own state (D.10, D.12).",
+			"fields": {
+				"url": "Url: its own URL; self when opened on nothing",
+				"open": "string | null: the URL it is opened on",
+				"state": "State: this instance's own saved values; the app's own when opened on nothing"
+			}
+		},
+		"Exposed": {
+			"description": "What expose() takes.",
+			"fields": {
+				"title": "string: the title it shows; its <title> otherwise",
+				"computed": "() => Record<string, Json>: values worked out from its state, read on demand",
+				"controls": "Record<string, Control>: things the person (from the inspector) and agents (control.run) can make it do"
+			}
+		},
+		"Control": {
+			"description": "One thing it can be asked to do.",
+			"fields": {
+				"label": "string: what the button says",
+				"args": "Record<string, ControlArg | string[]>: its arguments; a list of words is a choice among them",
+				"progress": "boolean: true when run reports how far it has got",
+				"run(args, report, caller)": "does it; report(fraction, message?) says how far; caller says who asked; what it answers goes back to whoever asked"
+			}
+		},
+		"ControlArg": {
+			"description": "One argument of a control, as the inspector draws it.",
+			"fields": {
+				"type": "\"choice\" (with values) | \"number\" (min, max, step) | \"text\" (multiline) | \"switch\" | \"file\" (accept) | \"list\" (of: \"number\" or \"text\"; typed in the inspector as values with commas between)",
+				"label": "string",
+				"hint": "string",
+				"required": "boolean",
+				"default": "Json"
+			}
+		},
+		"Exposure": {
+			"description": "What expose() answers.",
+			"fields": {
+				"changed(keys?)": "says a computed value moved, so the inspector and agents read it again"
+			}
+		}
+	},
+	"manifests": {
+		"card.json": {
+			"description": "Beside a card's index.html in cards/<name>/. card.create writes it; edit it to change the size or list more files.",
+			"fields": {
+				"version": {
+					"type": "1",
+					"description": "The manifest's own version."
+				},
+				"title": {
+					"type": "string",
+					"description": "Its title, said as a finding."
+				},
+				"size": {
+					"type": "{ width, height }",
+					"description": "Its size when placed, in canvas units; 1000 by 625 by default."
+				},
+				"grow": {
+					"type": "boolean",
+					"description": "True: as tall as its content, instead of its size's height."
+				},
+				"files": {
+					"type": "string[]",
+					"description": "Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load."
+				},
+				"notify": {
+					"type": "\"last-editor\" | \"none\" | \"#agent/<id>\"",
+					"description": "Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named."
+				},
+				"accent": {
+					"type": "\"#rrggbb\" | \"app\"",
+					"description": "Optional. The card's accent colour (--z-accent and its shades): a hex colour that suits its content, or app to follow the accent the person chose in Settings. Left out, the theme's own blue."
+				},
+				"color": {
+					"type": "string",
+					"description": "Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, its accent when that is a hex colour, else the main colour of the card's picture is taken; with neither, the box is grey."
+				}
+			}
+		},
+		"app.json": {
+			"description": "In an app's folder, apps/<name>/. With none, the app is a static page named after its folder.",
+			"fields": {
+				"title": {
+					"type": "string",
+					"description": "What the person sees."
+				},
+				"kind": {
+					"type": "\"static\" | \"server\"",
+					"description": "static: its files are served as they are. server: start runs its own server, reached through /app/<name>/."
+				},
+				"root": {
+					"type": "string",
+					"description": "A static app's folder of files to serve, inside its own; \".\" by default."
+				},
+				"start": {
+					"type": "string",
+					"description": "A server app's shell command. It is given PORT to listen on (127.0.0.1), ZIMMO_WS (the core's WebSocket) and ZIMMO_KEY (who it is, for calls of its own)."
+				},
+				"install": {
+					"type": "string",
+					"description": "A shell command run once, before the first start (npm install, say)."
+				},
+				"build": {
+					"type": "{ run, out?, watch? }",
+					"description": "Optional (D.14). A command that builds the app (run, in its folder, after install), the folder it writes (out, dist by default; served when there is no root), and the files whose change builds it again (watch, the whole folder less out and node_modules by default)."
+				},
+				"serve": {
+					"type": "string",
+					"description": "Optional, a server app only (D.14): its folder of page files, served by the core itself (TypeScript and JSX compiled, the import map added) while every other request goes to the process."
+				},
+				"idleMinutes": {
+					"type": "number",
+					"description": "A server app unused this long is stopped, and started again when next opened; 10 by default."
+				},
+				"icon": {
+					"type": "string",
+					"description": "A lucide icon's name, for its tile and window."
+				},
+				"color": {
+					"type": "string",
+					"description": "A hex colour for its icon."
+				},
+				"window": {
+					"type": "{ width, height }",
+					"description": "Its window's first size."
+				},
+				"opens": {
+					"type": "{ kind, extensions }[]",
+					"description": "The kinds of file it opens (D.10): a file's URL opens in the app Settings names for its kind, else the first that opens it, as #app/<name>?open=<URL>."
+				}
+			}
+		}
+	},
+	"kit": {
+		"description": "zimmo/kit (D.14): what the built-in apps share, served to every app as /zimmo/kit.js with its styles at /zimmo/kit.css. Every app page the core serves has an import map naming it: import { start, h, icon } from \"zimmo/kit\" works in any module, compiled or not. Link the styles with <link rel=\"stylesheet\" href=\"/zimmo/kit.css\"> and use the kit's z- controls and the apps' a- frame (a-top, a-page, a-item, a-veil...). An export that changes takes a new name.",
+		"exports": {
+			"start": {
+				"type": "(name) => Promise<Bridge>",
+				"description": "Waits for the bridge, keeps data-theme in step, and gives the page the app's colour (its app.json color) or the person's accent. name is the app's folder.",
+				"since": 1
+			},
+			"h": {
+				"type": "(tag, props?, ...children) => Element",
+				"description": "An element: props are attributes, on… are listeners; children are nodes or text.",
+				"since": 1
+			},
+			"fill": {
+				"type": "(parent, ...children) => void",
+				"description": "Replaces an element's children.",
+				"since": 1
+			},
+			"append": {
+				"type": "(parent, children) => void",
+				"description": "Adds children.",
+				"since": 1
+			},
+			"part": {
+				"type": "(host, draw, options?) => (shown) => void",
+				"description": "A part of the page drawn again only when what it shows changed, so focus and scroll stay.",
+				"since": 1
+			},
+			"morph": {
+				"type": "(parent, ...children) => void",
+				"description": "Brings an element's children to the given ones, keeping those that did not change.",
+				"since": 1
+			},
+			"copy": {
+				"type": "(words) => Promise<boolean>",
+				"description": "Copies words to the clipboard.",
+				"since": 1
+			},
+			"icon": {
+				"type": "(name | IconNode, size?) => SVGSVGElement",
+				"description": "A lucide icon by its name (\"hard-drive\"), drawn as the built-in apps draw them.",
+				"since": 1
+			},
+			"iconNode": {
+				"type": "(name) => IconNode",
+				"description": "A lucide icon's drawing by name.",
+				"since": 1
+			},
+			"button": {
+				"type": "(label, press, { icon?, small?, primary?, danger?, title?, disabled? }) => HTMLButtonElement",
+				"description": "A kit button; icon may be a lucide name.",
+				"since": 1
+			},
+			"iconButton": {
+				"type": "(name | IconNode, label, press, { danger? }) => HTMLButtonElement",
+				"description": "A button that is only an icon; label is what it does.",
+				"since": 1
+			},
+			"choice": {
+				"type": "(options, current, pick, label) => Choice",
+				"description": "A choice among a few, the chosen one on a sliding thumb (z-choice).",
+				"since": 1
+			},
+			"toggle": {
+				"type": "(label, on, change, disabled?) => Toggle",
+				"description": "A switch.",
+				"since": 1
+			},
+			"fieldRow": {
+				"type": "(label, control, extra?) => HTMLElement",
+				"description": "A label and its control, one row (a-field-row).",
+				"since": 1
+			},
+			"keys": {
+				"type": "(shortcut) => HTMLElement",
+				"description": "A keystroke hint.",
+				"since": 1
+			},
+			"ICON": {
+				"type": "{ button, small, row, head }",
+				"description": "The icon sizes the kit uses.",
+				"since": 1
+			},
+			"askFirst": {
+				"type": "({ title, words, action, danger? }) => Promise<boolean>",
+				"description": "Asks before something that cannot be undone, in the app's own page: title, what will happen (words), the button's word (action).",
+				"since": 1
+			},
+			"askWords": {
+				"type": "({ title, label, value?, action }) => Promise<string | null>",
+				"description": "Asks for a few words.",
+				"since": 1
+			},
+			"notice": {
+				"type": "(words, bad?) => void",
+				"description": "A short line at the foot of the page that goes by itself.",
+				"since": 1
+			},
+			"attempt": {
+				"type": "(doing, done?) => Promise<boolean>",
+				"description": "Runs a promise, saying done or why it failed.",
+				"since": 1
+			},
+			"glideList": {
+				"type": "(host) => (rows, chosen?) => void",
+				"description": "A list of a-item rows whose chosen row's ground glides.",
+				"since": 1
+			},
+			"divider": {
+				"type": "(options) => HTMLElement",
+				"description": "A hairline between two panes, dragged to change their widths.",
+				"since": 1
+			},
+			"withMenu": {
+				"type": "(opener, items, label) => HTMLElement",
+				"description": "A menu that pops open under its button.",
+				"since": 1
+			},
+			"whileAwake": {
+				"type": "(zimmo, wait, read) => Poll",
+				"description": "Reads every wait ms while the app is in sight.",
+				"since": 1
+			},
+			"ago": {
+				"type": "(time) => string",
+				"description": "\"3 min ago\".",
+				"since": 1
+			},
+			"day": {
+				"type": "(time) => string",
+				"description": "\"Today\", \"Yesterday\" or a date.",
+				"since": 1
+			},
+			"moment": {
+				"type": "(time) => string",
+				"description": "A date and time.",
+				"since": 1
+			},
+			"clock": {
+				"type": "(time) => string",
+				"description": "The time of day.",
+				"since": 1
+			},
+			"shortWhen": {
+				"type": "(time) => string",
+				"description": "A short when.",
+				"since": 1
+			},
+			"dayWhen": {
+				"type": "(time) => string",
+				"description": "A day and a time.",
+				"since": 1
+			},
+			"size": {
+				"type": "(bytes) => string",
+				"description": "\"1.2 MB\".",
+				"since": 1
+			},
+			"count": {
+				"type": "(number, one, many?) => string",
+				"description": "\"3 files\".",
+				"since": 1
+			},
+			"cut": {
+				"type": "(words, most) => string",
+				"description": "Words cut to a length with an ellipsis.",
+				"since": 1
+			},
+			"said": {
+				"type": "(error) => string",
+				"description": "An error as words.",
+				"since": 1
+			},
+			"openUrl": {
+				"type": "(zimmo, url) => Promise<void>",
+				"description": "Opens a deck URL as the shell does.",
+				"since": 1
+			},
+			"fileUrl": {
+				"type": "(path) => string",
+				"description": "A server path as a file:/// URL.",
+				"since": 1
+			},
+			"chooseOnServer": {
+				"type": "(zimmo, options?) => Promise<Chosen | null>",
+				"description": "The folder chooser over the server's folders.",
+				"since": 1
+			},
+			"accentFor": {
+				"type": "(color, theme) => { fill, on, soft, ink }",
+				"description": "The readable shades of one colour for a theme.",
+				"since": 1
+			}
+		}
+	}
 }

@@ -175,7 +175,7 @@ pub fn resolve(core: &Core, written: &str) -> Value {
 			None => gone("agent", "missing"),
 		},
 		Url::Outside(address) => match address.strip_prefix("file://") {
-			Some(path) if !std::path::Path::new(&crate::urls::decode(path)).exists() => gone("file", "missing"),
+			Some(path) if !crate::files::local_path(&crate::urls::decode(path)).exists() => gone("file", "missing"),
 			Some(path) => json!({ "exists": true, "kind": "file", "title": path.rsplit('/').next().unwrap_or(path) }),
 			None => json!({ "exists": true, "kind": "web", "title": address }),
 		},

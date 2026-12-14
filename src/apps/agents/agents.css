@@ -16,8 +16,8 @@
 }
 
 /* the face: how it looks, its colours, an emoji, a drawing or a photo */
-:root .g-face-row, :root .g-permission-row { align-items: flex-start; }
-:root .g-face-row .a-field-name, :root .g-permission-row .a-field-name { line-height: 36px; }
+:root .g-face-row { align-items: flex-start; }
+:root .g-face-row .a-field-name { line-height: 36px; }
 .g-face { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .g-face-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 36px; }
 .g-preview { display: grid; place-items: center; flex: none; }
@@ -31,7 +31,6 @@
 .g-pad-panel { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; padding: 12px; border: 1px solid var(--z-line); border-radius: var(--z-r-card); background: var(--z-raised); transform-origin: top left; }
 .g-pad { width: 144px; height: 144px; border-radius: 50%; touch-action: none; cursor: crosshair; flex: none; }
 .g-pad-buttons { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.g-permission { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 
 /* its conversations: a line each, opened in place */
 .g-talks { display: flex; flex-direction: column; margin: 0 -8px; }
@@ -60,4 +59,55 @@
 .g-users { display: flex; flex: none; }
 .g-users .z-face-wrap + .z-face-wrap { margin-left: -6px; }
 .g-users .z-face { box-shadow: 0 0 0 2px var(--z-paper); }
-:root .g-accounts-page .a-form .z-input { border-color: var(--z-line); }
+
+/* MCP servers of the person's own, as JSON (3.22) */
+.g-servers { width: 100%; min-height: 84px; font-family: var(--z-mono); font-size: 12.5px; line-height: 1.45; resize: vertical; }
+.g-servers-row .a-field-value { flex-direction: column; align-items: stretch; gap: 4px; }
+
+/* a personal assistant in the list (3.21) */
+.g-assistant-chip { flex: none; min-height: 20px; padding: 0 8px; font-size: 11px; color: var(--z-muted); }
+
+/* Add account: a modal wizard (3.10), one step at a time */
+.g-accounts-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.g-wiz { width: min(440px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.g-wiz-title { font-size: 16px; font-weight: 600; }
+.g-wiz-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.g-wiz-foot { display: flex; align-items: center; gap: 8px; }
+.g-wiz-lead { color: var(--z-muted); line-height: 1.45; }
+.g-wiz-options { display: flex; flex-direction: column; gap: 6px; }
+.g-wiz-option { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); text-align: left; color: inherit; cursor: pointer; transition: border-color var(--z-fast), background var(--z-fast); }
+.g-wiz-option:hover { border-color: var(--z-line-strong); }
+.g-wiz-option[aria-checked="true"] { border-color: var(--z-accent); background: color-mix(in srgb, var(--z-accent) 6%, var(--z-paper)); }
+.g-wiz-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--z-line-strong); transition: border-color var(--z-fast), border-width var(--z-fast); }
+.g-wiz-option[aria-checked="true"] .g-wiz-radio { border: 5px solid var(--z-accent); }
+.g-wiz-option-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.g-wiz-option-words b { font-size: 13px; font-weight: 600; }
+.g-wiz-option-words span { font-size: 12px; color: var(--z-muted); }
+.g-wiz-open { align-self: flex-start; text-decoration: none; gap: 6px; }
+.g-wiz-label { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--z-muted); }
+.g-wiz-link { display: flex; gap: 6px; }
+.g-wiz-url { flex: 1; min-width: 0; font-size: 12px; color: var(--z-muted); }
+.g-wiz-code { font-family: var(--z-mono); }
+.g-wiz-note { font-size: 12px; color: var(--z-muted); }
+.g-wiz-inline { padding: 0; border: 0; background: none; color: var(--z-accent); font: inherit; cursor: pointer; }
+.g-wiz-inline:hover { text-decoration: underline; }
+.g-wiz-options { max-height: min(360px, 52vh); overflow-y: auto; }
+/* a device code: entered on the sign-in page, on any device, and the sign-in ends by itself */
+.g-wiz-device { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); }
+.g-wiz-device-code { font-family: var(--z-mono); font-size: 22px; font-weight: 600; letter-spacing: 0.08em; user-select: all; }
+.g-wiz-wait, .g-wiz-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--z-muted); }
+.g-wiz-end { display: flex; align-items: flex-start; gap: 12px; }
+.g-wiz-end b { font-size: 14px; font-weight: 600; }
+.g-wiz-end p { margin-top: 4px; font-size: 13px; color: var(--z-muted); overflow-wrap: anywhere; }
+.g-wiz-end-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
+.g-wiz-ok { background: color-mix(in srgb, var(--z-green) 16%, transparent); color: var(--z-green); }
+.g-wiz-bad { background: color-mix(in srgb, var(--z-red) 14%, transparent); color: var(--z-red); }
+
+/* with the agents' sandbox on: the listed folders this agent may use (3.23) */
+:root .g-folders-row { align-items: flex-start; }
+:root .g-folders-row .a-field-name { line-height: 36px; }
+.g-folders { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.g-folder { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; min-height: 36px; }
+.g-folder + .g-folder { border-top: 1px solid var(--z-line); }
+.g-folder-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.g-folder-access { font-size: 12px; color: var(--z-muted); }

@@ -3,8 +3,9 @@
 // settings). The store is filled once and then kept current by the core's events, so no screen
 // asks for a list of its own.
 
+import { switchTheme } from "../../look/theme.ts";
 import { createStore, reconcile } from "solid-js";
-import type { Agent, Answer, App, Args, CallName, Canvas, Card, Story, Window } from "../../api/gen/api.ts";
+import type { Agent, Answer, App, Args, CallName, Canvas, Card, Notification, Story, Window } from "../../api/gen/api.ts";
 import { BridgeError, retryWaitingState } from "../../bridge/bridge.ts";
 import { openSocket } from "../../bridge/socket.ts";
 import { accentFor } from "../../apps/shared/accent.ts";
@@ -59,6 +60,8 @@ export interface Settings {
 	experimental?: { zoomCrossing?: boolean };
 	/** The accent colour every app, card and the page itself use ("#rrggbb"); null or left out, each app keeps its own (3.13). */
 	accent?: string | null;
+	/** When no banner comes in, in the person's own time; null for never (3.20). */
+	quiet?: { from: string; to: string } | null;
 	deck: { folder: string; name: string };
 }
 
@@ -81,7 +84,10 @@ export interface Deck {
 	cards: Card[];
 	apps: App[];
 	agents: Agent[];
+	/** Each agent's task now, by the agent's URL: what its bubble and the composer tell (E.4). */
 	stories: Record<string, Story>;
+	/** The person's notifications, newest first (B.9). */
+	notifications: Notification[];
 	workspace: Workspace;
 	settings: Settings;
 	marks: Record<string, Mark>;
@@ -101,6 +107,7 @@ export const [deck, setDeck] = createStore<Deck>({
 	apps: [],
 	agents: [],
 	stories: {},
+	notifications: [],
 	workspace: emptyWorkspace,
 	settings: { theme: "system", language: "en", screenReader: false, shortcuts: {}, sync: { on: false, server: null }, agents: { sandbox: false }, firstRun: { done: true }, deck: { folder: "", name: "" } },
 	marks: {},
@@ -142,7 +149,7 @@ const systemDark = matchMedia("(prefers-color-scheme: dark)");
 /** Shows a theme. The setting is handed in: a store that was just written still reads as it was. */
 function applyTheme(wanted: Settings["theme"] = deck.settings.theme) {
 	const theme = wanted === "system" ? (systemDark.matches ? "dark" : "light") : wanted;
-	document.documentElement.dataset.theme = theme;
+	if (document.documentElement.dataset.theme !== theme) switchTheme(document, () => (document.documentElement.dataset.theme = theme));
 	try {
 		localStorage.setItem("zimmo.theme", wanted === "system" ? "" : wanted);
 	} catch {}
@@ -155,27 +162,30 @@ systemDark.addEventListener("change", () => applyTheme());
 const accentStyle = document.createElement("style");
 accentStyle.dataset.zimmo = "accent";
 document.head.append(accentStyle);
-/** Gives the page the person's accent colour, in shades that read in light and in dark; cards on the page take it too. */
+/** Gives the page the person's accent colour, in shades that read in light and in dark. A card's tokens keep the theme's own blue; the colour reaches it as view.accent, to use if its author wants (3.13). */
 function applyAccent(color: string | null | undefined) {
 	if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return void (accentStyle.textContent = "");
 	const rule = (selector: string, theme: "light" | "dark") => {
 		const shades = accentFor(color, theme);
 		return `${selector}{--z-accent:${shades.fill};--z-accent-soft:${shades.soft};--z-on-accent:${shades.on}}`;
 	};
-	// a card's tokens are set on its shadow host (:host), which a rule of the page outranks
-	accentStyle.textContent = rule(":root, .zimmo-card-host", "light") + rule(':root[data-theme="dark"], .zimmo-card-host[data-theme="dark"]', "dark");
+	accentStyle.textContent = rule(":root", "light") + rule(':root[data-theme="dark"]', "dark");
 }
 
 // ---- reading, and staying current
 
 async function readAll() {
-	const [canvases, cards, apps, agents, stories, workspace, settings] = await Promise.all([call("canvas.list", {}), call("card.list", {}), call("app.list", {}), call("agent.list", {}), call("progress.read", {}), call("workspace.read", {}), call("settings.read", {})]);
+	const [canvases, cards, apps, agents, tasks, workspace, settings, notifications] = await Promise.all([call("canvas.list", {}), call("card.list", {}), call("app.list", {}), call("agent.list", {}), call("progress.read", {}), call("workspace.read", {}), call("settings.read", {}), call("notify.list", {}).catch(() => [] as Notification[])]);
 	setDeck((d) => {
 		d.canvases = canvases;
 		d.cards = cards;
 		d.apps = apps;
 		d.agents = agents;
-		d.stories = Object.fromEntries(stories.map((story) => [story.agent, story]));
+		// newest first: the first task naming an agent as its lead is the one it is on
+		const stories: Record<string, Story> = {};
+		for (const task of tasks) if (!stories[task.agent]) stories[task.agent] = task;
+		d.stories = stories;
+		d.notifications = notifications;
 		reconcile(workspace as unknown as Workspace, "id")(d.workspace);
 		d.settings = settings as unknown as Settings;
 		d.person = String((settings as { person?: string }).person ?? "");
@@ -241,8 +251,16 @@ socket.on("agent.changed", (data) => {
 	});
 });
 socket.on("progress.changed", (data) => {
-	const story = (data as { story: Story }).story;
-	setDeck((d) => void (d.stories[story.agent] = story));
+	const task = (data as { task: Story }).task;
+	setDeck((d) => void (d.stories[task.agent] = task));
+});
+socket.on("notify.changed", (data) => {
+	const one = (data as { notification: Notification }).notification;
+	setDeck((d) => {
+		const at = d.notifications.findIndex((known) => known.id === one.id);
+		if (at < 0) d.notifications.unshift(one);
+		else reconcile(one, "id")(d.notifications[at]!);
+	});
 });
 socket.on("window.changed", () => readSoon("workspace"));
 socket.on("desktop.changed", () => readSoon("workspace"));
@@ -313,4 +331,4 @@ export function progressOf(story: Story | undefined): number {
 	return story.steps.filter((step) => step.status === "done").length / story.steps.length;
 }
 
-export type { Agent, App, Canvas, Card, Story, Window };
+export type { Agent, App, Canvas, Card, Notification, Story, Window };

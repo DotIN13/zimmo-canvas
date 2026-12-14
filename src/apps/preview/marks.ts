@@ -747,7 +747,7 @@ export function makeMarks(ctx: Ctx, sig: AbortSignal): Marks {
 				"div",
 				{ class: "z-panel a-ask z-pop p-sign", role: "dialog", "aria-label": "Your signature" },
 				h("h2", null, "Draw your signature"),
-				h("p", { class: "z-muted" }, "It is kept on this device and only you place it."),
+				h("p", { class: "z-muted" }, "Stored on the server. Only you can place it."),
 				pad,
 				h("div", { class: "a-ask-buttons" }, h("button", { class: "z-button", type: "button", onclick: () => ((paths.length = 0), redraw()) }, "Clear"), h("span", { class: "z-space" }), h("button", { class: "z-button", type: "button", onclick: close }, "Cancel"), h("button", { class: "z-button z-button-primary", type: "button", onclick: keep }, "Keep")),
 			),

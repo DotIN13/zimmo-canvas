@@ -126,6 +126,22 @@ export interface Agent {
 	line?: string;
 	/** When it was made. */
 	created?: number;
+	/** Its thinking level: low, medium, high, xhigh or max. An agent with none takes the level its runtime first runs at. */
+	effort?: string;
+	/** Whose skills it may load: ZimmoCanvas's own, and the person's own Claude Code skills and commands. */
+	skills?: ("own" | "user")[];
+	/** MCP servers of the person's own, by name, each as Claude Code takes them. */
+	mcp?: Record<string, unknown>;
+	can?: RuntimeCan;
+	usage?: Usage;
+	/** Messages waiting for its turn to end. */
+	queue?: Queued[];
+	/** True when Stop held its queue: nothing more starts until it is let go. */
+	held?: boolean;
+	/** null for an agent that is not a personal assistant; for one, { send: "ask" | "sure" | "always", answers: boolean } (3.21): whether it sends work without the person's yes, and whether it answers workers' questions for them. */
+	assistant?: unknown;
+	/** With the agents' sandbox on (3.23): the listed folders this agent may use, by path; null or left out for all of them. It narrows the person's list, never widens it. */
+	folders?: string[];
 }
 
 /** One event of an agent's conversation. */
@@ -162,15 +178,30 @@ export interface Step {
 	verdict?: "held" | "failed";
 	/** Where it stands. */
 	status: "todo" | "active" | "done";
+	/** The agent that did it, when known. */
+	agent?: Url;
+	/** Its one picture. */
+	picture?: Picture;
 }
 
-/** The progress story of one agent's task. */
+/** A task and its report (spec E.4): what was asked, the agents on it, the finding, the steps with their pictures, what was made, and the open question. */
 export interface Story {
+	/** The task's id, "t_" and letters. */
+	id: string;
+	/** The agent the task is with now (its lead). */
 	agent: Url;
-	/** The task's title. */
+	/** Every agent that has worked on it, first to last. */
+	agents?: Url[];
+	/** What was asked, as a title. */
 	task: string;
+	/** Its name: what it is for, in a few words (at most six, 40 characters), set by the narrator; null until then, when what was asked stands in. */
+	title?: string;
+	/** What the work found or did, in one short sentence, with its number when there is one; shown under the title. */
+	finding?: string;
+	/** The picture that shows the finding. */
+	hero?: Picture;
 	/** Where the work stands. */
-	status: "working" | "done" | "stuck";
+	status: "working" | "done" | "stuck" | "dropped";
 	/** The id of the step in hand. */
 	current?: number;
 	/** The steps. */
@@ -195,6 +226,10 @@ export interface Story {
 	updated?: number;
 	/** Who told the story last: the core from what it saw (inferred), the agent's own plan, the narrator, or the person. */
 	by?: "core" | "agent" | "narrator" | "person";
+	/** What started it: { kind: message | agent | card | app, url? }. */
+	from?: Record<string, unknown>;
+	/** When it started. */
+	started?: number;
 }
 
 /** One entry in a history. */
@@ -294,8 +329,8 @@ export interface App {
 	builtin?: boolean;
 	/** A lucide icon's name, or a file in the app's folder. */
 	icon?: string;
-	/** A server app's state. */
-	status?: "stopped" | "starting" | "running" | "failed";
+	/** A server app's state, or an app that builds (D.14): building while its build command runs, ready when its last build was good, failed with why. */
+	status?: "stopped" | "starting" | "running" | "waiting" | "building" | "ready" | "failed";
 	/** Why it failed. */
 	error?: string;
 	/** Its window's first size. */
@@ -307,6 +342,8 @@ export interface App {
 	};
 	/** The colour its icon is shown on, as a hex. */
 	color?: string;
+	/** When its last good build finished, in epoch milliseconds (D.14). */
+	built?: number;
 }
 
 /** A card in the deck. */
@@ -351,6 +388,217 @@ export interface PdfState {
 	turns?: Record<string, unknown>;
 	/** Annotations the PDF came with that were taken away, by object number. */
 	gone?: Record<string, unknown>;
+}
+
+/** A picture for a step or a task (spec E.4): free HTML, often begun from a template (progress.templates), shown by the page in a box of its own in the kit's look with scripts and outside addresses taken out; or data the page draws: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; item { url } (a canvas item, drawn as it is now); image { url } (a deck picture, such as a screenshot); progress { done, of, left? }; quote { text }. Any may have a caption. */
+export interface Picture {
+	/** Which picture. */
+	kind: "html" | "checks" | "diff" | "chart" | "sources" | "item" | "image" | "progress" | "quote";
+	/** For html: the picture, up to 24 KB. An <img> of an #asset/ address loads that file, of an #item/ or #card/ address shows it as it is now; a link to a deck address opens it. */
+	html?: string;
+	/** For html: the template it began from, if any. */
+	template?: string;
+	/** Words under the picture, up to 300 characters. */
+	caption?: string;
+}
+
+/** One notification (spec B.9). */
+export interface Notification {
+	/** The core's id, "n_" and letters. */
+	id: string;
+	/** The sender's own key: sent again with the same key, it is changed, never repeated. */
+	key?: string;
+	/** What it is. */
+	kind: "ask" | "approval" | "review" | "stopped" | "done" | "info";
+	/** Who sent it. */
+	from: Caller;
+	/** The task it belongs to. */
+	task?: string;
+	/** The question or the finding, one line. */
+	title: string;
+	/** A line of why. */
+	text?: string;
+	/** A small picture. */
+	picture?: Url;
+	/** What Go there opens. */
+	where: Url;
+	/** Up to three. */
+	answers?: {
+		/** Its id. */
+		id: string;
+		/** Its words. */
+		label: string;
+		/** The likeliest answer. */
+		main?: boolean;
+		/** For an app or a card: the control pressing it runs. */
+		control?: string;
+		/** That control's arguments. */
+		args?: Record<string, unknown>;
+	}[];
+	/** Where it stands. */
+	state: "waiting" | "answered" | "done" | "withdrawn" | "expired";
+	/** { id, label, by, at, on } once answered. */
+	answer?: Record<string, unknown>;
+	/** The person has seen it. */
+	seen?: boolean;
+	/** How many more of its sender's were folded into it. */
+	folded?: number;
+	/** When it was sent. */
+	created: number;
+	/** When it last changed. */
+	updated: number;
+	/** When it stops waiting. */
+	expires?: number;
+	/** The person set it aside: it leaves the center. */
+	dismissed?: boolean;
+}
+
+/** What an agent's runtime can do beyond turns (spec E.8); a control shows only for what it declares. */
+export interface RuntimeCan {
+	/** Words added to a running turn: taken at its next step, or not at all (they queue). */
+	steer?: "next-step" | "none";
+	/** It has slash commands of its own. */
+	commands?: boolean;
+	/** Whether the person can shorten its conversation with /compact. */
+	compact?: "manual" | "auto" | "none";
+	/** The usage figures it reports. */
+	usage?: ("tokens" | "cost" | "context" | "limits")[];
+	/** It can go back to an earlier message. */
+	rewind?: boolean;
+	/** It can start a second agent from an earlier message. */
+	fork?: boolean;
+	/** It picks its conversation up after a restart, on another account too. */
+	resume?: boolean;
+	/** Whether it lists the models its account can use. */
+	models?: "listed" | "fixed";
+	/** The thinking levels it takes; empty when none. */
+	effort?: string[];
+	/** Pictures attached are sent as pictures. */
+	images?: boolean;
+	/** Whose skills it can load: ZimmoCanvas's own, and the person's. */
+	skills?: ("own" | "user")[];
+	/** It can be given MCP servers of the person's. */
+	mcp?: boolean;
+	/** Settings it applies without a restart. */
+	live?: ("model" | "effort" | "permission")[];
+}
+
+/** A slash command (spec 3.22). */
+export interface Command {
+	/** Its name, without the slash. */
+	name: string;
+	/** What it does. */
+	about?: string;
+	/** A hint of what it takes, if anything. */
+	args?: string;
+	/** Where it comes from: ZimmoCanvas, the runtime itself, a skill, or the person's own. */
+	from: "zimmo" | "runtime" | "skill" | "user";
+}
+
+/** A message waiting for the turn in progress to end. */
+export interface Queued {
+	/** The turn it will be. */
+	turn: string;
+	/** The words. */
+	message: string;
+	/** What it is about. */
+	subject?: string;
+	/** Files and items sent along. */
+	attachments?: Url[];
+	/** Who sent it. */
+	from?: Record<string, unknown>;
+}
+
+/** One plan limit of an account. */
+export interface Limit {
+	/** Which window: five_hour, seven_day, and so on. */
+	window: string;
+	/** How much of it is used, 0 to 1. */
+	used?: number;
+	/** When it resets, epoch ms. */
+	resets?: number;
+	/** Whether it still allows turns. */
+	status?: "allowed" | "warning" | "rejected";
+}
+
+/** What an agent's runtime last said of its usage. */
+export interface Usage {
+	/** Tokens of the last turn. */
+	tokens?: number;
+	/** Its cost in US dollars, when known. */
+	cost?: number;
+	context?: {
+		/** Tokens in the conversation now. */
+		used?: number;
+		/** The most it holds. */
+		max?: number;
+	};
+	/** The account's plan limits, when it has them. */
+	limits?: Limit[];
+	/** When this was said, epoch ms. */
+	at?: number;
+}
+
+/** A model an account can use. */
+export interface ModelChoice {
+	/** What to set as the agent's model. */
+	id: string;
+	/** Its name. */
+	title: string;
+	/** A line on what it is good for. */
+	about?: string;
+	/** Thinking levels it takes. */
+	effort?: string[];
+	/** The thinking level it runs at when none is asked for, once a session has said it. */
+	effortDefault?: string;
+}
+
+/** One separate task of an assistant's plan: it goes whole to one agent. */
+export interface AssistantTask {
+	/** The task in a few plain words. */
+	title: string;
+	/** What the agent is to do, whole. */
+	brief: string;
+	/** The agent it goes to; null for a new agent proposed. */
+	agent?: string;
+	/** A new agent proposed for it: { name, brief, model, effort, face?, account? }. */
+	new?: Record<string, unknown>;
+	/** How it goes: started now, added to the agent's running turn, or queued behind its work. */
+	how: "start" | "steer" | "queue";
+	/** For queue: how many wait before it. */
+	ahead?: number;
+	/** Why this agent, in a few words. */
+	why?: string;
+	/** Whether the assistant is sure of the choice. */
+	sure?: boolean;
+	/** Where it is. */
+	state: "planned" | "sent" | "done" | "failed" | "stopped" | "dropped";
+	/** The agent's turn it is, once sent. */
+	turn?: string;
+	/** The agent's closing words, once it ended. */
+	said?: string;
+	/** The agent it was with before, when moved. */
+	movedFrom?: string;
+}
+
+/** A personal assistant's routing card (3.21): the separate tasks of one message of the person's, and who takes each. */
+export interface AssistantPlan {
+	/** The plan's id. */
+	id: string;
+	/** The assistant's id. */
+	agent: string;
+	/** When it was made. */
+	at?: number;
+	/** Waiting for the person, sent, or dropped. */
+	state: "waiting" | "sent" | "dropped";
+	/** What the assistant found out first: [{ from: agent id, said }]. */
+	learned?: (Record<string, unknown>)[];
+	/** One for each separate task the person asked for. */
+	tasks: AssistantTask[];
+	/** The assistant's rule when it was made: ask, sure or always. */
+	send?: string;
+	/** Whether it could go without the person. */
+	alone?: boolean;
 }
 
 /** Every call: its arguments and what it answers. */
@@ -723,7 +971,7 @@ export interface Calls {
 	"search.find": { args: {
 		/** What was typed; recent things when empty. */
 		query?: string;
-		/** Only these kinds. */
+		/** Only these kinds: canvas, app, agent, card, item, asset, conversation (words in agents' conversations). */
 		kinds?: string[];
 		/** How many; 24 when left out. */
 		limit?: number;
@@ -822,7 +1070,20 @@ export interface Calls {
 			/** How it pays: Max, Enterprise, API. */
 			kind?: string;
 		}[];
+		can?: RuntimeCan;
 	}[] };
+	/** Installs a runtime ZimmoCanvas keeps for itself (its Descriptor's install.managed), or brings it up to date, into ZimmoCanvas's own folder; the person never installs one. Done on a runtime's first use and once a day unless Settings, Agents, turns updates off. Agents of a runtime that changed start anew between turns. */
+	"runtime.install": { args: {
+		/** The runtime's id: codex, opencode, pi, antigravity… */
+		runtime: string;
+	}; answer: {
+		/** Its id. */
+		runtime?: string;
+		/** The packages installed, by name, with their versions. */
+		versions?: Record<string, unknown>;
+		/** Whether anything changed. */
+		updated?: boolean;
+	} };
 	/** Every agent. */
 	"agent.list": { args: Record<string, unknown>; answer: Agent[] };
 	/** Make an agent. */
@@ -841,12 +1102,22 @@ export interface Calls {
 		face?: Record<string, unknown>;
 		/** What it may do without asking; ask when left out. */
 		permission?: "ask" | "edit" | "auto";
+		/** Its thinking level: low, medium, high, xhigh, max; the model's own when left out. */
+		effort?: string;
+		/** Whose skills it may load; ZimmoCanvas's own when left out. */
+		skills?: ("own" | "user")[];
+		/** MCP servers of the person's own, by name. */
+		mcp?: Record<string, unknown>;
+		/** Makes it a personal assistant: { send, answers }; sending when sure and answering when left out. An assistant needs no permission: it only reads and routes. The person's alone to set. */
+		assistant?: unknown;
+		/** With the agents' sandbox on (3.23): the listed folders this agent may use, by path; null or left out for all of them. It narrows the person's list, never widens it. */
+		folders?: string[];
 	}; answer: Agent };
-	/** Change an agent's name, face, model, account, brief or permission. */
+	/** Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. */
 	"agent.update": { args: {
 		/** The agent's id. */
 		agent: string;
-		/** The fields to set. */
+		/** The fields to set: name, face, model, account, brief, permission, effort, skills, mcp, assistant ({ send, answers } or null), and folders (the listed folders it may use, or null for all). */
 		set: Record<string, unknown>;
 	}; answer: Agent };
 	/** Forget an agent's conversations and its runtime's session; keep the agent. */
@@ -859,7 +1130,7 @@ export interface Calls {
 		/** The agent's id. */
 		agent: string;
 	}; answer: void };
-	/** Send an agent a message; it starts a turn, or queues behind the one running. */
+	/** Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not "after"; else it queues behind the turn. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core. */
 	"agent.send": { args: {
 		/** The agent's id. */
 		agent: string;
@@ -871,10 +1142,124 @@ export interface Calls {
 		selection?: string[];
 		/** Files and items sent along. */
 		attachments?: Url[];
+		/** During a turn: now (the default) adds it to the running turn when the runtime can be steered; after queues it. */
+		when?: "now" | "after";
 	}; answer: {
 		/** The turn it started or queued. */
 		turn?: string;
+		/** True when it was added to the running turn. */
+		steered?: boolean;
+		/** What the core said back, for one of its own commands. */
+		answer?: string;
+		/** For /rewind: the words of the turn gone back past, to send again or change. */
+		message?: string;
+		/** For /context: the breakdown, as agent.context answers it. */
+		context?: Record<string, unknown>;
 	} };
+	/** An agent's queue: list it, edit or remove one message, move one, send one now (added to the turn when the runtime can be steered), or let a held queue go on. */
+	"agent.queue": { args: {
+		/** The agent's id. */
+		agent: string;
+		/** What to do; list when left out. */
+		action?: "list" | "edit" | "remove" | "move" | "now" | "release";
+		/** The queued message's turn. */
+		turn?: string;
+		/** For edit: the new words. */
+		message?: string;
+		/** For move: its new place, from 0. */
+		to?: number;
+	}; answer: Queued[] };
+	/** The slash commands an agent takes: ZimmoCanvas's own and its runtime's. */
+	"agent.commands": { args: {
+		/** The agent's id. */
+		agent: string;
+	}; answer: Command[] };
+	/** Take an agent's conversation back to before one of its turns. With undo, the changes its turns made from there on are taken back too. */
+	"agent.rewind": { args: {
+		/** The agent's id. */
+		agent: string;
+		/** The turn to go back to before. */
+		turn: string;
+		/** Also take back what its turns changed from there on. */
+		undo?: boolean;
+	}; answer: {
+		/** The words of that turn, to send again or change. */
+		message?: string;
+		/** How many turns' changes were taken back. */
+		undone?: number;
+	} };
+	/** Start a second agent from one of an agent's turns: the same record, a copy of the conversation up to that turn. */
+	"agent.fork": { args: {
+		/** The agent's id. */
+		agent: string;
+		/** The turn to start from, included. */
+		turn: string;
+		/** The new agent's name; the old one's, with "(fork)", when left out. */
+		name?: string;
+	}; answer: Agent };
+	/** An agent's conversation as Markdown. */
+	"agent.export": { args: {
+		/** The agent's id. */
+		agent: string;
+	}; answer: {
+		/** A file name for it. */
+		name?: string;
+		/** The conversation. */
+		markdown?: string;
+	} };
+	/** What fills an agent's context window, part by part, as its runtime says it: the system prompt, built-in tools, ZimmoCanvas and MCP tools, skills, memory files, helper agents, the conversation, what is kept for compacting and what is free, each with its tokens and, for the larger ones, what is inside. The runtime is started for it when it is not running. Only a runtime whose can.context is true answers. */
+	"agent.context": { args: {
+		/** The agent's id. */
+		agent: string;
+	}; answer: {
+		/** The model the window is the model's. */
+		model?: string;
+		/** Tokens in use. */
+		used?: number;
+		/** The window's size in tokens. */
+		max?: number;
+		/** [{ id, name, tokens, kind: used | free | reserve | deferred, items?: [{ name, tokens }] }], in the order the window holds them. */
+		parts?: (Record<string, unknown>)[];
+	} };
+	/** What agents' turns used: tokens and cost, by agent and by day, and each account's plan limits as last told. */
+	"usage.read": { args: {
+		/** Only this agent. */
+		agent?: string;
+		/** How many days back; 30 when left out. */
+		days?: number;
+		/** How many minutes the page's time zone is behind UTC, as getTimezoneOffset says, so days are the page's own; 0 when left out. */
+		offset?: number;
+	}; answer: {
+		/** Totals by day and agent, newest first. */
+		days?: {
+			/** The day, YYYY-MM-DD, in the core's time zone. */
+			day?: string;
+			/** The agent's id. */
+			agent?: string;
+			/** Turns. */
+			turns?: number;
+			/** Tokens. */
+			tokens?: number;
+			/** US dollars, when known. */
+			cost?: number;
+		}[];
+		/** Plan limits by account. */
+		accounts?: {
+			/** The account's id, or null for the server's Claude login. */
+			account?: string;
+			/** Its limits. */
+			limits?: Limit[];
+			/** When they were told. */
+			at?: number;
+		}[];
+	} };
+	/** The models an account can use, as its runtime last listed them, else the runtime's own list. */
+	"models.list": { args: {
+		/** The runtime; claude when left out. */
+		runtime?: string;
+		/** The account's id; the server's Claude login when left out. */
+		account?: string;
+	}; answer: ModelChoice[] };
 	/** Stop an agent's turn. */
 	"agent.stop": { args: {
 		/** The agent's id. */
@@ -898,12 +1283,16 @@ export interface Calls {
 		/** True cuts each event to one line. */
 		brief?: boolean;
 	}; answer: AgentEvent[] };
-	/** One agent's progress story, or every agent's. */
+	/** Tasks and their reports, newest first: one task, an agent's tasks, or all of them. */
 	"progress.read": { args: {
-		/** The agent's id; all when left out. */
+		/** A task's id. */
+		task?: string;
+		/** An agent's id: the tasks it worked on. */
 		agent?: string;
+		/** At most this many; 100 when left out. */
+		limit?: number;
 	}; answer: Story[] };
-	/** An agent says what it is about to do, before it starts: the task and its steps with goal and expectation. */
+	/** An agent says what it is about to do on its task, before it starts: the task and its steps with goal and expectation. */
 	"progress.plan": { args: {
 		/** The task's title. */
 		task: string;
@@ -919,13 +1308,24 @@ export interface Calls {
 			expect?: string;
 		}[];
 	}; answer: Story };
-	/** Change a progress story step by step; the narrator's call. */
+	/** Change a task's report step by step; the narrator's call. */
 	"progress.update": { args: {
-		/** The agent whose story it is. */
-		agent: string;
+		/** The task's id. */
+		task?: string;
+		/** Or an agent: the task it is on now. */
+		agent?: string;
 		/** The changes, applied in order. */
 		changes: (Record<string, unknown>)[];
 	}; answer: Story };
+	/** The templates a task's picture may start from: free HTML with the page's t- classes, each with what it is for. */
+	"progress.templates": { args: Record<string, unknown>; answer: {
+		/** Its name, as a picture's template. */
+		name: string;
+		/** What it is for. */
+		use: string;
+		/** Its HTML, with example words and addresses to replace. */
+		html: string;
+	}[] };
 	/** An agent says where it is working on a canvas. */
 	"presence.set": { args: {
 		/** The canvas's name. */
@@ -949,7 +1349,7 @@ export interface Calls {
 	}; answer: {
 		/** Its URL as kept: #asset/… or file:///… */
 		url?: string;
-		/** Where it is on this device. */
+		/** Where it is on the server. */
 		path?: string;
 		/** Its file name. */
 		title?: string;
@@ -1054,7 +1454,7 @@ export interface Calls {
 		/** The agent will be told. */
 		told?: boolean;
 	} };
-	/** Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10). */
+	/** Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). */
 	"file.read": { args: {
 		/** A deck URL, a path inside the deck, or a file:/// URL. */
 		url: string;
@@ -1074,7 +1474,7 @@ export interface Calls {
 		/** A hash of it. */
 		hash?: string;
 	} };
-	/** The files in a folder of the deck, or of this device by a file:/// URL. */
+	/** The files in a folder of the deck, or on the server by a file:/// URL. */
 	"file.list": { args: {
 		/** A path inside the deck, or a file:/// URL of a folder. */
 		path: string;
@@ -1088,6 +1488,25 @@ export interface Calls {
 		/** When it last changed, in epoch milliseconds. */
 		changed?: number;
 	}[] };
+	/** Where a folder chooser starts (3.23): the person's own folders on the server (Home, Desktop, Documents, Downloads and the like) and its disks (C:, D: on Windows; / and mounted disks on macOS and Linux), each with its path and file:/// URL. */
+	"file.places": { args: Record<string, unknown>; answer: {
+		/** The home folder's file:/// URL. */
+		home?: string;
+		/** [{ name, path, url, kind }]. */
+		places?: (Record<string, unknown>)[];
+		/** [{ name, path, url, kind: "disk" }]. */
+		drives?: (Record<string, unknown>)[];
+	} };
+	/** Makes a folder on the server by its file:/// URL: a folder chooser's New folder. */
+	"file.folder": { args: {
+		/** The new folder's file:/// URL. */
+		url: string;
+	}; answer: {
+		/** Its URL. */
+		url?: string;
+		/** Its path on the server. */
+		path?: string;
+	} };
 	/** Move or rename a file of the deck. A moved asset leaves a line in .zc/moves.json, so URLs written before still resolve. */
 	"file.move": { args: {
 		/** The file, as file.read names it. */
@@ -1259,6 +1678,16 @@ export interface Calls {
 		/** The app's name. */
 		app: string;
 	}; answer: void };
+	/** Build an app now with the command its app.json names (D.14), or once more after a build that runs; answers how it ended. */
+	"app.build": { args: {
+		/** The app's name. */
+		app: string;
+	}; answer: {
+		/** True when it built. */
+		ok: boolean;
+		/** Why it did not: the last lines of its log. */
+		error?: string;
+	} };
 	/** The last lines a server app wrote. */
 	"app.logs": { args: {
 		/** The app's name. */
@@ -1269,9 +1698,9 @@ export interface Calls {
 		/** The lines. */
 		text?: string;
 	} };
-	/** The person's settings: theme, accent colour, language, shortcuts, sync, screen reader support. */
+	/** The person's settings: theme, accent colour, quiet hours, language, shortcuts, sync, screen reader support. */
 	"settings.read": { args: Record<string, unknown>; answer: Json };
-	/** Change settings. */
+	/** Change settings. What agents may reach (agents: { sandbox, folders: [{ path, access: read | write | block }], updates }) and the places apps list are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. */
 	"settings.update": { args: {
 		/** The settings to set. */
 		set: Record<string, unknown>;
@@ -1284,21 +1713,19 @@ export interface Calls {
 		runtime: string;
 		/** Its title. */
 		title?: string;
-		/** machine (this Mac's own login), api (an API key) or folder (another Claude Code login). */
+		/** machine (the server's Claude login), api (an API key) or folder (another Claude Code login). */
 		kind?: string;
 		/** The agents that use it. */
 		agents?: string[];
 	}[] };
-	/** Add an account for agents to be paid by: an API key, or the folder of another Claude Code login. */
+	/** Add an API key for agents to be paid by. A Claude subscription or Console account is signed in with account.signin instead, into a folder ZimmoCanvas makes and keeps. */
 	"account.add": { args: {
 		/** A name to tell it from the others. */
 		title: string;
 		/** Its runtime; claude when left out. */
 		runtime?: string;
-		/** An API key. Kept on this machine and never answered by any call. */
+		/** An API key. Kept on the server and never answered by any call. */
 		key?: string;
-		/** The folder of a Claude Code login (its CLAUDE_CONFIG_DIR). */
-		folder?: string;
 	}; answer: {
 		/** The account. */
 		id: string;
@@ -1309,11 +1736,229 @@ export interface Calls {
 		/** api or folder. */
 		kind?: string;
 	} };
-	/** Remove an account. Agents it paid for go back to this Mac's own login. */
+	/** Signs in to an account of an agent runtime, the way the runtime's own CLI does, into a folder of its own: start answers the sign-in page to open (and, for a device code, the code to enter there); code hands the runtime the code the browser shows at the end and answers the account; status says where it is (a sign-in can finish in the browser alone, as a device code always does); cancel stops it. One at a time. ZimmoCanvas keeps no tokens: the runtime writes its credentials into the account's folder. */
+	"account.signin": { args: {
+		/** What to do. */
+		action: "start" | "code" | "status" | "cancel";
+		/** For start: the runtime to sign in to (claude when left out). */
+		runtime?: string;
+		/** For start: one of the ways the runtime's Descriptor lists in auth.login, such as Claude's subscription or api, Codex's chatgpt, or google. */
+		method?: string;
+		/** For code: what the browser showed. */
+		code?: string;
+	}; answer: {
+		/** Where the sign-in is. */
+		phase?: "none" | "starting" | "link" | "done" | "failed";
+		/** The sign-in page to open. */
+		url?: string;
+		/** A device code to enter on the sign-in page, when the runtime signs in that way. */
+		code?: string;
+		/** Whether a code from the browser is handed back with code; false when the sign-in ends by itself. */
+		paste?: boolean;
+		/** The account made: { id, runtime, title, kind: "login", method, email?, org?, plan?, replaced? }; for a way that signs in the runtime's own login on the server (auth.login shared, Antigravity's), no account is kept and this is { id: "server", runtime, kind: "server", shared: true, title, email? }. */
+		account?: Record<string, unknown>;
+		/** The runtime's own words, when it failed. */
+		message?: string;
+	} };
+	/** Remove an account. Agents it paid for go back to the server's Claude login. */
 	"account.remove": { args: {
 		/** The account's id. */
 		account: string;
 	}; answer: void };
+	/** Send the person a notification (spec B.9): a question, something to review, or something to know. Sent again with the same key, the one already sent is changed. */
+	"notify.send": { args: {
+		/** Your own key for it. */
+		key?: string;
+		/** An agent sends info or review; an app or a card any of these. */
+		kind: "ask" | "approval" | "review" | "done" | "info";
+		/** The question or the finding, up to 80 characters. */
+		title: string;
+		/** A line of why, up to 200. */
+		text?: string;
+		/** A small picture: a deck URL. */
+		picture?: Url;
+		/** The exact place Go there opens. */
+		where: Url;
+		/** Up to three. */
+		answers?: {
+			/** Its id. */
+			id: string;
+			/** Its words. */
+			label: string;
+			/** The likeliest answer. */
+			main?: boolean;
+			/** For an app or a card: the control pressing it runs. */
+			control?: string;
+			/** That control's arguments. */
+			args?: Record<string, unknown>;
+		}[];
+		/** The task it belongs to. */
+		task?: string;
+		/** When it stops waiting, epoch milliseconds. */
+		expires?: number;
+	}; answer: {
+		/** Its id. */
+		id: string;
+	} };
+	/** Change a notification you sent, by its id or your key. */
+	"notify.update": { args: {
+		/** Its id. */
+		id?: string;
+		/** Or your key. */
+		key?: string;
+		/** New words. */
+		title?: string;
+		/** A new line of why. */
+		text?: string;
+		/** A new picture. */
+		picture?: Url;
+		/** A new place. */
+		where?: Url;
+		/** Up to three. */
+		answers?: {
+			/** Its id. */
+			id: string;
+			/** Its words. */
+			label: string;
+			/** The likeliest answer. */
+			main?: boolean;
+			/** For an app or a card: the control pressing it runs. */
+			control?: string;
+			/** That control's arguments. */
+			args?: Record<string, unknown>;
+		}[];
+		/** Settled: done, or not needed any more. */
+		state?: "done" | "withdrawn";
+	}; answer: Notification };
+	/** Take back a notification you sent that is not needed any more. */
+	"notify.withdraw": { args: {
+		/** Its id. */
+		id?: string;
+		/** Or your key. */
+		key?: string;
+	}; answer: void };
+	/** Notifications, newest first: every one for the person, a sender's own for anyone else. */
+	"notify.list": { args: {
+		/** Only these. */
+		state?: "waiting" | "answered" | "done" | "withdrawn" | "expired";
+		/** Only those changed after this. */
+		since?: number;
+		/** At most this many; 200 when left out. */
+		limit?: number;
+	}; answer: Notification[] };
+	/** The person answers a notification with one of its answers. */
+	"notify.answer": { args: {
+		/** Its id. */
+		id: string;
+		/** The answer's id. */
+		answer: string;
+		/** Where it was answered. */
+		on?: "center" | "banner" | "elsewhere";
+	}; answer: Notification };
+	/** The person has seen these notifications. */
+	"notify.seen": { args: {
+		/** Their ids. */
+		ids: string[];
+	}; answer: void };
+	/** The person sets these aside: settled ones leave the center, and one that waited stops waiting. */
+	"notify.dismiss": { args: {
+		/** Their ids. */
+		ids: string[];
+	}; answer: void };
+	/** Every agent a personal assistant may send work to (not the narrator, not an assistant): what it is for, its model and how costly it is, what it is doing now, how much waits for it, whether it can take words into a running turn, and its recent tasks. */
+	"agent.roster": { args: Record<string, unknown>; answer: (Record<string, unknown>)[] };
+	/** An assistant asks a worker a short question that starts no work: added to its running turn when it can be, else answered in a short turn. At most three out at once. The answer comes back to the assistant as a message. */
+	"assistant.ask": { args: {
+		/** The worker's id. */
+		agent: string;
+		/** The question. */
+		question: string;
+		/** What it is about. */
+		about?: Url;
+	}; answer: {
+		/** The question's id. */
+		asked?: string;
+		/** The worker. */
+		agent?: string;
+		/** The worker's turn it went to. */
+		turn?: string;
+		/** True when it was added to a running turn. */
+		steered?: boolean;
+	} };
+	/** An assistant's routing card: one row for each separate task the person asked for, never parts of one task. Each goes whole to one agent (to: its id), or to a new agent it proposes (to: { new: { name, brief, model, effort } }). Shown in the conversation for the person to send, unless the assistant's rule lets it go at once (always; or sure, with every row sure). A new agent always waits for the person. */
+	"assistant.plan": { args: {
+		/** The tasks: { title, brief, to, how: start | steer | queue, why, sure }. */
+		tasks: (Record<string, unknown>)[];
+		/** What was found out first: [{ from, said }]. */
+		learned?: (Record<string, unknown>)[];
+	}; answer: {
+		plan?: AssistantPlan;
+		/** Whether it went at once. */
+		sent?: boolean;
+		/** For a plan that went: [{ task, agent, turn, steered }]. */
+		tasks?: (Record<string, unknown>)[];
+	} };
+	/** Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes; the assistant itself only a plan its rule lets go alone. */
+	"assistant.send": { args: {
+		/** The plan's id. */
+		plan: string;
+		/** The person's changes: [{ task: number, to?: agent id, how?, drop?: true, new?: { name, brief, model, effort } }]. */
+		changes?: (Record<string, unknown>)[];
+	}; answer: {
+		plan?: AssistantPlan;
+		/** True. */
+		sent?: boolean;
+		/** [{ task, agent, turn, steered }]. */
+		tasks?: (Record<string, unknown>)[];
+	} };
+	/** Drops a waiting plan: nothing is sent. */
+	"assistant.drop": { args: {
+		/** The plan's id. */
+		plan: string;
+	}; answer: AssistantPlan };
+	/** Hands a task an assistant sent to another worker: taken off the first (out of its queue, or its turn stopped), and sent to the other with where it stands. A task added to a running turn cannot be moved alone. */
+	"assistant.move": { args: {
+		/** The worker that has it. */
+		agent: string;
+		/** Its turn. */
+		turn: string;
+		/** The other worker. */
+		to: string;
+	}; answer: {
+		plan?: AssistantPlan;
+		/** The new worker. */
+		agent?: string;
+		/** Its turn. */
+		turn?: string;
+	} };
+	/** Stops a task an assistant sent: out of its worker's queue, or its turn stopped. */
+	"assistant.stop": { args: {
+		/** The worker that has it. */
+		agent: string;
+		/** Its turn. */
+		turn: string;
+	}; answer: AssistantPlan };
+	/** An assistant answers a worker's question for the person, on a task it sent, and says where the answer comes from. Never a permission: those are the person's. The person can change the answer. */
+	"assistant.reply": { args: {
+		/** The question's notification id. */
+		id: string;
+		/** The answer. */
+		answer: string;
+		/** Where it comes from: "your message at 10:02", an item. */
+		from: string;
+	}; answer: unknown };
+	/** The person changes an answer an assistant gave a worker; the worker is told. */
+	"assistant.overrule": { args: {
+		/** The notification id. */
+		id: string;
+		/** The person's answer. */
+		answer: string;
+	}; answer: unknown };
+	/** An assistant's plans, newest first. */
+	"assistant.plans": { args: {
+		/** The assistant's id; an assistant's own when it asks. */
+		agent?: string;
+	}; answer: AssistantPlan[] };
 }
 
 /** Every event: what it carries. */
@@ -1418,6 +2063,15 @@ export interface Events {
 		agent?: string;
 		event?: AgentEvent;
 	};
+	/** Words of an agent's reply as they are written (E.2 delta): only the new words, not kept; the closing message holds them whole. */
+	"agent.delta": {
+		/** The agent's id. */
+		agent?: string;
+		/** The turn they belong to. */
+		turn?: string;
+		/** The new words. */
+		text?: string;
+	};
 	/** Where an agent is working on a canvas. */
 	"agent.presence": {
 		/** The agent's id. */
@@ -1437,9 +2091,9 @@ export interface Events {
 		/** When the mark goes. */
 		expires?: number;
 	};
-	/** A progress story changed. */
+	/** A task or its report changed. */
 	"progress.changed": {
-		story?: Story;
+		task?: Story;
 	};
 	/** A link's target is gone. */
 	"link.broken": {
@@ -1448,7 +2102,7 @@ export interface Events {
 		/** The target's last known title. */
 		lastTitle?: string;
 	};
-	/** A server app's state changed. */
+	/** A server app's state changed, or an app's build started, ended or failed. */
 	"app.changed": {
 		app?: App;
 	};
@@ -1487,6 +2141,67 @@ export interface Events {
 		version?: string;
 		caller?: Caller;
 	};
+	/** A notification was sent, changed, answered or settled. */
+	"notify.changed": {
+		notification: Notification;
+	};
+	/** The person answered a notification; for its sender. */
+	"notify.answered": {
+		/** Its id. */
+		id: string;
+		/** Its sender's key. */
+		key?: string;
+		from?: Caller;
+		/** { id, label }. */
+		answer: Record<string, unknown>;
+	};
+	/** An agent's queue changed. */
+	"queue.changed": {
+		/** The agent's id. */
+		agent?: string;
+		/** The queue now. */
+		queue?: Queued[];
+		/** Whether it is held. */
+		held?: boolean;
+	};
+	/** An agent's runtime told its usage. */
+	"agent.usage": {
+		/** The agent's id. */
+		agent?: string;
+		usage?: Usage;
+	};
+	/** An assistant's plan was made or changed. */
+	"assistant.planned": {
+		/** The assistant's id. */
+		agent?: string;
+		plan?: AssistantPlan;
+	};
+	/** An assistant's plan was sent. */
+	"assistant.sent": {
+		/** The assistant's id. */
+		agent?: string;
+		plan?: AssistantPlan;
+		/** [{ task, agent, turn, steered }]. */
+		tasks?: (Record<string, unknown>)[];
+	};
+	/** A worker answered an assistant's question. */
+	"assistant.answered": {
+		/** The assistant's id. */
+		agent?: string;
+		/** The question's id. */
+		asked?: string;
+		/** The worker. */
+		from?: string;
+		/** Its words. */
+		answer?: string;
+	};
+	/** A runtime ZimmoCanvas keeps for itself was installed or brought up to date. */
+	"runtime.changed": {
+		/** Its id. */
+		runtime?: string;
+		/** The packages installed, with their versions. */
+		versions?: Record<string, unknown>;
+	};
 }
 
 export type CallName = keyof Calls;
@@ -1524,6 +2239,7 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"document.write": "deck",
 	"document.restore": "deck",
 	"file.write": "deck",
+	"file.folder": "deck",
 	"file.move": "deck",
 	"file.remove": "deck",
 	"asset.put": "deck",

@@ -16,6 +16,7 @@ import { Icon } from "../core/Icon.tsx";
 import { Kbd } from "../core/Kbd.tsx";
 import { lingering } from "../core/motion.ts";
 import { phone } from "../device/device.ts";
+import { NotificationBell } from "./Notifications.tsx";
 
 /** The tools of edit mode, in the row's order (3.2). The two shapes share one place. */
 const TOOLS: [Tool, IconNode, string, string][] = [
@@ -112,6 +113,7 @@ export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): 
 					<div class="z-glass z-bar z-pair">
 						<button class={["z-icon-button", { "z-on": props.mode === "edit" }]} aria-pressed={props.mode === "edit" ? "true" : "false"} title={props.mode === "edit" ? "Back to browsing" : "Edit this canvas"} onClick={(event) => { props.onMode(props.mode === "edit" ? "browse" : "edit"); release(event); }}><Icon icon={PenLine} /></button>
 						<button class="z-icon-button z-open-anything" title="Open anything" onClick={() => setOverlay({ kind: "launcher" })}><Icon icon={Search} /></button>
+						<NotificationBell />
 					</div>
 				}
 			>
@@ -125,6 +127,7 @@ export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): 
 					<Icon icon={Search} /><span class="z-words">Open anything</span><Kbd keys="⌘K" />
 				</button>
 				<div class="z-glass z-bar z-pair">
+					<NotificationBell />
 					<button class="z-icon-button" onClick={toggleTheme} title={deck.theme === "dark" ? "Switch to light" : "Switch to dark"}><Icon icon={deck.theme === "dark" ? Moon : Sun} /></button>
 					<button class={["z-icon-button z-person", { "z-person-open": overlay()?.kind === "menu" }]} onClick={() => setOverlay(overlay()?.kind === "menu" ? null : { kind: "menu" })} title="Your menu" aria-haspopup="menu"><span class="z-person-face">{(deck.person || "You").trim().charAt(0).toUpperCase()}</span></button>
 				</div>

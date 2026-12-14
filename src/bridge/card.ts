@@ -20,6 +20,8 @@ import type { Json, Url } from "../api/gen/api.ts";
 import { BridgeError, makeBridge, messageOf, waitingStateRead, type BridgeHost } from "./bridge.ts";
 import type { Bridge, BridgeControl, BridgeDeps, View } from "./face.ts";
 import { makeReporter } from "./report.ts";
+import { accentFor } from "../apps/shared/accent.ts";
+import { switchTheme } from "../look/theme.ts";
 import tokens from "../look/tokens.css?raw";
 import rules from "../../rules/devices.json";
 import { linkTarget, versioned } from "./card-addresses.ts";
@@ -173,12 +175,28 @@ export function mountCardWith(parts: CardParts): MountCard {
 			}
 		};
 
+		/** A card's accent (3.13): the colour its manifest names for its content, the person's when it says "app", else the theme's own blue from the tokens. */
+		const paintAccent = (host: HTMLElement | undefined) => {
+			if (!host) return;
+			const asked = manifest?.accent;
+			const color = asked === "app" ? view.accent : asked;
+			if (!color || !/^#[0-9a-f]{6}$/i.test(color)) {
+				for (const name of ["--z-accent", "--z-accent-soft", "--z-on-accent"]) host.style.removeProperty(name);
+				return;
+			}
+			const shades = accentFor(color, view.theme);
+			host.style.setProperty("--z-accent", shades.fill);
+			host.style.setProperty("--z-accent-soft", shades.soft);
+			host.style.setProperty("--z-on-accent", shades.on);
+		};
+
 		const build = (piece: Piece, state: Record<string, Json>): Run => {
 			const host = document.createElement("div");
 			host.className = "zimmo-card-host";
 			host.dataset.theme = view.theme;
 			if (!view.awake) host.dataset.asleep = "";
 			host.style.cssText = "position:absolute;inset:0;visibility:hidden";
+			paintAccent(host);
 			const root = host.attachShadow({ mode: "open" });
 			// Named first in the tree, the base layer is the lowest even for a card that declares layers of its own.
 			const pin = document.createElement("style");
@@ -349,10 +367,15 @@ export function mountCardWith(parts: CardParts): MountCard {
 				chrome.setTheme(view.theme);
 				for (const host of [run?.host, picture]) {
 					if (!host) continue;
-					host.dataset.theme = view.theme;
+					// a change of theme switches the card at once, with the canvas under it
+					if (host.dataset.theme !== view.theme) {
+						if (host.shadowRoot) switchTheme(host.shadowRoot, () => (host.dataset.theme = view.theme));
+						else host.dataset.theme = view.theme;
+					}
 					// Asleep: its CSS animations pause (card.css) and its frame loops stop (bridge.ts).
 					if (view.awake) delete host.dataset.asleep;
 					else host.dataset.asleep = "";
+					if (patch.theme !== undefined || patch.accent !== undefined) paintAccent(host);
 				}
 				run?.control.setView(patch);
 			},

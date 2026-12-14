@@ -8,6 +8,7 @@ import "../look/kit.css";
 import "./shell.css";
 import { Bubbles } from "./agents/Bubbles.tsx";
 import { Notices } from "./chrome/Chrome.tsx";
+import { NotificationBanners, NotificationCenter } from "./chrome/Notifications.tsx";
 import { Launcher } from "./chrome/Launcher.tsx";
 import { overlay } from "./core/actions.ts";
 import { deck } from "./core/deck.ts";
@@ -27,6 +28,8 @@ function Shell() {
 			<Windows />
 			<Bubbles />
 			<Notices />
+			<NotificationCenter />
+			<NotificationBanners />
 			{/* keyed by the request: asking for another thing while one is open opens a new one */}
 			<For each={launcher.value() ? [launcher.value()!] : []}>{(request) => <Launcher request={request} leaving={launcher.leaving()} />}</For>
 			<Show when={!deck.settings.firstRun.done}><FirstRun /></Show>

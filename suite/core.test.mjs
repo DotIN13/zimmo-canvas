@@ -218,6 +218,8 @@ test("settings and accounts", async () => {
 	assert.deepEqual(listed.map((one) => one.id), ["machine", account.id]);
 	assert.ok(!JSON.stringify(listed).includes("sk-test"), "a key is never answered");
 	await me.call("account.remove", { account: account.id });
+	// a Claude login's folder is the core's to make: one of the person's choosing is not taken
+	await assert.rejects(me.call("account.add", { title: "Mine", folder: "/tmp" }), (error) => ["refused", "bad-arguments"].includes(error.code));
 });
 
 test("app: the built-in ones are listed, a static one is served, a server one starts on its first request", async () => {

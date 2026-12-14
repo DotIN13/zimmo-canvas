@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import type { Story } from "../../api/gen/api.ts";
 import { progressCardHtml, progressCardName } from "./card.ts";
-import { chosenStory, fraction, listLine, questionOf, relationWords, standing, stepNumber, stepTone, stepWords, TOLD_BY, toldBy } from "./story.ts";
+import { taskTitle, chosenTask, fraction, groupOf, listLine, questionOf, relationWords, standing, stepNumber, stepTone, stepWords, TOLD_BY, took, toldBy } from "./story.ts";
 
-const story = (given: Partial<Story>): Story => ({ agent: "#agent/a1", task: "Redesign the pricing page", status: "working", steps: [], ...given });
+const story = (given: Partial<Story>): Story => ({ id: "t_1", agent: "#agent/a1", agents: ["#agent/a1"], task: "Redesign the pricing page", status: "working", steps: [], ...given });
 const steps = [
 	{ id: 1, title: "Read", status: "done" as const },
 	{ id: 2, title: "Draft", status: "done" as const },
@@ -69,12 +69,28 @@ test("a step is held, failed, the one in hand, or still to do", () => {
 	expect(stepTone({ status: "todo" }, false)).toBe("todo");
 });
 
-test("a window shows the story asked for, else one at work, else the one that changed last", () => {
-	const stories = [story({ agent: "#agent/a1", status: "done", updated: 10 }), story({ agent: "#agent/a2", status: "done", updated: 30 }), story({ agent: "#agent/a3", status: "working", updated: 20 })];
-	expect(chosenStory(stories, "#agent/a1")?.agent).toBe("#agent/a1");
-	expect(chosenStory(stories, "")?.agent).toBe("#agent/a3");
-	expect(chosenStory(stories.slice(0, 2), "#agent/gone")?.agent).toBe("#agent/a2");
-	expect(chosenStory([], "")).toBeUndefined();
+test("a window shows the task asked for, else the agent's newest, else one that needs the person or is at work, else the newest", () => {
+	const tasks = [
+		story({ id: "t_a", agent: "#agent/a1", status: "done", updated: 10 }),
+		story({ id: "t_b", agent: "#agent/a2", agents: ["#agent/a1", "#agent/a2"], status: "done", updated: 30 }),
+		story({ id: "t_c", agent: "#agent/a3", status: "working", updated: 20 }),
+	];
+	expect(chosenTask(tasks, "t_a")?.id).toBe("t_a");
+	expect(chosenTask(tasks, "", "#agent/a1")?.id).toBe("t_a");
+	expect(chosenTask(tasks.slice(1), "", "#agent/a1")?.id).toBe("t_b"); // a task the agent worked on
+	expect(chosenTask(tasks, "")?.id).toBe("t_c");
+	expect(chosenTask([...tasks, story({ id: "t_d", status: "stuck", updated: 5 })], "")?.id).toBe("t_d"); // what needs the person first
+	expect(chosenTask([], "")).toBeUndefined();
+});
+
+test("a task is listed under what needs the person, what is at work, or what is over, with how long it took", () => {
+	expect(groupOf(story({ question: { text: "Go on?", ask: "q" } }))).toBe("needs");
+	expect(groupOf(story({ status: "stuck" }))).toBe("needs");
+	expect(groupOf(story({}), { status: "working" })).toBe("working");
+	expect(groupOf(story({ status: "dropped" }))).toBe("done");
+	expect(listLine(story({ status: "dropped", updated: Date.now() }), undefined, agents)).toBe("Dropped just now");
+	expect(took({ started: 0, updated: 18 * 60_000 })).toBe("18 min");
+	expect(took({ started: 0, updated: 125 * 60_000 })).toBe("2 h 5 min");
 });
 
 test("a question is its words and the id to answer it by; an empty one is no question", () => {
@@ -99,4 +115,15 @@ test("the progress card is a card of its own for each agent, with the agent writ
 	// one module; the agent's own "</script>" was written so that it ends nothing
 	expect(html.match(/<script type="module">/g)).toHaveLength(1);
 	expect(html.match(/<\/script>/g)).toHaveLength(2);
+});
+
+test("a question written as plain words is shown, answered as a message", () => {
+	expect(questionOf(story({ question: "Check the rest of the slides?" as never }))).toEqual({ text: "Check the rest of the slides?", ask: "" });
+	expect(questionOf(story({ question: "  " as never }))).toBeUndefined();
+});
+
+test("a task is named by its title, else its finding, else what was asked", () => {
+	expect(taskTitle(story({ title: "Grade 5 class deck", finding: "Redrawn as cartoons" }))).toBe("Grade 5 class deck");
+	expect(taskTitle(story({ finding: "Redrawn as cartoons" }))).toBe("Redrawn as cartoons");
+	expect(taskTitle(story({}))).toBe("Redesign the pricing page");
 });

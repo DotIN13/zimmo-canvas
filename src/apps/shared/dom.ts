@@ -119,8 +119,19 @@ function patchChildren(old: Node, fresh: Node): void {
 function sameKind(before: Node, after: Node): boolean {
 	if (before.nodeType !== after.nodeType) return false;
 	if (before.nodeType !== Node.ELEMENT_NODE) return true;
-	return (before as Element).tagName === (after as Element).tagName && (before as Element).namespaceURI === (after as Element).namespaceURI;
+	return (
+		(before as Element).tagName === (after as Element).tagName &&
+		(before as Element).namespaceURI === (after as Element).namespaceURI &&
+		(before as Element).getAttribute(KEY) === (after as Element).getAttribute(KEY)
+	);
 }
+
+/**
+ * An element that owns what is in it (a shadow root, a picture that loads later) carries this key,
+ * made from what it shows: drawn again with another key it is replaced, with the same key it is left
+ * as it is, since patching would leave its own contents behind.
+ */
+export const KEY = "data-owns";
 
 function patchNode(before: Node, after: Node): void {
 	if (before.nodeType !== Node.ELEMENT_NODE) {
@@ -128,6 +139,7 @@ function patchNode(before: Node, after: Node): void {
 		return;
 	}
 	const [kept, made] = [before as Element, after as Element];
+	if (made.hasAttribute(KEY)) return;
 	for (const { name } of Array.from(kept.attributes)) if (!made.hasAttribute(name)) kept.removeAttribute(name);
 	for (const { name, value } of Array.from(made.attributes)) if (kept.getAttribute(name) !== value) kept.setAttribute(name, value);
 	// what the person is typing stays theirs; every other property follows the drawing

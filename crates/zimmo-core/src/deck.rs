@@ -6,7 +6,7 @@
 //! deck/
 //!   deck.json               { "version": 1, "id": "…", "name": "Work" }
 //!   home.pen
-//!   cards/<name>/           card.json, index.html, css, js, jsx, json, card.loro
+//!   cards/<name>/           card.json, index.html, css, js, jsx, ts, tsx, json, card.loro
 //!   assets/<project>/…      everything that is not a card's own part; assets/shared/
 //!   canvases/<name>/        canvas.pen, canvas.loro, comments.json
 //!   apps/<name>/…

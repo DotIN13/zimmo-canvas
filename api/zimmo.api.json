@@ -289,6 +289,52 @@
         "created": {
           "type": "number",
           "description": "When it was made."
+        },
+        "effort": {
+          "type": "string",
+          "description": "Its thinking level: low, medium, high, xhigh or max. An agent with none takes the level its runtime first runs at."
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "own",
+              "user"
+            ]
+          },
+          "description": "Whose skills it may load: ZimmoCanvas's own, and the person's own Claude Code skills and commands."
+        },
+        "mcp": {
+          "type": "object",
+          "description": "MCP servers of the person's own, by name, each as Claude Code takes them."
+        },
+        "can": {
+          "$ref": "#/types/RuntimeCan"
+        },
+        "usage": {
+          "$ref": "#/types/Usage"
+        },
+        "queue": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Queued"
+          },
+          "description": "Messages waiting for its turn to end."
+        },
+        "held": {
+          "type": "boolean",
+          "description": "True when Stop held its queue: nothing more starts until it is let go."
+        },
+        "assistant": {
+          "description": "null for an agent that is not a personal assistant; for one, { send: \"ask\" | \"sure\" | \"always\", answers: boolean } (3.21): whether it sends work without the person's yes, and whether it answers workers' questions for them."
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "With the agents' sandbox on (3.23): the listed folders this agent may use, by path; null or left out for all of them. It narrows the person's list, never widens it."
         }
       },
       "required": [
@@ -391,6 +437,14 @@
             "done"
           ],
           "description": "Where it stands."
+        },
+        "agent": {
+          "$ref": "#/types/Url",
+          "description": "The agent that did it, when known."
+        },
+        "picture": {
+          "$ref": "#/types/Picture",
+          "description": "Its one picture."
         }
       },
       "required": [
@@ -403,19 +457,44 @@
     "Story": {
       "type": "object",
       "properties": {
+        "id": {
+          "type": "string",
+          "description": "The task's id, \"t_\" and letters."
+        },
         "agent": {
-          "$ref": "#/types/Url"
+          "$ref": "#/types/Url",
+          "description": "The agent the task is with now (its lead)."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Url"
+          },
+          "description": "Every agent that has worked on it, first to last."
         },
         "task": {
           "type": "string",
-          "description": "The task's title."
+          "description": "What was asked, as a title."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its name: what it is for, in a few words (at most six, 40 characters), set by the narrator; null until then, when what was asked stands in."
+        },
+        "finding": {
+          "type": "string",
+          "description": "What the work found or did, in one short sentence, with its number when there is one; shown under the title."
+        },
+        "hero": {
+          "$ref": "#/types/Picture",
+          "description": "The picture that shows the finding."
         },
         "status": {
           "type": "string",
           "enum": [
             "working",
             "done",
-            "stuck"
+            "stuck",
+            "dropped"
           ],
           "description": "Where the work stands."
         },
@@ -489,15 +568,24 @@
             "person"
           ],
           "description": "Who told the story last: the core from what it saw (inferred), the agent's own plan, the narrator, or the person."
+        },
+        "from": {
+          "type": "object",
+          "description": "What started it: { kind: message | agent | card | app, url? }."
+        },
+        "started": {
+          "type": "number",
+          "description": "When it started."
         }
       },
       "required": [
+        "id",
         "agent",
         "task",
         "status",
         "steps"
       ],
-      "description": "The progress story of one agent's task."
+      "description": "A task and its report (spec E.4): what was asked, the agents on it, the finding, the steps with their pictures, what was made, and the open question."
     },
     "Revision": {
       "type": "object",
@@ -738,9 +826,12 @@
             "stopped",
             "starting",
             "running",
+            "waiting",
+            "building",
+            "ready",
             "failed"
           ],
-          "description": "A server app's state."
+          "description": "A server app's state, or an app that builds (D.14): building while its build command runs, ready when its last build was good, failed with why."
         },
         "error": {
           "type": "string",
@@ -764,6 +855,10 @@
         "color": {
           "type": "string",
           "description": "The colour its icon is shown on, as a hex."
+        },
+        "built": {
+          "type": "number",
+          "description": "When its last good build finished, in epoch milliseconds (D.14)."
         }
       },
       "required": [
@@ -924,6 +1019,569 @@
         }
       },
       "required": []
+    },
+    "Picture": {
+      "type": "object",
+      "description": "A picture for a step or a task (spec E.4): free HTML, often begun from a template (progress.templates), shown by the page in a box of its own in the kit's look with scripts and outside addresses taken out; or data the page draws: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; item { url } (a canvas item, drawn as it is now); image { url } (a deck picture, such as a screenshot); progress { done, of, left? }; quote { text }. Any may have a caption.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "html",
+            "checks",
+            "diff",
+            "chart",
+            "sources",
+            "item",
+            "image",
+            "progress",
+            "quote"
+          ],
+          "description": "Which picture."
+        },
+        "html": {
+          "type": "string",
+          "description": "For html: the picture, up to 24 KB. An <img> of an #asset/ address loads that file, of an #item/ or #card/ address shows it as it is now; a link to a deck address opens it."
+        },
+        "template": {
+          "type": "string",
+          "description": "For html: the template it began from, if any."
+        },
+        "caption": {
+          "type": "string",
+          "description": "Words under the picture, up to 300 characters."
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "Notification": {
+      "type": "object",
+      "description": "One notification (spec B.9).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The core's id, \"n_\" and letters."
+        },
+        "key": {
+          "type": "string",
+          "description": "The sender's own key: sent again with the same key, it is changed, never repeated."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "approval",
+            "review",
+            "stopped",
+            "done",
+            "info"
+          ],
+          "description": "What it is."
+        },
+        "from": {
+          "$ref": "#/types/Caller",
+          "description": "Who sent it."
+        },
+        "task": {
+          "type": "string",
+          "description": "The task it belongs to."
+        },
+        "title": {
+          "type": "string",
+          "description": "The question or the finding, one line."
+        },
+        "text": {
+          "type": "string",
+          "description": "A line of why."
+        },
+        "picture": {
+          "$ref": "#/types/Url",
+          "description": "A small picture."
+        },
+        "where": {
+          "$ref": "#/types/Url",
+          "description": "What Go there opens."
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "label": {
+                "type": "string",
+                "description": "Its words."
+              },
+              "main": {
+                "type": "boolean",
+                "description": "The likeliest answer."
+              },
+              "control": {
+                "type": "string",
+                "description": "For an app or a card: the control pressing it runs."
+              },
+              "args": {
+                "type": "object",
+                "description": "That control's arguments."
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ]
+          },
+          "description": "Up to three."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "answered",
+            "done",
+            "withdrawn",
+            "expired"
+          ],
+          "description": "Where it stands."
+        },
+        "answer": {
+          "type": "object",
+          "description": "{ id, label, by, at, on } once answered."
+        },
+        "seen": {
+          "type": "boolean",
+          "description": "The person has seen it."
+        },
+        "folded": {
+          "type": "integer",
+          "description": "How many more of its sender's were folded into it."
+        },
+        "created": {
+          "type": "number",
+          "description": "When it was sent."
+        },
+        "updated": {
+          "type": "number",
+          "description": "When it last changed."
+        },
+        "expires": {
+          "type": "number",
+          "description": "When it stops waiting."
+        },
+        "dismissed": {
+          "type": "boolean",
+          "description": "The person set it aside: it leaves the center."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "title",
+        "where",
+        "state",
+        "created",
+        "updated"
+      ]
+    },
+    "RuntimeCan": {
+      "type": "object",
+      "properties": {
+        "steer": {
+          "type": "string",
+          "enum": [
+            "next-step",
+            "none"
+          ],
+          "description": "Words added to a running turn: taken at its next step, or not at all (they queue)."
+        },
+        "commands": {
+          "type": "boolean",
+          "description": "It has slash commands of its own."
+        },
+        "compact": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "auto",
+            "none"
+          ],
+          "description": "Whether the person can shorten its conversation with /compact."
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "tokens",
+              "cost",
+              "context",
+              "limits"
+            ]
+          },
+          "description": "The usage figures it reports."
+        },
+        "rewind": {
+          "type": "boolean",
+          "description": "It can go back to an earlier message."
+        },
+        "fork": {
+          "type": "boolean",
+          "description": "It can start a second agent from an earlier message."
+        },
+        "resume": {
+          "type": "boolean",
+          "description": "It picks its conversation up after a restart, on another account too."
+        },
+        "models": {
+          "type": "string",
+          "enum": [
+            "listed",
+            "fixed"
+          ],
+          "description": "Whether it lists the models its account can use."
+        },
+        "effort": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The thinking levels it takes; empty when none."
+        },
+        "images": {
+          "type": "boolean",
+          "description": "Pictures attached are sent as pictures."
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "own",
+              "user"
+            ]
+          },
+          "description": "Whose skills it can load: ZimmoCanvas's own, and the person's."
+        },
+        "mcp": {
+          "type": "boolean",
+          "description": "It can be given MCP servers of the person's."
+        },
+        "live": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "model",
+              "effort",
+              "permission"
+            ]
+          },
+          "description": "Settings it applies without a restart."
+        }
+      },
+      "required": [],
+      "description": "What an agent's runtime can do beyond turns (spec E.8); a control shows only for what it declares."
+    },
+    "Command": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its name, without the slash."
+        },
+        "about": {
+          "type": "string",
+          "description": "What it does."
+        },
+        "args": {
+          "type": "string",
+          "description": "A hint of what it takes, if anything."
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "zimmo",
+            "runtime",
+            "skill",
+            "user"
+          ],
+          "description": "Where it comes from: ZimmoCanvas, the runtime itself, a skill, or the person's own."
+        }
+      },
+      "required": [
+        "name",
+        "from"
+      ],
+      "description": "A slash command (spec 3.22)."
+    },
+    "Queued": {
+      "type": "object",
+      "properties": {
+        "turn": {
+          "type": "string",
+          "description": "The turn it will be."
+        },
+        "message": {
+          "type": "string",
+          "description": "The words."
+        },
+        "subject": {
+          "type": "string",
+          "description": "What it is about."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Url"
+          },
+          "description": "Files and items sent along."
+        },
+        "from": {
+          "type": "object",
+          "description": "Who sent it."
+        }
+      },
+      "required": [
+        "turn",
+        "message"
+      ],
+      "description": "A message waiting for the turn in progress to end."
+    },
+    "Limit": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "Which window: five_hour, seven_day, and so on."
+        },
+        "used": {
+          "type": "number",
+          "description": "How much of it is used, 0 to 1."
+        },
+        "resets": {
+          "type": "number",
+          "description": "When it resets, epoch ms."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "allowed",
+            "warning",
+            "rejected"
+          ],
+          "description": "Whether it still allows turns."
+        }
+      },
+      "required": [
+        "window"
+      ],
+      "description": "One plan limit of an account."
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "description": "Tokens of the last turn."
+        },
+        "cost": {
+          "type": "number",
+          "description": "Its cost in US dollars, when known."
+        },
+        "context": {
+          "type": "object",
+          "properties": {
+            "used": {
+              "type": "integer",
+              "description": "Tokens in the conversation now."
+            },
+            "max": {
+              "type": "integer",
+              "description": "The most it holds."
+            }
+          },
+          "required": []
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Limit"
+          },
+          "description": "The account's plan limits, when it has them."
+        },
+        "at": {
+          "type": "number",
+          "description": "When this was said, epoch ms."
+        }
+      },
+      "required": [],
+      "description": "What an agent's runtime last said of its usage."
+    },
+    "ModelChoice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What to set as the agent's model."
+        },
+        "title": {
+          "type": "string",
+          "description": "Its name."
+        },
+        "about": {
+          "type": "string",
+          "description": "A line on what it is good for."
+        },
+        "effort": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Thinking levels it takes."
+        },
+        "effortDefault": {
+          "type": "string",
+          "description": "The thinking level it runs at when none is asked for, once a session has said it."
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "description": "A model an account can use."
+    },
+    "AssistantTask": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "The task in a few plain words."
+        },
+        "brief": {
+          "type": "string",
+          "description": "What the agent is to do, whole."
+        },
+        "agent": {
+          "type": "string",
+          "description": "The agent it goes to; null for a new agent proposed."
+        },
+        "new": {
+          "type": "object",
+          "description": "A new agent proposed for it: { name, brief, model, effort, face?, account? }."
+        },
+        "how": {
+          "type": "string",
+          "enum": [
+            "start",
+            "steer",
+            "queue"
+          ],
+          "description": "How it goes: started now, added to the agent's running turn, or queued behind its work."
+        },
+        "ahead": {
+          "type": "integer",
+          "description": "For queue: how many wait before it."
+        },
+        "why": {
+          "type": "string",
+          "description": "Why this agent, in a few words."
+        },
+        "sure": {
+          "type": "boolean",
+          "description": "Whether the assistant is sure of the choice."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "planned",
+            "sent",
+            "done",
+            "failed",
+            "stopped",
+            "dropped"
+          ],
+          "description": "Where it is."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The agent's turn it is, once sent."
+        },
+        "said": {
+          "type": "string",
+          "description": "The agent's closing words, once it ended."
+        },
+        "movedFrom": {
+          "type": "string",
+          "description": "The agent it was with before, when moved."
+        }
+      },
+      "required": [
+        "title",
+        "brief",
+        "how",
+        "state"
+      ],
+      "description": "One separate task of an assistant's plan: it goes whole to one agent."
+    },
+    "AssistantPlan": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The plan's id."
+        },
+        "agent": {
+          "type": "string",
+          "description": "The assistant's id."
+        },
+        "at": {
+          "type": "number",
+          "description": "When it was made."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "sent",
+            "dropped"
+          ],
+          "description": "Waiting for the person, sent, or dropped."
+        },
+        "learned": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "What the assistant found out first: [{ from: agent id, said }]."
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/AssistantTask"
+          },
+          "description": "One for each separate task the person asked for."
+        },
+        "send": {
+          "type": "string",
+          "description": "The assistant's rule when it was made: ask, sure or always."
+        },
+        "alone": {
+          "type": "boolean",
+          "description": "Whether it could go without the person."
+        }
+      },
+      "required": [
+        "id",
+        "agent",
+        "state",
+        "tasks"
+      ],
+      "description": "A personal assistant's routing card (3.21): the separate tasks of one message of the person's, and who takes each."
     }
   },
   "calls": {
@@ -2393,7 +3051,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Only these kinds."
+            "description": "Only these kinds: canvas, app, agent, card, item, asset, conversation (words in agents' conversations)."
           },
           "limit": {
             "type": "integer",
@@ -2764,6 +3422,9 @@
                 ]
               },
               "description": "Its accounts."
+            },
+            "can": {
+              "$ref": "#/types/RuntimeCan"
             }
           },
           "required": [
@@ -2777,6 +3438,45 @@
         "person",
         "agent",
         "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "runtime.install": {
+      "description": "Installs a runtime ZimmoCanvas keeps for itself (its Descriptor's install.managed), or brings it up to date, into ZimmoCanvas's own folder; the person never installs one. Done on a runtime's first use and once a day unless Settings, Agents, turns updates off. Agents of a runtime that changed start anew between turns.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "description": "The runtime's id: codex, opencode, pi, antigravity…"
+          }
+        },
+        "required": [
+          "runtime"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "versions": {
+            "type": "object",
+            "description": "The packages installed, by name, with their versions."
+          },
+          "updated": {
+            "type": "boolean",
+            "description": "Whether anything changed."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
         "app"
       ],
       "changes": "none",
@@ -2842,6 +3542,35 @@
               "auto"
             ],
             "description": "What it may do without asking; ask when left out."
+          },
+          "effort": {
+            "type": "string",
+            "description": "Its thinking level: low, medium, high, xhigh, max; the model's own when left out."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "own",
+                "user"
+              ]
+            },
+            "description": "Whose skills it may load; ZimmoCanvas's own when left out."
+          },
+          "mcp": {
+            "type": "object",
+            "description": "MCP servers of the person's own, by name."
+          },
+          "assistant": {
+            "description": "Makes it a personal assistant: { send, answers }; sending when sure and answering when left out. An assistant needs no permission: it only reads and routes. The person's alone to set."
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "With the agents' sandbox on (3.23): the listed folders this agent may use, by path; null or left out for all of them. It narrows the person's list, never widens it."
           }
         },
         "required": [
@@ -2861,7 +3590,7 @@
       "since": 1
     },
     "agent.update": {
-      "description": "Change an agent's name, face, model, account, brief or permission.",
+      "description": "Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start.",
       "args": {
         "type": "object",
         "properties": {
@@ -2871,7 +3600,7 @@
           },
           "set": {
             "type": "object",
-            "description": "The fields to set."
+            "description": "The fields to set: name, face, model, account, brief, permission, effort, skills, mcp, assistant ({ send, answers } or null), and folders (the listed folders it may use, or null for all)."
           }
         },
         "required": [
@@ -2938,7 +3667,7 @@
       "since": 1
     },
     "agent.send": {
-      "description": "Send an agent a message; it starts a turn, or queues behind the one running.",
+      "description": "Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not \"after\"; else it queues behind the turn. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core.",
       "args": {
         "type": "object",
         "properties": {
@@ -2967,6 +3696,14 @@
               "$ref": "#/types/Url"
             },
             "description": "Files and items sent along."
+          },
+          "when": {
+            "type": "string",
+            "enum": [
+              "now",
+              "after"
+            ],
+            "description": "During a turn: now (the default) adds it to the running turn when the runtime can be steered; after queues it."
           }
         },
         "required": [
@@ -2980,9 +3717,394 @@
           "turn": {
             "type": "string",
             "description": "The turn it started or queued."
+          },
+          "steered": {
+            "type": "boolean",
+            "description": "True when it was added to the running turn."
+          },
+          "answer": {
+            "type": "string",
+            "description": "What the core said back, for one of its own commands."
+          },
+          "message": {
+            "type": "string",
+            "description": "For /rewind: the words of the turn gone back past, to send again or change."
+          },
+          "context": {
+            "type": "object",
+            "description": "For /context: the breakdown, as agent.context answers it."
           }
         },
         "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.queue": {
+      "description": "An agent's queue: list it, edit or remove one message, move one, send one now (added to the turn when the runtime can be steered), or let a held queue go on.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "edit",
+              "remove",
+              "move",
+              "now",
+              "release"
+            ],
+            "description": "What to do; list when left out."
+          },
+          "turn": {
+            "type": "string",
+            "description": "The queued message's turn."
+          },
+          "message": {
+            "type": "string",
+            "description": "For edit: the new words."
+          },
+          "to": {
+            "type": "integer",
+            "description": "For move: its new place, from 0."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Queued"
+        },
+        "description": "The queue after the change."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.commands": {
+      "description": "The slash commands an agent takes: ZimmoCanvas's own and its runtime's.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Command"
+        },
+        "description": "The commands."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.rewind": {
+      "description": "Take an agent's conversation back to before one of its turns. With undo, the changes its turns made from there on are taken back too.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "turn": {
+            "type": "string",
+            "description": "The turn to go back to before."
+          },
+          "undo": {
+            "type": "boolean",
+            "description": "Also take back what its turns changed from there on."
+          }
+        },
+        "required": [
+          "agent",
+          "turn"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "The words of that turn, to send again or change."
+          },
+          "undone": {
+            "type": "integer",
+            "description": "How many turns' changes were taken back."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.fork": {
+      "description": "Start a second agent from one of an agent's turns: the same record, a copy of the conversation up to that turn.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "turn": {
+            "type": "string",
+            "description": "The turn to start from, included."
+          },
+          "name": {
+            "type": "string",
+            "description": "The new agent's name; the old one's, with \"(fork)\", when left out."
+          }
+        },
+        "required": [
+          "agent",
+          "turn"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Agent"
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.export": {
+      "description": "An agent's conversation as Markdown.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "A file name for it."
+          },
+          "markdown": {
+            "type": "string",
+            "description": "The conversation."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.context": {
+      "description": "What fills an agent's context window, part by part, as its runtime says it: the system prompt, built-in tools, ZimmoCanvas and MCP tools, skills, memory files, helper agents, the conversation, what is kept for compacting and what is free, each with its tokens and, for the larger ones, what is inside. The runtime is started for it when it is not running. Only a runtime whose can.context is true answers.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "The model the window is the model's."
+          },
+          "used": {
+            "type": "integer",
+            "description": "Tokens in use."
+          },
+          "max": {
+            "type": "integer",
+            "description": "The window's size in tokens."
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "[{ id, name, tokens, kind: used | free | reserve | deferred, items?: [{ name, tokens }] }], in the order the window holds them."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "usage.read": {
+      "description": "What agents' turns used: tokens and cost, by agent and by day, and each account's plan limits as last told.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "Only this agent."
+          },
+          "days": {
+            "type": "integer",
+            "description": "How many days back; 30 when left out."
+          },
+          "offset": {
+            "type": "number",
+            "description": "How many minutes the page's time zone is behind UTC, as getTimezoneOffset says, so days are the page's own; 0 when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string",
+                  "description": "The day, YYYY-MM-DD, in the core's time zone."
+                },
+                "agent": {
+                  "type": "string",
+                  "description": "The agent's id."
+                },
+                "turns": {
+                  "type": "integer",
+                  "description": "Turns."
+                },
+                "tokens": {
+                  "type": "integer",
+                  "description": "Tokens."
+                },
+                "cost": {
+                  "type": "number",
+                  "description": "US dollars, when known."
+                }
+              },
+              "required": []
+            },
+            "description": "Totals by day and agent, newest first."
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "account": {
+                  "type": "string",
+                  "description": "The account's id, or null for the server's Claude login."
+                },
+                "limits": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/types/Limit"
+                  },
+                  "description": "Its limits."
+                },
+                "at": {
+                  "type": "number",
+                  "description": "When they were told."
+                }
+              },
+              "required": []
+            },
+            "description": "Plan limits by account."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "models.list": {
+      "description": "The models an account can use, as its runtime last listed them, else the runtime's own list.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "description": "The runtime; claude when left out."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account's id; the server's Claude login when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/ModelChoice"
+        },
+        "description": "The models."
       },
       "who": [
         "person",
@@ -3090,13 +4212,21 @@
       "since": 1
     },
     "progress.read": {
-      "description": "One agent's progress story, or every agent's.",
+      "description": "Tasks and their reports, newest first: one task, an agent's tasks, or all of them.",
       "args": {
         "type": "object",
         "properties": {
+          "task": {
+            "type": "string",
+            "description": "A task's id."
+          },
           "agent": {
             "type": "string",
-            "description": "The agent's id; all when left out."
+            "description": "An agent's id: the tasks it worked on."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many; 100 when left out."
           }
         },
         "required": []
@@ -3106,7 +4236,7 @@
         "items": {
           "$ref": "#/types/Story"
         },
-        "description": "The stories."
+        "description": "The tasks."
       },
       "who": [
         "person",
@@ -3118,7 +4248,7 @@
       "since": 1
     },
     "progress.plan": {
-      "description": "An agent says what it is about to do, before it starts: the task and its steps with goal and expectation.",
+      "description": "An agent says what it is about to do on its task, before it starts: the task and its steps with goal and expectation.",
       "args": {
         "type": "object",
         "properties": {
@@ -3170,30 +4300,75 @@
       "since": 1
     },
     "progress.update": {
-      "description": "Change a progress story step by step; the narrator's call.",
+      "description": "Change a task's report step by step; the narrator's call.",
       "args": {
         "type": "object",
         "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's id."
+          },
           "agent": {
             "type": "string",
-            "description": "The agent whose story it is."
+            "description": "Or an agent: the task it is on now."
           },
           "changes": {
             "type": "array",
             "items": {
               "type": "object",
-              "description": "{ addStep }, { setStep: { id, … } }, { setCurrent: id }, { addMade: { url, title } }, { setQuestion }, { setStatus }, { setTask }, { relate: { agent, relation } }."
+              "description": "{ addStep }, { setStep: { id, … } }, { setCurrent: id }, { addMade: { url, title } }, { setQuestion }, { setStatus }, { setTask }, { setTitle }, { setFinding }, { setPicture: { step?, picture } }, { relate: { agent, relation } }."
             },
             "description": "The changes, applied in order."
           }
         },
         "required": [
-          "agent",
           "changes"
         ]
       },
       "answer": {
         "$ref": "#/types/Story"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "progress.templates": {
+      "description": "The templates a task's picture may start from: free HTML with the page's t- classes, each with what it is for.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Its name, as a picture's template."
+            },
+            "use": {
+              "type": "string",
+              "description": "What it is for."
+            },
+            "html": {
+              "type": "string",
+              "description": "Its HTML, with example words and addresses to replace."
+            }
+          },
+          "required": [
+            "name",
+            "use",
+            "html"
+          ]
+        },
+        "description": "The templates."
       },
       "who": [
         "person",
@@ -3272,11 +4447,11 @@
         "properties": {
           "url": {
             "type": "string",
-            "description": "Its URL as kept: #asset/\u2026 or file:///\u2026"
+            "description": "Its URL as kept: #asset/… or file:///…"
           },
           "path": {
             "type": "string",
-            "description": "Where it is on this device."
+            "description": "Where it is on the server."
           },
           "title": {
             "type": "string",
@@ -3608,7 +4783,7 @@
       "since": 1
     },
     "file.read": {
-      "description": "Read a text file of the deck, or anywhere on this device by a file:/// URL (D.10).",
+      "description": "Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10).",
       "args": {
         "type": "object",
         "properties": {
@@ -3683,7 +4858,7 @@
       "since": 1
     },
     "file.list": {
-      "description": "The files in a folder of the deck, or of this device by a file:/// URL.",
+      "description": "The files in a folder of the deck, or on the server by a file:/// URL.",
       "args": {
         "type": "object",
         "properties": {
@@ -3731,6 +4906,79 @@
         "app"
       ],
       "changes": "none",
+      "since": 1
+    },
+    "file.places": {
+      "description": "Where a folder chooser starts (3.23): the person's own folders on the server (Home, Desktop, Documents, Downloads and the like) and its disks (C:, D: on Windows; / and mounted disks on macOS and Linux), each with its path and file:/// URL.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "home": {
+            "type": "string",
+            "description": "The home folder's file:/// URL."
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "[{ name, path, url, kind }]."
+          },
+          "drives": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "[{ name, path, url, kind: \"disk\" }]."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "file.folder": {
+      "description": "Makes a folder on the server by its file:/// URL: a folder chooser's New folder.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The new folder's file:/// URL."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Its URL."
+          },
+          "path": {
+            "type": "string",
+            "description": "Its path on the server."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "deck",
       "since": 1
     },
     "file.move": {
@@ -4424,6 +5672,45 @@
       "changes": "none",
       "since": 1
     },
+    "app.build": {
+      "description": "Build an app now with the command its app.json names (D.14), or once more after a build that runs; answers how it ended.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "True when it built."
+          },
+          "error": {
+            "type": "string",
+            "description": "Why it did not: the last lines of its log."
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
     "app.logs": {
       "description": "The last lines a server app wrote.",
       "args": {
@@ -4462,7 +5749,7 @@
       "since": 1
     },
     "settings.read": {
-      "description": "The person's settings: theme, accent colour, language, shortcuts, sync, screen reader support.",
+      "description": "The person's settings: theme, accent colour, quiet hours, language, shortcuts, sync, screen reader support.",
       "args": {
         "type": "object",
         "properties": {},
@@ -4481,7 +5768,7 @@
       "since": 1
     },
     "settings.update": {
-      "description": "Change settings.",
+      "description": "Change settings. What agents may reach (agents: { sandbox, folders: [{ path, access: read | write | block }], updates }) and the places apps list are the person's to change, by hand or through an app such as Settings; an agent or a card is refused.",
       "args": {
         "type": "object",
         "properties": {
@@ -4529,7 +5816,7 @@
             },
             "kind": {
               "type": "string",
-              "description": "machine (this Mac's own login), api (an API key) or folder (another Claude Code login)."
+              "description": "machine (the server's Claude login), api (an API key) or folder (another Claude Code login)."
             },
             "agents": {
               "type": "array",
@@ -4556,7 +5843,7 @@
       "since": 1
     },
     "account.add": {
-      "description": "Add an account for agents to be paid by: an API key, or the folder of another Claude Code login.",
+      "description": "Add an API key for agents to be paid by. A Claude subscription or Console account is signed in with account.signin instead, into a folder ZimmoCanvas makes and keeps.",
       "args": {
         "type": "object",
         "properties": {
@@ -4570,11 +5857,7 @@
           },
           "key": {
             "type": "string",
-            "description": "An API key. Kept on this machine and never answered by any call."
-          },
-          "folder": {
-            "type": "string",
-            "description": "The folder of a Claude Code login (its CLAUDE_CONFIG_DIR)."
+            "description": "An API key. Kept on the server and never answered by any call."
           }
         },
         "required": [
@@ -4615,8 +5898,85 @@
       "changes": "none",
       "since": 1
     },
+    "account.signin": {
+      "description": "Signs in to an account of an agent runtime, the way the runtime's own CLI does, into a folder of its own: start answers the sign-in page to open (and, for a device code, the code to enter there); code hands the runtime the code the browser shows at the end and answers the account; status says where it is (a sign-in can finish in the browser alone, as a device code always does); cancel stops it. One at a time. ZimmoCanvas keeps no tokens: the runtime writes its credentials into the account's folder.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "start",
+              "code",
+              "status",
+              "cancel"
+            ],
+            "description": "What to do."
+          },
+          "runtime": {
+            "type": "string",
+            "description": "For start: the runtime to sign in to (claude when left out)."
+          },
+          "method": {
+            "type": "string",
+            "description": "For start: one of the ways the runtime's Descriptor lists in auth.login, such as Claude's subscription or api, Codex's chatgpt, or google."
+          },
+          "code": {
+            "type": "string",
+            "description": "For code: what the browser showed."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "none",
+              "starting",
+              "link",
+              "done",
+              "failed"
+            ],
+            "description": "Where the sign-in is."
+          },
+          "url": {
+            "type": "string",
+            "description": "The sign-in page to open."
+          },
+          "code": {
+            "type": "string",
+            "description": "A device code to enter on the sign-in page, when the runtime signs in that way."
+          },
+          "paste": {
+            "type": "boolean",
+            "description": "Whether a code from the browser is handed back with code; false when the sign-in ends by itself."
+          },
+          "account": {
+            "type": "object",
+            "description": "The account made: { id, runtime, title, kind: \"login\", method, email?, org?, plan?, replaced? }; for a way that signs in the runtime's own login on the server (auth.login shared, Antigravity's), no account is kept and this is { id: \"server\", runtime, kind: \"server\", shared: true, title, email? }."
+          },
+          "message": {
+            "type": "string",
+            "description": "The runtime's own words, when it failed."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
     "account.remove": {
-      "description": "Remove an account. Agents it paid for go back to this Mac's own login.",
+      "description": "Remove an account. Agents it paid for go back to the server's Claude login.",
       "args": {
         "type": "object",
         "properties": {
@@ -4633,6 +5993,702 @@
         "person",
         "card",
         "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.send": {
+      "description": "Send the person a notification (spec B.9): a question, something to review, or something to know. Sent again with the same key, the one already sent is changed.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Your own key for it."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "approval",
+              "review",
+              "done",
+              "info"
+            ],
+            "description": "An agent sends info or review; an app or a card any of these."
+          },
+          "title": {
+            "type": "string",
+            "description": "The question or the finding, up to 80 characters."
+          },
+          "text": {
+            "type": "string",
+            "description": "A line of why, up to 200."
+          },
+          "picture": {
+            "$ref": "#/types/Url",
+            "description": "A small picture: a deck URL."
+          },
+          "where": {
+            "$ref": "#/types/Url",
+            "description": "The exact place Go there opens."
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Its id."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Its words."
+                },
+                "main": {
+                  "type": "boolean",
+                  "description": "The likeliest answer."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "For an app or a card: the control pressing it runs."
+                },
+                "args": {
+                  "type": "object",
+                  "description": "That control's arguments."
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            },
+            "description": "Up to three."
+          },
+          "task": {
+            "type": "string",
+            "description": "The task it belongs to."
+          },
+          "expires": {
+            "type": "number",
+            "description": "When it stops waiting, epoch milliseconds."
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "where"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "who": [
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.update": {
+      "description": "Change a notification you sent, by its id or your key.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "key": {
+            "type": "string",
+            "description": "Or your key."
+          },
+          "title": {
+            "type": "string",
+            "description": "New words."
+          },
+          "text": {
+            "type": "string",
+            "description": "A new line of why."
+          },
+          "picture": {
+            "$ref": "#/types/Url",
+            "description": "A new picture."
+          },
+          "where": {
+            "$ref": "#/types/Url",
+            "description": "A new place."
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Its id."
+                },
+                "label": {
+                  "type": "string",
+                  "description": "Its words."
+                },
+                "main": {
+                  "type": "boolean",
+                  "description": "The likeliest answer."
+                },
+                "control": {
+                  "type": "string",
+                  "description": "For an app or a card: the control pressing it runs."
+                },
+                "args": {
+                  "type": "object",
+                  "description": "That control's arguments."
+                }
+              },
+              "required": [
+                "id",
+                "label"
+              ]
+            },
+            "description": "Up to three."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "withdrawn"
+            ],
+            "description": "Settled: done, or not needed any more."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/Notification"
+      },
+      "who": [
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.withdraw": {
+      "description": "Take back a notification you sent that is not needed any more.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "key": {
+            "type": "string",
+            "description": "Or your key."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.list": {
+      "description": "Notifications, newest first: every one for the person, a sender's own for anyone else.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "answered",
+              "done",
+              "withdrawn",
+              "expired"
+            ],
+            "description": "Only these."
+          },
+          "since": {
+            "type": "number",
+            "description": "Only those changed after this."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many; 200 when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/Notification"
+        },
+        "description": "The notifications."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.answer": {
+      "description": "The person answers a notification with one of its answers.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "answer": {
+            "type": "string",
+            "description": "The answer's id."
+          },
+          "on": {
+            "type": "string",
+            "enum": [
+              "center",
+              "banner",
+              "elsewhere"
+            ],
+            "description": "Where it was answered."
+          }
+        },
+        "required": [
+          "id",
+          "answer"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Notification"
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.seen": {
+      "description": "The person has seen these notifications.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their ids."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "notify.dismiss": {
+      "description": "The person sets these aside: settled ones leave the center, and one that waited stops waiting.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their ids."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.roster": {
+      "description": "Every agent a personal assistant may send work to (not the narrator, not an assistant): what it is for, its model and how costly it is, what it is doing now, how much waits for it, whether it can take words into a running turn, and its recent tasks.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "description": "The agents."
+      },
+      "who": [
+        "person",
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.ask": {
+      "description": "An assistant asks a worker a short question that starts no work: added to its running turn when it can be, else answered in a short turn. At most three out at once. The answer comes back to the assistant as a message.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The worker's id."
+          },
+          "question": {
+            "type": "string",
+            "description": "The question."
+          },
+          "about": {
+            "$ref": "#/types/Url",
+            "description": "What it is about."
+          }
+        },
+        "required": [
+          "agent",
+          "question"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "asked": {
+            "type": "string",
+            "description": "The question's id."
+          },
+          "agent": {
+            "type": "string",
+            "description": "The worker."
+          },
+          "turn": {
+            "type": "string",
+            "description": "The worker's turn it went to."
+          },
+          "steered": {
+            "type": "boolean",
+            "description": "True when it was added to a running turn."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.plan": {
+      "description": "An assistant's routing card: one row for each separate task the person asked for, never parts of one task. Each goes whole to one agent (to: its id), or to a new agent it proposes (to: { new: { name, brief, model, effort } }). Shown in the conversation for the person to send, unless the assistant's rule lets it go at once (always; or sure, with every row sure). A new agent always waits for the person.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The tasks: { title, brief, to, how: start | steer | queue, why, sure }."
+          },
+          "learned": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What was found out first: [{ from, said }]."
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/types/AssistantPlan"
+          },
+          "sent": {
+            "type": "boolean",
+            "description": "Whether it went at once."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "For a plan that went: [{ task, agent, turn, steered }]."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.send": {
+      "description": "Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes; the assistant itself only a plan its rule lets go alone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "description": "The plan's id."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "The person's changes: [{ task: number, to?: agent id, how?, drop?: true, new?: { name, brief, model, effort } }]."
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/types/AssistantPlan"
+          },
+          "sent": {
+            "type": "boolean",
+            "description": "True."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "[{ task, agent, turn, steered }]."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.drop": {
+      "description": "Drops a waiting plan: nothing is sent.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "description": "The plan's id."
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/AssistantPlan"
+      },
+      "who": [
+        "person",
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.move": {
+      "description": "Hands a task an assistant sent to another worker: taken off the first (out of its queue, or its turn stopped), and sent to the other with where it stands. A task added to a running turn cannot be moved alone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The worker that has it."
+          },
+          "turn": {
+            "type": "string",
+            "description": "Its turn."
+          },
+          "to": {
+            "type": "string",
+            "description": "The other worker."
+          }
+        },
+        "required": [
+          "agent",
+          "turn",
+          "to"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/types/AssistantPlan"
+          },
+          "agent": {
+            "type": "string",
+            "description": "The new worker."
+          },
+          "turn": {
+            "type": "string",
+            "description": "Its turn."
+          }
+        },
+        "required": []
+      },
+      "who": [
+        "person",
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.stop": {
+      "description": "Stops a task an assistant sent: out of its worker's queue, or its turn stopped.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The worker that has it."
+          },
+          "turn": {
+            "type": "string",
+            "description": "Its turn."
+          }
+        },
+        "required": [
+          "agent",
+          "turn"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/AssistantPlan"
+      },
+      "who": [
+        "person",
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.reply": {
+      "description": "An assistant answers a worker's question for the person, on a task it sent, and says where the answer comes from. Never a permission: those are the person's. The person can change the answer.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The question's notification id."
+          },
+          "answer": {
+            "type": "string",
+            "description": "The answer."
+          },
+          "from": {
+            "type": "string",
+            "description": "Where it comes from: \"your message at 10:02\", an item."
+          }
+        },
+        "required": [
+          "id",
+          "answer",
+          "from"
+        ]
+      },
+      "answer": {
+        "description": "Nothing."
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.overrule": {
+      "description": "The person changes an answer an assistant gave a worker; the worker is told.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The notification id."
+          },
+          "answer": {
+            "type": "string",
+            "description": "The person's answer."
+          }
+        },
+        "required": [
+          "id",
+          "answer"
+        ]
+      },
+      "answer": {
+        "description": "Nothing."
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "assistant.plans": {
+      "description": "An assistant's plans, newest first.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The assistant's id; an assistant's own when it asks."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/AssistantPlan"
+        },
+        "description": "The plans."
+      },
+      "who": [
+        "person",
+        "agent"
       ],
       "changes": "none",
       "since": 1
@@ -4928,6 +6984,28 @@
       },
       "audience": "watchers"
     },
+    "agent.delta": {
+      "description": "Words of an agent's reply as they are written (E.2 delta): only the new words, not kept; the closing message holds them whole.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "turn": {
+            "type": "string",
+            "description": "The turn they belong to."
+          },
+          "text": {
+            "type": "string",
+            "description": "The new words."
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
     "agent.presence": {
       "description": "Where an agent is working on a canvas.",
       "data": {
@@ -4976,11 +7054,11 @@
       "audience": "everyone"
     },
     "progress.changed": {
-      "description": "A progress story changed.",
+      "description": "A task or its report changed.",
       "data": {
         "type": "object",
         "properties": {
-          "story": {
+          "task": {
             "$ref": "#/types/Story"
           }
         },
@@ -5009,7 +7087,7 @@
       "audience": "everyone"
     },
     "app.changed": {
-      "description": "A server app's state changed.",
+      "description": "A server app's state changed, or an app's build started, ended or failed.",
       "data": {
         "type": "object",
         "properties": {
@@ -5109,6 +7187,176 @@
           },
           "caller": {
             "$ref": "#/types/Caller"
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "notify.changed": {
+      "description": "A notification was sent, changed, answered or settled.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "notification": {
+            "$ref": "#/types/Notification"
+          }
+        },
+        "required": [
+          "notification"
+        ]
+      },
+      "audience": "everyone"
+    },
+    "notify.answered": {
+      "description": "The person answered a notification; for its sender.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "key": {
+            "type": "string",
+            "description": "Its sender's key."
+          },
+          "from": {
+            "$ref": "#/types/Caller"
+          },
+          "answer": {
+            "type": "object",
+            "description": "{ id, label }."
+          }
+        },
+        "required": [
+          "id",
+          "answer"
+        ]
+      },
+      "audience": "everyone"
+    },
+    "queue.changed": {
+      "description": "An agent's queue changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "queue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/types/Queued"
+            },
+            "description": "The queue now."
+          },
+          "held": {
+            "type": "boolean",
+            "description": "Whether it is held."
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
+    "agent.usage": {
+      "description": "An agent's runtime told its usage.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "usage": {
+            "$ref": "#/types/Usage"
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
+    "assistant.planned": {
+      "description": "An assistant's plan was made or changed.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The assistant's id."
+          },
+          "plan": {
+            "$ref": "#/types/AssistantPlan"
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
+    "assistant.sent": {
+      "description": "An assistant's plan was sent.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The assistant's id."
+          },
+          "plan": {
+            "$ref": "#/types/AssistantPlan"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "[{ task, agent, turn, steered }]."
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
+    "assistant.answered": {
+      "description": "A worker answered an assistant's question.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The assistant's id."
+          },
+          "asked": {
+            "type": "string",
+            "description": "The question's id."
+          },
+          "from": {
+            "type": "string",
+            "description": "The worker."
+          },
+          "answer": {
+            "type": "string",
+            "description": "Its words."
+          }
+        },
+        "required": []
+      },
+      "audience": "watchers"
+    },
+    "runtime.changed": {
+      "description": "A runtime ZimmoCanvas keeps for itself was installed or brought up to date.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "runtime": {
+            "type": "string",
+            "description": "Its id."
+          },
+          "versions": {
+            "type": "object",
+            "description": "The packages installed, with their versions."
           }
         },
         "required": []

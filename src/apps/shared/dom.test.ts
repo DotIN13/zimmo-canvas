@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, test } from "vitest";
-import { h, part } from "./dom.ts";
+import { h, KEY, part } from "./dom.ts";
 
 test("a kept part brings its elements up to date in place, listeners and all", () => {
 	const host = document.createElement("div");
@@ -43,4 +43,23 @@ test("a field being typed in keeps its words when its part is drawn again", () =
 	expect(host.querySelector("input")).toBe(field);
 	expect(field.value).toBe("half typed");
 	host.remove();
+});
+
+test("a keyed element is replaced when its key changes and left alone when it does not", () => {
+	const host = document.createElement("div");
+	const own = (key: string, words: string) => {
+		const box = h("div", { [KEY]: key });
+		box.attachShadow({ mode: "open" }).textContent = words;
+		return box;
+	};
+	const draw = part(host, (shown: { key: string; words: string; at: number }) => h("section", { "data-at": String(shown.at) }, own(shown.key, shown.words)), { keep: true });
+	draw({ key: "a", words: "first", at: 1 });
+	const first = host.querySelector(`[${KEY}]`)!;
+	draw({ key: "a", words: "first", at: 2 });
+	expect(host.querySelector(`[${KEY}]`)).toBe(first);
+	expect(host.querySelector("section")!.dataset.at).toBe("2");
+	draw({ key: "b", words: "second", at: 3 });
+	const second = host.querySelector(`[${KEY}]`)!;
+	expect(second).not.toBe(first);
+	expect(second.shadowRoot!.textContent).toBe("second");
 });

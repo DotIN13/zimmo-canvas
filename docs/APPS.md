@@ -52,7 +52,7 @@ logic: `*.test.ts`.
 
   | App | State | Means |
   |---|---|---|
-  | progress | `agent` | an `#agent/<id>` URL: the story to show |
+  | progress | `task`, `agent` | a task's id, or an `#agent/<id>` URL for that agent's task now; the newer of the two is shown |
   | inspector | `subject` | a `#card/<name>` or `#app/<name>` URL |
   | history | `subject` | `#canvas/<name>`, `#card/<name>` or `#app/<name>` |
   | agents | `view`, `agent` | `view` is `"new"` for the New agent form or `"accounts"`; `agent` is an `#agent/<id>` URL |
@@ -94,6 +94,22 @@ logic: `*.test.ts`.
 
 `src/look/kit.css` gained one control for the apps, under a comment naming them: `.z-choice`, a
 choice among a few with a thumb of paper that slides (the mockups' choice control).
+
+## The kit for the deck's own apps (spec D.14)
+
+What the built-in apps share is also served to every app of the deck, so the person's apps and an
+agent's look and behave like these:
+
+- `src/kit/kit.ts` re-exports `src/apps/shared` (and adds `start(name)` and icons by lucide name);
+  `vite.kit.config.ts` builds it into `shell/kit/kit.js`, with `kit.css` made of tokens.css,
+  kit.css and shared.css. The core serves both at `/zimmo/kit.js` and `/zimmo/kit.css`.
+- Every app page the core serves gets an import map first in its head, so `import … from
+  "zimmo/kit"` works in any module. Built-in apps are served as built, without it.
+- Its exports are listed in `api/bridge.schema.json` under `kit`, each with a since, and
+  `tools/gen-api.mjs` fails when they differ from `src/kit/kit.ts`. An export that has to change
+  takes a new name: the deck's apps keep importing the old one.
+- An app's `.ts`, `.tsx` and `.jsx` files are compiled as they are served (`compile.rs`), and an
+  app may name a build command instead (`apps.rs`, build and serve in app.json).
 
 ## Progress (spec 3.7)
 

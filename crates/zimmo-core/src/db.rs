@@ -24,6 +24,15 @@ pub struct LinkRow {
 	pub title: String,
 }
 
+/// One message found in agents' conversations.
+pub struct SaidRow {
+	pub agent: String,
+	pub seq: u64,
+	pub turn: String,
+	pub author: String,
+	pub piece: String,
+}
+
 /// One item's words as the search index holds them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextRow {
@@ -61,7 +70,8 @@ impl Db {
 				CREATE TABLE IF NOT EXISTS texts (url TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, place TEXT NOT NULL, canvas TEXT NOT NULL);
 				CREATE INDEX IF NOT EXISTS texts_by_canvas ON texts (canvas);
 				CREATE TABLE IF NOT EXISTS outlines (canvas TEXT PRIMARY KEY, version TEXT NOT NULL, outline TEXT NOT NULL);
-				CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+				CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+				CREATE VIRTUAL TABLE IF NOT EXISTS said USING fts5(words, agent UNINDEXED, seq UNINDEXED, turn UNINDEXED, author UNINDEXED, tokenize = 'unicode61');",
 			)
 			.map_err(failed)?;
 		Ok(Db { connection: Mutex::new(connection) })
@@ -198,6 +208,42 @@ impl Db {
 	/// Forgets one canvas's outline, or (None) every canvas's.
 	pub fn forget_outlines(&self, canvas: Option<&str>) {
 		let _ = self.connection.lock().execute("DELETE FROM outlines WHERE ?1 IS NULL OR canvas = ?1", params![canvas]);
+	}
+
+	// ---- the search index of agents' conversations (3.22)
+
+	/// Indexes one message of an agent's conversation.
+	pub fn add_said(&self, agent: &str, seq: u64, turn: &str, author: &str, words: &str) {
+		let _ = self
+			.connection
+			.lock()
+			.execute("INSERT INTO said (words, agent, seq, turn, author) VALUES (?1, ?2, ?3, ?4, ?5)", params![words, agent, seq as i64, turn, author]);
+	}
+
+	/// Forgets an agent's messages: it was reset or removed.
+	pub fn forget_said(&self, agent: &str) {
+		let _ = self.connection.lock().execute("DELETE FROM said WHERE agent = ?1", params![agent]);
+	}
+
+	/// The messages holding every word typed (each as the start of a word), best first: agent, seq, turn, author, a piece around the match.
+	pub fn find_said(&self, typed: &str, limit: usize) -> Vec<SaidRow> {
+		let query: Vec<String> =
+			typed.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(|word| format!("\"{}\"*", word.replace('"', ""))).collect();
+		if query.is_empty() {
+			return vec![];
+		}
+		let connection = self.connection.lock();
+		let Ok(mut statement) =
+			connection.prepare("SELECT agent, seq, turn, author, snippet(said, 0, '', '', '…', 12) FROM said WHERE said MATCH ?1 ORDER BY rank LIMIT ?2")
+		else {
+			return vec![];
+		};
+		statement
+			.query_map(params![query.join(" "), limit as i64], |row| {
+				Ok(SaidRow { agent: row.get(0)?, seq: row.get::<_, i64>(1)? as u64, turn: row.get(2)?, author: row.get(3)?, piece: row.get(4)? })
+			})
+			.map(|rows| rows.flatten().collect())
+			.unwrap_or_default()
 	}
 
 	// ---- small things kept between runs

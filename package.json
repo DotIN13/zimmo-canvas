@@ -15,10 +15,9 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"check": "node --test --test-timeout=60000 suite/",
-		"build:page": "vite build && vite build --config vite.zimmo.config.ts"
+		"build:page": "vite build && vite build --config vite.zimmo.config.ts && vite build --config vite.kit.config.ts"
 	},
 	"dependencies": {
-		"@anthropic-ai/claude-agent-sdk": "0.3.335",
 		"@cantoo/pdf-lib": "2.11.1",
 		"@codemirror/commands": "6.11.2",
 		"@codemirror/lang-javascript": "6.2.5",

@@ -283,11 +283,11 @@ fn a_frame_lays_the_tiles_then_the_hosts_pictures() {
 	for bytes in fonts() {
 		painter.add_font(bytes);
 	}
-	// the first frame: nothing painted yet, so the ground alone, and more frames wanted
+	// the first frame: nothing painted yet, so a clear canvas over the page's ground, and more frames wanted
 	let first = canvas.frame(0.0);
 	assert_eq!(first.out, FrameOut { drew: true, moving: true, hosts: 2, whole: false });
 	let list = first.drawing.unwrap();
-	assert_eq!(list.clear, Color::straight(Look::of(false).desk, 1.0));
+	assert_eq!(list.clear, Color::TRANSPARENT, "the page's own ground shows under the drawing");
 	assert!(list.ops.is_empty());
 	// the worker paints what the camera needs; the page lays the tiles down
 	feed(&mut painter, &mut canvas);
@@ -542,7 +542,8 @@ fn broken_links_muted_words_and_the_theme_reach_the_worker() {
 	let notes = canvas.take_notes();
 	assert_eq!((kinds(&notes), notes[0]["dark"].clone()), (vec!["document"], json!(true)));
 	assert_eq!(canvas.screen.tile_count(), 0);
-	assert_eq!(canvas.frame(0.0).drawing.unwrap().clear, Color::straight(Look::of(true).desk, 1.0));
+	// its ground stays clear: the page's background, not the engine, turns dark, so it can fade
+	assert_eq!(canvas.frame(0.0).drawing.unwrap().clear, Color::TRANSPARENT);
 	// the worker lost its place: it is sent everything again
 	canvas.take_notes();
 	canvas.painter_said(&json!({ "type": "resend" }));

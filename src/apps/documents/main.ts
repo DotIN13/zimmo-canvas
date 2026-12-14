@@ -1,5 +1,5 @@
 // Documents (spec 3.18, D.11): markdown files listed on one side (the deck's assets, and each folder
-// of this device the person added in Settings), and one of them open on the other, written as it
+// on the server the person added in Settings), and one of them open on the other, written as it
 // reads (editor/): the marks of the piece the caret is in show while it is there and fold away when
 // it leaves; pictures, equations and tables stay drawn. A switch shows the whole file as plain
 // markdown. Renamed with file.move, moved to the trash with file.remove.
@@ -73,7 +73,7 @@ const root = document.getElementById("app")!;
 let folder = TOP;
 let entries: Entry[] = [];
 let listFailure = "";
-/** The folders of this device the person added in Settings (3.13), as file:/// URLs. */
+/** The folders on the server the person added in Settings (3.13), as file:/// URLs. */
 let places: string[] = [];
 const roots = () => [TOP, ...places];
 
@@ -155,7 +155,7 @@ const filesView = h(
 			newTitle,
 			button("New", null, { icon: Plus, small: true, type: "submit", title: "Start a new document here" }),
 		),
-		h("p", { class: "d-says" }, "Markdown files. Folders of this device are added in Settings, under Places."),
+		h("p", { class: "d-says" }, "Markdown files. Add folders on the server in Settings, under Places."),
 	),
 );
 const side = h("nav", { class: "a-side d-side", "aria-label": "Documents" }, h("div", { class: "d-side-tabs" }, sideTabs.element), filesView, panel.element);

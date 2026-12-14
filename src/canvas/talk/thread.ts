@@ -3,9 +3,33 @@
 // works; open, as the line on its top edge. The whole thread (Conversation.tsx) draws the rows.
 // Nothing here touches the page, so the rules can be checked on their own.
 
-import { ArrowUpRight, CircleHelp, FileText, PanelTop, PenLine, Search, SlidersHorizontal, SquareTerminal, Wrench } from "lucide";
+import { ArrowUpRight, Bot, CircleHelp, ListChecks, FileText, PanelTop, PenLine, Search, SlidersHorizontal, SquareTerminal, Wrench } from "lucide";
 import type { IconNode } from "lucide";
 import { madeBy, type Said } from "./made.ts";
+
+/** One separate task of a personal assistant's plan (3.21, E.7): it goes whole to one agent. */
+export interface PlanTask {
+	title: string;
+	brief: string;
+	agent: string | null;
+	new?: { name: string; brief?: string; model?: string; effort?: string; face?: { color?: string; emoji?: string } };
+	how: "start" | "steer" | "queue";
+	ahead?: number;
+	why?: string;
+	sure?: boolean;
+	state: "planned" | "sent" | "done" | "failed" | "stopped" | "dropped";
+	said?: string | null;
+	movedFrom?: string;
+}
+
+/** A personal assistant's routing card: the separate tasks of one message, and who takes each. */
+export interface Plan {
+	id: string;
+	agent: string;
+	state: "waiting" | "sent" | "dropped";
+	learned?: { from: string; said: string }[];
+	tasks: PlanTask[];
+}
 
 export interface Did {
 	seq: number;
@@ -17,11 +41,27 @@ export interface Did {
 }
 
 /** One thing the thread shows, made from one event or a run of them. */
-export type Row =
-	| { kind: "mine" | "said" | "failed"; seq: number; text: string }
+export type Row = (
+	| { kind: "mine"; seq: number; text: string; steered?: boolean }
+	| { kind: "said" | "failed" | "note"; seq: number; text: string }
 	| { kind: "did"; seq: number; calls: Did[] }
 	| { kind: "made"; seq: number; urls: string[] }
-	| { kind: "ask"; seq: number; ask: string; question: string; choices: string[]; answer?: string };
+	| { kind: "ask"; seq: number; ask: string; question: string; choices: string[]; answer?: string }
+	/** A message from another agent or from the core (a task an assistant sent, what came back to it). */
+	| { kind: "relayed"; seq: number; text: string; from?: string }
+	/** An assistant's routing card, as it now is: shown where it was first made. */
+	| { kind: "plan"; seq: number; plan: Plan }
+	/** A helper agent the runtime started (E.2 helpers): one row where it began, its steps inside, kept up to date also after its turn ended. */
+	| { kind: "helper"; seq: number; id: string; title: string; state: HelperState; summary?: string; calls: Did[]; said?: string }
+	/** The agent's to-do list for a turn (E.2 todo): one row where it first came, kept as it now is. */
+	| { kind: "todo"; seq: number; items: TodoItem[] }
+) & { turn?: string; streaming?: boolean };
+export interface TodoItem {
+	text: string;
+	state: "pending" | "active" | "done";
+}
+export type HelperState = "running" | "done" | "failed" | "stopped";
+export type HelperRow = Extract<Row, { kind: "helper" }>;
 export type AskRow = Extract<Row, { kind: "ask" }>;
 
 /** What is happening now, as one line. */
@@ -48,36 +88,118 @@ export function toolIcon(name: string): IconNode {
 	return Wrench;
 }
 
-/** The thread as rows: calls that follow each other share one row, and each turn ends with what it made. */
+/** A turn's number: u7 is 7. */
+const turnNumber = (turn: string | undefined) => Number(/^u(\d+)$/.exec(turn ?? "")?.[1] ?? Number.NaN);
+
+/**
+ * The thread as rows: calls that follow each other share one row, and each turn ends with what it
+ * made. Words the person added to a running turn are marked; a rewind takes away the rows of the
+ * turns it went back past (3.22), and it and a compacting leave a quiet note.
+ */
 export function rowsOf(events: Said[], folder: string, storyMade: string[]): Row[] {
-	const rows: Row[] = [];
+	let rows: Row[] = [];
 	const turns = new Map<string, Said[]>();
 	const calls = new Map<string, Did>();
 	const asks = new Map<string, AskRow>();
+	const plans = new Map<string, Extract<Row, { kind: "plan" }>>();
+	const helpers = new Map<string, HelperRow>();
+	const todos = new Map<string, Extract<Row, { kind: "todo" }>>();
+	/** A helper's row, made where its first word came when its start was not heard. */
+	const helperRow = (id: string, event: Said): HelperRow => {
+		let row = helpers.get(id);
+		if (!row) {
+			row = { kind: "helper", seq: event.seq, turn: event.turn, id, title: "A helper", state: "running", calls: [] };
+			helpers.set(id, row);
+			rows.push(row);
+		}
+		return row;
+	};
 	/** Where each turn's last row is, so what it made goes right under it. */
 	const lastRow = new Map<string, number>();
 	for (const event of events) {
 		const data = event.data ?? {};
 		turns.set(event.turn, [...(turns.get(event.turn) ?? []), event]);
 		const before = rows.length;
-		if (event.kind === "message") rows.push({ kind: event.author === "person" ? "mine" : "said", seq: event.seq, text: String(data.text ?? "") });
+		const from = data.from as { kind?: string; id?: string } | undefined;
+		// a helper's own steps go inside its row, not among the agent's
+		const helperId = typeof data.helper === "string" && event.kind !== "ask" ? data.helper : null;
+		if (event.kind === "todo" && Array.isArray(data.items)) {
+			// one list per turn, shown where it first came, ticking as it changes
+			const items = (data.items as { text?: unknown; state?: unknown }[]).map((item) => ({ text: String(item.text ?? ""), state: item.state === "done" || item.state === "active" ? item.state : "pending" }) as TodoItem);
+			const known = todos.get(event.turn);
+			if (known) known.items = items;
+			else {
+				const row: Extract<Row, { kind: "todo" }> = { kind: "todo", seq: event.seq, turn: event.turn, items };
+				todos.set(event.turn, row);
+				rows.push(row);
+			}
+			continue;
+		}
+		if (event.kind === "helper" && typeof data.id === "string") {
+			const row = helperRow(data.id, event);
+			if (typeof data.title === "string" && data.title) row.title = data.title;
+			if (data.state === "running" || data.state === "done" || data.state === "failed" || data.state === "stopped") row.state = data.state;
+			if (typeof data.summary === "string" && data.summary) row.summary = data.summary;
+			continue;
+		}
+		if (helperId) {
+			const row = helperRow(helperId, event);
+			if (event.kind === "tool.call") {
+				const did: Did = { seq: event.seq, title: String(data.title ?? data.name ?? "Used a tool"), name: String(data.name ?? ""), input: data.input ?? {} };
+				calls.set(String(data.id ?? ""), did);
+				row.calls.push(did);
+			} else if (event.kind === "tool.result") {
+				const did = calls.get(String(data.use ?? ""));
+				if (did) Object.assign(did, { result: String(data.content ?? ""), failed: data.error === true });
+			} else if (event.kind === "message") row.said = String(data.text ?? "");
+			continue;
+		}
+		if (event.kind === "message" && event.author !== "person" && (from?.kind === "agent" || from?.kind === "core")) rows.push({ kind: "relayed", seq: event.seq, turn: event.turn, text: String(data.text ?? ""), ...(from.kind === "agent" && from.id ? { from: from.id } : {}) });
+		else if (event.kind === "message") rows.push(event.author === "person" ? { kind: "mine", seq: event.seq, turn: event.turn, text: String(data.text ?? ""), ...(data.steered === true ? { steered: true } : {}) } : { kind: "said", seq: event.seq, turn: event.turn, text: String(data.text ?? "") });
+		else if (event.kind === "plan" && typeof data.id === "string") {
+			// a plan is shown once, where it was made, as it now is: what the person did to it and what came back
+			const known = plans.get(data.id);
+			if (known) known.plan = data as unknown as Plan;
+			else {
+				const row: Extract<Row, { kind: "plan" }> = { kind: "plan", seq: event.seq, turn: event.turn, plan: data as unknown as Plan };
+				plans.set(data.id, row);
+				rows.push(row);
+			}
+		}
 		else if (event.kind === "tool.call") {
 			const did: Did = { seq: event.seq, title: String(data.title ?? data.name ?? "Used a tool"), name: String(data.name ?? ""), input: data.input ?? {} };
 			calls.set(String(data.id ?? ""), did);
 			const run = rows.at(-1);
 			if (run?.kind === "did" && lastRow.get(event.turn) === rows.length - 1) run.calls.push(did);
-			else rows.push({ kind: "did", seq: event.seq, calls: [did] });
+			else rows.push({ kind: "did", seq: event.seq, turn: event.turn, calls: [did] });
 		} else if (event.kind === "tool.result") {
 			const did = calls.get(String(data.use ?? ""));
 			if (did) Object.assign(did, { result: String(data.content ?? ""), failed: data.error === true });
 		} else if (event.kind === "ask") {
-			const row: AskRow = { kind: "ask", seq: event.seq, ask: String(data.ask ?? ""), question: String(data.question ?? ""), choices: Array.isArray(data.choices) && data.choices.length > 0 ? data.choices.map(String) : ["Yes", "No"] };
+			// a helper's question says whose it is
+			const helper = typeof data.helper === "string" ? helpers.get(data.helper) : undefined;
+			const row: AskRow = { kind: "ask", seq: event.seq, turn: event.turn, ask: String(data.ask ?? ""), question: `${helper ? `${helper.title}: ` : ""}${String(data.question ?? "")}`, choices: Array.isArray(data.choices) && data.choices.length > 0 ? data.choices.map(String) : ["Yes", "No"] };
 			asks.set(row.ask, row);
 			rows.push(row);
 		} else if (event.kind === "answer") {
 			const row = asks.get(String(data.ask ?? ""));
 			if (row) row.answer = String(data.value ?? "");
-		} else if (event.kind === "status" && data.failed) rows.push({ kind: "failed", seq: event.seq, text: String(data.failed) });
+		} else if (event.kind === "status" && typeof data.note === "string" && data.note) rows.push({ kind: "note", seq: event.seq, turn: event.turn, text: data.note });
+		else if (event.kind === "status" && typeof data.begun === "string") rows.push({ kind: "note", seq: event.seq, turn: event.turn, text: `Went on by itself: ${data.begun}` });
+		else if (event.kind === "status" && data.failed) rows.push({ kind: "failed", seq: event.seq, turn: event.turn, text: String(data.failed) });
+		else if (event.kind === "status" && typeof data.rewound === "string") {
+			// what came from that turn on is gone from the agent's conversation, so it goes from the thread
+			const from = turnNumber(data.rewound);
+			rows = rows.filter((row) => !(turnNumber(row.turn) >= from));
+			for (const turn of [...lastRow.keys()]) if (turnNumber(turn) >= from) lastRow.delete(turn);
+			const undone = Number(data.undone ?? 0);
+			rows.push({ kind: "note", seq: event.seq, text: undone > 0 ? `Went back to before a message, and took back what ${undone} turn${undone === 1 ? "" : "s"} changed` : "Went back to before a message" });
+			continue;
+		} else if (event.kind === "status" && data.compacted && typeof data.compacted === "object") {
+			const { before, after } = data.compacted as { before?: number; after?: number };
+			const thousands = (tokens: number | undefined) => (typeof tokens === "number" ? `${Math.round(tokens / 1000)}k` : "");
+			rows.push({ kind: "note", seq: event.seq, turn: event.turn, text: before && after ? `The conversation was shortened, from ${thousands(before)} to ${thousands(after)} tokens` : "The conversation was shortened" });
+		}
 		if (rows.length > before || event.kind === "tool.call") lastRow.set(event.turn, rows.length - 1);
 	}
 	// what each turn made goes under its last row; the newest turn also carries what the story lists
@@ -122,9 +244,14 @@ export function openAsk(rows: Row[], status: string | undefined): AskRow | undef
  * What is happening now with an agent, as one line: the tool running, the reply's newest line, its
  * question, what was made; before anything was said, that it is ready. `titleOf` names a URL.
  */
-export function statusOf(rows: Row[], agent: { name: string; status: string } | undefined, titleOf: (url: string) => string): Status {
+export function statusOf(rows: Row[], agent: { name: string; status: string; helpers?: { title?: string }[] } | undefined, titleOf: (url: string) => string): Status {
 	const name = agent?.name ?? "The agent";
 	const working = agent?.status === "working";
+	// resting itself, with helpers still at work: the line says so
+	const helping = agent?.helpers?.length ?? 0;
+	if (!working && agent?.status !== "asking" && helping > 0) {
+		return { words: helping === 1 ? `Helper working: ${agent?.helpers?.[0]?.title ?? "a helper"}` : `${helping} helpers working`, icon: Bot, running: true, tool: true };
+	}
 	const row = rows.at(-1);
 	const waiting = openAsk(rows, agent?.status);
 	if (waiting && row === waiting) return { words: `${name} asks: ${waiting.question}`, icon: CircleHelp, running: false, tool: false, ask: waiting };
@@ -138,14 +265,53 @@ export function statusOf(rows: Row[], agent: { name: string; status: string } | 
 	}
 	if (row.kind === "made") return { words: `Made ${row.urls.map(titleOf).join(", ")}`, icon: ArrowUpRight, running: false, tool: true };
 	if (row.kind === "ask") return { words: `${name} asked: ${row.question}`, icon: CircleHelp, running: false, tool: false };
+	if (row.kind === "plan") return { words: planWords(row.plan), running: working, tool: false };
+	if (row.kind === "helper") return { words: helperWords(row), icon: Bot, running: working, tool: true };
+	if (row.kind === "todo") return { words: todoWords(row.items), icon: ListChecks, running: working, tool: true };
 	const lines = row.text.split("\n").map((line) => line.trim()).filter(Boolean);
 	return { words: lines.at(-1) ?? "", running: working, tool: false };
+}
+
+/** A to-do list in one line: how far it is, and what is being done now. */
+export function todoWords(items: TodoItem[]): string {
+	const done = items.filter((item) => item.state === "done").length;
+	const now = items.find((item) => item.state === "active");
+	return `${done} of ${items.length} done${now ? `: ${now.text}` : ""}`;
+}
+
+/** A helper in one line: what it is doing now, or how it ended. */
+export function helperWords(row: HelperRow): string {
+	if (row.state === "running") return `${row.title}: ${row.calls.at(-1)?.title ?? "working"}`;
+	const ended = { done: "done", failed: "could not finish", stopped: "stopped" }[row.state];
+	return row.summary ? `${row.title}, ${ended}: ${row.summary}` : `${row.title}, ${ended}`;
+}
+
+/** A plan in one line, for the status. */
+export function planWords(plan: Plan): string {
+	const kept = plan.tasks.filter((task) => task.state !== "dropped");
+	const count = `${kept.length} task${kept.length === 1 ? "" : "s"}`;
+	if (plan.state === "waiting") return `A plan of ${count} waits for you`;
+	if (plan.state === "dropped") return "The plan was dropped";
+	const open = kept.filter((task) => task.state === "sent").length;
+	return open > 0 ? `${open} of ${count} at work` : `All ${count} came back`;
+}
+
+/** How a task goes to its agent, in words. */
+export function howWords(task: Pick<PlanTask, "how" | "ahead">): string {
+	if (task.how === "steer") return "Added to its work";
+	if (task.how === "queue") return task.ahead ? `Waits behind ${task.ahead}` : "Waits its turn";
+	return "Starts now";
+}
+
+/** Where a sent task is, in words. */
+export function stateWords(state: PlanTask["state"]): string {
+	return { planned: "", sent: "At work", done: "Done", failed: "Could not finish", stopped: "Stopped", dropped: "Dropped" }[state];
 }
 
 /**
  * What the folded composer reads: the agent's status while it works or asks, and nothing (the
  * placeholder stands) when it rests.
  */
-export function foldedStatus(status: Status, agent: { status: string } | undefined): Status | undefined {
-	return agent?.status === "working" || agent?.status === "asking" ? status : undefined;
+export function foldedStatus(status: Status, agent: { status: string; helpers?: unknown[] } | undefined): Status | undefined {
+	return agent?.status === "working" || agent?.status === "asking" || (agent?.helpers?.length ?? 0) > 0 ? status : undefined;
 }

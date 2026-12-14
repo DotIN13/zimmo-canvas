@@ -24,7 +24,7 @@ use std::sync::Arc;
 use zimmo_history::{CardHistory, FileChange, Include, Meta};
 
 /// The kinds of file a card's folder holds and its history keeps: its code.
-pub const CODE: &[&str] = &["html", "css", "js", "jsx", "json"];
+pub const CODE: &[&str] = &["html", "css", "js", "jsx", "ts", "tsx", "mts", "json"];
 
 /// A part larger than this is not kept in the history.
 const LARGEST_PART: u64 = 1_000_000;
@@ -110,9 +110,14 @@ pub fn manifest(core: &Core, name: &str) -> Value {
 	made
 }
 
-/// The colour a card's manifest names for its box on Home's tiles (C.7), when it names one.
+/// The colour a card's manifest names for its box on Home's tiles (C.7): its "color", else its "accent" when that is a colour of its own (3.13).
 pub fn color(core: &Core, name: &str) -> Option<String> {
-	manifest(core, name).get("color").and_then(Value::as_str).map(str::to_string)
+	let found = manifest(core, name);
+	found
+		.get("color")
+		.and_then(Value::as_str)
+		.or_else(|| found.get("accent").and_then(Value::as_str).filter(|accent| accent.starts_with('#')))
+		.map(str::to_string)
 }
 
 /// The words in an HTML piece's `<title>`.

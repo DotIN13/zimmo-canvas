@@ -76,6 +76,7 @@ fn watched(inside: &str) -> bool {
 /// Acts on the paths that settled, each card and canvas once.
 fn act(core: &Arc<Core>, paths: Vec<String>) {
 	let mut cards_changed: HashMap<String, Vec<String>> = HashMap::new();
+	let mut apps_changed: HashMap<String, Option<Caller>> = HashMap::new();
 	let mut told = (false, false);
 	for path in &paths {
 		let parts: Vec<&str> = path.split('/').collect();
@@ -92,9 +93,23 @@ fn act(core: &Arc<Core>, paths: Vec<String>) {
 			["cards", name, rest @ ..] if !rest.is_empty() => cards_changed.entry(name.to_string()).or_default().push(rest.join("/")),
 			["assets", ..] => asset_changed(core, path),
 			["apps", _, "app.json"] | ["apps", _] => core.emit("deck.changed", json!({ "what": "apps" }), None),
+			// a source of an app that builds: built again once, whoever wrote it remembered (D.14)
+			["apps", name, rest @ ..] if !rest.is_empty() => {
+				let inside = rest.join("/");
+				if crate::apps::manifest(core, name).and_then(|m| crate::apps::build_spec(&m)).is_some_and(|spec| crate::apps::builds_from(&spec, &inside)) {
+					let writer = turns::wrote_lately(core, path);
+					let kept = apps_changed.entry(name.to_string()).or_default();
+					if writer.is_some() {
+						*kept = writer;
+					}
+				}
+			}
 			["agents", id, "agent.json"] => crate::agents::changed(core, id),
 			_ => {}
 		}
+	}
+	for (name, writer) in apps_changed {
+		core.apps.sources_changed(core, &name, writer.as_ref());
 	}
 	for (name, files) in cards_changed {
 		card_changed(core, &name, &files);

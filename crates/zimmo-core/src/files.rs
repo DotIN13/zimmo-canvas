@@ -26,6 +26,8 @@ pub fn bind(table: &mut Table) {
 	table.now("file.read", read);
 	table.now("file.write", write);
 	table.now("file.list", list);
+	table.now("file.places", places);
+	table.now("file.folder", make_folder);
 	table.now("file.move", rename);
 	table.now("file.remove", remove);
 	table.now("asset.put", put);
@@ -56,10 +58,21 @@ pub fn deck_path(written: &str) -> ApiResult<String> {
 	Ok(path)
 }
 
-/// A file:/// URL's place on this device (D.10): anywhere, with no sandbox (principle 2).
+/// A file:/// URL's place on the server (D.10): anywhere, with no sandbox (principle 2).
+/// "file:///Users/me/a.pdf" on macOS and Linux, "file:///C:/Users/me/a.pdf" on Windows.
 pub fn outside_path(written: &str) -> Option<PathBuf> {
 	let path = written.strip_prefix("file://")?;
-	path.starts_with('/').then(|| PathBuf::from(decode(path)))
+	path.starts_with('/').then(|| local_path(&decode(path)))
+}
+
+/// The path a file URL's path names on the server, once decoded: a Windows drive comes after the
+/// URL's first slash ("/C:/Users/me"), and is a path of its own without it.
+pub fn local_path(decoded: &str) -> PathBuf {
+	let bytes = decoded.as_bytes();
+	if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
+		return PathBuf::from(&decoded[1..]);
+	}
+	PathBuf::from(decoded)
 }
 
 /// Where a file named by a deck URL, a deck path or a file:/// URL is on disk, and its name as said.
@@ -144,6 +157,81 @@ fn list(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 		.collect();
 	out.sort_by(|a, b| (b["folder"].as_bool(), a["name"].as_str()).cmp(&(a["folder"].as_bool(), b["name"].as_str())));
 	Ok(Value::Array(out))
+}
+
+/// The file:/// URL of a path on the server: "file:///Users/me/a%20b", or "file:///C:/Users/me" on Windows.
+pub fn file_url(path: &std::path::Path) -> String {
+	let written = path.to_string_lossy().replace('\\', "/");
+	let encoded = written
+		.split('/')
+		.map(|part| if part.len() == 2 && part.ends_with(':') { part.to_string() } else { crate::urls::encode(part) })
+		.collect::<Vec<_>>()
+		.join("/");
+	if encoded.starts_with('/') { format!("file://{encoded}") } else { format!("file:///{encoded}") }
+}
+
+/// The places a folder chooser starts from (3.23): the person's own folders, and the server's disks.
+fn places(_: &Arc<Core>, _: &Value, _: &Caller) -> Answer {
+	let place = |name: &str, path: PathBuf, kind: &str| json!({ "name": name, "path": path.display().to_string(), "url": file_url(&path), "kind": kind });
+	let mut found = vec![];
+	let home = crate::sandbox::home();
+	if let Some(home) = &home {
+		found.push(place("Home", home.clone(), "home"));
+		for (name, kind) in
+			[("Desktop", "desktop"), ("Documents", "documents"), ("Downloads", "downloads"), ("Pictures", "pictures"), ("Projects", "code"), ("Code", "code")]
+		{
+			let path = home.join(name);
+			if path.is_dir() {
+				found.push(place(name, path, kind));
+			}
+		}
+	}
+	let mut drives = vec![];
+	if cfg!(windows) {
+		for letter in b'A'..=b'Z' {
+			let root = PathBuf::from(format!("{}:\\", letter as char));
+			if root.is_dir() {
+				drives.push(place(&format!("{}:", letter as char), root, "disk"));
+			}
+		}
+	} else {
+		drives.push(place(if cfg!(target_os = "macos") { "System disk" } else { "File system" }, PathBuf::from("/"), "disk"));
+		// disks mounted beside the system's own: /Volumes on macOS, /media and /mnt on Linux
+		let mounts: Vec<PathBuf> = if cfg!(target_os = "macos") {
+			vec![PathBuf::from("/Volumes")]
+		} else {
+			let mut roots = vec![PathBuf::from("/mnt")];
+			if let Some(user) = std::env::var_os("USER") {
+				roots.push(PathBuf::from("/media").join(user));
+			}
+			roots
+		};
+		for root in mounts {
+			for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
+				let path = entry.path();
+				// the system's own disk appears in /Volumes too, as a link to /
+				if path.is_dir() && fs::canonicalize(&path).ok().as_deref() != Some(std::path::Path::new("/")) {
+					drives.push(place(&entry.file_name().to_string_lossy(), path, "disk"));
+				}
+			}
+		}
+	}
+	Ok(json!({ "home": home.map(|home| file_url(&home)), "places": found, "drives": drives }))
+}
+
+/// Makes a folder on the server, by its file:/// URL: what a folder chooser's New folder does.
+fn make_folder(_: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
+	let url = text(args, "url");
+	let path = outside_path(url).ok_or_else(|| ApiError::bad_args(format!("{url} is not a file:/// URL of the server")))?;
+	let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+	if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+		return Err(ApiError::bad_args("a folder's name has letters, and does not start with a dot"));
+	}
+	if path.exists() {
+		return Err(ApiError::new("conflict", format!("{} is there already", path.display())));
+	}
+	fs::create_dir(&path).map_err(|e| ApiError::refused(format!("{} could not be made: {e}", path.display())))?;
+	Ok(json!({ "url": file_url(&path), "path": path.display().to_string() }))
 }
 
 /// A deck path as the URL that names it, when it is in assets/.
@@ -236,5 +324,9 @@ mod tests {
 		assert_eq!(outside_path("file:///Users/me/a%20b.pdf"), Some(PathBuf::from("/Users/me/a b.pdf")));
 		assert_eq!(outside_path("#asset/a.pdf"), None);
 		assert_eq!(outside_path("file://host/a.pdf"), None);
+		// a Windows drive
+		assert_eq!(outside_path("file:///C:/Users/me/a%20b.pdf"), Some(PathBuf::from("C:/Users/me/a b.pdf")));
+		assert_eq!(local_path("/d:/notes"), PathBuf::from("d:/notes"));
+		assert_eq!(local_path("/Users/me"), PathBuf::from("/Users/me"));
 	}
 }

@@ -6,6 +6,11 @@
 // always, unless the person hid it: hidden is kept in the workspace, and the chat button here brings
 // it back. Opening grows the panel, with the line on it, out of the folded control as one piece, and
 // folding shrinks them back into it together (shell.css, .z-composer-stack).
+//
+// While the agent works (3.22), Enter adds the words to its running turn when its runtime can be
+// steered, else queues them; Cmd+Enter always queues. The queue shows above the field. Typing / opens
+// the agent's commands; ZimmoCanvas's own are answered at once, over the field. The ring, the model
+// chip and dictation sit with the tools (ComposerParts.tsx).
 
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { ArrowUp, AtSign, ChevronDown, CircleHelp, FileText, Image, LayoutGrid, MessagesSquare, Paperclip, PanelTop, Plus, Shapes, SlidersHorizontal, Square, X } from "lucide";
@@ -21,7 +26,8 @@ import { frontWindow } from "../desk/Windows.tsx";
 import type { StageHandle } from "../stage/Stage.tsx";
 import { Conversation, titleOf as titleOfMade } from "./Conversation.tsx";
 import type { Said } from "./made.ts";
-import { foldedStatus, rowsOf, statusOf } from "./thread.ts";
+import { foldedStatus, rowsOf, statusOf, type Row } from "./thread.ts";
+import { canSteer, CommandAnswer, CommandMenu, DictationButton, ModelChip, QueueCard, UsageRing, typedCommand, useCommands, useDictation } from "./ComposerParts.tsx";
 
 /** One thing the message is about (3.5). */
 interface About {
@@ -62,6 +68,8 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 	/** The status line is on the open composer unless the person hid it; hidden stays hidden until they show it. */
 	const lineShown = () => deck.workspace.composer.line !== false;
 	const [mention, setMention] = createSignal<{ start: number; typed: string; chosen: number } | null>(null);
+	/** What the core said back for one of its own commands. */
+	const [answer, setAnswer] = createSignal<string | null>(null);
 	let field: HTMLTextAreaElement | undefined;
 	// the words as typed, beside the signal: the field is the browser's own while it is typed in, and
 	// a field made anew (the composer opened again) is given them back
@@ -153,7 +161,20 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 		readMention();
 	};
 
-	const send = async () => {
+	// ---- slash commands, and dictation
+	const commands = useCommands(agent, text);
+	const pickCommand = (name: string) => {
+		write(`/${name} `);
+		field?.focus();
+	};
+	const dictation = useDictation((words) => {
+		if (!words) return;
+		const now = (field?.value ?? draft).replace(/\s+$/, "");
+		write(now ? `${now} ${words}` : words);
+	});
+
+	/** Sends the message; with `after`, it waits for the turn in progress to end rather than joining it. */
+	const send = async (after = false) => {
 		const to = agent();
 		const message = text().trim();
 		if (!to || !message || sending()) return;
@@ -162,7 +183,15 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 		const selection = first?.url.startsWith("#canvas/") ? (props.stage?.selection() ?? []) : [];
 		try {
 			// the first subject is what the turn is about; the others go along as things to look at
-			await call("agent.send", { agent: to.id, message, ...(first ? { subject: first.url } : {}), selection, attachments: [...others.map((one) => one.url).filter((url) => url !== first?.url), ...attachments().map((one) => one.url)] });
+			const sent = await call("agent.send", { agent: to.id, message, ...(after ? { when: "after" } : {}), ...(first ? { subject: first.url } : {}), selection, attachments: [...others.map((one) => one.url).filter((url) => url !== first?.url), ...attachments().map((one) => one.url)] });
+			// one of ZimmoCanvas's own commands: its answer shows over the field; /rewind gives the words back
+			if (typeof sent?.answer === "string") {
+				setAnswer(sent.answer);
+				write(typeof sent.message === "string" ? sent.message : "");
+				setSending(false);
+				return;
+			}
+			setAnswer(null);
 			write("");
 			setAttachments([]);
 			setDropped([]);
@@ -186,9 +215,13 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 	};
 
 	const working = () => agent()?.status === "working" || agent()?.status === "asking";
+	/** What Enter does now, in words for the send button. */
+	const sendTitle = () => (working() ? (canSteer(agent()) ? "Add to the turn (Enter); after it ends (⌘Enter)" : "Send when the turn ends (Enter)") : "Send (Enter)");
 
 	// ---- the thread with the current agent, read here once: its status shows folded and open
 	const [events, setEvents] = createSignal<Said[]>([]);
+	/** The words of the reply being written now, before the whole message comes (E.2 delta). */
+	const [streamed, setStreamed] = createSignal<{ turn: string; text: string } | null>(null);
 	// which agent, held still: an effect runs again whenever what it reads is read anew, even to the same
 	// value, and an update about the agent (its status, its line) must not read its thread from scratch
 	const agentId = createMemo(() => agent()?.id);
@@ -202,19 +235,43 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 		const stopWatch = socket.watch(`#agent/${id}`);
 		const stopEvents = socket.on("agent.event", (data) => {
 			const { agent: from, event } = data as { agent: string; event: Said };
-			if (from === id) join([event]);
+			if (from !== id) return;
+			join([event]);
+			// the agent's own words came whole, or its turn ended: what streamed is replaced by them
+			if ((event.kind === "message" && event.author !== "person" && !(event.data as { helper?: unknown } | undefined)?.helper) || event.kind === "usage") setStreamed(null);
 		});
-		return () => { stopped = true; stopWatch(); stopEvents(); };
+		// words as they are written (E.2 delta): shown at the end of the thread until the whole message comes
+		const stopDeltas = socket.on("agent.delta", (data) => {
+			const { agent: from, turn, text } = data as { agent: string; turn: string; text: string };
+			if (from !== id || !text) return;
+			setStreamed((now) => (now && now.turn === turn ? { turn, text: now.text + text } : { turn, text }));
+		});
+		return () => { stopped = true; stopWatch(); stopEvents(); stopDeltas(); setStreamed(null); };
 	});
 	const story = () => { const id = agentId(); return id ? deck.stories[agentUrl(id)] : undefined; };
-	const rows = createMemo(() => rowsOf(events(), deck.settings.deck.folder, (story()?.made ?? []).map((one) => one.url)));
+	const rows = createMemo(() => {
+		const made = rowsOf(events(), deck.settings.deck.folder, (story()?.made ?? []).map((one) => one.url));
+		const now = streamed();
+		return now ? [...made, { kind: "said", seq: Number.MAX_SAFE_INTEGER, turn: now.turn, text: now.text, streaming: true } as Row] : made;
+	});
 	const status = createMemo(() => statusOf(rows(), agent(), (url) => titleOfMade(url, story()?.made)));
 	/** What the folded control reads in place of its placeholder: the status, while the agent works or asks. */
 	const doing = createMemo(() => foldedStatus(status(), agent()));
 	const panel = lingering(() => open() || null, 140);
 	const keyDown = (event: KeyboardEvent) => {
 		const picking = mention() ? mentioned() : [];
-		if (picking.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+		const listing = commands.matching();
+		if (event.key.toLowerCase() === "m" && event.ctrlKey && dictation.available) {
+			event.preventDefault();
+			dictation.toggle();
+		} else if (listing.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+			event.preventDefault();
+			commands.setChosen((commands.chosen() + (event.key === "ArrowDown" ? 1 : listing.length - 1)) % listing.length);
+		} else if (listing.length > 0 && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && typedCommand(text()) !== listing[0]!.name))) {
+			// Enter on a command typed in full sends it; otherwise it takes the one chosen
+			event.preventDefault();
+			pickCommand(listing[Math.min(commands.chosen(), listing.length - 1)]!.name);
+		} else if (picking.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
 			event.preventDefault();
 			const now = mention()!;
 			setMention({ ...now, chosen: (now.chosen + (event.key === "ArrowDown" ? 1 : picking.length - 1)) % picking.length });
@@ -223,9 +280,10 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 			pickMention(picking[Math.min(mention()!.chosen, picking.length - 1)]!.id);
 		} else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
-			void send();
+			void send(event.metaKey || event.ctrlKey);
 		} else if (event.key === "Escape") {
 			if (mention()) setMention(null);
+			else if (answer()) setAnswer(null);
 			else setComposerOpen(false);
 		}
 	};
@@ -251,7 +309,7 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 			</Show>
 			<Show when={panel.value()}>
 				<div class={["z-composer-stack", { "z-leaving": panel.leaving() }]}>
-					<Show when={lineShown() ? agent() : undefined}>{(to) => <For each={[to().id]}>{(id) => <Conversation agent={id} canvas={props.canvas} rows={rows()} status={status()} onHide={() => { setComposerLine(false); field?.focus(); }} onToggled={() => field?.focus()} />}</For>}</Show>
+						<Show when={lineShown() ? agent() : undefined}>{(to) => <For each={[to().id]}>{(id) => <Conversation agent={id} canvas={props.canvas} rows={rows()} status={status()} onHide={() => { setComposerLine(false); field?.focus(); }} onToggled={() => field?.focus()} onRewound={(words) => { write(words); field?.focus(); }} />}</For>}</Show>
 					<div class="z-panel z-composer" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void attach(event.dataTransfer?.files ?? null); }}>
 						<div class="z-composer-about">
 							<button class="z-chip z-chip-press z-to" title="Talk to another agent" onClick={chooseAgent}>
@@ -280,7 +338,12 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 							</Show>
 							<button class="z-icon-button z-composer-small" title="Fold away (Escape)" onClick={() => setComposerOpen(false)}><Icon icon={ChevronDown} /></button>
 						</div>
+							<Show when={agent()}>{(to) => <QueueCard agent={to()} onEdit={(words) => { write(words); field?.focus(); }} onDone={() => field?.focus()} />}</Show>
+						<Show when={answer()}>{(words) => <CommandAnswer words={words()} onClose={() => { setAnswer(null); field?.focus(); }} />}</Show>
 						<div class="z-composer-entry">
+							<Show when={commands.matching().length > 0}>
+								<CommandMenu commands={commands.matching()} chosen={commands.chosen()} onPick={(one) => pickCommand(one.name)} />
+							</Show>
 							<Show when={mentioned().length > 0}>
 								<div class="z-glass z-menu z-pop z-mentions" role="listbox" aria-label="Agents">
 									<For each={mentioned()}>
@@ -296,7 +359,7 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 								ref={(element) => { field = element; element.value = draft; queueMicrotask(() => element.focus()); }}
 								class="z-composer-field"
 								rows={1}
-								placeholder={agent() ? `Message ${agent()!.name}` : "Make an agent first: open anything, then New agent"}
+									placeholder={agent() ? (working() ? (canSteer(agent()) ? `Add to what ${agent()!.name} is doing, or / for commands` : `Message ${agent()!.name} for after this turn`) : `Message ${agent()!.name}, or / for commands`) : "Make an agent first: open anything, then New agent"}
 								aria-label="Message"
 								onInput={(event) => { write(event.currentTarget.value); readMention(); }}
 								onKeyDown={keyDown}
@@ -310,12 +373,15 @@ export function Composer(props: { canvas: string; stage: StageHandle | undefined
 							<input ref={pictures} type="file" accept="image/*" multiple hidden onChange={(event) => { void attach(event.currentTarget.files); event.currentTarget.value = ""; }} />
 							<button class="z-icon-button" title="Attach files" onClick={() => files?.click()}><Icon icon={Paperclip} /></button>
 							<button class="z-icon-button" title="Attach pictures" onClick={() => pictures?.click()}><Icon icon={Image} /></button>
-							<button class="z-icon-button" title="Talk to another agent: type @ and its name" onClick={startMention}><Icon icon={AtSign} /></button>
+								<button class="z-icon-button" title="Talk to another agent: type @ and its name" onClick={startMention}><Icon icon={AtSign} /></button>
+							<Show when={dictation.available}><DictationButton listening={dictation.listening()} onToggle={dictation.toggle} /></Show>
+							<Show when={agent()}>{(to) => <ModelChip agent={to()} />}</Show>
 							<span class="z-space" />
+							<Show when={agent()}>{(to) => <UsageRing agent={to()} />}</Show>
 							<Show when={working()}>
 								<button class="z-stop z-fade-in" title={`Stop ${agent()?.name ?? "the agent"}`} onClick={() => void attempt(call("agent.stop", { agent: agent()!.id }))}><Icon icon={Square} size={12} /></button>
 							</Show>
-							<button class={["z-send", { "z-send-busy": sending() }]} title="Send (Enter)" disabled={!text().trim() || !agent() || sending()} onClick={() => void send()}><Icon icon={ArrowUp} /></button>
+								<button class={["z-send", { "z-send-busy": sending() }]} title={sendTitle()} disabled={!text().trim() || !agent() || sending()} onClick={(event) => void send(event.metaKey || event.ctrlKey)}><Icon icon={ArrowUp} /></button>
 						</div>
 					</div>
 				</div>

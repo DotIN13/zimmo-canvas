@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { accentFor } from "../apps/shared/accent.ts";
 import type { Json } from "../api/gen/api.ts";
 import { mountCardWith, takesTyping } from "./card.ts";
 import { WORDS } from "./chrome.ts";
@@ -28,7 +29,7 @@ interface Start {
 }
 
 /** A deck with one card in it, and a page that mounts it. `html` and `module` are by version. */
-function deck(given: { html?: Record<string, string>; state?: Record<string, Json>; listens?: boolean } = {}) {
+function deck(given: { html?: Record<string, string>; state?: Record<string, Json>; listens?: boolean; accent?: string } = {}) {
 	const core = fakeCore();
 	const bridges = fakeBridges();
 	const html: Record<string, string> = { v1: `<title>Pricing</title><div class="doc"><input id="seats"><button id="go">Go</button></div><script type="module">export default 1</script>`, ...given.html };
@@ -42,7 +43,7 @@ function deck(given: { html?: Record<string, string>; state?: Record<string, Jso
 		return () => void (start.cleaned = true);
 	};
 	const log = { fetched: [] as string[], imported: [] as string[], exposed: [] as unknown[], started: [] as unknown[], opened: [] as unknown[], wentBack: [] as string[], told: [] as unknown[] };
-	const info = { manifest: { version: 1, title: "From the manifest", size: { width: 1000, height: 625 }, grow: false, files: ["index.html"] }, state: given.state ?? { plan: "Team" }, version: "v1" };
+	const info = { manifest: { version: 1, title: "From the manifest", size: { width: 1000, height: 625 }, grow: false, files: ["index.html"], ...(given.accent ? { accent: given.accent } : {}) }, state: given.state ?? { plan: "Team" }, version: "v1" };
 	const deps: HostDeps = {
 		...core.deps,
 		card: async () => ({ ...info }),
@@ -167,6 +168,25 @@ describe("mounting", () => {
 
 		await page.mounted.runControl("setPlan", { plan: "Solo" }, () => undefined);
 		expect(card.state.get("plan")).toBe("Solo");
+	});
+
+	test("a card's accent is the theme's blue, the colour its manifest names, or the person's when it says app (3.13)", async () => {
+		const accentOf = (page: ReturnType<typeof deck>) => (page.element.querySelector(".zimmo-card-host") as HTMLElement).style.getPropertyValue("--z-accent");
+		const plain = deck();
+		await plain.mounted.started;
+		expect(accentOf(plain)).toBe("");
+		const own = deck({ accent: "#0d9488" });
+		await own.mounted.started;
+		expect(accentOf(own)).toBe(accentFor("#0d9488", "light").fill);
+		own.mounted.setView({ accent: "#db2777" });
+		expect(accentOf(own)).toBe(accentFor("#0d9488", "light").fill);
+		const follows = deck({ accent: "app" });
+		await follows.mounted.started;
+		expect(accentOf(follows)).toBe("");
+		follows.mounted.setView({ accent: "#db2777" });
+		expect(accentOf(follows)).toBe(accentFor("#db2777", "light").fill);
+		follows.mounted.setView({ accent: null });
+		expect(accentOf(follows)).toBe("");
 	});
 
 	test("a card with no title of its own is called what its manifest says", async () => {

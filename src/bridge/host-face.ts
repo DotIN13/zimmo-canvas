@@ -32,6 +32,8 @@ export interface CardManifest {
 	grow: boolean;
 	files: string[];
 	notify?: string;
+	/** Its accent (3.13): a "#rrggbb" that suits its content, or "app" for the colour the person chose; left out, the theme's own blue. */
+	accent?: string;
 }
 
 /** A card or app mounted in an element. */

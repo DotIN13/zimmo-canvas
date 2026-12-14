@@ -16,7 +16,8 @@ const INSTALL = process.env.ZIMMO_CHECK_INSTALL || ROOT;
 export async function startCore() {
 	if (!existsSync(PROGRAM)) throw new Error("Build the core first: cargo build -p zimmod");
 	const deck = realpathSync(mkdtempSync(join(tmpdir(), "zc-suite-")));
-	const child = spawn(PROGRAM, ["--deck", deck, "--port", "0", "--install", INSTALL, "--person", "tester", "--no-narrator"], { stdio: ["ignore", "pipe", "pipe"] });
+	// a core being checked never updates the runtimes the person's own core keeps
+	const child = spawn(PROGRAM, ["--deck", deck, "--port", "0", "--install", INSTALL, "--person", "tester", "--no-narrator"], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ZIMMO_NO_UPDATES: "1", ZIMMO_DEBUG: "1" } });
 	let said = "";
 	const port = await new Promise((resolvePort, reject) => {
 		const timer = setTimeout(() => reject(new Error(`The core did not start: ${said}`)), 20_000);

@@ -1,71 +1,174 @@
 // The agent sidecar: one agent's runtime as a process of its own (spec E.2). The core starts it
 // with the runtime's name and speaks JSON lines on its stdin and stdout:
 //
-//   core → { "type": "start", "agent", "session", "cwd", "permission", "mcp": { "url", "key" }, "name", "model", "brief", "role" }
-//   core → { "type": "turn", "turn", "message", "context": { "subject", "selection", "exposed" } }
-//   core → { "type": "answer", "ask", "value" } | { "type": "stop" } | { "type": "rewind", "toTurn" } | { "type": "fork", "fromTurn" }
+//   core → { "type": "start", "agent", "session", "cwd", "permission", "mcp": { "url", "key" }, "name", "model", "brief", "role",
+//            "effort", "skills", "servers", "marks", "previous" }
+//   core → { "type": "turn", "turn", "message", "context": { "subject", "selection", "exposed", "attachments" } }
+//   core → { "type": "answer", "ask", "value" } | { "type": "stop" }
+//   core → { "type": "steer", "turn", "message", "context" } | { "type": "set", "model"?, "effort"?, "permission"? }
+//   core → { "type": "rewind", "toTurn", "marks" } | { "type": "fork", "fromTurn", "agent", "marks" }
 //   rt   → { "type": "event", "turn", "kind", "data" } | { "type": "ask", "ask", "question", "choices" }
 //   rt   → { "type": "done", "turn", "usage", "session" } | { "type": "session", "session" } | { "type": "withdrawn", "ask" }
+//   rt   → { "type": "ready", "can" } | { "type": "commands", … } | { "type": "models", … } | { "type": "usage", … }
+//   rt   → { "type": "compacted", … } | { "type": "mark", "turn", "message" } | { "type": "forked", "agent", "session" }
+//   rt   → { "type": "effort", "level", "model" }: the thinking level the session runs at
 //
-// `node main.ts list` prints the runtimes this machine can run, as JSON, and ends.
+// What a runtime can do beyond turns it says in `ready` (spec E.8); the core sends only what it
+// declared, so a runtime leaves out whatever it cannot do.
+//
+// `node main.ts <runtime> --shared`, for a runtime whose module is `shared`, runs many agents in this one
+// process: every line each way names the agent it is for (`"for"`, apart from a line's own `agent`, which a
+// fork and forked use for the new agent), a `start` adds an agent, and `{ "type": "end", "for" }` ends one;
+// the process ends when its input closes.
+//
+// `node main.ts list` prints the runtimes the server can run, as JSON, and ends.
+// `node main.ts install <runtime> [--update]` installs a runtime ZimmoCanvas keeps for itself (installs.ts).
+// `node main.ts login <runtime> <method> <folder>` signs in to a runtime into a new folder, with the runtime's
+// own CLI (its module's login: Claude's login.ts, Codex's device code, Google's for the ACP agents);
+// `login <subscription|api> <folder>`, from before, is Claude's.
 // It decides nothing and keeps nothing: conversations, turns and permissions are the core's.
 // Run by Node as it is: the TypeScript here is types only, which Node strips.
 
 import readline from "node:readline";
-import { claude, claudeListed } from "./claude.ts";
-import { echo } from "./echo.ts";
+import { installRuntime } from "./installs.ts";
+import { describe, MODULES, moduleOf } from "./runtimes.ts";
 
-type Json = any;
+export type Json = any;
 
 /** What a runtime is handed to speak to the core. */
 export interface Wire {
 	say(line: Json): void;
 	/** Asks the person something through the core and waits for the answer, however long it takes. */
-	ask(turn: string, question: string, choices: string[], detail?: Json): { id: string; answer: Promise<Json>; withdraw(): void };
+	ask(turn: string, question: string, choices: string[], detail?: Json, extra?: { helper?: string }): { id: string; answer: Promise<Json>; withdraw(): void };
 }
 
-/** One runtime: what it does with each line of the core's. */
+/** One runtime: what it does with each line of the core's. What it can do beyond turns it says in `ready` (E.8). */
 export interface Runtime {
 	start(options: Json): Promise<void>;
 	turn(turn: string, message: string, context: Json): Promise<void>;
 	stop(): Promise<void>;
-	rewind?(toTurn: string): Promise<void>;
-	fork?(fromTurn: string): Promise<void>;
-	close(): void;
+	/** Adds words to the running turn, taken at its next step. */
+	steer?(turn: string, message: string, context: Json): Promise<void>;
+	/** Changes the model, thinking level or permission without a restart. */
+	set?(changes: Json): Promise<void>;
+	/** Says what fills its context window, part by part, as `{ type: "context", ask, breakdown }` (or `error`). */
+	context?(ask: string): Promise<void>;
+	/** Goes back to before a turn. */
+	rewind?(toTurn: string, marks: Json, files?: boolean): Promise<void>;
+	/** A copy of the conversation up to and with a turn, for another agent; says `forked`. */
+	fork?(fromTurn: string, agent: string, marks: Json): Promise<void>;
+	/** Ends this agent; what it returns is waited on (a little) before the process exits. */
+	close(): void | Promise<void>;
 }
 
-const RUNTIMES: Record<string, (wire: Wire) => Runtime> = { claude, echo };
 
 const send = (line: Json) => process.stdout.write(`${JSON.stringify(line)}\n`);
 
 const named = process.argv[2] ?? "";
+if (named === "login") {
+	// login <runtime> <method> <folder>; the older login <method> <folder> is Claude's
+	const legacy = process.argv[3] === "subscription" || process.argv[3] === "api";
+	const [runtime, method, folder] = legacy ? ["claude", process.argv[3]!, process.argv[4] ?? ""] : [process.argv[3] ?? "", process.argv[4] ?? "", process.argv[5] ?? ""];
+	const module = moduleOf(runtime);
+	if (!module?.login) {
+		send({ type: "failed", message: `${module?.title ?? runtime} cannot be signed in from ZimmoCanvas` });
+		process.exit(2);
+	}
+	await module.login(method, folder);
+	// it ends the process itself once the sign-in is over
+	await new Promise(() => undefined);
+}
+if (named === "install") {
+	// a runtime ZimmoCanvas installs for itself, installed or brought up to date (installs.ts)
+	const module = moduleOf(process.argv[3] ?? "");
+	if (!module?.install && !module?.selfInstall) {
+		send({ type: "failed", message: `${process.argv[3] ?? "That runtime"} is not one ZimmoCanvas installs` });
+		process.exit(2);
+	}
+	try {
+		const versions = module.selfInstall ? await module.selfInstall.install(send) : await installRuntime(module.id, module.install!, send);
+		send({ type: "installed", runtime: module.id, versions });
+		process.exit(0);
+	} catch (error) {
+		send({ type: "failed", runtime: module.id, message: String((error as Error)?.message ?? error) });
+		process.exit(1);
+	}
+}
 if (named === "list") {
-	send([await claudeListed(), { runtime: "echo", title: "Echo", ready: true, why: "Says back what it is told. For trying ZimmoCanvas out without an account.", models: [] }]);
+	send(await Promise.all(MODULES.map(describe)));
 	process.exit(0);
 }
-const make = RUNTIMES[named];
-if (!make) {
-	console.error(`The sidecar does not know the runtime "${named}". It knows: ${Object.keys(RUNTIMES).join(", ")}.`);
+const module = moduleOf(named);
+if (!module) {
+	console.error(`The sidecar does not know the runtime "${named}". It knows: ${MODULES.map((one) => one.id).join(", ")}.`);
 	process.exit(2);
 	throw new Error("unreachable");
 }
+const shared = process.argv.includes("--shared");
+if (shared && !module.shared) {
+	console.error(`${module.title} runs one agent a process: start it without --shared.`);
+	process.exit(2);
+}
 
-const asked = new Map<string, (value: Json) => void>();
+/** One agent this process runs: its runtime, the questions it asked, and its lines in order. */
+interface Hosted {
+	runtime: Runtime;
+	asked: Map<string, (value: Json) => void>;
+	/** Settles once the runtime has started, so a question that does not queue behind turns still waits for that. */
+	started: Promise<void>;
+	markStarted(): void;
+	/** Lines are taken one at a time, in the order they came; an answer never waits behind a turn. */
+	line: Promise<unknown>;
+}
+
+const hosted = new Map<string, Hosted>();
 let asks = 0;
-const wire: Wire = {
-	say: send,
-	ask(turn, question, choices, detail) {
-		const id = `a${++asks}`;
-		const answer = new Promise<Json>((resolve) => asked.set(id, resolve));
-		send({ type: "ask", ask: id, turn, question, choices, ...(detail ? { detail } : {}) });
-		// a question taken back is answered with null, so whatever waited on it goes on and can end
-		return { id, answer, withdraw: () => { const then = asked.get(id); if (asked.delete(id)) { send({ type: "withdrawn", ask: id }); then?.(null); } } };
-	},
-};
-const runtime: Runtime = make(wire);
 
-/** Lines are taken one at a time, in the order they came; an answer never waits behind a turn. */
-let line: Promise<unknown> = Promise.resolve();
+/** A line said for an agent: in a shared process it names the agent it is for. */
+const sayFor = (agent: string) => (line: Json) => send(shared ? { ...line, for: agent } : line);
+
+/** An agent's runtime, made with a wire whose every line names the agent when the process is shared. */
+function host(agent: string): Hosted {
+	const say = sayFor(agent);
+	const asked = new Map<string, (value: Json) => void>();
+	const wire: Wire = {
+		say,
+		ask(turn, question, choices, detail, extra) {
+			const id = `a${++asks}`;
+			const answer = new Promise<Json>((resolve) => asked.set(id, resolve));
+			// a helper's question names its helper (E.2 helpers)
+			say({ type: "ask", ask: id, turn, question, choices, ...(detail ? { detail } : {}), ...(extra?.helper ? { helper: extra.helper } : {}) });
+			// a question taken back is answered with null, so whatever waited on it goes on and can end
+			return { id, answer, withdraw: () => { const then = asked.get(id); if (asked.delete(id)) { say({ type: "withdrawn", ask: id }); then?.(null); } } };
+		},
+	};
+	let markStarted: () => void = () => undefined;
+	const started = new Promise<void>((resolve) => (markStarted = resolve));
+	return { runtime: module!.make(wire), asked, started, markStarted, line: Promise.resolve() };
+}
+
+/** How long the process waits for its agents to shut down before it exits; under the core's 3 s. */
+const SHUTDOWN_WITHIN = 2000;
+
+/** Ends one agent of this process. */
+function end(agent: string): Promise<void> {
+	const one = hosted.get(agent);
+	if (!one) return Promise.resolve();
+	hosted.delete(agent);
+	// its open questions are answered with nothing and forgotten, so none is withdrawn after it ended
+	const open = [...one.asked.values()];
+	one.asked.clear();
+	for (const then of open) then(null);
+	try {
+		return Promise.resolve(one.runtime.close()).catch((error) => console.error(error));
+	} catch (error) {
+		console.error(error);
+		return Promise.resolve();
+	}
+}
+
+/** The agent a line is for: the one it names in a shared process, else this process's one agent. */
+const SOLO = "";
 function take(text: string) {
 	let said: Json;
 	try {
@@ -73,31 +176,72 @@ function take(text: string) {
 	} catch {
 		return;
 	}
+	const agent = shared ? String(said?.for ?? "") : SOLO;
+	if (said?.type === "end") return void end(agent);
+	let one = hosted.get(agent);
+	if (!one) {
+		// an agent is added by its start; any other line for an agent not here is for one that ended
+		if (said?.type !== "start" || (shared && !agent)) return;
+		one = host(agent);
+		hosted.set(agent, one);
+	}
+	const { runtime } = one;
+	const say = sayFor(agent);
 	if (said?.type === "answer") {
-		const then = asked.get(String(said.ask));
-		asked.delete(String(said.ask));
+		const then = one.asked.get(String(said.ask));
+		one.asked.delete(String(said.ask));
 		return then?.(said.value);
 	}
 	if (said?.type === "stop") return void runtime.stop().catch((error) => console.error(error));
-	line = line.then(async () => {
+	// what fills the window is asked while a turn runs, too: it waits only for the runtime to have started
+	if (said?.type === "context") {
+		const ask = String(said.ask ?? "");
+		if (!runtime.context) return say({ type: "context", ask, error: "This runtime does not say what fills its context window" });
+		return void one.started.then(() => runtime.context!(ask)).catch((error) => say({ type: "context", ask, error: String(error?.message ?? error) }));
+	}
+	// words for the running turn do not wait behind it
+	if (said?.type === "steer") return void runtime.steer?.(String(said.turn), String(said.message ?? ""), said.context ?? {}).catch((error) => console.error(error));
+	const mine = one;
+	one.line = one.line.then(async () => {
 		try {
-			if (said.type === "start") await runtime.start(said);
+			if (said.type === "start") {
+				await runtime.start(said);
+				mine.markStarted();
+			}
 			else if (said.type === "turn") await runtime.turn(String(said.turn), String(said.message ?? ""), said.context ?? {});
-			else if (said.type === "rewind") await runtime.rewind?.(String(said.toTurn));
-			else if (said.type === "fork") await runtime.fork?.(String(said.fromTurn));
+			else if (said.type === "set") await runtime.set?.(said);
+			else if (said.type === "rewind") await runtime.rewind?.(String(said.toTurn), said.marks ?? {}, said.files === true);
+			else if (said.type === "fork") await runtime.fork?.(String(said.fromTurn), String(said.agent ?? ""), said.marks ?? {});
 		} catch (error: Json) {
 			console.error(error);
-			if (said.type === "turn") send({ type: "done", turn: said.turn, usage: {}, error: String(error?.message ?? error) });
+			const message = String(error?.message ?? error);
+			if (said.type === "turn") say({ type: "done", turn: said.turn, usage: {}, error: message });
+			// a rewind or fork that failed is told, so the conversation says so rather than nothing happening
+			else if (said.type === "rewind" || said.type === "fork" || said.type === "set") say({ type: "failed", of: said.type, agent: said.agent, message });
+			// an agent whose start failed in a shared process is ended, so its next start begins anew
+			if (said.type === "start" && shared) end(agent);
 		}
 	});
 }
 
+/** Ends every agent, and what the module shares among them, then the process: once they are done, or after a while. */
+let closing = false;
+function closeAll() {
+	if (closing) return;
+	closing = true;
+	const done = Promise.all([...hosted.keys()].map(end)).then(() => module!.closeAll?.());
+	void Promise.race([done, new Promise((resolve) => setTimeout(resolve, SHUTDOWN_WITHIN))]).finally(() => setTimeout(() => process.exit(0), 20));
+}
+
+// in a shared process one agent's stray error must not end the others: it is logged, and they go on
+if (shared) {
+	process.on("unhandledRejection", (error) => console.error("unhandled rejection:", error));
+	process.on("uncaughtException", (error) => console.error("uncaught exception:", error));
+}
+
 const stdin = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 stdin.on("line", take);
-// the core closed its end (it stopped, or ended this agent's runtime): this program goes too
-stdin.on("close", () => {
-	runtime.close();
-	setTimeout(() => process.exit(0), 50);
-});
+// the core closed its end (it stopped, or ended this runtime): this program goes too
+stdin.on("close", closeAll);
 process.stdout.on("error", () => process.exit(0));
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => { runtime.close(); process.exit(0); });
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, closeAll);

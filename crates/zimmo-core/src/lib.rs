@@ -23,12 +23,14 @@ pub mod events;
 pub mod files;
 pub mod http;
 pub mod instances;
-pub mod jsx;
+pub mod compile;
 pub mod keys;
 pub mod mcp;
+pub mod notifications;
 pub mod pdf;
 pub mod pdf_draw;
 pub mod pictures;
+pub mod sandbox;
 pub mod search;
 pub mod settings;
 pub mod signature;
@@ -87,7 +89,8 @@ pub struct Core {
 	pub pictures: pictures::Pictures,
 	pub outlines: canvas::outlines::Outlines,
 	pub documents: documents::Documents,
-	pub jsx: jsx::Jsx,
+	pub notifications: notifications::Notifications,
+	pub compile: compile::Compile,
 	pub(crate) answers: socket::Answers,
 	pub(crate) http: reqwest::Client,
 	pub(crate) table: calls::Table,
@@ -122,6 +125,7 @@ impl Core {
 		instances::bind(&mut table);
 		settings::bind(&mut table);
 		agents::bind(&mut table);
+		notifications::bind(&mut table);
 		let port = AtomicU16::new(options.port);
 		let core = Arc::new(Core {
 			options,
@@ -141,7 +145,8 @@ impl Core {
 			pictures: Default::default(),
 			outlines: Default::default(),
 			documents: Default::default(),
-			jsx: Default::default(),
+			notifications: Default::default(),
+			compile: Default::default(),
 			answers: Default::default(),
 			http: reqwest::Client::new(),
 			table,
@@ -150,6 +155,9 @@ impl Core {
 		core.deck.empty_old_trash();
 		core.db.thin(now());
 		agents::ensure_narrator(&core);
+		agents::conversations::index_once(&core);
+		agents::turns::restore_queues(&core);
+		agents::assistants::restore(&core);
 		core.copy_skills();
 		canvas::links::rebuild_if_behind(&core);
 		canvas::outlines::forget_if_behind(&core);
@@ -179,6 +187,13 @@ impl Core {
 		if let Err(e) = watch::start(self.clone()) {
 			eprintln!("zimmod: the deck's folder is not watched, so files edited by hand are taken in only when read: {e}");
 		}
+		// what each runtime can do is known before any agent starts, so the page shows its controls (E.8)
+		let listing = self.clone();
+		tokio::spawn(async move {
+			agents::runtimes::list(&listing).await;
+		});
+		// the runtimes ZimmoCanvas installs for itself are kept up to date, unless the person turned it off
+		agents::installs::keep_up_to_date(self);
 		let core = self.clone();
 		tokio::spawn(async move {
 			let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -195,6 +210,10 @@ impl Core {
 				}
 				if ticks.is_multiple_of(20) {
 					core.apps.tidy(&core).await;
+				}
+				// notifications past their time, about once a minute
+				if ticks.is_multiple_of(240) {
+					notifications::sweep(&core);
 				}
 			}
 		});

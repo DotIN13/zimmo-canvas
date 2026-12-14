@@ -5,12 +5,17 @@
 //! holds one event a line, `progress.json` is its story. Its runtime is a process of its own
 //! (runtimes.rs) that the core feeds one turn at a time (turns.rs).
 
+pub mod abilities;
 pub mod accounts;
+pub mod assistants;
 pub mod conversations;
+pub mod installs;
 pub mod narrator;
 pub mod presence;
 pub mod progress;
 pub mod runtimes;
+pub mod signin;
+pub mod templates;
 pub mod turns;
 
 use crate::api::{ApiError, ApiResult, Caller};
@@ -41,6 +46,17 @@ pub(crate) struct Live {
 	pub queue: VecDeque<(String, turns::Waiting)>,
 	/// The questions its runtime asked and nobody has answered.
 	pub asks: Vec<String>,
+	/// True when Stop held the queue: nothing more starts until the person lets it go (3.22).
+	pub held: bool,
+	/// What its runtime said it can do when it started (E.8); null until it has.
+	pub can: Value,
+	/// Its runtime's own slash commands, as it last listed them.
+	pub commands: Value,
+	/// What its runtime last said of its usage.
+	pub usage: Value,
+	/// The helper agents its runtime started that are still working (`can.helpers`): `{ id, title, turn }`.
+	/// They may outlive the turn that started them; the agent takes new turns meanwhile.
+	pub helpers: Vec<Value>,
 }
 
 #[derive(Default)]
@@ -50,6 +66,16 @@ pub struct Agents {
 	pub(crate) narrator: narrator::Narrator,
 	/// The files agents' runtimes said they wrote, each with who, in which turn and when (B.5).
 	pub(crate) wrote: Mutex<HashMap<String, (String, Option<String>, u64)>>,
+	/// What runtimes said of their accounts (E.8): the models each lists, and its plan limits.
+	pub(crate) accounts_said: abilities::AccountsSaid,
+	/// Questions to runtimes about what fills their context window, waiting for the answer, by id (3.22).
+	pub(crate) context_asks: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
+	/// Worker turns followed for personal assistants (3.21): what comes back goes to them.
+	pub(crate) following: assistants::Following,
+	/// The one Claude sign-in under way from the Accounts wizard (3.10).
+	pub(crate) signin: signin::SignIn,
+	/// Runtimes ZimmoCanvas installs and updates for itself (E.2).
+	pub(crate) installs: installs::Installs,
 }
 
 impl Agents {
@@ -103,6 +129,15 @@ pub fn agent_json(core: &Core, id: &str) -> Option<Value> {
 	let (status, line) = live.get(id).map(|l| (l.status.as_str(), l.line.as_str())).unwrap_or(("idle", ""));
 	agent["status"] = json!(if status.is_empty() { "idle" } else { status });
 	agent["line"] = json!(line);
+	// what its runtime can do: as it said when it started, else as the runtime declares it (E.8)
+	let declared = || runtimes::declared(core, agent["runtime"].as_str().unwrap_or("claude"));
+	agent["can"] = live.get(id).map(|live| live.can.clone()).filter(|can| !can.is_null()).unwrap_or_else(declared);
+	if let Some(live) = live.get(id) {
+		agent["usage"] = live.usage.clone();
+		agent["queue"] = Value::Array(live.queue.iter().map(|(turn, waiting)| waiting.queued(turn)).collect());
+		agent["held"] = json!(live.held);
+		agent["helpers"] = Value::Array(live.helpers.clone());
+	}
 	Some(agent)
 }
 
@@ -126,9 +161,9 @@ pub(crate) fn set_live(core: &Core, id: &str, change: impl FnOnce(&mut Live)) {
 	let differs = {
 		let mut live = core.agents.live.lock();
 		let entry = live.entry(id.to_string()).or_default();
-		let before = (entry.status.clone(), entry.line.clone());
+		let before = (entry.status.clone(), entry.line.clone(), entry.helpers.len());
 		change(entry);
-		before != (entry.status.clone(), entry.line.clone())
+		before != (entry.status.clone(), entry.line.clone(), entry.helpers.len())
 	};
 	if differs {
 		changed(core, id);
@@ -168,19 +203,30 @@ pub fn send(core: &Arc<Core>, agent: &str, message: &str, subject: Option<&str>,
 pub fn bind(table: &mut Table) {
 	table.now("agent.list", |core, _, _| Ok(Value::Array(all(core))));
 	table.now("agent.create", create);
-	table.now("agent.update", update);
+	table.waits("agent.update", |core, args, caller| async move { update(&core, &args, &caller).await });
 	table.waits("agent.reset", reset);
 	table.waits("agent.remove", remove);
-	table.now("agent.send", |core, args, caller| {
+	table.waits("agent.send", |core, args, caller| async move {
+		let agent = existing(&core, text(&args, "agent"))?;
+		let message = text(&args, "message").to_string();
+		// one of ZimmoCanvas's own commands is answered here, without a turn (3.22)
+		if let Some(answered) = abilities::own_command(&core, &agent, &message, &caller).await {
+			return answered;
+		}
 		let waiting = turns::Waiting {
-			message: text(args, "message").to_string(),
+			message,
 			subject: args.get("subject").and_then(Value::as_str).map(str::to_string),
 			selection: args.get("selection").cloned().unwrap_or_else(|| json!([])),
 			attachments: args.get("attachments").cloned().unwrap_or_else(|| json!([])),
 			more: json!({}),
 			caller: caller.clone(),
 		};
-		Ok(json!({ "turn": turns::send(core, &existing(core, text(args, "agent"))?, waiting)? }))
+		// only the person steers a running turn; cards, apps and agents queue behind it
+		if caller.kind == crate::api::Who::Person {
+			let (turn, steered) = turns::send_now(&core, &agent, waiting, args["when"] == "after").await?;
+			return Ok(json!({ "turn": turn, "steered": steered }));
+		}
+		Ok(json!({ "turn": turns::send(&core, &agent, waiting)?, "steered": false }))
 	});
 	table.waits("agent.stop", |core, args, caller| async move {
 		turns::stop(&core, &existing(&core, text(&args, "agent"))?, &caller).await;
@@ -196,8 +242,13 @@ pub fn bind(table: &mut Table) {
 		Ok(Value::Array(conversations::events(core, &id, range, args["brief"].as_bool().unwrap_or(false))))
 	});
 	runtimes::bind(table);
+	abilities::bind(table);
+	assistants::bind(table);
 	accounts::bind(table);
+	signin::bind(table);
+	installs::bind(table);
 	progress::bind(table);
+	templates::bind(table);
 	presence::bind(table);
 }
 
@@ -229,6 +280,28 @@ fn check_fields(core: &Core, fields: &Value) -> ApiResult<()> {
 	{
 		return Err(ApiError::not_found(format!("the account {account}")));
 	}
+	if let Some(effort) = fields.get("effort").filter(|e| !e.is_null())
+		&& !matches!(effort.as_str(), Some("low" | "medium" | "high" | "xhigh" | "max"))
+	{
+		return Err(ApiError::bad_args("effort is low, medium, high, xhigh, max, or null for the model's own"));
+	}
+	if let Some(skills) = fields.get("skills").filter(|s| !s.is_null())
+		&& !skills.as_array().is_some_and(|all| all.iter().all(|one| matches!(one.as_str(), Some("own" | "user"))))
+	{
+		return Err(ApiError::bad_args("skills is a list of \"own\" and \"user\""));
+	}
+	if let Some(assistant) = fields.get("assistant") {
+		assistants::check_field(assistant)?;
+	}
+	if let Some(folders) = fields.get("folders") {
+		crate::sandbox::check_agent_folders(folders)?;
+	}
+	if let Some(mcp) = fields.get("mcp").filter(|m| !m.is_null()) {
+		let servers = mcp.as_object().ok_or_else(|| ApiError::bad_args("mcp is an object of servers by name"))?;
+		if let Some((name, _)) = servers.iter().find(|(name, server)| name.as_str() == "zimmo" || !server.is_object()) {
+			return Err(ApiError::bad_args(format!("the MCP server {name} is not one to add: each is an object, and zimmo is ZimmoCanvas's own")));
+		}
+	}
 	Ok(())
 }
 
@@ -250,6 +323,17 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	}
 	let mut face = json!({ "color": next_color(core) });
 	merge(&mut face, &args["face"]);
+	// an agent may not give another more than ZimmoCanvas's own skills, or servers of the person's
+	if caller.kind == crate::api::Who::Agent
+		&& (args.get("skills").is_some_and(|s| s.as_array().is_some_and(|all| all.iter().any(|one| one != "own"))) || args.get("mcp").is_some())
+	{
+		return Err(ApiError::refused("an agent does not give another the person's own skills or MCP servers: the person does"));
+	}
+	if caller.kind == crate::api::Who::Agent && args.get("assistant").is_some_and(|a| !a.is_null()) {
+		return Err(ApiError::refused("an agent does not make personal assistants: the person does"));
+	}
+	// an assistant only reads and routes (its tools are its own), so nothing it does needs asking
+	let assistant = assistants::filled(args.get("assistant").unwrap_or(&Value::Null));
 	let agent = json!({
 		"id": id, "name": text(args, "name").trim(), "face": face,
 		"runtime": args.get("runtime").and_then(Value::as_str).unwrap_or("claude"),
@@ -257,7 +341,13 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		"account": args.get("account").cloned().unwrap_or(Value::Null),
 		"brief": args.get("brief").and_then(Value::as_str).unwrap_or_default(),
 		"created": now(),
-		"permission": args.get("permission").and_then(Value::as_str).unwrap_or("edit"),
+		"permission": if assistant.is_null() { args.get("permission").and_then(Value::as_str).unwrap_or("edit") } else { "auto" },
+		"effort": args.get("effort").cloned().unwrap_or(Value::Null),
+		"skills": args.get("skills").cloned().unwrap_or(Value::Null),
+		"mcp": args.get("mcp").cloned().unwrap_or(Value::Null),
+		"assistant": assistant,
+		// with the sandbox on, the listed folders it may use; null for all of them (3.23)
+		"folders": args.get("folders").cloned().unwrap_or(Value::Null),
 		"role": null,
 	});
 	write_record(core, &agent)?;
@@ -265,27 +355,40 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	agent_json(core, &id).ok_or_else(|| ApiError::failed("the agent was not written"))
 }
 
-fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
+async fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let id = existing(core, text(args, "agent"))?;
 	let set = &args["set"];
-	if let Some(key) =
-		set.as_object().and_then(|fields| fields.keys().find(|key| !matches!(key.as_str(), "name" | "face" | "model" | "account" | "brief" | "permission")))
-	{
-		return Err(ApiError::bad_args(format!("{key} is not something to set on an agent: name, face, model, account, brief and permission are")));
+	if let Some(key) = set.as_object().and_then(|fields| {
+		fields.keys().find(|key| {
+			!matches!(key.as_str(), "name" | "face" | "model" | "account" | "brief" | "permission" | "effort" | "skills" | "mcp" | "assistant" | "folders")
+		})
+	}) {
+		return Err(ApiError::bad_args(format!(
+			"{key} is not something to set on an agent: name, face, model, account, brief, permission, effort, skills, mcp, assistant and folders are"
+		)));
 	}
-	if caller.kind == crate::api::Who::Agent && (set.get("account").is_some() || set.get("permission").is_some()) {
-		return Err(ApiError::refused("an agent does not change accounts or permissions: the person does"));
+	if caller.kind == crate::api::Who::Agent && ["account", "permission", "skills", "mcp", "assistant", "folders"].iter().any(|key| set.get(*key).is_some()) {
+		return Err(ApiError::refused("an agent does not change accounts, permissions, skills, MCP servers, assistants or folders: the person does"));
+	}
+	if id == NARRATOR && set.get("assistant").is_some() {
+		return Err(ApiError::refused("the narrator keeps progress stories and is not an assistant"));
 	}
 	check_fields(core, set)?;
 	let mut agent = record(core, &id).ok_or_else(|| ApiError::not_found(format!("the agent {id}")))?;
 	let before = agent.clone();
 	// a face is replaced whole: a drawn one does not keep the emoji it had
 	for (key, value) in set.as_object().into_iter().flatten() {
-		agent[key] = value.clone();
+		agent[key] = if key == "assistant" { assistants::filled(value) } else { value.clone() };
+	}
+	// an assistant needs nothing asked: its tools only read and route (3.21)
+	if !agent["assistant"].is_null() {
+		agent["permission"] = json!("auto");
+	} else if !before["assistant"].is_null() && set.get("permission").is_none() {
+		agent["permission"] = json!("edit");
 	}
 	write_record(core, &agent)?;
-	// its runtime was started with the old model, account and permission: the next turn starts it anew
-	if ["model", "account", "permission", "brief"].iter().any(|key| before[*key] != agent[*key]) {
+	// what its runtime can take at once is sent to it (E.8); the rest starts it anew at the next turn
+	if abilities::apply(core, &id, &before, &agent).await {
 		core.agents.runtimes.restart_when_idle(&id);
 	}
 	changed(core, &id);
@@ -295,7 +398,7 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 /// Forgets an agent's conversations and its runtime's session; the agent stays (E.1).
 async fn reset(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	let id = existing(&core, text(&args, "agent"))?;
-	core.agents.runtimes.end(&id).await;
+	core.agents.runtimes.end(&core, &id).await;
 	let conversations = folder(&core, &id).join("conversations");
 	if conversations.exists() {
 		core.deck.trash(&conversations)?;
@@ -303,6 +406,7 @@ async fn reset(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	fs::create_dir_all(&conversations)?;
 	let _ = fs::remove_file(folder(&core, &id).join("runtime.json"));
 	let _ = fs::remove_file(folder(&core, &id).join("progress.json"));
+	core.db.forget_said(&id);
 	core.agents.live.lock().remove(&id);
 	changed(&core, &id);
 	core.emit("progress.changed", json!({ "story": { "agent": url(&id), "task": "", "status": "done", "steps": [] } }), Some(&url(&id)));
@@ -316,8 +420,9 @@ async fn remove(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 		return Err(ApiError::refused("the narrator is part of the deck and is not deleted"));
 	}
 	let agent = agent_json(&core, &id).unwrap_or_else(|| json!({ "id": id }));
-	core.agents.runtimes.end(&id).await;
+	core.agents.runtimes.end(&core, &id).await;
 	core.deck.trash(&folder(&core, &id))?;
+	core.db.forget_said(&id);
 	core.agents.live.lock().remove(&id);
 	core.emit("agent.changed", json!({ "agent": agent, "removed": true }), Some(&url(&id)));
 	crate::canvas::links::target_gone(&core, &url(&id), agent["name"].as_str().unwrap_or(&id));

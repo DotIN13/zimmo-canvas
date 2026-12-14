@@ -96,17 +96,16 @@ impl Narrator {
 		let started = conversations::runtime_state(core, NARRATOR)["started"].as_u64().unwrap_or(0);
 		let mut opening = String::new();
 		if now().saturating_sub(started) > DAY || fullness >= 0.75 {
-			core.agents.runtimes.end(NARRATOR).await;
+			core.agents.runtimes.end(core, NARRATOR).await;
 			conversations::start_fresh(core, NARRATOR);
 			self.state.lock().fullness = 0.0;
-			let open: Vec<String> = crate::agents::all(core)
-				.iter()
-				.filter_map(|agent| progress::story(core, agent["id"].as_str()?))
-				.filter(|story| story["status"] != "done")
-				.map(|story| story.to_string())
+			let open: Vec<String> = progress::all_tasks(core)
+				.into_iter()
+				.filter(|task| matches!(task["status"].as_str(), Some("working" | "stuck")))
+				.map(|task| task.to_string())
 				.collect();
 			if !open.is_empty() {
-				opening = format!("The stories open now:\n{}\n\n", open.join("\n"));
+				opening = format!("The tasks open now:\n{}\n\n", open.join("\n"));
 			}
 		}
 		let mut named: Vec<String> = vec![];

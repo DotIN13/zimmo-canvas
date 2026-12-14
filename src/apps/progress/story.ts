@@ -1,5 +1,5 @@
-// Reading a progress story (spec E.4): who told it, how far it has got, where it stands, the line
-// it gets in the list of every agent's work, and which story an open window should show. No page
+// Reading a task and its report (spec E.4): who told it, how far it has got, where it stands, the
+// group and line it gets in the list of tasks, and which task an open window should show. No page
 // in it.
 
 import type { Agent, Step, Story } from "../../api/gen/api.ts";
@@ -30,6 +30,7 @@ export function standing(story: Pick<Story, "status" | "question">, agent?: Pick
 	if (agent?.status === "failed") return { words: "Failed", tone: "stuck" };
 	if (story.status === "stuck") return { words: "Stuck", tone: "stuck" };
 	if (story.status === "done") return { words: "Done", tone: "done" };
+	if (story.status === "dropped") return { words: "Dropped", tone: "done" };
 	if (agent?.status === "stopped") return { words: "Stopped", tone: "stuck" };
 	return { words: "Working", tone: "work" };
 }
@@ -63,7 +64,7 @@ export function stepWords(story: Pick<Story, "steps" | "current" | "status">): s
 export function listLine(story: Story, agent: Pick<Agent, "status"> | undefined, agents: Pick<Agent, "id" | "name">[], now: number = Date.now()): string {
 	const stand = standing(story, agent);
 	if (stand.tone === "ask" || stand.tone === "stuck") return stand.words;
-	if (stand.tone === "done") return story.updated ? `Done ${ago(story.updated, now)}` : "Done";
+	if (stand.tone === "done") return story.updated ? `${stand.words} ${ago(story.updated, now)}` : stand.words;
 	const relation = story.relations?.[0];
 	if (relation) return relationWords(relation, agents);
 	return story.steps.length ? stepWords(story) : "Working";
@@ -76,13 +77,44 @@ export function relationWords(relation: { agent: string; relation: string }, age
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)} ${name}`;
 }
 
-/** The story a window shows: the one asked for, else one still at work, else the one that changed last. */
-export function chosenStory(stories: Story[], wanted: string): Story | undefined {
-	return stories.find((story) => story.agent === wanted) ?? stories.find((story) => story.status === "working") ?? [...stories].sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))[0];
+/** Which group a task is listed under: what needs the person, what is at work, what is over. */
+export function groupOf(task: Pick<Story, "status" | "question">, lead?: Pick<Agent, "status">): "needs" | "working" | "done" {
+	const stand = standing(task, lead);
+	if (stand.tone === "ask" || stand.tone === "stuck") return "needs";
+	return stand.tone === "done" ? "done" : "working";
+}
+
+/** The task a window shows: the one asked for, else the newest of the agent asked for, else one that needs the person or is at work, else the newest. */
+export function chosenTask(tasks: Story[], wantedTask: string, wantedAgent = ""): Story | undefined {
+	const newest = [...tasks].sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+	return (
+		tasks.find((task) => task.id === wantedTask) ??
+		(wantedAgent ? newest.find((task) => task.agent === wantedAgent) ?? newest.find((task) => task.agents?.includes(wantedAgent)) : undefined) ??
+		newest.find((task) => task.question || task.status === "stuck") ??
+		newest.find((task) => task.status === "working") ??
+		newest[0]
+	);
+}
+
+/** How long the work has taken, in a few words. */
+export function took(task: Pick<Story, "started" | "updated">): string {
+	if (task.started == null || task.updated == null) return "";
+	const minutes = Math.round((task.updated - task.started) / 60_000);
+	if (minutes < 1) return "under a minute";
+	if (minutes < 60) return `${minutes} min`;
+	const hours = Math.floor(minutes / 60);
+	return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
 /** A question as a story holds it: its words and the id to answer it by. */
+/** A task's name: its title (what it is for), else its finding, else what was asked. */
+export function taskTitle(story: Pick<Story, "title" | "finding" | "task">): string {
+	return story.title?.trim() || story.finding?.trim() || story.task?.trim() || "No task named";
+}
+
 export function questionOf(story: Pick<Story, "question">): { text: string; ask: string } | undefined {
+	// the narrator may write a question as plain words, with no ask behind it: answered as a message
+	if (typeof story.question === "string") return story.question.trim() ? { text: story.question.trim(), ask: "" } : undefined;
 	const question = story.question as { text?: unknown; ask?: unknown } | null | undefined;
 	if (!question || typeof question.text !== "string" || !question.text) return undefined;
 	return { text: question.text, ask: typeof question.ask === "string" ? question.ask : "" };

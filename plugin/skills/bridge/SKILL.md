@@ -144,7 +144,8 @@ Beside a card's index.html in cards/<name>/. card.create writes it; edit it to c
 | `grow` | boolean | True: as tall as its content, instead of its size's height. |
 | `files` | string[] | Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load. |
 | `notify` | "last-editor" \| "none" \| "#agent/<id>" | Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named. |
-| `color` | string | Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, the main colour of the card's picture is taken; with neither, the box is grey. |
+| `accent` | "#rrggbb" \| "app" | Optional. The card's accent colour (--z-accent and its shades): a hex colour that suits its content, or app to follow the accent the person chose in Settings. Left out, the theme's own blue. |
+| `color` | string | Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, its accent when that is a hex colour, else the main colour of the card's picture is taken; with neither, the box is grey. |
 
 ## app.json
 
@@ -157,8 +158,55 @@ In an app's folder, apps/<name>/. With none, the app is a static page named afte
 | `root` | string | A static app's folder of files to serve, inside its own; "." by default. |
 | `start` | string | A server app's shell command. It is given PORT to listen on (127.0.0.1), ZIMMO_WS (the core's WebSocket) and ZIMMO_KEY (who it is, for calls of its own). |
 | `install` | string | A shell command run once, before the first start (npm install, say). |
+| `build` | { run, out?, watch? } | Optional (D.14). A command that builds the app (run, in its folder, after install), the folder it writes (out, dist by default; served when there is no root), and the files whose change builds it again (watch, the whole folder less out and node_modules by default). |
+| `serve` | string | Optional, a server app only (D.14): its folder of page files, served by the core itself (TypeScript and JSX compiled, the import map added) while every other request goes to the process. |
 | `idleMinutes` | number | A server app unused this long is stopped, and started again when next opened; 10 by default. |
 | `icon` | string | A lucide icon's name, for its tile and window. |
 | `color` | string | A hex colour for its icon. |
 | `window` | { width, height } | Its window's first size. |
 | `opens` | { kind, extensions }[] | The kinds of file it opens (D.10): a file's URL opens in the app Settings names for its kind, else the first that opens it, as #app/<name>?open=<URL>. |
+
+## zimmo/kit
+
+zimmo/kit (D.14): what the built-in apps share, served to every app as /zimmo/kit.js with its styles at /zimmo/kit.css. Every app page the core serves has an import map naming it: import { start, h, icon } from "zimmo/kit" works in any module, compiled or not. Link the styles with <link rel="stylesheet" href="/zimmo/kit.css"> and use the kit's z- controls and the apps' a- frame (a-top, a-page, a-item, a-veil...). An export that changes takes a new name.
+
+| Export | Value | What it does |
+|---|---|---|
+| `start` | (name) => Promise<Bridge> | Waits for the bridge, keeps data-theme in step, and gives the page the app's colour (its app.json color) or the person's accent. name is the app's folder. |
+| `h` | (tag, props?, ...children) => Element | An element: props are attributes, on… are listeners; children are nodes or text. |
+| `fill` | (parent, ...children) => void | Replaces an element's children. |
+| `append` | (parent, children) => void | Adds children. |
+| `part` | (host, draw, options?) => (shown) => void | A part of the page drawn again only when what it shows changed, so focus and scroll stay. |
+| `morph` | (parent, ...children) => void | Brings an element's children to the given ones, keeping those that did not change. |
+| `copy` | (words) => Promise<boolean> | Copies words to the clipboard. |
+| `icon` | (name \| IconNode, size?) => SVGSVGElement | A lucide icon by its name ("hard-drive"), drawn as the built-in apps draw them. |
+| `iconNode` | (name) => IconNode | A lucide icon's drawing by name. |
+| `button` | (label, press, { icon?, small?, primary?, danger?, title?, disabled? }) => HTMLButtonElement | A kit button; icon may be a lucide name. |
+| `iconButton` | (name \| IconNode, label, press, { danger? }) => HTMLButtonElement | A button that is only an icon; label is what it does. |
+| `choice` | (options, current, pick, label) => Choice | A choice among a few, the chosen one on a sliding thumb (z-choice). |
+| `toggle` | (label, on, change, disabled?) => Toggle | A switch. |
+| `fieldRow` | (label, control, extra?) => HTMLElement | A label and its control, one row (a-field-row). |
+| `keys` | (shortcut) => HTMLElement | A keystroke hint. |
+| `ICON` | { button, small, row, head } | The icon sizes the kit uses. |
+| `askFirst` | ({ title, words, action, danger? }) => Promise<boolean> | Asks before something that cannot be undone, in the app's own page: title, what will happen (words), the button's word (action). |
+| `askWords` | ({ title, label, value?, action }) => Promise<string \| null> | Asks for a few words. |
+| `notice` | (words, bad?) => void | A short line at the foot of the page that goes by itself. |
+| `attempt` | (doing, done?) => Promise<boolean> | Runs a promise, saying done or why it failed. |
+| `glideList` | (host) => (rows, chosen?) => void | A list of a-item rows whose chosen row's ground glides. |
+| `divider` | (options) => HTMLElement | A hairline between two panes, dragged to change their widths. |
+| `withMenu` | (opener, items, label) => HTMLElement | A menu that pops open under its button. |
+| `whileAwake` | (zimmo, wait, read) => Poll | Reads every wait ms while the app is in sight. |
+| `ago` | (time) => string | "3 min ago". |
+| `day` | (time) => string | "Today", "Yesterday" or a date. |
+| `moment` | (time) => string | A date and time. |
+| `clock` | (time) => string | The time of day. |
+| `shortWhen` | (time) => string | A short when. |
+| `dayWhen` | (time) => string | A day and a time. |
+| `size` | (bytes) => string | "1.2 MB". |
+| `count` | (number, one, many?) => string | "3 files". |
+| `cut` | (words, most) => string | Words cut to a length with an ellipsis. |
+| `said` | (error) => string | An error as words. |
+| `openUrl` | (zimmo, url) => Promise<void> | Opens a deck URL as the shell does. |
+| `fileUrl` | (path) => string | A server path as a file:/// URL. |
+| `chooseOnServer` | (zimmo, options?) => Promise<Chosen \| null> | The folder chooser over the server's folders. |
+| `accentFor` | (color, theme) => { fill, on, soft, ink } | The readable shades of one colour for a theme. |

@@ -44,6 +44,12 @@ pub fn append(core: &Core, agent: &str, turn: &str, kind: &str, author: &str, da
 	if let Err(e) = written {
 		eprintln!("zimmod: an event of {agent} was not kept: {e}");
 	}
+	if kind == "message"
+		&& agent != crate::agents::NARRATOR
+		&& let Some(words) = event["data"]["text"].as_str().filter(|words| !words.trim().is_empty())
+	{
+		core.db.add_said(agent, state["events"].as_u64().unwrap_or(0), turn, author, words);
+	}
 	core.emit("agent.event", json!({ "agent": agent, "event": event }), Some(&url(agent)));
 	if agent != crate::agents::NARRATOR {
 		core.agents.narrator.heard(agent, state["events"].as_u64().unwrap_or(0));
@@ -95,4 +101,30 @@ pub fn start_fresh(core: &Core, agent: &str) {
 		state["events"] = json!(0);
 		state["started"] = json!(now());
 	});
+}
+
+/// Fills the search index from the conversations kept, once: decks made before it had none.
+pub fn index_once(core: &Core) {
+	const VERSION: &str = "1";
+	if core.db.kept("said.version").as_deref() == Some(VERSION) {
+		return;
+	}
+	for agent in crate::agents::all(core) {
+		let Some(id) = agent["id"].as_str().filter(|id| *id != crate::agents::NARRATOR) else { continue };
+		core.db.forget_said(id);
+		for event in events(core, id, Some((1, u64::MAX)), false) {
+			if event["kind"] == "message"
+				&& let Some(words) = event["data"]["text"].as_str().filter(|words| !words.trim().is_empty())
+			{
+				core.db.add_said(
+					id,
+					event["seq"].as_u64().unwrap_or(0),
+					event["turn"].as_str().unwrap_or_default(),
+					event["author"].as_str().unwrap_or("agent"),
+					words,
+				);
+			}
+		}
+	}
+	core.db.keep("said.version", VERSION);
 }

@@ -1,10 +1,9 @@
-/* The Progress app: every agent's work in a list and the chosen story beside it. In a narrow
-   window the list is a rail of faces. */
+/* The Progress app: every task in a list, grouped, and the chosen task's report beside it. In a
+   narrow window the list is a rail of faces. */
 
 .p-side { gap: 0; }
 .p-rows { display: flex; flex-direction: column; gap: 4px; }
 /* the agent and where its work stands: said in the list in a wide window, here in a narrow one */
-.p-who { display: none; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .p-tone { font-size: 12px; font-weight: 500; }
 .p-tone-work { color: var(--z-accent); }
 .p-tone-done { color: var(--z-green); }
@@ -14,7 +13,6 @@
 	.p-side { width: 56px; padding: 8px 4px; }
 	.p-side .a-side-head, .p-side .a-item-words { display: none; }
 	.p-side .a-item { justify-content: center; padding: 8px 0; }
-	.p-who { display: flex; }
 }
 
 /* one piece of the bar for each step */
@@ -57,3 +55,59 @@
 .p-ask-form { display: flex; gap: 8px; }
 .p-ask-form .z-input { min-width: 0; flex: 1; }
 :root .p-ask .z-input { min-height: var(--a-hit-small); }
+
+/* the list: a group's head, then its tasks, each with the faces of the agents on it */
+.p-group { padding: 12px 8px 4px; }
+.p-group:first-child { padding-top: 4px; }
+.p-item { gap: 10px; }
+.p-item .a-item-words { flex: 1; }
+.p-item-needs .a-item-words > span { color: var(--z-amber); font-weight: 500; }
+.p-faces { display: inline-flex; flex: none; }
+.p-faces > * { margin-left: -6px; box-shadow: 0 0 0 2px var(--z-paper); border-radius: 50%; }
+.p-faces > :first-child { margin-left: 0; }
+
+/* the report: the finding as its title, what was asked under it, who and how long */
+.p-report { gap: 18px; }
+.p-head { gap: 6px; }
+.p-title { font-size: 20px; line-height: 1.3; text-wrap: pretty; }
+.p-finding { margin: 2px 0 0; font-size: 15px; line-height: 1.4; color: var(--z-ink); text-wrap: pretty; }
+.p-asked { font-size: 13px; color: var(--z-muted); }
+.p-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; font-size: 13px; }
+.p-meta-who { font-weight: 600; margin-right: 2px; }
+.p-meta .z-chip { font-weight: 500; }
+.p-step-by { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--z-muted); }
+
+/* a picture: a step's under its title, the task's own larger, in a frame of its own */
+.p-pic { margin: 2px 0 8px 36px; color: var(--z-ink); }
+.p-pic-big { margin: 0; padding: 14px; border-radius: var(--z-r-card, 12px); border: 1px solid var(--z-line); background: var(--z-raised); }
+.p-pic-svg { display: block; width: auto; max-width: 100%; height: 22px; overflow: visible; }
+.p-pic-big .p-pic-svg { height: auto; width: 100%; max-height: 180px; }
+.p-pic-chart .p-pic-svg, .p-pic-diff .p-pic-svg { height: auto; width: 100%; max-width: 360px; }
+.p-pic-big.p-pic-chart .p-pic-svg, .p-pic-big.p-pic-diff .p-pic-svg { max-width: none; }
+.p-pic-text { font: 500 11px var(--z-font); fill: var(--z-ink); }
+.p-pic-faint { fill: var(--z-muted); font-weight: 400; }
+.p-pic-strong { font-weight: 650; font-size: 12px; }
+.p-pic-good { fill: var(--z-green); }
+.p-pic-bad { fill: var(--z-red); }
+.p-pic-accent { fill: var(--a-fill); }
+.p-pic-muted { fill: var(--z-line-strong); }
+.p-pic-track { stroke: var(--z-line); }
+.p-pic-ring { stroke: var(--a-fill); }
+.p-pic-image { display: block; max-width: 100%; max-height: 220px; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); object-fit: contain; }
+.p-pic-big .p-pic-image { max-height: 320px; margin: 0 auto; }
+.p-pic-quote { margin: 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--z-line-strong); font-size: 13px; font-style: italic; color: var(--z-muted); }
+.p-pic-sources { display: flex; flex-wrap: wrap; gap: 6px; }
+.p-pic-source { display: flex; flex-direction: column; gap: 1px; max-width: 200px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); color: var(--z-ink); text-decoration: none; font-size: 12px; transition: border-color var(--z-fast); }
+.p-pic-source:hover { border-color: var(--z-line-strong); }
+.p-pic-source b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-pic-source span { color: var(--z-muted); font-size: 11.5px; }
+.p-pic-chart-box { display: flex; flex-direction: column; gap: 6px; }
+.p-pic-caption { font-size: 12px; color: var(--z-muted); }
+.p-pic > .p-pic-caption { margin-top: 6px; }
+/* the outer page holds the box: rules inside a picture cannot outgrow it */
+.p-html { --p-ground: var(--z-paper); display: block; position: relative; overflow: hidden; contain: layout paint; max-width: 560px; }
+.p-html.p-small { max-height: 200px; }
+.p-html.p-large { max-height: 360px; }
+.p-pic-big .p-html { --p-ground: var(--z-raised); max-width: none; }
+.p-pic-svg.p-pic-bars { height: 80px; width: auto; max-width: 100%; }
+.p-pic-big .p-pic-svg.p-pic-bars { height: 150px; max-height: none; width: auto; align-self: center; }

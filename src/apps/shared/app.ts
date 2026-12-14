@@ -2,6 +2,7 @@
 // page in the theme the bridge names, and from then on uses only the bridge. The same page runs in
 // a window of the canvas and in a plain browser tab.
 
+import { switchTheme } from "../../look/theme.ts";
 import type { Answer, Args, CallName } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 
@@ -20,10 +21,10 @@ export async function startApp(): Promise<Bridge> {
 	const waiting = window.zimmo;
 	if (!waiting) throw new Error("This page needs /zimmo.js: load it before the app's own script.");
 	const zimmo = await waiting.ready;
-	const follow = () => (document.documentElement.dataset.theme = zimmo.view.theme);
-	follow();
+	document.documentElement.dataset.theme = zimmo.view.theme;
+	// a change of theme switches at once, as the canvas around the window does
 	zimmo.on("view", (_view, changed) => {
-		if (changed.includes("theme")) follow();
+		if (changed.includes("theme") && document.documentElement.dataset.theme !== zimmo.view.theme) switchTheme(document, () => (document.documentElement.dataset.theme = zimmo.view.theme));
 	});
 	return zimmo;
 }

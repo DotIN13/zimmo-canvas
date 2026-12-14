@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import type { Said } from "./made.ts";
-import { foldedStatus, openAsk, rowsOf, statusOf, waitingAsk } from "./thread.ts";
+import { foldedStatus, howWords, openAsk, planWords, rowsOf, statusOf, waitingAsk, type Plan } from "./thread.ts";
 
 let seq = 0;
 const event = (kind: string, data: Record<string, unknown>, author?: "agent" | "person"): Said => ({ seq: ++seq, turn: "t1", time: 0, kind, ...(author ? { author } : {}), data });
@@ -96,5 +96,104 @@ describe("the folded composer", () => {
 	test("while the agent asks it reads the question", () => {
 		const asked = statusOf(rows([mine("ask"), event("ask", { ask: "q2", question: "Keep it?" })]), ada("asking"), title);
 		expect(foldedStatus(asked, ada("asking"))?.words).toBe("Ada asks: Keep it?");
+	});
+});
+
+describe("going back and adding to a turn", () => {
+	const at = (turn: string, kind: string, data: Record<string, unknown>, author?: "agent" | "person"): Said => ({ seq: ++seq, turn, time: 0, kind, ...(author ? { author } : {}), data });
+	test("words added to a running turn are marked as such", () => {
+		const shown = rows([at("u1", "message", { text: "count" }, "person"), at("u1", "message", { text: "and the chairs", steered: true }, "person")]);
+		expect(shown.map((row) => row.kind === "mine" && row.steered === true)).toEqual([false, true]);
+	});
+	test("a rewind takes away the turns it went back past and leaves a note", () => {
+		const shown = rows([
+			at("u1", "message", { text: "one" }, "person"),
+			at("u1", "message", { text: "said one" }, "agent"),
+			at("u2", "message", { text: "two" }, "person"),
+			at("u2", "message", { text: "said two" }, "agent"),
+			at("u2", "status", { rewound: "u2", undone: 1 }),
+		]);
+		expect(shown.map((row) => ("text" in row ? row.text : row.kind))).toEqual(["one", "said one", "Went back to before a message, and took back what 1 turn changed"]);
+	});
+	test("a compacting is a note with how much it took away", () => {
+		const shown = rows([at("u3", "status", { compacted: { before: 812000, after: 64000 } })]);
+		expect(shown[0]).toMatchObject({ kind: "note", text: "The conversation was shortened, from 812k to 64k tokens" });
+	});
+});
+
+describe("a personal assistant's thread (3.21)", () => {
+	const plan = (state: Plan["state"], tasks: Plan["tasks"][number]["state"][]): Plan => ({
+		id: "p_1",
+		agent: "pip",
+		state,
+		tasks: tasks.map((one, at) => ({ title: `Task ${at}`, brief: "b", agent: "ada", how: "start", state: one })),
+	});
+	test("a plan is one row, where it was made, as it now is", () => {
+		const rows = rowsOf([mine("two things"), event("plan", { ...plan("waiting", ["planned", "planned"]) }, "agent"), event("message", { text: "News", from: { kind: "core" } }, "agent"), event("plan", { ...plan("sent", ["done", "sent"]) }, "agent")], "", []);
+		expect(rows.map((row) => row.kind)).toEqual(["mine", "plan", "relayed"]);
+		const shown = rows[1]!;
+		expect(shown.kind === "plan" && shown.plan.state).toBe("sent");
+	});
+	test("a message from another agent is relayed, not the agent's own words", () => {
+		const rows = rowsOf([event("message", { text: "A task from Pip", from: { kind: "agent", id: "pip" } }, "agent"), said("On it")], "", []);
+		expect(rows[0]).toMatchObject({ kind: "relayed", from: "pip", text: "A task from Pip" });
+		expect(rows[1]).toMatchObject({ kind: "said", text: "On it" });
+	});
+	test("a plan and how its tasks go are said in plain words", () => {
+		expect(planWords(plan("waiting", ["planned", "dropped"]))).toBe("A plan of 1 task waits for you");
+		expect(planWords(plan("sent", ["done", "sent"]))).toBe("1 of 2 tasks at work");
+		expect(planWords(plan("sent", ["done", "failed"]))).toBe("All 2 tasks came back");
+		expect(howWords({ how: "queue", ahead: 2 })).toBe("Waits behind 2");
+		expect(howWords({ how: "steer" })).toBe("Added to its work");
+	});
+});
+
+describe("helper agents (E.2 helpers)", () => {
+	const helper = (data: Record<string, unknown>) => event("helper", data);
+	const step = (kind: string, data: Record<string, unknown>) => event(kind, { ...data, helper: "h1" });
+
+	test("a helper is one row where it began, its steps inside, kept up to date after its turn ended", () => {
+		const events = [
+			mine("look it up"),
+			helper({ id: "h1", title: "Look it up", state: "running" }),
+			step("tool.call", { id: "c1", name: "Search", title: "Searching", input: {} }),
+			said("I asked a helper."),
+			event("usage", {}),
+			step("tool.result", { use: "c1", content: "found it", error: false }),
+			step("message", { text: "It is blue." }),
+			helper({ id: "h1", title: "Look it up", state: "done", summary: "It is blue." }),
+			event("status", { begun: "Look it up finished" }),
+		];
+		const shown = rows(events);
+		const row = shown.find((one) => one.kind === "helper");
+		expect(row).toMatchObject({ kind: "helper", title: "Look it up", state: "done", summary: "It is blue.", said: "It is blue." });
+		expect(row?.kind === "helper" && row.calls.map((did) => [did.title, did.result])).toEqual([["Searching", "found it"]]);
+		// its steps are not among the agent's own rows
+		expect(shown.filter((one) => one.kind === "did")).toHaveLength(0);
+		expect(shown.at(-1)).toMatchObject({ kind: "note", text: "Went on by itself: Look it up finished" });
+	});
+
+	test("while only helpers work, the line says so, and the folded composer shows it", () => {
+		const resting = { name: "Ada", status: "idle", helpers: [{ title: "Look it up" }] };
+		const status = statusOf(rows([said("Done for now.")]), resting, title);
+		expect(status).toMatchObject({ words: "Helper working: Look it up", running: true });
+		expect(foldedStatus(status, resting)).toBe(status);
+		expect(statusOf([], { ...resting, helpers: [{ title: "A" }, { title: "B" }] }, title).words).toBe("2 helpers working");
+	});
+
+	test("a helper's question says whose it is", () => {
+		const events = [helper({ id: "h1", title: "Look it up", state: "running" }), event("ask", { ask: "a1", question: "Read the web?", choices: ["Yes", "No"], helper: "h1" })];
+		expect(rows(events).find((one) => one.kind === "ask")).toMatchObject({ question: "Look it up: Read the web?" });
+	});
+});
+
+describe("the to-do list (E.2 todo)", () => {
+	test("one checklist row per turn, where it first came, kept as it now is; the line says how far it is", () => {
+		const list = (states: string[]) => event("todo", { items: states.map((state, at) => ({ text: `Step ${at + 1}`, state })) });
+		const shown = rows([mine("go"), list(["active", "pending"]), call("c1", "Reading"), list(["done", "active"])]);
+		const todo = shown.filter((one) => one.kind === "todo");
+		expect(todo).toHaveLength(1);
+		expect(todo[0]).toMatchObject({ items: [{ text: "Step 1", state: "done" }, { text: "Step 2", state: "active" }] });
+		expect(statusOf(rows([mine("go"), list(["done", "active", "pending"])]), ada("working"), title).words).toBe("1 of 3 done: Step 2");
 	});
 });
