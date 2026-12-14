@@ -859,6 +859,42 @@
         "built": {
           "type": "number",
           "description": "When its last good build finished, in epoch milliseconds (D.14)."
+        },
+        "git": {
+          "type": "object",
+          "description": "Its repository (D.15), when it has one or is pinned.",
+          "properties": {
+            "repo": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Where it is kept, as the pin says; null when it is on this machine only."
+            },
+            "commit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The commit its files are at here."
+            },
+            "from": {
+              "type": "string",
+              "enum": [
+                "mine",
+                "theirs"
+              ],
+              "description": "The person's own, or someone else's."
+            },
+            "pinned": {
+              "type": "boolean",
+              "description": "True when the commit here is the one the deck's pin names."
+            },
+            "problem": {
+              "type": "string",
+              "description": "What last went wrong fetching, merging or sending it, in words."
+            }
+          }
         }
       },
       "required": [
@@ -1582,6 +1618,130 @@
         "tasks"
       ],
       "description": "A personal assistant's routing card (3.21): the separate tasks of one message of the person's, and who takes each."
+    },
+    "SyncStatus": {
+      "description": "How sync between this machine and the cloud stands (spec B.7).",
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean",
+          "description": "Whether this deck syncs."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "off",
+            "signed-out",
+            "waiting",
+            "joining",
+            "in-sync",
+            "sending",
+            "offline",
+            "problem"
+          ],
+          "description": "Where sync stands: off; on with no account; waiting for the code to be typed; joining the line; everything sent and taken; changes still going; no line to the cloud; or something the person must look at."
+        },
+        "cloud": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The cloud's address."
+        },
+        "account": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The account this machine is signed in to: id, email, name."
+        },
+        "machine": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "This machine as the account knows it: id, name."
+        },
+        "deck": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id the deck goes by in the cloud."
+        },
+        "number": {
+          "type": "integer",
+          "description": "The last of the deck's changes this machine holds."
+        },
+        "waiting": {
+          "type": "integer",
+          "description": "How many histories hold changes the cloud has not confirmed."
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What needs the person, in words."
+        },
+        "code": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "While signing in: the code to type, the address to open, and until when."
+        },
+        "large": {
+          "type": "integer",
+          "description": "Bytes over which a file waits to be asked for, on this machine."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "$ref": "#/types/Url"
+              },
+              "size": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "url",
+              "size"
+            ]
+          },
+          "description": "Files another machine has that are too large to fetch unasked: each waits for sync.fetch."
+        },
+        "checked": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "The last comparison with the cloud: { at, compared, differed }, differed being the histories whose copy here was replaced; null before the first.",
+          "properties": {
+            "at": {
+              "type": "number"
+            },
+            "compared": {
+              "type": "integer"
+            },
+            "differed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "on",
+        "state",
+        "waiting",
+        "problems"
+      ]
     }
   },
   "calls": {
@@ -6930,6 +7090,1337 @@
       ],
       "changes": "none",
       "since": 1
+    },
+    "sync.status": {
+      "description": "How sync between this machine and the cloud stands (spec B.7): whether it is on, the account and machine, what is still waiting to be sent, and what needs the person.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/SyncStatus"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "sync.signin": {
+      "description": "Sign this machine in to an account on the cloud. Answers a short code and an address: the person opens the address on any device, signs in there and types the code, and this machine is then a machine of that account. The password never reaches this machine. The person's alone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "cloud": {
+            "type": "string",
+            "description": "The cloud's address; the one already set when left out."
+          },
+          "name": {
+            "type": "string",
+            "description": "What this machine is called in the account's list; the computer's own name when left out."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/SyncStatus"
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "sync.signout": {
+      "description": "Sign this machine out: its key is thrown away and the account forgets it. The deck stays as it is on this machine. The person's alone.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/SyncStatus"
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "sync.set": {
+      "description": "Switch sync on or off for this deck, say which of the account's decks it is, or set the size over which a file waits to be asked for. The person's alone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Whether this deck syncs."
+          },
+          "deck": {
+            "type": "string",
+            "description": "The id of the account's deck this one is: left alone, the deck's own id, so it is a deck of its own in the cloud."
+          },
+          "large": {
+            "type": "integer",
+            "description": "Bytes over which a file stays on the machine that made it until it is asked for."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/SyncStatus"
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "sync.machines": {
+      "description": "The account's machines and decks, as the cloud lists them.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/Json"
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "sync.remove": {
+      "description": "Remove a machine from the account: its key stops working at once. The person's alone.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "The machine's id."
+          }
+        },
+        "required": [
+          "machine"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Json"
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "sync.fetch": {
+      "description": "Bring a file here that waited to be asked for because it is large: its bytes are asked of the machine that has them, and it arrives when that machine is next on the line.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The file: #asset/<project>/<path>."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "$ref": "#/types/Json"
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "app.versions": {
+      "description": "An app's versions, newest first: the commits of its repository (D.15), one for each agent's turn that changed it and for the person's own edits.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many; 50 when left out."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "commit": {
+              "type": "string",
+              "description": "The commit, all 40 characters."
+            },
+            "time": {
+              "type": "number",
+              "description": "When, epoch milliseconds."
+            },
+            "by": {
+              "type": "string",
+              "description": "The agent or the person who made it."
+            },
+            "message": {
+              "type": "string",
+              "description": "What it was for."
+            },
+            "pinned": {
+              "type": "boolean",
+              "description": "True for the commit the deck's pin names."
+            }
+          },
+          "required": [
+            "commit",
+            "time",
+            "by",
+            "message",
+            "pinned"
+          ]
+        }
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "app.restore": {
+      "description": "Put an earlier version of an app back: a new commit that makes its files what they were at that one, so nothing after it is lost (D.15).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The version to put back, as app.versions lists it."
+          }
+        },
+        "required": [
+          "app",
+          "commit"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The commit the app is at now."
+          }
+        }
+      },
+      "who": [
+        "person",
+        "agent"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "app.publish": {
+      "description": "Keep an app in a repository the person's other machines can fetch it from (D.15): what it holds is sent there, and the deck's pin names the repository from then on. The files about to leave are looked through for keys and passwords first.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          },
+          "repo": {
+            "type": "string",
+            "description": "The repository, as \"github.com/you/notes\" or a whole git address. It must be there already, and this machine's git must be able to send to it."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Kept for when ZimmoCanvas makes the repository itself; not used yet."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Where it is kept."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit that was sent."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "app.add": {
+      "description": "Add an app from a repository, at a commit (D.15). It is someone else's unless mine is true, and someone else's runs no command until the person allows exactly the commands it names.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "The repository, as \"github.com/ada/notes\" or a whole git address."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit to install; the newest of its main branch when left out."
+          },
+          "name": {
+            "type": "string",
+            "description": "The app's name here; from the repository's when left out."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "True when the repository is the person's own."
+          }
+        },
+        "required": [
+          "repo"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "$ref": "#/types/App"
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "app.update": {
+      "description": "Move an app to a newer commit of its repository: the one given, or the newest of the branch it follows (D.15). For someone else's app this is how an update is taken; it is never taken by itself.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app's name."
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit to move to."
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "The commit the app is at now."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "share.preview": {
+      "description": "Make the copy of a canvas that sharing it would send (B.10), and say what is in it: every file with its size, and what was left out and how much of it. Nothing leaves the machine. The copy holds no script, no history and nothing of who made what.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "frame": {
+            "type": "string",
+            "description": "One frame of it, by its id, instead of the whole canvas."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "True to send cards' own files along, for those who choose to run them (B.10); they are listed in the answer."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The copy's title."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Where the copy was written, inside the deck's own folder, for the page to draw from."
+          },
+          "items": {
+            "type": "integer",
+            "description": "How many items are in it."
+          },
+          "cards": {
+            "type": "integer",
+            "description": "How many cards and apps are in it, each as its picture and its still page."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file's path in the copy."
+                },
+                "size": {
+                  "type": "number",
+                  "description": "Its size in bytes."
+                }
+              }
+            }
+          },
+          "bytes": {
+            "type": "number",
+            "description": "The size of the whole copy."
+          },
+          "left": {
+            "type": "object",
+            "description": "What was left out, by kind, with how many of each."
+          }
+        }
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "share.export": {
+      "description": "Write the shared copy of a canvas (B.10) as a folder on this machine: the pen file, the pictures, the still pages. The person's own act: no agent, card or app may share.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "frame": {
+            "type": "string",
+            "description": "One frame of it, by its id, instead of the whole canvas."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "True to send cards' own files along, for those who choose to run them (B.10); they are listed in the answer."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Where to write it: a whole path, or one inside the deck. An empty folder, one not there yet, or an earlier copy, which is replaced."
+          }
+        },
+        "required": [
+          "canvas",
+          "folder"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Where it was written."
+          },
+          "files": {
+            "type": "integer",
+            "description": "How many files."
+          },
+          "bytes": {
+            "type": "number",
+            "description": "Their size together."
+          },
+          "left": {
+            "type": "object",
+            "description": "What was left out, by kind."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "share.create": {
+      "description": "Share a canvas through the cloud (B.10): the copy share.preview shows is sent, and the answer is the link. The copy holds no script, no history, no prompts and nothing of who made what. The person's own act: no agent, card or app may share.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "frame": {
+            "type": "string",
+            "description": "One frame of it, by its id, instead of the whole canvas."
+          },
+          "who": {
+            "description": "Who may look: \"link\" for anyone who has the link (the default), or a list of people's addresses, who then sign in to look."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "False to let it be looked at but not forked; true when left out."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "True to send cards' own files along, for those who choose to trust and run them (B.10)."
+          },
+          "follows": {
+            "type": "string",
+            "description": "\"published\" (the default): the share changes when the person sends the canvas again. \"current\": it follows the canvas by itself."
+          },
+          "licence": {
+            "type": "string",
+            "description": "A licence line shown with it."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The share's id."
+          },
+          "address": {
+            "type": "string",
+            "description": "Its link."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "canvas": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canvas it is of, where this machine made it."
+          },
+          "frame": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one frame of the canvas it is of, when it is not the whole canvas."
+          },
+          "here": {
+            "type": "boolean",
+            "description": "True when this machine made it and so can send it again."
+          },
+          "who": {
+            "description": "\"link\", or the addresses of the people who may look."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "Whether it may be forked."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether cards' own files go along."
+          },
+          "follows": {
+            "type": "string",
+            "description": "\"published\": sent when the person says. \"current\": sent again by itself once the canvas has rested."
+          },
+          "licence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its licence line."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version people are shown."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The versions still kept."
+          },
+          "made": {
+            "type": "number",
+            "description": "When it was made."
+          },
+          "updated": {
+            "type": "number",
+            "description": "When it last changed."
+          },
+          "seen": {
+            "type": "object",
+            "description": "How often it was looked at: { count, days: { \"2026-12-14\": 3 } }. Counted by day and nothing else: who looked is never kept."
+          },
+          "sent": {
+            "type": "object",
+            "description": "What was sent, when this call sent a copy: { files, bytes, left }."
+          },
+          "down": {
+            "type": "boolean",
+            "description": "True when whoever runs the cloud took it down: nobody is shown it."
+          },
+          "reports": {
+            "type": "integer",
+            "description": "How many times it was reported."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "share.update": {
+      "description": "Send a shared canvas as it is now, as the share's next version (B.10). Nothing is sent when the copy would show nothing new. Only on the machine that made the share.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "share": {
+            "type": "string",
+            "description": "The share: its id or its link."
+          }
+        },
+        "required": [
+          "share"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The share's id."
+          },
+          "address": {
+            "type": "string",
+            "description": "Its link."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "canvas": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canvas it is of, where this machine made it."
+          },
+          "frame": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one frame of the canvas it is of, when it is not the whole canvas."
+          },
+          "here": {
+            "type": "boolean",
+            "description": "True when this machine made it and so can send it again."
+          },
+          "who": {
+            "description": "\"link\", or the addresses of the people who may look."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "Whether it may be forked."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether cards' own files go along."
+          },
+          "follows": {
+            "type": "string",
+            "description": "\"published\": sent when the person says. \"current\": sent again by itself once the canvas has rested."
+          },
+          "licence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its licence line."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version people are shown."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The versions still kept."
+          },
+          "made": {
+            "type": "number",
+            "description": "When it was made."
+          },
+          "updated": {
+            "type": "number",
+            "description": "When it last changed."
+          },
+          "seen": {
+            "type": "object",
+            "description": "How often it was looked at: { count, days: { \"2026-12-14\": 3 } }. Counted by day and nothing else: who looked is never kept."
+          },
+          "sent": {
+            "type": "object",
+            "description": "What was sent, when this call sent a copy: { files, bytes, left }."
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the canvas shows nothing new and nothing was sent."
+          },
+          "down": {
+            "type": "boolean",
+            "description": "True when whoever runs the cloud took it down: nobody is shown it."
+          },
+          "reports": {
+            "type": "integer",
+            "description": "How many times it was reported."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "share.set": {
+      "description": "Change how a share stands (B.10): who may look, whether it may be forked, whether cards' own files go along, how it follows its canvas.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "share": {
+            "type": "string",
+            "description": "The share: its id or its link."
+          },
+          "who": {
+            "description": "Who may look: \"link\" for anyone who has the link (the default), or a list of people's addresses, who then sign in to look."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "False to let it be looked at but not forked; true when left out."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "True to send cards' own files along, for those who choose to trust and run them (B.10)."
+          },
+          "follows": {
+            "type": "string",
+            "description": "\"published\" (the default): the share changes when the person sends the canvas again. \"current\": it follows the canvas by itself."
+          },
+          "licence": {
+            "type": "string",
+            "description": "A licence line shown with it."
+          }
+        },
+        "required": [
+          "share"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The share's id."
+          },
+          "address": {
+            "type": "string",
+            "description": "Its link."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "canvas": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canvas it is of, where this machine made it."
+          },
+          "frame": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one frame of the canvas it is of, when it is not the whole canvas."
+          },
+          "here": {
+            "type": "boolean",
+            "description": "True when this machine made it and so can send it again."
+          },
+          "who": {
+            "description": "\"link\", or the addresses of the people who may look."
+          },
+          "fork": {
+            "type": "boolean",
+            "description": "Whether it may be forked."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether cards' own files go along."
+          },
+          "follows": {
+            "type": "string",
+            "description": "\"published\": sent when the person says. \"current\": sent again by itself once the canvas has rested."
+          },
+          "licence": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its licence line."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version people are shown."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The versions still kept."
+          },
+          "made": {
+            "type": "number",
+            "description": "When it was made."
+          },
+          "updated": {
+            "type": "number",
+            "description": "When it last changed."
+          },
+          "seen": {
+            "type": "object",
+            "description": "How often it was looked at: { count, days: { \"2026-12-14\": 3 } }. Counted by day and nothing else: who looked is never kept."
+          },
+          "sent": {
+            "type": "object",
+            "description": "What was sent, when this call sent a copy: { files, bytes, left }."
+          },
+          "down": {
+            "type": "boolean",
+            "description": "True when whoever runs the cloud took it down: nobody is shown it."
+          },
+          "reports": {
+            "type": "integer",
+            "description": "How many times it was reported."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "share.revoke": {
+      "description": "Take a share away (B.10): its link opens nothing from then on, at any version. Forks already made stay with whoever made them.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "share": {
+            "type": "string",
+            "description": "The share: its id or its link."
+          }
+        },
+        "required": [
+          "share"
+        ]
+      },
+      "answer": {
+        "type": "null"
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "share.list": {
+      "description": "The shares of the account this machine is signed in to (B.10), newest first, each with its link, who may look and how often it was looked at.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "Only the shares of this canvas."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "shares": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The share's id."
+                },
+                "address": {
+                  "type": "string",
+                  "description": "Its link."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Its title."
+                },
+                "canvas": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The canvas it is of, where this machine made it."
+                },
+                "frame": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The one frame of the canvas it is of, when it is not the whole canvas."
+                },
+                "here": {
+                  "type": "boolean",
+                  "description": "True when this machine made it and so can send it again."
+                },
+                "who": {
+                  "description": "\"link\", or the addresses of the people who may look."
+                },
+                "fork": {
+                  "type": "boolean",
+                  "description": "Whether it may be forked."
+                },
+                "live": {
+                  "type": "boolean",
+                  "description": "Whether cards' own files go along."
+                },
+                "follows": {
+                  "type": "string",
+                  "description": "\"published\": sent when the person says. \"current\": sent again by itself once the canvas has rested."
+                },
+                "licence": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Its licence line."
+                },
+                "version": {
+                  "type": "integer",
+                  "description": "The version people are shown."
+                },
+                "versions": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The versions still kept."
+                },
+                "made": {
+                  "type": "number",
+                  "description": "When it was made."
+                },
+                "updated": {
+                  "type": "number",
+                  "description": "When it last changed."
+                },
+                "seen": {
+                  "type": "object",
+                  "description": "How often it was looked at: { count, days: { \"2026-12-14\": 3 } }. Counted by day and nothing else: who looked is never kept."
+                },
+                "sent": {
+                  "type": "object",
+                  "description": "What was sent, when this call sent a copy: { files, bytes, left }."
+                },
+                "down": {
+                  "type": "boolean",
+                  "description": "True when whoever runs the cloud took it down: nobody is shown it."
+                },
+                "reports": {
+                  "type": "integer",
+                  "description": "How many times it was reported."
+                }
+              }
+            }
+          }
+        }
+      },
+      "who": [
+        "person",
+        "agent",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "canvas.fork": {
+      "description": "Make a canvas of this deck from someone's shared canvas (B.10). Its items and pictures arrive as they are; each card arrives as its picture, with its still page to look inside, and runs nothing until the canvas is trusted. What arrives is checked file by file and taken in by the same allowlist a copy is made from. The fork is the forker's own from then on.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The share's link, or the whole path of an exported copy's folder on this machine."
+          },
+          "title": {
+            "type": "string",
+            "description": "What to call the fork; the share's title when left out."
+          },
+          "group": {
+            "type": "string",
+            "description": "The Home group to put it in."
+          },
+          "trust": {
+            "type": "boolean",
+            "description": "True to trust it at once (canvas.trust), when its cards' own files came along."
+          }
+        },
+        "required": [
+          "address"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "owner": {
+            "description": "Who shared it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version it was made from."
+          },
+          "items": {
+            "type": "integer",
+            "description": "How many items arrived."
+          },
+          "cards": {
+            "type": "integer",
+            "description": "How many cards arrived, as pictures."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether the cards' own files came along, so the canvas can be trusted."
+          },
+          "trusted": {
+            "type": "boolean",
+            "description": "Whether it was trusted at once."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "canvas.origin": {
+      "description": "Where a forked canvas came from (B.10): the share, its owner, the version the fork holds, and what is trusted.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "check": {
+            "type": "boolean",
+            "description": "True to ask the share whether its owner has a newer version."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Null for a canvas that was not forked on this machine.",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "The share it came from."
+          },
+          "owner": {
+            "description": "Who shared it."
+          },
+          "title": {
+            "type": "string",
+            "description": "The share's title."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version the fork holds: the one it was made from, or last took."
+          },
+          "licence": {
+            "description": "Its licence line."
+          },
+          "forked": {
+            "type": "number",
+            "description": "When it was forked."
+          },
+          "taken": {
+            "description": "When the owner's changes were last taken."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Whether the cards' own files came along."
+          },
+          "trusted": {
+            "description": "The version whose cards run here as cards, when the canvas is trusted."
+          },
+          "latest": {
+            "description": "With check: the version its owner shows now."
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "With check: true when the share can no longer be reached."
+          }
+        }
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "canvas.take": {
+      "description": "Bring the owner's newer version into a fork (B.10). Item by item and field by field: what the owner changed is taken where the forker left it alone, and what the forker changed stays. Cards that were trusted keep running the code that was trusted.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version the fork now holds."
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the owner has nothing newer."
+          },
+          "added": {
+            "type": "integer",
+            "description": "Items the owner added."
+          },
+          "updated": {
+            "type": "integer",
+            "description": "Items the owner changed, taken."
+          },
+          "removed": {
+            "type": "integer",
+            "description": "Items the owner took off, taken off here."
+          },
+          "kept": {
+            "type": "integer",
+            "description": "Items the forker had changed, left as they are."
+          },
+          "trusted": {
+            "description": "The version whose cards run here, when the canvas is trusted."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "document",
+      "since": 1
+    },
+    "canvas.trust": {
+      "description": "Trust a forked canvas (B.10): its cards become cards of this deck and run their own code, with everything a card may do. Given to the version the fork holds; a newer version taken later runs nothing new until it is trusted too. The person's alone to give.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version that is trusted."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "description": "The item the card stands at."
+                },
+                "card": {
+                  "type": "string",
+                  "description": "The card it now runs as."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Its title."
+                }
+              }
+            }
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "canvas.untrust": {
+      "description": "Take back the trust given to a forked canvas (B.10): its cards go back to pictures, and their code is put in the trash.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          }
+        },
+        "required": [
+          "canvas"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "description": "The fork's name."
+          },
+          "cards": {
+            "type": "integer",
+            "description": "How many cards were taken away."
+          }
+        }
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
+    },
+    "sync.check": {
+      "description": "Compare what this machine holds with what the cloud holds, now and not at the hour (B.7). For each history both have the same changes of, a short name of its state is compared; one held differently is damaged on one side: this machine's copy goes to the trash, the cloud's takes its place, and a notification says so. The answer comes in sync.status as checked.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "null"
+      },
+      "who": [
+        "person",
+        "agent",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
     }
   },
   "events": {
@@ -7598,6 +9089,13 @@
           }
         },
         "required": []
+      },
+      "audience": "everyone"
+    },
+    "sync.changed": {
+      "description": "Sync's state changed: it went on or off line, something was sent or taken, or something needs the person.",
+      "data": {
+        "$ref": "#/types/SyncStatus"
       },
       "audience": "everyone"
     }

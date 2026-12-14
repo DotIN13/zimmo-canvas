@@ -93,9 +93,17 @@ fn act(core: &Arc<Core>, paths: Vec<String>) {
 			["cards", name, rest @ ..] if !rest.is_empty() => cards_changed.entry(name.to_string()).or_default().push(rest.join("/")),
 			["assets", ..] => asset_changed(core, path),
 			["apps", _, "app.json"] | ["apps", _] => core.emit("deck.changed", json!({ "what": "apps" }), None),
+			// what git keeps of an app is not the app's own files
+			["apps", _, ".git", ..] => {}
 			// a source of an app that builds: built again once, whoever wrote it remembered (D.14)
 			["apps", name, rest @ ..] if !rest.is_empty() => {
 				let inside = rest.join("/");
+				// and the app has something to commit, when the turn that wrote it ends (D.15)
+				if rest[0] != "node_modules" && crate::deck::is_name(name) {
+					core.repos.touched(name, turns::wrote_lately(core, path).as_ref());
+					// what it names as its data is synced as files (B.7)
+					core.sync.files.touched(&crate::sync::files::app_data(name));
+				}
 				if crate::apps::manifest(core, name).and_then(|m| crate::apps::build_spec(&m)).is_some_and(|spec| crate::apps::builds_from(&spec, &inside)) {
 					let writer = turns::wrote_lately(core, path);
 					let kept = apps_changed.entry(name.to_string()).or_default();
@@ -217,6 +225,10 @@ fn move_to_assets(core: &Arc<Core>, name: &str, file: &str) {
 
 /// A file in assets/ changed: the cards that list it refresh.
 fn asset_changed(core: &Arc<Core>, path: &str) {
+	// the project's files are looked at again, to sync what changed (B.7)
+	if let Some(project) = path.trim_start_matches("assets/").split('/').next() {
+		core.sync.files.touched(project);
+	}
 	let url = crate::urls::Url::Asset(path.trim_start_matches("assets/").to_string()).to_string();
 	for name in core.cards.names(core) {
 		if cards::listed(&cards::manifest(core, &name)).contains(&url) {

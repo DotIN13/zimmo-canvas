@@ -112,6 +112,52 @@ fn two_people_moving_one_item_leave_one_item() {
 }
 
 #[test]
+fn an_item_one_takes_off_while_another_moves_it_can_still_be_changed_where_it_stays() {
+	// whichever of the two changes wins when they meet, both holders show the same canvas, and
+	// every item it shows can be changed and taken off: the list of ids never loses one the tree kept
+	let mut stayed = 0;
+	for mover_last in [false, true] {
+		let mut here = canvas();
+		let mut there = CanvasHistory::replica(&here.export_all()).unwrap();
+		here.edit(&[add("box", None)], &by("you", None, 2_000)).unwrap();
+		there.import(&here.updates_since(Some(&there.have())).unwrap()).unwrap();
+		let take_off = |history: &mut CanvasHistory| history.edit(&[Edit::Remove { id: "box".into() }], &by("you", None, 3_000)).unwrap();
+		let move_it = |history: &mut CanvasHistory| {
+			// several moves, so this holder's changes are the later ones
+			for index in [0, 2, 0, 1] {
+				history.edit(&[Edit::Place { id: "box".into(), parent: None, index }], &by("ada", Some("u1"), 3_500)).unwrap();
+			}
+		};
+		if mover_last {
+			take_off(&mut here);
+			move_it(&mut there);
+		} else {
+			move_it(&mut here);
+			take_off(&mut there);
+		}
+		let (to_there, to_here) = (here.updates_since(Some(&there.have())).unwrap(), there.updates_since(Some(&here.have())).unwrap());
+		there.import(&to_there).unwrap();
+		here.import(&to_here).unwrap();
+		assert_eq!(here.pen(), there.pen());
+		let stays = here.pen().to_string().contains("\"box\"");
+		for holder in [&mut here, &mut there] {
+			let changed = holder.edit(&[Edit::Set { id: "box".into(), key: "x".into(), value: Some(json!(77)) }], &by("you", None, 4_000));
+			assert_eq!(changed.is_ok(), stays, "an item on the canvas can be changed, one that is off cannot: {changed:?}");
+		}
+		let (to_there, to_here) = (here.updates_since(Some(&there.have())).unwrap(), there.updates_since(Some(&here.have())).unwrap());
+		there.import(&to_there).unwrap();
+		here.import(&to_here).unwrap();
+		assert_eq!(here.pen(), there.pen());
+		if stays {
+			stayed += 1;
+			here.edit(&[Edit::Remove { id: "box".into() }], &by("you", None, 5_000)).unwrap();
+			assert!(!here.pen().to_string().contains("\"box\""), "and taken off");
+		}
+	}
+	assert!(stayed > 0, "the move won at least once, so the case this is about was met");
+}
+
+#[test]
 fn the_persons_own_changes_can_be_taken_back_and_brought_again() {
 	let mut page = CanvasHistory::replica(&canvas().export_all()).unwrap();
 	page.track_undo();

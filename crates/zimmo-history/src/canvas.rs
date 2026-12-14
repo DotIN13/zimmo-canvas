@@ -311,9 +311,21 @@ impl CanvasHistory {
 		edits
 	}
 
+	/// The tree's node of an item. The list of ids is an index kept beside the tree, and the tree
+	/// is what is drawn. Two holders changing one item apart (one takes it off while the other
+	/// moves it) can leave the two apart once their changes meet: an item on the canvas that the
+	/// list has lost, or the list naming a node that is gone. So what the list says is checked
+	/// against the tree, and an item it does not name is looked for in the tree and listed again.
 	fn node(&self, id: &str) -> Result<TreeID, HistoryError> {
-		let found = self.doc.get_map(IDS).get(id).and_then(|v| v.into_value().ok()).and_then(|v| v.into_string().ok()).map(|s| s.to_string());
-		found.and_then(|s| TreeID::try_from(s.as_str()).ok()).ok_or_else(|| HistoryError(format!("There is no item {id}")))
+		let tree = self.doc.get_tree(TREE);
+		let ids = self.doc.get_map(IDS);
+		let listed = ids.get(id).and_then(|v| v.into_value().ok()).and_then(|v| v.into_string().ok()).and_then(|s| TreeID::try_from(s.as_str()).ok());
+		if let Some(node) = listed.filter(|node| shown(&tree, *node)) {
+			return Ok(node);
+		}
+		let found = node_named(&tree, TreeParentId::Root, id).ok_or_else(|| HistoryError(format!("There is no item {id}")))?;
+		ids.insert(id, found.to_string()).map_err(broken)?;
+		Ok(found)
 	}
 
 	fn parent(&self, parent: &Option<String>) -> Result<TreeParentId, HistoryError> {
@@ -373,6 +385,34 @@ impl CanvasHistory {
 	}
 }
 
+/// Whether a node is on the canvas: under the root, through parents that are.
+fn shown(tree: &LoroTree, node: TreeID) -> bool {
+	let mut at = node;
+	// a tree deeper than this is no canvas
+	for _ in 0..4096 {
+		match tree.parent(at) {
+			Some(TreeParentId::Root) => return true,
+			Some(TreeParentId::Node(parent)) => at = parent,
+			_ => return false,
+		}
+	}
+	false
+}
+
+/// The node on the canvas whose item has this id, looked for through the whole tree.
+fn node_named(tree: &LoroTree, parent: TreeParentId, id: &str) -> Option<TreeID> {
+	for node in tree.children(parent).unwrap_or_default() {
+		let named = tree.get_meta(node).ok().and_then(|data| data.get("id")).and_then(|v| v.into_value().ok()).and_then(|v| v.into_string().ok());
+		if named.is_some_and(|named| named.as_str() == id) {
+			return Some(node);
+		}
+		if let Some(found) = node_named(tree, TreeParentId::Node(node), id) {
+			return Some(found);
+		}
+	}
+	None
+}
+
 /// The ids of every item inside an item.
 fn ids_within(item: &Value) -> Vec<String> {
 	let mut out = vec![];
@@ -416,6 +456,20 @@ fn item(tree: &LoroTree, node: TreeID) -> Option<Value> {
 		out.insert("children".to_string(), Value::Array(inner));
 	}
 	Some(Value::Object(out))
+}
+
+impl crate::Synced for CanvasHistory {
+	fn have(&self) -> Vec<u8> {
+		CanvasHistory::have(self)
+	}
+
+	fn state(&self) -> Value {
+		loro::ToJson::to_json_value(&self.doc.get_deep_value())
+	}
+
+	fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, HistoryError> {
+		CanvasHistory::updates_since(self, have)
+	}
 }
 
 #[cfg(test)]

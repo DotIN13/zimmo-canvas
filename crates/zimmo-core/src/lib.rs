@@ -14,6 +14,7 @@
 pub mod agents;
 pub mod api;
 pub mod apps;
+pub mod apps_git;
 pub mod calls;
 pub mod canvas;
 pub mod db;
@@ -33,9 +34,11 @@ pub mod pictures;
 pub mod sandbox;
 pub mod search;
 pub mod settings;
+pub mod share;
 pub mod signature;
 pub mod socket;
 pub mod sockets;
+pub mod sync;
 pub mod turn;
 pub mod urls;
 pub mod watch;
@@ -85,12 +88,15 @@ pub struct Core {
 	pub controls: canvas::controls::Controls,
 	pub workspace: workspace::Workspace,
 	pub apps: apps::Apps,
+	/// The apps' repositories and their pins (D.15).
+	pub repos: apps_git::Repos,
 	pub agents: agents::Agents,
 	pub pictures: pictures::Pictures,
 	pub outlines: canvas::outlines::Outlines,
 	pub documents: documents::Documents,
 	pub notifications: notifications::Notifications,
 	pub compile: compile::Compile,
+	pub sync: sync::Sync,
 	pub(crate) answers: socket::Answers,
 	pub(crate) http: reqwest::Client,
 	pub(crate) table: calls::Table,
@@ -122,11 +128,15 @@ impl Core {
 		signature::bind(&mut table);
 		pictures::bind(&mut table);
 		apps::bind(&mut table);
+		apps_git::bind(&mut table);
+		share::bind(&mut table);
 		instances::bind(&mut table);
 		settings::bind(&mut table);
 		agents::bind(&mut table);
 		notifications::bind(&mut table);
+		sync::bind(&mut table);
 		let port = AtomicU16::new(options.port);
+		let sync = sync::Sync::open(&deck);
 		let core = Arc::new(Core {
 			options,
 			deck,
@@ -141,12 +151,14 @@ impl Core {
 			controls: Default::default(),
 			workspace: Default::default(),
 			apps: Default::default(),
+			repos: Default::default(),
 			agents: Default::default(),
 			pictures: Default::default(),
 			outlines: Default::default(),
 			documents: Default::default(),
 			notifications: Default::default(),
 			compile: Default::default(),
+			sync,
 			answers: Default::default(),
 			http: reqwest::Client::new(),
 			table,
@@ -196,6 +208,11 @@ impl Core {
 		});
 		// the runtimes ZimmoCanvas installs for itself are kept up to date, unless the person turned it off
 		agents::installs::keep_up_to_date(self);
+		// the line to the cloud, which sleeps until sync is on and this machine is signed in (B.7)
+		sync::line::start(self.clone());
+		sync::files::start(self.clone());
+		// apps are brought to the commits their pins name, in case those moved while the core was not running (D.15)
+		apps_git::start(self);
 		let core = self.clone();
 		tokio::spawn(async move {
 			let mut tick = tokio::time::interval(Duration::from_millis(250));
@@ -212,6 +229,8 @@ impl Core {
 				}
 				if ticks.is_multiple_of(20) {
 					core.apps.tidy(&core).await;
+					apps_git::tick(&core, None).await;
+					share::cloud::tick(&core).await;
 				}
 				// notifications past their time, about once a minute
 				if ticks.is_multiple_of(240) {
@@ -225,6 +244,7 @@ impl Core {
 	pub async fn stop(&self) {
 		self.canvases.write_out(self, true);
 		self.workspace.write_out(self, true);
+		self.sync.write_ledger(self);
 		self.agents.runtimes.end_all(self).await;
 		self.apps.stop_all().await;
 	}

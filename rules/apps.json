@@ -1,0 +1,22 @@
+{
+	"about": "Apps in git (spec D.15): when an app's changes are committed, how long git may take, how many versions a list holds, and what looks like a key or a password in files about to leave the machine. The core reads these figures from here.",
+	"commit": { "personSettles": 60000, "agentSettles": 2000, "messageMost": 72 },
+	"git": { "timeout": 180000 },
+	"versions": { "most": 50 },
+	"secrets": {
+		"readBytes": 1048576,
+		"marks": ["-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN OPENSSH PRIVATE KEY-----", "-----BEGIN EC PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----"],
+		"prefixes": [
+			{ "starts": "sk-ant-", "then": 20 },
+			{ "starts": "sk-proj-", "then": 20 },
+			{ "starts": "ghp_", "then": 30 },
+			{ "starts": "gho_", "then": 30 },
+			{ "starts": "github_pat_", "then": 30 },
+			{ "starts": "AKIA", "then": 16 },
+			{ "starts": "xoxb-", "then": 20 },
+			{ "starts": "xoxp-", "then": 20 },
+			{ "starts": "AIza", "then": 30 }
+		],
+		"names": [".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "credentials.json"]
+	}
+}

@@ -1,15 +1,19 @@
 // What the checks share: a core started on a deck of its own in a temporary folder, a client
 // over its WebSocket, and a browser page on it. Every check runs against the real program
 // (target/debug/zimmod) and the built page (shell/), never against a stand-in. ZIMMO_CHECK_INSTALL
-// names another folder holding a built shell/, for checking a page before it replaces the one in use.
+// names another folder holding a built shell/, for checking a page before it replaces the one in use,
+// and ZIMMO_CHECK_TARGET another folder holding the built programs, for the same reason.
 
 import { spawn } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 
 export const ROOT = resolve(import.meta.dirname, "..");
-const PROGRAM = join(ROOT, "target", "debug", "zimmod");
+const TARGET = process.env.ZIMMO_CHECK_TARGET || join(ROOT, "target", "debug");
+const PROGRAM = join(TARGET, "zimmod");
+const CLOUD = join(TARGET, "zimmo-cloud");
 const INSTALL = process.env.ZIMMO_CHECK_INSTALL || ROOT;
 
 /** Starts a core on a new, empty deck. `stop()` ends it and removes the deck. */
@@ -42,6 +46,57 @@ export async function startCore() {
 			child.kill("SIGTERM");
 			await new Promise((done) => child.once("exit", done));
 			rmSync(deck, { recursive: true, force: true });
+		},
+	};
+}
+
+/** Starts Zimmo Cloud (B.7, B.10) on a data folder of its own. `stop()` ends it and removes the folder. */
+export async function startCloud() {
+	if (!existsSync(CLOUD)) throw new Error("Build the cloud first: cargo build -p zimmo-cloud");
+	const data = realpathSync(mkdtempSync(join(tmpdir(), "zc-suite-cloud-")));
+	const port = await new Promise((found) => {
+		const server = createServer();
+		server.listen(0, "127.0.0.1", () => {
+			const { port } = server.address();
+			server.close(() => found(port));
+		});
+	});
+	const address = `http://127.0.0.1:${port}`;
+	const child = spawn(CLOUD, ["--data", data, "--port", String(port), "--address", address], { stdio: ["ignore", "pipe", "pipe"] });
+	let said = "";
+	await new Promise((ready, reject) => {
+		const timer = setTimeout(() => reject(new Error(`The cloud did not start: ${said}`)), 20_000);
+		const hear = (chunk) => {
+			said += chunk;
+			if (/answering at/.test(said)) {
+				clearTimeout(timer);
+				ready();
+			}
+		};
+		child.stdout.on("data", hear);
+		child.stderr.on("data", hear);
+		child.on("exit", (code) => reject(new Error(`The cloud ended as it started (${code}): ${said}`)));
+	});
+	return {
+		port,
+		address,
+		log: () => said,
+		/** Makes an account and answers the cookie its browser would hold. */
+		async account(email, name = "Ada") {
+			const made = await fetch(`${address}/api/account`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "correct horse battery", name }) });
+			if (made.status !== 200) throw new Error(`No account was made: ${await made.text()}`);
+			return (made.headers.get("set-cookie") ?? "").split(";")[0];
+		},
+		/** Types a machine's code as the person signed in with that cookie would. */
+		async approve(cookie, code) {
+			const done = await fetch(`${address}/api/machine/approve`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify({ code }) });
+			if (done.status !== 200) throw new Error(`The code was not taken: ${await done.text()}`);
+		},
+		async stop() {
+			child.kill("SIGINT");
+			await Promise.race([new Promise((done) => child.once("exit", done)), new Promise((late) => setTimeout(late, 3000))]);
+			if (child.exitCode === null) child.kill("SIGKILL");
+			rmSync(data, { recursive: true, force: true });
 		},
 	};
 }
@@ -142,7 +197,7 @@ export function unframe(bytes) {
 
 /** A page of this machine's Chrome on the core, with what its console said. Needs the page built (npm run build:page). */
 export async function openPage(address, { width = 1280, height = 800, dark = false } = {}) {
-	if (!existsSync(join(ROOT, "shell", "index.html"))) throw new Error("Build the page first: npm run build:page");
+	if (!existsSync(join(INSTALL, "shell", "index.html"))) throw new Error("Build the page first: npm run build:page");
 	const { chromium } = await import("playwright");
 	const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal"] });
 	const page = await browser.newPage({ viewport: { width, height }, colorScheme: dark ? "dark" : "light" });

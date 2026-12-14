@@ -32,8 +32,8 @@ export interface LauncherRequest {
 	link?: { label?: string; show?: LinkShow };
 }
 
-/** Which overlay is open over the desktop, if any. */
-export type Overlay = null | LauncherRequest | { kind: "find" } | { kind: "menu" };
+/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, or a sheet to share a canvas or open a shared one (B.10). */
+export type Overlay = null | LauncherRequest | { kind: "find" } | { kind: "menu" } | { kind: "share"; canvas: string } | { kind: "fork" };
 export const [overlay, setOverlay] = createSignal<Overlay>(null);
 
 // ---- what was opened lately, for the launcher's empty field (3.4). Kept in this browser: the

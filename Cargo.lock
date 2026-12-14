@@ -708,6 +708,7 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
  "crypto-common 0.1.7",
+ "subtle",
 ]
 
 [[package]]
@@ -1464,6 +1465,15 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest 0.10.7",
+]
 
 [[package]]
 name = "hmac-sha1-compact"
@@ -3285,6 +3295,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pbkdf2"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8ed6a7761f76e3b9f92dfb0a60a6a6477c61024b775147ff0973a02653abaf2"
+dependencies = [
+ "digest 0.10.7",
+ "hmac",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4651,7 +4671,11 @@ checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
 dependencies = [
  "futures-util",
  "log",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pki-types",
  "tokio",
+ "tokio-rustls",
  "tungstenite",
 ]
 
@@ -4795,6 +4819,8 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.9.5",
+ "rustls",
+ "rustls-pki-types",
  "sha1",
  "thiserror 2.0.21",
 ]
@@ -5728,6 +5754,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "zimmo-cloud"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "parking_lot",
+ "pbkdf2",
+ "rand 0.9.5",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-tungstenite",
+ "zimmo-history",
+ "zimmo-sync",
+]
+
+[[package]]
 name = "zimmo-core"
 version = "0.1.0"
 dependencies = [
@@ -5757,7 +5802,9 @@ dependencies = [
  "similar",
  "tokio",
  "tokio-tungstenite",
+ "zimmo-cloud",
  "zimmo-history",
+ "zimmo-sync",
 ]
 
 [[package]]
@@ -5766,6 +5813,15 @@ version = "0.1.0"
 dependencies = [
  "loro",
  "serde_json",
+]
+
+[[package]]
+name = "zimmo-sync"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zimmo-history",
 ]
 
 [[package]]

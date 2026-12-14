@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zimmo Cloud</title>
+<style>
+	:root { color-scheme: light dark; --ink: #1c1c1e; --soft: #6b6b70; --line: #d9d9de; --page: #f6f6f8; --card: #fff; --accent: #2f6fed; --bad: #c0392b; }
+	@media (prefers-color-scheme: dark) { :root { --ink: #f2f2f4; --soft: #a0a0a8; --line: #3a3a40; --page: #151517; --card: #1f1f23; --accent: #6f9bff; --bad: #ff7b6b; } }
+	* { box-sizing: border-box; }
+	body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--page); display: grid; place-items: start center; padding: 48px 16px; }
+	main { width: 100%; max-width: 420px; display: grid; gap: 16px; }
+	h1 { font-size: 22px; margin: 0; }
+	h2 { font-size: 15px; margin: 0 0 8px; }
+	section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 12px; }
+	label { display: grid; gap: 4px; font-size: 13px; color: var(--soft); }
+	input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+	input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+	button { font: inherit; border: 0; border-radius: 8px; padding: 9px 14px; background: var(--accent); color: #fff; cursor: pointer; }
+	button.quiet { background: transparent; color: var(--accent); padding: 4px 6px; }
+	button:disabled { opacity: .5; cursor: default; }
+	.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+	.soft { color: var(--soft); font-size: 13px; }
+	.bad { color: var(--bad); font-size: 13px; min-height: 1.5em; }
+	.code { font: 600 22px/1 ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; text-align: center; }
+	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+	[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+	<h1>Zimmo Cloud</h1>
+
+	<section id="enter" hidden>
+		<h2 id="enter-title">Sign in</h2>
+		<label>Email <input id="email" type="email" autocomplete="username"></label>
+		<label>Password <input id="password" type="password" autocomplete="current-password"></label>
+		<label id="name-row" hidden>Your name <input id="name" autocomplete="name"></label>
+		<div class="bad" id="enter-bad" role="alert"></div>
+		<div class="row">
+			<button class="quiet" id="switch" type="button">Make an account</button>
+			<button id="go" type="button">Sign in</button>
+		</div>
+	</section>
+
+	<section id="machine" hidden>
+		<h2>Sign a machine in</h2>
+		<p class="soft">ZimmoCanvas shows a code in Settings, under Sync. Type it here only if you started this yourself, on a machine that is yours: it lets that machine read and change your decks.</p>
+		<input id="code" class="code" maxlength="9" placeholder="ABCD-2345" autocomplete="off" spellcheck="false">
+		<div id="asks" class="soft" hidden></div>
+		<div class="bad" id="code-bad" role="alert"></div>
+		<div class="row"><span></span><button id="approve" type="button">Look it up</button></div>
+	</section>
+
+	<section id="mine" hidden>
+		<div class="row"><h2 id="who"></h2><button class="quiet" id="out" type="button">Sign out</button></div>
+		<h2>Machines</h2>
+		<ul id="machines"></ul>
+		<h2>Decks</h2>
+		<ul id="decks"></ul>
+	</section>
+</main>
+<script>
+	const $ = (id) => document.getElementById(id);
+	const ask = async (method, path, body) => {
+		const answer = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+		const said = await answer.json().catch(() => ({}));
+		if (!answer.ok) throw new Error(said.error || "That did not work");
+		return said;
+	};
+	let making = false;
+	let looked = "";
+	const when = (ms) => new Date(ms).toLocaleString();
+
+	async function show() {
+		let me = null;
+		try { me = await ask("GET", "/api/me"); } catch { me = null; }
+		$("enter").hidden = !!me;
+		$("machine").hidden = !me;
+		$("mine").hidden = !me;
+		if (!me) return;
+		$("who").textContent = me.account.name + ", " + me.account.email;
+		const machines = $("machines");
+		machines.replaceChildren();
+		for (const machine of me.machines) {
+			const item = document.createElement("li");
+			item.className = "row";
+			const words = document.createElement("span");
+			words.textContent = machine.name;
+			const seen = document.createElement("span");
+			seen.className = "soft";
+			seen.textContent = " last seen " + when(machine.seen);
+			words.append(seen);
+			const remove = document.createElement("button");
+			remove.className = "quiet";
+			remove.textContent = "Remove";
+			remove.onclick = async () => { await ask("DELETE", "/api/machines/" + machine.id); show(); };
+			item.append(words, remove);
+			machines.append(item);
+		}
+		if (!me.machines.length) machines.innerHTML = '<li class="soft">None yet</li>';
+		const decks = $("decks");
+		decks.replaceChildren();
+		for (const deck of me.decks) {
+			const item = document.createElement("li");
+			item.textContent = deck.name || deck.id;
+			decks.append(item);
+		}
+		if (!me.decks.length) decks.innerHTML = '<li class="soft">None yet</li>';
+	}
+
+	$("switch").onclick = () => {
+		making = !making;
+		$("enter-title").textContent = making ? "Make an account" : "Sign in";
+		$("go").textContent = making ? "Make it" : "Sign in";
+		$("switch").textContent = making ? "I have an account" : "Make an account";
+		$("name-row").hidden = !making;
+		$("password").autocomplete = making ? "new-password" : "current-password";
+		$("enter-bad").textContent = "";
+	};
+	$("go").onclick = async () => {
+		$("enter-bad").textContent = "";
+		$("go").disabled = true;
+		try {
+			const body = { email: $("email").value, password: $("password").value, name: $("name").value };
+			await ask("POST", making ? "/api/account" : "/api/session", body);
+			$("password").value = "";
+			await show();
+		} catch (e) { $("enter-bad").textContent = e.message; }
+		$("go").disabled = false;
+	};
+	$("out").onclick = async () => { await ask("DELETE", "/api/session"); show(); };
+	$("code").oninput = () => { looked = ""; $("asks").hidden = true; $("approve").textContent = "Look it up"; $("code-bad").textContent = ""; };
+	$("approve").onclick = async () => {
+		const code = $("code").value;
+		$("code-bad").textContent = "";
+		try {
+			if (looked !== code) {
+				// first what the code is for, then the yes: never both in one press
+				const found = await ask("GET", "/api/machine/waiting?code=" + encodeURIComponent(code));
+				looked = code;
+				$("asks").textContent = "This signs in the machine named " + found.name + ".";
+				$("asks").hidden = false;
+				$("approve").textContent = "Yes, it is mine";
+				return;
+			}
+			const done = await ask("POST", "/api/machine/approve", { code });
+			$("asks").textContent = done.name + " is signed in. You can close this page.";
+			$("code").value = "";
+			looked = "";
+			$("approve").textContent = "Look it up";
+			show();
+		} catch (e) { $("code-bad").textContent = e.message; }
+	};
+	const given = new URLSearchParams(location.search).get("code");
+	if (given) $("code").value = given;
+	show();
+</script>
+</body>
+</html>

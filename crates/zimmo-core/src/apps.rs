@@ -137,13 +137,19 @@ pub fn serve_root(core: &Core, name: &str) -> Option<PathBuf> {
 }
 
 /// One app as `app.list` answers it.
-fn app_json(core: &Core, name: &str) -> Value {
+pub(crate) fn app_json(core: &Core, name: &str) -> Value {
 	let manifest = manifest(core, name).unwrap_or_else(|| json!({}));
 	let mut out = json!({ "name": name, "title": title(core, name), "kind": manifest.get("kind").and_then(Value::as_str).unwrap_or("static"), "builtin": manifest["builtin"] == true });
 	for key in ["icon", "color", "window"] {
 		if let Some(value) = manifest.get(key) {
 			out[key] = value.clone();
 		}
+	}
+	// its repository: where it is kept, the commit it is at, whether that is the pinned one (D.15)
+	if manifest["builtin"] != true
+		&& let Some(git) = crate::apps_git::status(core, name)
+	{
+		out["git"] = git;
 	}
 	let builds = build_spec(&manifest).is_some();
 	if builds && let Some(built) = core.apps.builds.lock().get(name).and_then(|b| b.built) {
@@ -218,7 +224,8 @@ impl Apps {
 		let install = manifest.get("install").and_then(Value::as_str);
 		// with the agents' sandbox on, a server app runs unconfined, so its commands run only once the
 		// person allowed them, and again after they change (3.23)
-		if crate::sandbox::rules(core).is_some() && !allowed(core, name, &manifest) {
+		// and someone else's app runs nothing until the person said yes to exactly these commands (D.15)
+		if asks_first(core, name) && !allowed(core, name, &manifest) {
 			ask_to_run(core, name, &manifest);
 			self.set_state(core, name, "waiting", Some("Waits for your yes in the notification center".into()));
 			return Err(ApiError::refused(format!("{name} runs a command on the server: it waits for the person's yes in the notification center")));
@@ -365,7 +372,7 @@ impl Apps {
 	async fn run_build(&self, core: &Arc<Core>, name: &str) -> Result<(), String> {
 		let manifest = manifest(core, name).ok_or_else(|| format!("{name} is not an app"))?;
 		let spec = build_spec(&manifest).ok_or_else(|| format!("{name}'s app.json names no build command"))?;
-		if crate::sandbox::rules(core).is_some() && !allowed(core, name, &manifest) {
+		if asks_first(core, name) && !allowed(core, name, &manifest) {
 			ask_to_run(core, name, &manifest);
 			self.set_state(core, name, "waiting", Some("Waits for your yes in the notification center".into()));
 			return Err(format!("{name} runs a command on the server: it waits for the person's yes in the notification center"));
@@ -561,6 +568,12 @@ fn commands_hash(manifest: &Value) -> String {
 	}
 }
 
+/// True when an app's commands wait for the person's yes: while agents are sandboxed (3.23), and
+/// always for an app that came from someone else (D.15).
+fn asks_first(core: &Core, name: &str) -> bool {
+	crate::sandbox::rules(core).is_some() || crate::apps_git::is_theirs(core, name)
+}
+
 /// Whether the person allowed an app's commands as they are now.
 fn allowed(core: &Core, name: &str, manifest: &Value) -> bool {
 	let kept = fs::read(allowed_file(core)).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).unwrap_or_else(|| json!({}));
@@ -595,7 +608,10 @@ fn ask_to_run(core: &Core, name: &str, manifest: &Value) {
 			from: json!({ "kind": "app", "url": format!("#app/{name}") }),
 			key: Some(format!("app-run/{name}")),
 			title: format!("Allow {name} to run on the server?"),
-			text: Some(format!("Agents are sandboxed, and this app's server runs outside it: {commands}")),
+			text: Some(match crate::apps_git::repo_of(core, name).filter(|_| crate::apps_git::is_theirs(core, name)) {
+				Some(repo) => format!("It came from {repo}, and would run: {commands}"),
+				None => format!("Agents are sandboxed, and this app's server runs outside it: {commands}"),
+			}),
 			place: format!("#app/{name}"),
 			answers: vec![json!({ "id": "allow", "label": "Allow", "main": true }), json!({ "id": "deny", "label": "Don't allow" })],
 			extra,

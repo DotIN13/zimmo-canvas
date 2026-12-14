@@ -8,13 +8,13 @@
 // and how it shows, and lists the values that cards and apps expose.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { History, Moon, PanelTop, Plus, Search, Shapes, SlidersHorizontal, UserPlus } from "lucide";
+import { GitFork, History, Moon, PanelTop, Plus, Search, Shapes, Share2, SlidersHorizontal, UserPlus } from "lucide";
 import type { IconNode } from "lucide";
 import type { Found } from "../../api/gen/api.ts";
 import { Face } from "../agents/Face.tsx";
 import { newCanvas, newCard, openApp, openUrl, openWindow, recentUrls, setOverlay, toggleTheme, type LauncherRequest, type LinkShow } from "../core/actions.ts";
 import { AppIcon, KIND_ICONS, appOf } from "../core/AppIcon.tsx";
-import { agentById, call, deck, desktopName } from "../core/deck.ts";
+import { HOME, agentById, call, deck, desktopName } from "../core/deck.ts";
 import { Icon } from "../core/Icon.tsx";
 import { Kbd } from "../core/Kbd.tsx";
 
@@ -37,6 +37,8 @@ function commands(typed: string): Row[] {
 		{ url: "", kind: "command", title: "New agent", where: "Command", run: () => void openApp("agents", { view: "new" }), icon: UserPlus },
 		{ url: "", kind: "command", title: "Toggle theme", where: "Command", run: toggleTheme, icon: Moon },
 		{ url: "", kind: "command", title: "Show history", where: "Command", run: () => void openApp("history", { subject: `#canvas/${desktopName()}` }), icon: History },
+		...(desktopName() !== HOME ? [{ url: "", kind: "command", title: "Share this canvas", where: "Command", run: () => setOverlay({ kind: "share", canvas: desktopName() }), icon: Share2 } satisfies Row] : []),
+		{ url: "", kind: "command", title: "Open a shared canvas", where: "Command", run: () => setOverlay({ kind: "fork" }), icon: GitFork },
 	];
 	const words = typed.toLowerCase();
 	return all.filter((row, at) => (at < 2 && words) || !words || row.title.toLowerCase().includes(words));

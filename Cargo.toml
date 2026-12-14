@@ -3,6 +3,8 @@ resolver = "3"
 # Each crate is added here as it is written.
 members = [
 	"crates/zimmo-history",
+	"crates/zimmo-sync",
+	"crates/zimmo-cloud",
 	"crates/zimmo-engine/doc",
 	"crates/zimmo-engine/scene",
 	"crates/zimmo-engine/text",

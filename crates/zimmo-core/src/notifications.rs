@@ -98,6 +98,7 @@ impl Notifications {
 				fs::create_dir_all(parent)?;
 			}
 			fs::OpenOptions::new().create(true).append(true).open(&path)?.write_all(&more)?;
+			core.sync.touched(crate::sync::own::NOTIFICATIONS);
 		}
 		Ok(answer)
 	}
@@ -185,6 +186,10 @@ pub(crate) fn post(core: &Core, post: Post) -> ApiResult<Map<String, Value>> {
 		fields.insert("updated".into(), json!(now()));
 		if before.is_none() {
 			fields.insert("created".into(), json!(now()));
+			// which machine it was sent on, so an answer given on another finds its way back here (B.7)
+			if let Some(machine) = core.sync.machine_id() {
+				fields.insert("machine".into(), json!(machine));
+			}
 		}
 		for (key, value) in &post.extra {
 			fields.insert(key.clone(), value.clone());
@@ -457,9 +462,27 @@ async fn answer(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	fields.insert("seen".into(), json!(true));
 	let written = change(core, id, fields, &caller.to_json(), "answered")?.unwrap_or_default();
 	core.emit("notify.answered", json!({ "id": id, "key": one.get("key"), "from": one.get("from"), "answer": { "id": chosen, "label": label } }), None);
-	// back to whoever asked
+	back(core, &one, chosen, &label, &picked, caller, true).await?;
+	Ok(Value::Object(written))
+}
+
+/// True when a notification was sent on this machine: what asked is here to be answered. One
+/// that does not say where it was sent is taken for this machine's.
+fn sent_here(core: &Core, one: &Map<String, Value>) -> bool {
+	match (one.get("machine").and_then(Value::as_str), core.sync.machine_id()) {
+		(Some(sent), Some(here)) => sent == here,
+		_ => true,
+	}
+}
+
+/// Takes an answer back to whoever asked. What asked on this machine (an agent's question, an
+/// app waiting to be allowed, a reached limit) is answered only here, wherever the person
+/// pressed; an answer's control runs where the person pressed (`pressed_here`), in the page
+/// they are at.
+async fn back(core: &Arc<Core>, one: &Map<String, Value>, chosen: &str, label: &str, picked: &Value, caller: &Caller, pressed_here: bool) -> ApiResult<()> {
 	let from = one.get("from").cloned().unwrap_or(Value::Null);
-	if let Some(ask) = one.get("ask").filter(|ask| ask.is_object()) {
+	let ours = sent_here(core, one);
+	if let Some(ask) = one.get("ask").filter(|ask| ask.is_object() && ours) {
 		let (agent, ask_id) = (ask["agent"].as_str().unwrap_or_default().to_string(), ask["ask"].as_str().unwrap_or_default().to_string());
 		if turns::answer(core, &agent, &ask_id, &json!(label), caller).await.is_err() {
 			// its turn ended under the question: the answer reaches the agent as a message
@@ -467,7 +490,7 @@ async fn answer(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 			let message = format!("The person answered your earlier question, \"{title}\": {label}");
 			let _ = turns::send(core, &agent, turns::Waiting { message, caller: caller.clone(), ..turns::Waiting::default() });
 		}
-	} else if let Some(run) = one.get("appRun").filter(|_| chosen == "allow") {
+	} else if let Some(run) = one.get("appRun").filter(|_| chosen == "allow" && ours) {
 		// the person allowed an app's commands while agents are sandboxed (3.23): it starts now
 		let (app, hash) = (run["app"].as_str().unwrap_or_default().to_string(), run["hash"].as_str().unwrap_or_default().to_string());
 		if crate::apps::allow(core, &app, &hash)? {
@@ -478,7 +501,7 @@ async fn answer(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 				}
 			});
 		}
-	} else if let Some(limited) = one.get("limit").and_then(|limit| limit["agent"].as_str()).map(str::to_string) {
+	} else if let Some(limited) = one.get("limit").and_then(|limit| limit["agent"].as_str()).filter(|_| ours).map(str::to_string) {
 		// a reached limit: switching moves the agent to the other account, and it goes on where it stopped
 		if let Some(account) = chosen.strip_prefix("account:") {
 			let (core, person, account) = (core.clone(), caller.clone(), account.to_string());
@@ -493,8 +516,8 @@ async fn answer(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 				}
 			});
 		}
-	} else if let (Some(control), Some(url)) =
-		(picked["control"].as_str(), from["url"].as_str().filter(|_| matches!(from["kind"].as_str(), Some("app" | "card"))))
+	} else if let (Some(control), Some(url), true) =
+		(picked["control"].as_str(), from["url"].as_str().filter(|_| matches!(from["kind"].as_str(), Some("app" | "card"))), pressed_here)
 	{
 		let run = json!({ "url": url, "control": control, "args": picked.get("args").cloned().unwrap_or_else(|| json!({})) });
 		let (core, person) = (core.clone(), caller.clone());
@@ -504,7 +527,7 @@ async fn answer(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 			}
 		});
 	}
-	Ok(Value::Object(written))
+	Ok(())
 }
 
 fn seen(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
@@ -815,9 +838,18 @@ pub fn sweep(core: &Core) {
 		Ok(())
 	});
 	if fs::metadata(file(core)).is_ok_and(|m| m.len() > COMPACT_OVER) {
+		// a history the cloud holds too must stay the one it is, so its file is only written
+		// afresh; one that is this machine's alone starts again from what it still holds
+		let synced = core.sync.ledger.lock().knows(crate::sync::own::NOTIFICATIONS);
 		let _ = core.notifications.with(core, |held| {
-			let mut fresh = held.history.compacted(&core_meta).map_err(history_error)?;
 			let path = file(core);
+			if synced {
+				let next = path.with_extension("loro.next");
+				fs::write(&next, held.history.snapshot())?;
+				fs::rename(&next, &path)?;
+				return Ok(());
+			}
+			let mut fresh = held.history.compacted(&core_meta).map_err(history_error)?;
 			let next = path.with_extension("loro.next");
 			fs::write(&next, fresh.snapshot())?;
 			fs::rename(&next, &path)?;
@@ -844,6 +876,9 @@ impl Core {
 		self.notifications.with(self, |held| held.history.put(id, &fields, &meta(&json!({ "kind": "core" }), "test")).map_err(history_error)).expect("written");
 	}
 }
+
+#[path = "notifications_sync.rs"]
+mod on_line;
 
 #[cfg(test)]
 #[path = "notifications_tests.rs"]

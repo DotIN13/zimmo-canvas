@@ -93,6 +93,18 @@ pub fn kept(core: &Core, url: &str) -> Option<(String, PathBuf)> {
 		.find_map(|(file, key)| file.is_file().then_some((key, file)))
 }
 
+/// The picture of a URL as it is now, the largest there is, light before dark. None when the
+/// newest one drawn shows an earlier state: a picture that leaves the machine (B.10) must never
+/// show what has since been taken off. Nothing is drawn for the asking.
+pub fn current(core: &Core, url: &str) -> Option<PathBuf> {
+	let version = content_version(core, &Url::parse(url)).ok()?;
+	["light", "dark"]
+		.iter()
+		.flat_map(|theme| BUCKETS.iter().rev().map(move |bucket| (*theme, *bucket)))
+		.map(|(theme, bucket)| folder(core).join(format!("{}.webp", key(url, &version, bucket, theme))))
+		.find(|file| file.is_file())
+}
+
 /// The longest `wait` holds a picture's answer, in milliseconds: a card may take its 6 s to settle
 /// behind other pictures in the worker's line.
 const LONGEST_WAIT: u64 = 20_000;

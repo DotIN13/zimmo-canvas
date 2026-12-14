@@ -103,3 +103,30 @@
 .s-runtime-name { font-weight: 600; font-size: 13px; }
 .s-runtime-says { font-size: 12px; color: var(--z-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-runtime-bad { color: var(--z-red); }
+
+/* sync (B.7): where this machine stands with the cloud, and what can be done about it */
+.s-sync { display: flex; flex-direction: column; gap: 8px; }
+.s-sync-state { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 500; }
+.s-sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--z-muted); flex: none; }
+.s-sync-good .s-sync-dot { background: var(--z-green); }
+.s-sync-busy .s-sync-dot { background: var(--z-accent); animation: s-sync-beat 1.2s ease-in-out infinite; }
+.s-sync-bad { color: var(--z-red); }
+.s-sync-bad .s-sync-dot { background: var(--z-red); }
+@keyframes s-sync-beat { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .s-sync-busy .s-sync-dot { animation: none; } }
+.s-sync-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.s-sync-quiet { font-size: 13px; font-weight: 400; color: var(--z-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-sync-down { color: var(--z-red); }
+.s-sync-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 36px; gap: 12px; align-items: center; min-height: 44px; }
+.s-sync-row + .s-sync-row { border-top: 1px solid var(--z-line); }
+.s-sync-row > :last-child { justify-self: end; }
+.s-sync-row .s-sync-quiet { white-space: normal; padding: 4px 0; }
+.s-sync-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-sync-words { font-size: 13px; font-weight: 400; color: var(--z-muted); }
+.s-sync-large { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.s-sync-large .z-select { width: 96px; flex: none; }
+.s-sync-problem { padding: 6px 0; }
+.s-sync-code { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border: 1px solid var(--z-line); border-radius: 12px; }
+.s-sync-address { font-size: 13px; overflow-wrap: anywhere; color: var(--z-accent); }
+.s-sync-digits { font-size: 32px; font-weight: 600; letter-spacing: 0.18em; font-variant-numeric: tabular-nums; user-select: all; }
+.s-sync-actions { display: flex; gap: 8px; }

@@ -1,0 +1,30 @@
+{
+	"about": "Sharing a canvas (spec B.10): how large a shared copy and one file of it may be, how long a share's id is, how many of its versions the cloud keeps, and what a still page may hold. The core and the cloud read these figures from here.",
+	"copy": {
+		"bytesMost": 209715200,
+		"fileMost": 52428800,
+		"filesMost": 2000
+	},
+	"still": {
+		"bytesMost": 2097152
+	},
+	"id": {
+		"letters": 22
+	},
+	"versions": {
+		"kept": 5
+	},
+	"current": {
+		"settles": 5000,
+		"pictureWaits": 20000
+	},
+	"cloud": {
+		"sharesMost": 200,
+		"titleMost": 120,
+		"namedMost": 50,
+		"looksDays": 30,
+		"reportsMost": 200,
+		"reportMost": 1000,
+		"lookLasts": 43200000
+	}
+}

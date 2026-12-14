@@ -680,3 +680,28 @@ button.z-bar:active { transform: scale(0.97); }
 .z-context-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--z-ink); }
 .z-context-foot { display: flex; justify-content: flex-end; }
 .z-context-foot .z-button { gap: 6px; }
+
+/* the sheets to share a canvas and to open a shared one (B.10): a panel over the veil, read top to bottom */
+.z-sheet { width: min(540px, 94vw); max-height: 78vh; display: flex; flex-direction: column; transform-origin: 50% 0; animation: z-pop var(--z-quick) var(--z-ease) both; }
+.z-leaving .z-sheet { animation: z-leave var(--z-fast) ease-in both; }
+.z-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 10px 18px; border-bottom: 1px solid var(--z-line); }
+.z-sheet-head h2 { margin: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-sheet-body { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.z-sheet-part { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.z-sheet-part p { margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.z-sheet-part p.z-muted { font-size: 13px; }
+.z-sheet-part p .z-spinner { display: inline-block; vertical-align: -3px; margin-right: 6px; }
+.z-sheet-part + .z-sheet-part, .z-sheet-go { padding-top: 14px; border-top: 1px solid var(--z-line); }
+.z-sheet-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.z-sheet-go { justify-content: flex-end; }
+.z-sheet-link { display: flex; gap: 8px; align-items: center; }
+.z-sheet-link .z-input { flex: 1; min-width: 0; font-size: 13px; text-overflow: ellipsis; }
+.z-sheet-switch { display: flex; align-items: flex-start; gap: 12px; padding: 4px 0; cursor: pointer; }
+.z-sheet-switch .z-switch { margin-top: 1px; }
+.z-sheet-switch > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.z-sheet-switch strong { font-weight: 500; font-size: 14px; }
+.z-sheet-switch .z-muted { font-size: 13px; line-height: 18px; }
+.z-sheet-warn { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--z-red) 40%, transparent); background: color-mix(in srgb, var(--z-red) 6%, var(--z-paper)); }
+.z-sheet-failed { margin: 0; font-size: 13px; color: var(--z-red); overflow-wrap: anywhere; }
+.z-sheet-down .z-sheet-link .z-input { color: var(--z-muted); text-decoration: line-through; }
+@media (max-width: 560px) { .z-veil:has(.z-sheet) { padding-top: 6vh; } .z-sheet { max-height: 88vh; } }

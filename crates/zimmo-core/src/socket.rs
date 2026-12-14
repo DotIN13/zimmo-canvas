@@ -147,7 +147,7 @@ pub async fn serve(core: Arc<Core>, socket: WebSocket, key: Option<String>) {
 			// the page's own changes to a canvas, as its engine made them
 			Message::Binary(bytes) => {
 				if let Some((UPDATE, canvas, update)) = unframe(&bytes)
-					&& let Err(error) = core.canvases.import(&core, canvas, update, page)
+					&& let Err(error) = core.canvases.import(&core, canvas, update, Some(page))
 				{
 					core.sockets.send(
 						page,

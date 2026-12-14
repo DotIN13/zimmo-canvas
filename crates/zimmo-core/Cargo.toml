@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 zimmo-history = { path = "../zimmo-history" }
+zimmo-sync = { path = "../zimmo-sync" }
 engine-shot = { path = "../zimmo-engine/shot" }
 # the engine's own layout and words, for a canvas's outline (C.7)
 engine-doc = { path = "../zimmo-engine/doc" }
@@ -19,7 +20,8 @@ serde_json.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "net", "signal"] }
 axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
-tokio-tungstenite = "0.29"
+# with TLS, for the line to the cloud (B.7); the certificates are the system's own
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 parking_lot = "0.12"
 rusqlite = { version = "0.43", features = ["bundled"] }
 notify = "9"
@@ -36,5 +38,7 @@ lopdf = { version = "0.47", default-features = false }
 chacha20poly1305 = "0.10"
 
 [dev-dependencies]
+# a cloud in the same process, for the tests of sync
+zimmo-cloud = { path = "../zimmo-cloud" }
 loro.workspace = true
 tokio = { version = "1", features = ["test-util"] }

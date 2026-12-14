@@ -14,8 +14,10 @@
 
 use crate::json::{from_loro, to_loro};
 use crate::log::{self, HistoryError, Meta, Saved, broken};
+use crate::replica::Synced;
 use loro::{Container, LoroDoc, LoroMap, ValueOrContainer};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 const NOTIFICATIONS: &str = "notifications";
 
@@ -113,6 +115,27 @@ impl NotificationHistory {
 		Ok(gone)
 	}
 
+	/// Takes another machine's update (B.7). Answers the ids of the notifications that are
+	/// different after it, those that are gone among them.
+	pub fn import(&mut self, update: &[u8]) -> Result<Vec<String>, HistoryError> {
+		let before: BTreeMap<String, Map<String, Value>> = self.by_id();
+		self.doc.import(update).map_err(|e| HistoryError(format!("That update is not for the notifications: {e}")))?;
+		let after = self.by_id();
+		let mut changed: Vec<String> = after.iter().filter(|(id, fields)| before.get(*id) != Some(fields)).map(|(id, _)| id.clone()).collect();
+		changed.extend(before.keys().filter(|id| !after.contains_key(*id)).cloned());
+		Ok(changed)
+	}
+
+	fn by_id(&self) -> BTreeMap<String, Map<String, Value>> {
+		let mut out = BTreeMap::new();
+		self.doc.get_map(NOTIFICATIONS).for_each(|id, _| {
+			if let Some(fields) = self.get(id) {
+				out.insert(id.to_string(), fields);
+			}
+		});
+		out
+	}
+
 	/// What was added since the last save, framed to append to the history's file.
 	pub fn save(&mut self) -> Option<Vec<u8>> {
 		self.saved.take(&self.doc)
@@ -133,6 +156,20 @@ impl NotificationHistory {
 			}
 		}
 		Ok(fresh)
+	}
+}
+
+impl Synced for NotificationHistory {
+	fn have(&self) -> Vec<u8> {
+		self.doc.oplog_vv().encode()
+	}
+
+	fn state(&self) -> Value {
+		loro::ToJson::to_json_value(&self.doc.get_deep_value())
+	}
+
+	fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, HistoryError> {
+		log::updates_since(&self.doc, have)
 	}
 }
 
@@ -182,6 +219,22 @@ mod tests {
 		let back = NotificationHistory::load(&compact.snapshot()).unwrap();
 		assert_eq!(back.all().len(), 1);
 		assert_eq!(back.get("n1").unwrap()["title"], "A");
+	}
+
+	#[test]
+	fn an_update_from_another_machine_says_which_notifications_it_changed() {
+		let mut mac = NotificationHistory::new();
+		mac.put("n1", &fields(json!({ "id": "n1", "title": "Allow?", "state": "waiting" })), &meta(1)).unwrap();
+		mac.put("n2", &fields(json!({ "id": "n2", "title": "Done" })), &meta(2)).unwrap();
+		let mut phone = NotificationHistory::new();
+		assert_eq!(phone.import(&mac.updates_since(None).unwrap()).unwrap(), ["n1", "n2"]);
+		phone.put("n1", &fields(json!({ "state": "answered" })), &meta(3)).unwrap();
+		phone.remove(&["n2".into()], &meta(4)).unwrap();
+		let changed = mac.import(&phone.updates_since(Some(&mac.have())).unwrap()).unwrap();
+		assert_eq!(changed, ["n1", "n2"]);
+		assert_eq!(mac.get("n1").unwrap()["state"], "answered");
+		assert!(mac.get("n2").is_none());
+		assert!(mac.import(&phone.updates_since(Some(&mac.have())).unwrap()).unwrap().is_empty(), "nothing new the second time");
 	}
 
 	#[test]

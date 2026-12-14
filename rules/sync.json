@@ -1,0 +1,13 @@
+{
+	"about": "The figures of sync (spec B.7): what a machine and the cloud must agree on, and what each holds itself to. The line's crate, the cloud and the core read this file, and their tests read it too.",
+	"push": { "settle": 300, "largest": 16777216, "aMinute": 600 },
+	"names": { "longest": 200 },
+	"changes": { "foldPast": 8388608, "atOnce": 256 },
+	"gone": { "keptDays": 30 },
+	"files": { "part": 8388608, "waitsPast": 52428800, "keptDays": 30 },
+	"line": { "queue": 1024, "retryFirst": 1000, "retryMost": 60000, "quiet": 30000 },
+	"check": { "every": 3600000 },
+	"keep": { "sweepEvery": 3600000, "backupEvery": 900000 },
+	"code": { "letters": 8, "lasts": 600000 },
+	"account": { "rounds": 600000, "passwordLeast": 10, "sessionDays": 30, "wrongTries": 5, "wrongWait": 900000, "machines": 20, "decks": 50, "bytes": 21474836480 }
+}

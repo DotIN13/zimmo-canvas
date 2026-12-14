@@ -345,6 +345,11 @@ fn differing(kept: &BTreeMap<String, String>, on_disk: &BTreeMap<String, String>
 
 /// Writes a history's new changes to its file, and a card's state out to `state.json`.
 fn persist(core: &Core, holder: &Url, open: &mut Open) -> ApiResult<()> {
+	match holder {
+		Url::Card { name, .. } => core.sync.touched(&crate::sync::histories::card(name)),
+		Url::App { name, .. } => core.sync.touched(&crate::sync::histories::state(name)),
+		_ => {}
+	}
 	let file = history_file(core, holder);
 	if let Some(parent) = file.parent() {
 		fs::create_dir_all(parent)?;
@@ -584,6 +589,7 @@ fn remove(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let title = manifest(core, &name).get("title").and_then(Value::as_str).unwrap_or(&name).to_string();
 	core.cards.forget(&Url::Card { name: name.clone(), part: None });
 	core.deck.trash(&folder(core, &name))?;
+	core.sync.gone(&crate::sync::histories::card(&name));
 	core.emit("deck.changed", json!({ "what": "cards" }), None);
 	crate::canvas::links::target_gone(core, &card_url(&name), &title);
 	Ok(Value::Null)
@@ -613,6 +619,9 @@ fn started(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 		Ok(Value::Null)
 	})
 }
+
+#[path = "cards_sync.rs"]
+mod on_line;
 
 #[cfg(test)]
 #[path = "cards_tests.rs"]

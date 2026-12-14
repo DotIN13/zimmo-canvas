@@ -344,6 +344,19 @@ export interface App {
 	color?: string;
 	/** When its last good build finished, in epoch milliseconds (D.14). */
 	built?: number;
+	/** Its repository (D.15), when it has one or is pinned. */
+	git?: {
+		/** Where it is kept, as the pin says; null when it is on this machine only. */
+		repo?: unknown;
+		/** The commit its files are at here. */
+		commit?: unknown;
+		/** The person's own, or someone else's. */
+		from?: "mine" | "theirs";
+		/** True when the commit here is the one the deck's pin names. */
+		pinned?: boolean;
+		/** What last went wrong fetching, merging or sending it, in words. */
+		problem?: string;
+	};
 }
 
 /** A card in the deck. */
@@ -599,6 +612,39 @@ export interface AssistantPlan {
 	send?: string;
 	/** Whether it could go without the person. */
 	alone?: boolean;
+}
+
+/** How sync between this machine and the cloud stands (spec B.7). */
+export interface SyncStatus {
+	/** Whether this deck syncs. */
+	on: boolean;
+	/** Where sync stands: off; on with no account; waiting for the code to be typed; joining the line; everything sent and taken; changes still going; no line to the cloud; or something the person must look at. */
+	state: "off" | "signed-out" | "waiting" | "joining" | "in-sync" | "sending" | "offline" | "problem";
+	/** The cloud's address. */
+	cloud?: unknown;
+	/** The account this machine is signed in to: id, email, name. */
+	account?: unknown;
+	/** This machine as the account knows it: id, name. */
+	machine?: unknown;
+	/** The id the deck goes by in the cloud. */
+	deck?: unknown;
+	/** The last of the deck's changes this machine holds. */
+	number?: number;
+	/** How many histories hold changes the cloud has not confirmed. */
+	waiting: number;
+	/** What needs the person, in words. */
+	problems: string[];
+	/** While signing in: the code to type, the address to open, and until when. */
+	code?: unknown;
+	/** Bytes over which a file waits to be asked for, on this machine. */
+	large?: number;
+	/** Files another machine has that are too large to fetch unasked: each waits for sync.fetch. */
+	files?: {
+		url: Url;
+		size: number;
+	}[];
+	/** The last comparison with the cloud: { at, compared, differed }, differed being the histories whose copy here was replaced; null before the first. */
+	checked?: unknown;
 }
 
 /** Every call: its arguments and what it answers. */
@@ -2024,6 +2070,445 @@ export interface Calls {
 		/** The assistant's id; an assistant's own when it asks. */
 		agent?: string;
 	}; answer: AssistantPlan[] };
+	/** How sync between this machine and the cloud stands (spec B.7): whether it is on, the account and machine, what is still waiting to be sent, and what needs the person. */
+	"sync.status": { args: Record<string, unknown>; answer: SyncStatus };
+	/** Sign this machine in to an account on the cloud. Answers a short code and an address: the person opens the address on any device, signs in there and types the code, and this machine is then a machine of that account. The password never reaches this machine. The person's alone. */
+	"sync.signin": { args: {
+		/** The cloud's address; the one already set when left out. */
+		cloud?: string;
+		/** What this machine is called in the account's list; the computer's own name when left out. */
+		name?: string;
+	}; answer: SyncStatus };
+	/** Sign this machine out: its key is thrown away and the account forgets it. The deck stays as it is on this machine. The person's alone. */
+	"sync.signout": { args: Record<string, unknown>; answer: SyncStatus };
+	/** Switch sync on or off for this deck, say which of the account's decks it is, or set the size over which a file waits to be asked for. The person's alone. */
+	"sync.set": { args: {
+		/** Whether this deck syncs. */
+		on?: boolean;
+		/** The id of the account's deck this one is: left alone, the deck's own id, so it is a deck of its own in the cloud. */
+		deck?: string;
+		/** Bytes over which a file stays on the machine that made it until it is asked for. */
+		large?: number;
+	}; answer: SyncStatus };
+	/** The account's machines and decks, as the cloud lists them. */
+	"sync.machines": { args: Record<string, unknown>; answer: Json };
+	/** Remove a machine from the account: its key stops working at once. The person's alone. */
+	"sync.remove": { args: {
+		/** The machine's id. */
+		machine: string;
+	}; answer: Json };
+	/** Bring a file here that waited to be asked for because it is large: its bytes are asked of the machine that has them, and it arrives when that machine is next on the line. */
+	"sync.fetch": { args: {
+		/** The file: #asset/<project>/<path>. */
+		url: Url;
+	}; answer: Json };
+	/** An app's versions, newest first: the commits of its repository (D.15), one for each agent's turn that changed it and for the person's own edits. */
+	"app.versions": { args: {
+		/** The app's name. */
+		app: string;
+		/** How many; 50 when left out. */
+		limit?: number;
+	}; answer: {
+		/** The commit, all 40 characters. */
+		commit: string;
+		/** When, epoch milliseconds. */
+		time: number;
+		/** The agent or the person who made it. */
+		by: string;
+		/** What it was for. */
+		message: string;
+		/** True for the commit the deck's pin names. */
+		pinned: boolean;
+	}[] };
+	/** Put an earlier version of an app back: a new commit that makes its files what they were at that one, so nothing after it is lost (D.15). */
+	"app.restore": { args: {
+		/** The app's name. */
+		app: string;
+		/** The version to put back, as app.versions lists it. */
+		commit: string;
+	}; answer: {
+		/** The commit the app is at now. */
+		commit?: unknown;
+	} };
+	/** Keep an app in a repository the person's other machines can fetch it from (D.15): what it holds is sent there, and the deck's pin names the repository from then on. The files about to leave are looked through for keys and passwords first. */
+	"app.publish": { args: {
+		/** The app's name. */
+		app: string;
+		/** The repository, as "github.com/you/notes" or a whole git address. It must be there already, and this machine's git must be able to send to it. */
+		repo?: string;
+		/** Kept for when ZimmoCanvas makes the repository itself; not used yet. */
+		private?: boolean;
+	}; answer: {
+		/** Where it is kept. */
+		repo?: string;
+		/** The commit that was sent. */
+		commit?: string;
+	} };
+	/** Add an app from a repository, at a commit (D.15). It is someone else's unless mine is true, and someone else's runs no command until the person allows exactly the commands it names. */
+	"app.add": { args: {
+		/** The repository, as "github.com/ada/notes" or a whole git address. */
+		repo: string;
+		/** The commit to install; the newest of its main branch when left out. */
+		commit?: string;
+		/** The app's name here; from the repository's when left out. */
+		name?: string;
+		/** True when the repository is the person's own. */
+		mine?: boolean;
+	}; answer: {
+		app?: App;
+	} };
+	/** Move an app to a newer commit of its repository: the one given, or the newest of the branch it follows (D.15). For someone else's app this is how an update is taken; it is never taken by itself. */
+	"app.update": { args: {
+		/** The app's name. */
+		app: string;
+		/** The commit to move to. */
+		commit?: string;
+	}; answer: {
+		/** The commit the app is at now. */
+		commit?: string;
+	} };
+	/** Make the copy of a canvas that sharing it would send (B.10), and say what is in it: every file with its size, and what was left out and how much of it. Nothing leaves the machine. The copy holds no script, no history and nothing of who made what. */
+	"share.preview": { args: {
+		/** The canvas's name. */
+		canvas: string;
+		/** One frame of it, by its id, instead of the whole canvas. */
+		frame?: string;
+		/** True to send cards' own files along, for those who choose to run them (B.10); they are listed in the answer. */
+		live?: boolean;
+	}; answer: {
+		/** The copy's title. */
+		title?: string;
+		/** Where the copy was written, inside the deck's own folder, for the page to draw from. */
+		folder?: string;
+		/** How many items are in it. */
+		items?: number;
+		/** How many cards and apps are in it, each as its picture and its still page. */
+		cards?: number;
+		files?: {
+			/** The file's path in the copy. */
+			path?: string;
+			/** Its size in bytes. */
+			size?: number;
+		}[];
+		/** The size of the whole copy. */
+		bytes?: number;
+		/** What was left out, by kind, with how many of each. */
+		left?: Record<string, unknown>;
+	} };
+	/** Write the shared copy of a canvas (B.10) as a folder on this machine: the pen file, the pictures, the still pages. The person's own act: no agent, card or app may share. */
+	"share.export": { args: {
+		/** The canvas's name. */
+		canvas: string;
+		/** One frame of it, by its id, instead of the whole canvas. */
+		frame?: string;
+		/** True to send cards' own files along, for those who choose to run them (B.10); they are listed in the answer. */
+		live?: boolean;
+		/** Where to write it: a whole path, or one inside the deck. An empty folder, one not there yet, or an earlier copy, which is replaced. */
+		folder: string;
+	}; answer: {
+		/** Where it was written. */
+		folder?: string;
+		/** How many files. */
+		files?: number;
+		/** Their size together. */
+		bytes?: number;
+		/** What was left out, by kind. */
+		left?: Record<string, unknown>;
+	} };
+	/** Share a canvas through the cloud (B.10): the copy share.preview shows is sent, and the answer is the link. The copy holds no script, no history, no prompts and nothing of who made what. The person's own act: no agent, card or app may share. */
+	"share.create": { args: {
+		/** The canvas's name. */
+		canvas: string;
+		/** One frame of it, by its id, instead of the whole canvas. */
+		frame?: string;
+		/** Who may look: "link" for anyone who has the link (the default), or a list of people's addresses, who then sign in to look. */
+		who?: unknown;
+		/** False to let it be looked at but not forked; true when left out. */
+		fork?: boolean;
+		/** True to send cards' own files along, for those who choose to trust and run them (B.10). */
+		live?: boolean;
+		/** "published" (the default): the share changes when the person sends the canvas again. "current": it follows the canvas by itself. */
+		follows?: string;
+		/** A licence line shown with it. */
+		licence?: string;
+	}; answer: {
+		/** The share's id. */
+		id?: string;
+		/** Its link. */
+		address?: string;
+		/** Its title. */
+		title?: string;
+		/** The canvas it is of, where this machine made it. */
+		canvas?: unknown;
+		/** The one frame of the canvas it is of, when it is not the whole canvas. */
+		frame?: unknown;
+		/** True when this machine made it and so can send it again. */
+		here?: boolean;
+		/** "link", or the addresses of the people who may look. */
+		who?: unknown;
+		/** Whether it may be forked. */
+		fork?: boolean;
+		/** Whether cards' own files go along. */
+		live?: boolean;
+		/** "published": sent when the person says. "current": sent again by itself once the canvas has rested. */
+		follows?: string;
+		/** Its licence line. */
+		licence?: unknown;
+		/** The version people are shown. */
+		version?: number;
+		/** The versions still kept. */
+		versions?: number[];
+		/** When it was made. */
+		made?: number;
+		/** When it last changed. */
+		updated?: number;
+		/** How often it was looked at: { count, days: { "2026-12-14": 3 } }. Counted by day and nothing else: who looked is never kept. */
+		seen?: Record<string, unknown>;
+		/** What was sent, when this call sent a copy: { files, bytes, left }. */
+		sent?: Record<string, unknown>;
+		/** True when whoever runs the cloud took it down: nobody is shown it. */
+		down?: boolean;
+		/** How many times it was reported. */
+		reports?: number;
+	} };
+	/** Send a shared canvas as it is now, as the share's next version (B.10). Nothing is sent when the copy would show nothing new. Only on the machine that made the share. */
+	"share.update": { args: {
+		/** The share: its id or its link. */
+		share: string;
+	}; answer: {
+		/** The share's id. */
+		id?: string;
+		/** Its link. */
+		address?: string;
+		/** Its title. */
+		title?: string;
+		/** The canvas it is of, where this machine made it. */
+		canvas?: unknown;
+		/** The one frame of the canvas it is of, when it is not the whole canvas. */
+		frame?: unknown;
+		/** True when this machine made it and so can send it again. */
+		here?: boolean;
+		/** "link", or the addresses of the people who may look. */
+		who?: unknown;
+		/** Whether it may be forked. */
+		fork?: boolean;
+		/** Whether cards' own files go along. */
+		live?: boolean;
+		/** "published": sent when the person says. "current": sent again by itself once the canvas has rested. */
+		follows?: string;
+		/** Its licence line. */
+		licence?: unknown;
+		/** The version people are shown. */
+		version?: number;
+		/** The versions still kept. */
+		versions?: number[];
+		/** When it was made. */
+		made?: number;
+		/** When it last changed. */
+		updated?: number;
+		/** How often it was looked at: { count, days: { "2026-12-14": 3 } }. Counted by day and nothing else: who looked is never kept. */
+		seen?: Record<string, unknown>;
+		/** What was sent, when this call sent a copy: { files, bytes, left }. */
+		sent?: Record<string, unknown>;
+		/** False when the canvas shows nothing new and nothing was sent. */
+		changed?: boolean;
+		/** True when whoever runs the cloud took it down: nobody is shown it. */
+		down?: boolean;
+		/** How many times it was reported. */
+		reports?: number;
+	} };
+	/** Change how a share stands (B.10): who may look, whether it may be forked, whether cards' own files go along, how it follows its canvas. */
+	"share.set": { args: {
+		/** The share: its id or its link. */
+		share: string;
+		/** Who may look: "link" for anyone who has the link (the default), or a list of people's addresses, who then sign in to look. */
+		who?: unknown;
+		/** False to let it be looked at but not forked; true when left out. */
+		fork?: boolean;
+		/** True to send cards' own files along, for those who choose to trust and run them (B.10). */
+		live?: boolean;
+		/** "published" (the default): the share changes when the person sends the canvas again. "current": it follows the canvas by itself. */
+		follows?: string;
+		/** A licence line shown with it. */
+		licence?: string;
+	}; answer: {
+		/** The share's id. */
+		id?: string;
+		/** Its link. */
+		address?: string;
+		/** Its title. */
+		title?: string;
+		/** The canvas it is of, where this machine made it. */
+		canvas?: unknown;
+		/** The one frame of the canvas it is of, when it is not the whole canvas. */
+		frame?: unknown;
+		/** True when this machine made it and so can send it again. */
+		here?: boolean;
+		/** "link", or the addresses of the people who may look. */
+		who?: unknown;
+		/** Whether it may be forked. */
+		fork?: boolean;
+		/** Whether cards' own files go along. */
+		live?: boolean;
+		/** "published": sent when the person says. "current": sent again by itself once the canvas has rested. */
+		follows?: string;
+		/** Its licence line. */
+		licence?: unknown;
+		/** The version people are shown. */
+		version?: number;
+		/** The versions still kept. */
+		versions?: number[];
+		/** When it was made. */
+		made?: number;
+		/** When it last changed. */
+		updated?: number;
+		/** How often it was looked at: { count, days: { "2026-12-14": 3 } }. Counted by day and nothing else: who looked is never kept. */
+		seen?: Record<string, unknown>;
+		/** What was sent, when this call sent a copy: { files, bytes, left }. */
+		sent?: Record<string, unknown>;
+		/** True when whoever runs the cloud took it down: nobody is shown it. */
+		down?: boolean;
+		/** How many times it was reported. */
+		reports?: number;
+	} };
+	/** Take a share away (B.10): its link opens nothing from then on, at any version. Forks already made stay with whoever made them. */
+	"share.revoke": { args: {
+		/** The share: its id or its link. */
+		share: string;
+	}; answer: unknown };
+	/** The shares of the account this machine is signed in to (B.10), newest first, each with its link, who may look and how often it was looked at. */
+	"share.list": { args: {
+		/** Only the shares of this canvas. */
+		canvas?: string;
+	}; answer: {
+		shares?: {
+			/** The share's id. */
+			id?: string;
+			/** Its link. */
+			address?: string;
+			/** Its title. */
+			title?: string;
+			/** The canvas it is of, where this machine made it. */
+			canvas?: unknown;
+			/** The one frame of the canvas it is of, when it is not the whole canvas. */
+			frame?: unknown;
+			/** True when this machine made it and so can send it again. */
+			here?: boolean;
+			/** "link", or the addresses of the people who may look. */
+			who?: unknown;
+			/** Whether it may be forked. */
+			fork?: boolean;
+			/** Whether cards' own files go along. */
+			live?: boolean;
+			/** "published": sent when the person says. "current": sent again by itself once the canvas has rested. */
+			follows?: string;
+			/** Its licence line. */
+			licence?: unknown;
+			/** The version people are shown. */
+			version?: number;
+			/** The versions still kept. */
+			versions?: number[];
+			/** When it was made. */
+			made?: number;
+			/** When it last changed. */
+			updated?: number;
+			/** How often it was looked at: { count, days: { "2026-12-14": 3 } }. Counted by day and nothing else: who looked is never kept. */
+			seen?: Record<string, unknown>;
+			/** What was sent, when this call sent a copy: { files, bytes, left }. */
+			sent?: Record<string, unknown>;
+			/** True when whoever runs the cloud took it down: nobody is shown it. */
+			down?: boolean;
+			/** How many times it was reported. */
+			reports?: number;
+		}[];
+	} };
+	/** Make a canvas of this deck from someone's shared canvas (B.10). Its items and pictures arrive as they are; each card arrives as its picture, with its still page to look inside, and runs nothing until the canvas is trusted. What arrives is checked file by file and taken in by the same allowlist a copy is made from. The fork is the forker's own from then on. */
+	"canvas.fork": { args: {
+		/** The share's link, or the whole path of an exported copy's folder on this machine. */
+		address: string;
+		/** What to call the fork; the share's title when left out. */
+		title?: string;
+		/** The Home group to put it in. */
+		group?: string;
+		/** True to trust it at once (canvas.trust), when its cards' own files came along. */
+		trust?: boolean;
+	}; answer: {
+		/** The fork's name. */
+		canvas?: string;
+		/** Its title. */
+		title?: string;
+		/** Who shared it. */
+		owner?: unknown;
+		/** The version it was made from. */
+		version?: number;
+		/** How many items arrived. */
+		items?: number;
+		/** How many cards arrived, as pictures. */
+		cards?: number;
+		/** Whether the cards' own files came along, so the canvas can be trusted. */
+		live?: boolean;
+		/** Whether it was trusted at once. */
+		trusted?: boolean;
+	} };
+	/** Where a forked canvas came from (B.10): the share, its owner, the version the fork holds, and what is trusted. */
+	"canvas.origin": { args: {
+		/** The canvas's name. */
+		canvas: string;
+		/** True to ask the share whether its owner has a newer version. */
+		check?: boolean;
+	}; answer: unknown };
+	/** Bring the owner's newer version into a fork (B.10). Item by item and field by field: what the owner changed is taken where the forker left it alone, and what the forker changed stays. Cards that were trusted keep running the code that was trusted. */
+	"canvas.take": { args: {
+		/** The fork's name. */
+		canvas: string;
+	}; answer: {
+		/** The fork's name. */
+		canvas?: string;
+		/** The version the fork now holds. */
+		version?: number;
+		/** False when the owner has nothing newer. */
+		changed?: boolean;
+		/** Items the owner added. */
+		added?: number;
+		/** Items the owner changed, taken. */
+		updated?: number;
+		/** Items the owner took off, taken off here. */
+		removed?: number;
+		/** Items the forker had changed, left as they are. */
+		kept?: number;
+		/** The version whose cards run here, when the canvas is trusted. */
+		trusted?: unknown;
+	} };
+	/** Trust a forked canvas (B.10): its cards become cards of this deck and run their own code, with everything a card may do. Given to the version the fork holds; a newer version taken later runs nothing new until it is trusted too. The person's alone to give. */
+	"canvas.trust": { args: {
+		/** The fork's name. */
+		canvas: string;
+	}; answer: {
+		/** The fork's name. */
+		canvas?: string;
+		/** The version that is trusted. */
+		version?: number;
+		cards?: {
+			/** The item the card stands at. */
+			item?: string;
+			/** The card it now runs as. */
+			card?: string;
+			/** Its title. */
+			title?: string;
+		}[];
+	} };
+	/** Take back the trust given to a forked canvas (B.10): its cards go back to pictures, and their code is put in the trash. */
+	"canvas.untrust": { args: {
+		/** The fork's name. */
+		canvas: string;
+	}; answer: {
+		/** The fork's name. */
+		canvas?: string;
+		/** How many cards were taken away. */
+		cards?: number;
+	} };
+	/** Compare what this machine holds with what the cloud holds, now and not at the hour (B.7). For each history both have the same changes of, a short name of its state is compared; one held differently is damaged on one side: this machine's copy goes to the trash, the cloud's takes its place, and a notification says so. The answer comes in sync.status as checked. */
+	"sync.check": { args: Record<string, unknown>; answer: unknown };
 }
 
 /** Every event: what it carries. */
@@ -2267,6 +2752,8 @@ export interface Events {
 		/** The packages installed, with their versions. */
 		versions?: Record<string, unknown>;
 	};
+	/** Sync's state changed: it went on or off line, something was sent or taken, or something needs the person. */
+	"sync.changed": SyncStatus;
 }
 
 export type CallName = keyof Calls;
@@ -2311,5 +2798,17 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"pdf.change": "deck",
 	"pdf.rebase": "deck",
 	"pdf.extract": "deck",
-	"pdf.restore": "deck"
+	"pdf.restore": "deck",
+	"app.restore": "deck",
+	"app.publish": "deck",
+	"app.add": "deck",
+	"app.update": "deck",
+	"share.create": "deck",
+	"share.update": "deck",
+	"share.set": "deck",
+	"share.revoke": "deck",
+	"canvas.fork": "deck",
+	"canvas.take": "document",
+	"canvas.trust": "deck",
+	"canvas.untrust": "deck"
 };

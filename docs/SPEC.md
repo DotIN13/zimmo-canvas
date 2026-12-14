@@ -1,6 +1,6 @@
 # ZimmoCanvas: the spec
 
-Version 0.56, 2026-12-13. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
+Version 0.58, 2026-12-14. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
 
 ## 1. What it is
 
@@ -15,7 +15,7 @@ What it is for:
 ## 2. Principles
 
 1. **One page.** The whole app is one web page. Canvases and cards are drawn in it; only apps run in iframes.
-2. **No sandbox, unless the person asks for one.** Everything is written by the person or their agents. Cards run in the page with full access; apps run in same-origin iframes with full access. Safety comes from history: every change is attributed and can be undone (sections 3.12 and 12). The person may switch on a sandbox for agents, which keeps them to the deck and the folders the person lists (3.23).
+2. **No sandbox, unless the person asks for one.** Everything is written by the person or their agents. Cards run in the page with full access; apps run in same-origin iframes with full access. Safety comes from history: every change is attributed and can be undone (sections 3.12 and 12). The person may switch on a sandbox for agents, which keeps them to the deck and the folders the person lists (3.23). A canvas that came from someone else brings no script that runs until the person trusts that canvas (B.10).
 3. **A canvas is a desktop.** One canvas fills the screen as the background; apps open on it as windows, as on a Mac, and each canvas keeps its own windows. Cards and apps can also sit on a canvas itself.
 4. **Minimal chrome.** No sidebar, no permanent panels. Controls float, appear when needed, and get out of the way.
 5. **One engine.** One set of Rust crates owns the document, layout, text, picking and the editor. It runs in every page as wasm, where each frame and gesture is handled, and again inside the core, natively, for work no page is part of.
@@ -292,6 +292,16 @@ Off by default: an agent reaches anything on the server, as the person can (prin
 - **Per agent**: an agent's settings show the listed folders as switches, so one agent can be let use fewer of them, never more. A change to the switch, the list or an agent's folders reaches each agent when it starts again, between turns.
 - Detailed design: E.9 The agents' sandbox (appendix).
 
+### 3.24 Sync, sharing and trust
+
+- **Settings, Deck and sync**: one line saying where sync stands ("Everything is synced", "Syncing 3 changes", "Offline. 12 changes will be sent when the cloud can be reached", or what needs the person, in its own words). Signed out, a field for the cloud's address and Sign in, which shows the code to type and the address to open. Signed in: the account with Sign out, this machine's name, the cloud, a switch for this deck, the size from which a file waits until asked for, the last comparison with the cloud with Check now, what needs a look, the files that wait with Fetch, the account's machines with a Remove each, and the canvases it shares with each one's link to copy. To build: the same state in the person's menu.
+- **A file not here yet** shows on a canvas as its name and size, with Bring it here (B.7).
+- **The share sheet**, from the person's menu and from open anything ("Share this canvas"): what is sent, in a line, with what was left out and how many of each; who may look (anyone with the link, or people named by their addresses); whether it may be forked; whether the cards' code goes along; whether the share keeps itself up to date; a licence line; then Share and copy the link. Once shared the sheet shows the link, how it stands (its version, how often it was looked at, whether it was reported or taken down), Send the canvas as it is now and Stop sharing, and each switch changes the share the moment it is pressed. Without the cloud the same copy is written to a folder. On a canvas that was forked, the sheet opens with where it came from: Check for a newer version, Take version N, and Trust this canvas, which asks once more in plain words before it does, or Take back trust. To build: sharing one frame from its bar, the copy drawn as a preview, the list of every file that would leave, and the mark a shared canvas wears by its name and on its Home tile (B.10).
+- **Open a shared canvas**, from the person's menu and from open anything: the share's link or an exported folder's path, what to call it, and a switch to trust it at once; Fork makes it a canvas of this deck and goes there. Its cards are pictures, each with a chip, Look inside, that opens its still page.
+- **Someone else's canvas** (to build), opened from a link with open anything, is a desktop to look at: its cards and apps are pictures, a press goes into a still page, and its bar offers Run live, Trust this canvas and Fork. The canvas wears its rung by its name: looking only, running fenced, trusted since a date.
+- **The trust sheet** says in plain words what trusting allows, lists each card's scripts and data files and each app's repository, commit and commands, and has one button. Only the person can press it.
+- **An app's versions** are its commits, listed in History like a card's versions; an app that is not on GitHub says so, with one press to put it there (D.15).
+
 ## 4. Desktops and windows
 
 - **A canvas is a desktop.** One fills the screen at a time (`#canvas/<name>`), chosen from Home (3.16) or open anything; zooming out of it goes back to Home.
@@ -378,6 +388,8 @@ zimmo-canvas/                 one Cargo workspace, one npm package
                               web, its face in the page; shot, its face inside the core
     zimmo-core/               the core, as a library: a file per group of calls, canvas/, agents/
     zimmod/                   the program that starts the core
+    zimmo-sync/               the line between a machine and the cloud: its messages, and what both must do alike (B.7)
+    zimmo-cloud/              Zimmo Cloud: cells, change lists, accounts, bytes; a program of its own (B.7)
   src/
     canvas/                   the shell, in Solid: core, stage, desk, chrome, talk, agents, device
     bridge/                   makeBridge and /zimmo.js, for cards and apps
@@ -556,9 +568,10 @@ Detailed designs: D.1 The bridge, D.3 A card's folder, D.4 The card's state, D.8
 - **Opened on something**: an app can be opened on a URL: a file, a card, anything (`#app/documents?open=<URL>`). Each thing an app is opened on is an **instance** of it with a URL of its own, so it has its own window, can be linked to, and can sit on a canvas. Opened on nothing, the app is its plain self. An app can open itself on something else in the place it is (open here): its window, or its item on a canvas, becomes that instance.
 - **Says what it opens**: `app.json` lists the kinds of file an app opens. Opening a file's URL, from a link, the launcher, a drop or an agent, opens the app set for its kind on that file. Settings keeps which app that is; until the person chooses, it is the first app that opens the kind.
 - **Three places for a value**: the app's own state, one for the whole app, shared by every instance (a preference: the type size); each instance's own state, one for each thing the app is opened on, the same wherever that instance shows (a choice made for this file: formatted or plain, where it was left); and the page's own memory, for what only one open page needs (the caret as it moves), which is not saved. The first two are kept in the app's one history, keyed by the URL opened on, and are saved, exposed and undone alike, and followed by an agent that subscribes alike. Two windows on two files share only the app's own state; a window and a canvas placement of the same file share the instance's too (D.12).
+- **Kept in git, shared by GitHub**: each app is a git repository with a commit for every agent's turn, so an app's code has a history, and it reaches the person's other machines and other people through its repository, never through the cloud. The deck syncs only a pin: the repository and the commit every machine runs (D.15).
 - **Files anywhere on the server** are read and written through the API by their `file:///` URL, as the deck's own are by theirs. There is no sandbox (principle 2), and a file outside the deck is never copied into it.
 
-Detailed designs: D.2 The bridge in an app, D.5 app.json, D.10 Instances, D.11 Documents, D.12 Instance state, D.13 Preview, D.14 Building an app (appendix).
+Detailed designs: D.2 The bridge in an app, D.5 app.json, D.10 Instances, D.11 Documents, D.12 Instance state, D.13 Preview, D.14 Building an app, D.15 Apps in git (appendix).
 
 ## 10. Exposing state and controls: `zimmo.expose`
 
@@ -616,21 +629,23 @@ Detailed designs: E.1 Agent records, E.2 The runtime contract, E.3 The narrator,
 - A **deck** is a folder: `canvases/<name>/` (only `canvas.pen`, written out from its history, its history and comments), `cards/` (html, css, js, jsx and json only, each card with its history), `assets/` (everything else, foldered by project), `apps/`.
 - Each canvas's history (Loro) lives beside it; versions, undo across people and agents, and showing who changed what all come from it.
 - Each card's history, of its code and its state, lives in its folder the same way; undoing an agent's turn takes back its canvas, code and state changes together.
-- Sync with other machines, when wanted, sends changes, not files.
+- **Sync** between a person's machines goes through Zimmo Cloud, ZimmoCanvas's own program: every machine keeps a whole copy and works off line, a history travels as its own changes and a file by its fingerprint, and the cloud merges, numbers, keeps and passes on. The cloud can read what it syncs; nothing is sealed. Agents' conversations, accounts and keys never leave their machine (B.7).
+- **Apps** do not go through the cloud: the deck syncs a pin of repository and commit, and each machine fetches that commit from GitHub (D.15).
+- **A canvas is shared** as a copy the person's own machine writes: a plain pen file and its bytes, in which a card is its picture and, on going in, its HTML without scripts. It opens in any browser, and a fork of it is a canvas of someone's own that remembers its original. Scripts in it run only for someone who chooses: fenced, or trusted, before forking or after (B.10).
 - `.zc/skills/` holds a copy of ZimmoCanvas's skills, written at each start, for agents to read.
 - A file opened as a document or a PDF keeps its history in `.zc/documents/`, one folder per file, whether the file is in the deck or elsewhere on the server; the file itself is never moved (D.11, D.13).
 
-Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on disk, B.7 Sync, B.9 Notifications (appendix).
+Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on disk, B.7 Sync, B.9 Notifications, B.10 Sharing, forking and trust (appendix).
 
 ## 13. What is built
 
-The program runs from its own repository, and answers 107 API calls and 23 events as the API schema lists them (all of them on the running program since 2026-12-12). Each of the 42 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished: 25 are built, 14 partly, 3 not (E.6, designed on 2026-12-12, and E.7, designed on 2026-12-13, are two). All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
+The program runs from its own repository, and answers 159 API calls and 31 events as the API schema lists them. Each of the 45 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08, on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished, and on 2026-12-14, when B.7, B.10 and D.15 were built as far as their rows say: 28 are built, 16 partly, 1 not (E.6). What was built on 2026-12-14 is in the repository and passes its tests, and is not yet the program that runs on port 4747, which was started before it. All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
 
 | | Design | State | What is missing |
 |---|---|---|---|
 | A.1 | URLs | Partly | A card opened on something (D.10) |
 | A.2 | The API schema | Partly | The zc command line. No call has been replaced yet, so the rule for a deprecated call is untried |
-| A.3 | Who is calling | Partly | Signing in: the core listens on the server only, and whoever opens the page is the person |
+| A.3 | Who is calling | Partly | Signing in from another device: designed with the account (B.7), and the page still takes whoever opens it as the person |
 | A.4 | The WebSocket | Built | |
 | B.1 | The pen schema, with two additions | Built |  |
 | B.2 | Links | Built |  |
@@ -638,8 +653,9 @@ The program runs from its own repository, and answers 107 API calls and 23 event
 | B.4 | Canvas history | Partly | Folding history older than 90 days: histories only grow |
 | B.5 | Changes from outside | Built | Since 0.54: the base, the file's own edits on top, and the check before a save |
 | B.6 | The deck on disk | Partly | The upgrade from a Decks deck; emptying the trash after 30 days |
-| B.7 | Sync | Not built | All of it: there is no sync server |
+| B.7 | Sync | Partly | Built 2026-12-14: the cloud as one program (crates/zimmo-cloud), accounts and machines by a code, the line, catching up by number, files by fingerprint, the person's own histories, the apps' pin, the comparison each hour, limits, backup with its check and putting back, the sweep, and Sync in Settings. Missing: a gateway with cells and object storage (one program keeps every deck on its own disk); passkeys and a checked email address; a key per account at rest; agents' records, tasks and reports, and a document's text history (a document goes as its file); presence; the state in the person's menu, and a waiting file drawn on its canvas (Settings lists them). No cloud is run for anyone yet: Settings asks for an address |
 | B.8 | Arrows | Built |  |
+| B.10 | Sharing, forking and trust | Partly | Built 2026-12-14: the copy with its preview and export, shares kept by the cloud for a link or for named people, versions, a share that follows its canvas, the cloud's own check of every file, reports and taking down, the fork, taking a newer version, trust and taking it back, the Share sheet and Open a shared canvas. Missing: the viewer (a link opens a plain page of the canvas's picture, its cards' pictures and their still pages); rung 3, live and fenced; looking at someone's canvas in ZimmoCanvas without forking it; the trust sheet's list of each card's files; still pages written from the card as drawn (they are its own page with every script taken out); apps on a shared canvas beyond their picture; the mark a shared canvas wears; a fork's origin on the forker's other machines |
 | B.9 | Notifications | Built | Built 2026-12-13: the counts and lists are worked out in memory from the history, not in core.sqlite; `notify.dismiss` added for the person |
 | C.1 | The engine boundary | Built | Nothing. The build added calls the design does not list yet (tool, command, resize, theme), noted in DECISIONS.md |
 | C.2 | Placing cards and apps | Built |  |
@@ -663,6 +679,7 @@ The program runs from its own repository, and answers 107 API calls and 23 event
 | D.12 | Instance state | Partly | Restoring one instance's state; undoing an agent's turn in it; reading an instance's state at a point or as deltas; the state written out to read |
 | D.13 | Preview | Built | |
 | D.14 | Building an app | Built | Built 2026-12-13: compile.rs, the served kit (/zimmo/kit.js 607 KB with every lucide icon), build and serve in app.json, app.build; Disk cleaner and Draft review use it |
+| D.15 | Apps in git | Partly | Built 2026-12-14: a repository an app, a commit for each agent's turn and for the person's edits, the pin and following it, publishing to a repository's address, adding and updating someone else's app, versions and restore, the check for keys before anything is pushed, and a clash kept as a branch with a review. Missing: signing in to GitHub and making the repository there (the machine's own git and its sign-in are used); undoing a turn as a commit that reverts it; an app's versions in History; the sheet shown before someone else's app is added (its commands wait for the person's leave) |
 | E.1 | Agent records | Built | |
 | E.2 | The runtime contract | Built | Claude, Codex, OpenCode 2, Pi and Antigravity (ACP), each installed by ZimmoCanvas itself and kept up to date, and echo for debugging alone. To build: the conformance checks as one suite run against every adapter (each has its own tests and stand-in today); a full ChatGPT and Google sign-in run through by a person (each has been checked as far as its real code or link) |
 | E.3 | The narrator | Built | |
@@ -685,7 +702,12 @@ Beyond the designs:
 
 - No sidebar or permanent panels.
 - No sandbox, no permission prompts of its own.
-- No iframes for cards.
+- No iframes for cards. The one exception is someone else's card: its still page, and its scripts when run fenced, are shown in a frame the browser confines (B.10).
+- No sealing of decks on the cloud: a deck is kept private by who is let in, by a key per account at rest and by what never leaves a machine (B.7).
+- No second, smaller sync server: whoever wants their own cloud runs the same program.
+- Nothing shared with ZimmoOS: Zimmo Cloud here has accounts, code and servers of its own.
+- No app code through the cloud: apps travel by git (D.15).
+- No one else's script run without the person's own act of trust (B.10).
 - No second renderer: GPUI or the browser's own layout do not draw canvases.
 - No see-through copy of all text over the canvas, and no text selection drawn by the engine: real text is made only under the pointer.
 - No other shell or server stack: React, Tailwind, Electron and a Node server are left out (5.2).
@@ -697,15 +719,17 @@ Beyond the designs:
 
 Each is the person's to decide. A question its design has since answered is no longer listed under that design in the appendix; these are the ones nobody has answered.
 
-- Whether an app's source files keep a history, as a card's parts do (D.8).
 - Settings that differ between two placements of one card opened on the same thing. Opened on different things they are instances, each with state of its own (D.3, D.10).
 - How a file reaches the program from outside the browser before the Mac app exists: Finder's Open With, and the path of a file dropped on the page (D.10).
 - Whether an app may put its tools in its window's top row, beside the window's controls, as ZimmoOS's apps do. Today the shell draws that row, so Preview's tools are a second row (3.3, 3.19).
 - Whether `card.json`'s `files` may hold patterns, such as `data/*.json` (D.3).
 - What a refresh does when it arrives while one of the card's controls is running (D.9).
 - What the person sees when a card or app throws an error after it has started (D.1).
-- Signing in from another device (A.3).
-- Through which server decks sync (B.7).
+- Which kind of GitHub sign-in gives a token good for a device code, a GitHub App or an OAuth app; to be checked against GitHub's documents when D.15 is built.
+- Whether another person may change a shared canvas, live, and not only fork it (B.10).
+- A public list of a person's shared canvases (B.10).
+- The figures of the limits, set for now in `rules/sync.json` and `rules/share.json`: 20 GB an account, 5 versions of a share kept, 200 shares an account; bytes handed out a month are not counted yet (B.7, B.10).
+- Who runs Zimmo Cloud for everyone, at what address, and so what Settings offers before an address is typed (B.7).
 - The narrator's model: Claude Haiku 5.5 (`claude-haiku-5-5`) as stated, or the cheapest model the person's accounts offer.
 
 ## 16. Decisions
@@ -832,10 +856,21 @@ Each is the person's to decide. A question its design has since answered is no l
 - 2026-12-13: One owner, changes not copies (principle 9). Each canvas and the settings handle one step at a time, each whole. A canvas keeps a base, the file it last wrote or took in and the version it holds; a file changed outside is merged from that base onto everything since, and a save takes in a changed file first, so an outside edit is never written over and never undoes changes made meanwhile (B.5). Settings' lists change by one entry (sandbox.update for the agents' sandbox, filesystem.update for the folders apps may open files from), and the settings are named as the calls are: agents.sandbox = { on, folders } (once a switch agents.sandbox beside agents.folders) and filesystem (once places), converted when the core starts) and every answer carries a version (3.13, E.9). This replaces the two narrower fixes, a locked reread of the canvas file and the Settings app keeping its own copy of the lists. Version 0.54. (The person: "how to fundamentally avoid these races", "add this design to the spec, implement this, supercede the two fixes", "can you give them more understandable names?", "like one is agent sandbox the other is filesystem access, use more obvious names", "convert them", "can you unify the names? agents.sandbox, sandbox.update, filesystem, filesystem.update".)
 - 2026-12-13: A card's or app's state is pushed to no agent by default, not even its maker (card.json's notify is gone). An agent follows a state when it chooses (state.subscribe, state.unsubscribe) and then hears the person's changes as deltas, never the whole state; it is answered the version they follow from, and the whole state only with full. Reading chooses either: the whole state now or as it stood at a version or a time (state.read with at), or the deltas between two points (since, until). Version 0.55. (The person: "state change should by default not passed to the agents automatically, agent can choose to subscribe the stream or read until a point in time"; "make sure agents will be able to subscribe to delta states, not full states, and read can also choose to read delta stream events or a full state".)
 - 2026-12-13: Minimal context for agents: an index, never anything large. Tools went from 108 (about 12,000 tokens with every request) to the everyday dozen plus zimmo_call, which makes any other call by name, the api skill listing them; a message about a card or app carries an index of what it exposes (short values, longer ones by name and size, controls by name) in place of up to 4,000 characters of its state; the narrator's and an assistant's long rules became the skills narrating and assisting, read with the new skill.read. Version 0.56. (The person: "what are zimmocanvas putting into the agent's context? I want minimal guides and index of references instead of directly injecting anything large"; "build all three".)
+- 2026-12-13: Sync goes through Zimmo Cloud, ZimmoCanvas's own program, and B.7 is rewritten for it: every machine keeps the whole deck and works off line; a history travels as its own Loro updates and is its own outbox; the cell merges, writes, numbers the deck's changes and only then answers and passes them on; a machine that was away catches up by number; files go by fingerprint in parts, and large ones wait to be asked for. This answers "through which server decks sync" and "signing in from another device" (an account on the cloud, a key per machine). Version 0.57. (The person: "design zimmo cloud, how to save and sync data across zimmo canvases through zimmo cloud production grade".)
+- 2026-12-13: Zimmo Cloud for ZimmoCanvas shares nothing with ZimmoOS: accounts, code and servers of its own. (The person: "canvas should have nothing to do with OS".)
+- 2026-12-13: Agents' conversations, accounts and keys stay on the machine that ran them; their records, tasks and reports sync. (The person: "keeps them on the machine that ran them and syncs only reports sounds good".)
+- 2026-12-13: Nothing is sealed against the cloud: it reads the decks it syncs, keeps them under a key per account at rest, and says so. (The person: "I actually want the canvases to be sharable (no code) & forkable in the end, so I guess we won't need sealing". The shared copy turned out to be written by the owner's machine, so sharing does not itself need the cloud to read a deck; the choice stands because the cloud merges histories and serves a deck to a new device.)
+- 2026-12-13: No second, smaller sync server to run oneself: whoever wants their own cloud runs the same program. (The person: "why do we need a relay?")
+- 2026-12-13: Apps are versioned and travel by git, not through the cloud (D.15): each app a repository with a commit an agent's turn, the deck syncing only a pin of repository and commit that every machine fetches, builds and runs; an app's data named in app.json and kept out of git. This answers whether an app's source keeps a history. (The person: "can we add github integration so that user apps will be versioned and shared that way (maybe through a manifest? so a new canvas instance will just follow the commit/version and retrieve it) instead of through cloud?")
+- 2026-12-13: A canvas is shared without its code and may be forked (B.10): the owner's machine writes a plain copy from an allowlist, the viewer is the engine in a looking mode at an address of its own, and a fork is a canvas of the forker's own that remembers its original and takes its later changes as a change from outside (B.5). (The person: "Canvases are to be shared without code and forked in the end actually, I want this designed here too in this batch".)
+- 2026-12-13: In a shared canvas a card is its picture, and on going in its HTML with no script. Read as holding for apps too. (The person: "card go as no js html"; "or both, as pictures shown by default, and user can choose to go in and look at html without code".)
+- 2026-12-13: Someone looking at another's canvas may trust it and switch everything on, before forking or after; in between, its cards may run fenced. Trust is the person's own act, for one version, asked again when a script changes, carried into a fork and taken back in one press; scripts leave the owner's machine only where the owner switched live cards on for that share. Principle 2 and "No iframes for cards" (section 14) say the exception. (The person: "and also allow them to totally trust a canvas and enable everything"; "trust can happen both before forking and after forking".)
+- 2026-12-13: Chosen by the agent that wrote the design and taken with the rest, each open to change: the cell numbers changes one list a deck; 8 MB parts and 50 MB as the size over which a file waits; one private repository an app, made and pushed without asking after the first; a clash in an app kept as a branch with a review; a share follows what is published, by link first; the fenced rung between the still page and trust; the order of building under B.7, B.10 and D.15. (The person: "great, consolidate design into one card, and update spec, then start implementation".)
+- 2026-12-14: Sync, sharing and apps in git built as far as section 13 says (0.58), and the spec brought up to them. Chosen while building, where the design was silent: the cloud is one program for now, with no gateway, cells or object storage; a copy is checked a second time by the cloud, file by file, so a machine that was tampered with cannot share a script; what arrives in a fork passes the same allowlist the copy was made from; a share's page is answered under a policy that runs nothing, and can be served from an address apart from the accounts'; looks are counted by day and never by person; a share can be reported and taken down; trust is given to one version, and code already trusted keeps running when a newer version is taken until that one is trusted too; the hourly comparison replaces this machine's copy with the cloud's and tells the person, since a history both sides hold the same changes of can differ only by damage; a file is swept only when every deck of its account could be read; the copy holds one picture of the whole canvas only when it shows the canvas as it is now. A fault in how a canvas merges was found by the test of five machines editing at random and mended: an item one machine took off while another moved it could stay on the canvas and no longer be changed (B.4). (The person: "great, consolidate design into one card, and update spec, then start implementation"; "and build until finish".)
 
 ## Appendix: detailed APIs and data
 
-Every API, protocol and data structure, grouped by layer. The sections above say what ZimmoCanvas does; these say exactly how. 11 APIs, 12 protocols, 15 data structures.
+Every API, protocol and data structure, grouped by layer. The sections above say what ZimmoCanvas does; these say exactly how. 11 APIs, 14 protocols, 15 data structures.
 
 | | Design | Kind | Section |
 |---|---|---|---|
@@ -852,6 +887,7 @@ Every API, protocol and data structure, grouped by layer. The sections above say
 | B.7 | Sync | Protocol | 12 |
 | B.8 | Arrows | Data | 7 |
 | B.9 | Notifications | Data and API | 12 |
+| B.10 | Sharing, forking and trust | Protocol | 12 |
 | C.1 | The engine boundary | API | 6 |
 | C.2 | Placing cards and apps | Protocol | 6 |
 | C.3 | Pictures | API | 6 |
@@ -874,6 +910,7 @@ Every API, protocol and data structure, grouped by layer. The sections above say
 | D.12 | Instance state | Data | 9 |
 | D.13 | Preview | API | 9 |
 | D.14 | Building an app | API | 9 |
+| D.15 | Apps in git | Protocol | 9 |
 | E.1 | Agent records | Data | 11 |
 | E.2 | The runtime contract | Protocol | 11 |
 | E.3 | The narrator | API | 11 |
@@ -983,7 +1020,7 @@ type Caller =
   | { kind: "core" }
 ```
 
-- The person signs in once per device (a session cookie); agents get a key in their runtime's environment; their MCP calls carry it.
+- The person signs in once per device (a session cookie); agents get a key in their runtime's environment; their MCP calls carry it. With sync on, the person is an account on the cloud and each core a machine of it with a key of its own (B.7); the page on another device asks the account, not the machine.
 - A card's or app's calls go through its own bridge (section 8), made for it when it mounts, so they are stamped with its URL.
 - Every change in history carries its Caller; nothing is refused for who it is, except agents answering asks and changing accounts.
 
@@ -1141,10 +1178,12 @@ deck/
     canvas.pen            written out from the history
     canvas.loro           the history (do not edit)
     comments.json         a canvas folder holds nothing else
-  apps/<name>/…
+  apps/<name>/…           each a git repository (D.15)
+  apps.json               the pin of each app: its repository and commit (D.15)
   agents/<id>/…
   .zc/                    made by ZimmoCanvas: pictures, core.sqlite, moves.json,
-                          people/, logs/, trash/, documents/ (D.11)
+                          people/, logs/, trash/, documents/ (D.11), sync/ (B.7),
+                          shared/ for other people's canvases looked at or trusted (B.10)
 ```
 
 - A canvas folder holds only canvas.pen, canvas.loro and comments.json; cards live in cards/, everything else in assets/.
@@ -1157,18 +1196,76 @@ deck/
 
 #### B.7 Sync
 
-*Protocol, section 12.* Between machines, when wanted: changes, not files; presence (cursors, selection) alongside.
+*Protocol, section 12.* How a deck is kept the same on a person's machines through Zimmo Cloud: what goes, what stays, how a change travels, what the cloud keeps, and who is let in. Sharing a canvas with other people is B.10; apps travel by git (D.15).
 
 ```
-a sync server (Rust, same Loro), per deck
-canvas:   client sends updates since the server's version vector; server stores, fans out
-presence: forwarded live, never stored
-files:    each folder's manifest of content hashes; blobs fetched by hash
-          files over 50 MB stay local unless asked; files outside the deck never sync
+// the parts
+a machine     the core, with the whole deck on its own disk; works with no line at all
+the cloud     Zimmo Cloud, ZimmoCanvas's own program (crates/zimmo-cloud): a gateway that knows accounts,
+              and cells, each holding some accounts' decks; object storage for bytes; a backup of both
+the line      one WebSocket from each machine to its deck's cell (crates/zimmo-sync holds its messages)
+
+// what a deck is made of, and how each part goes
+a history     canvas/<name>, home, card/<name> (its code and its state), document/<id>, state/<app or instance>,
+              notifications/<person>, workspace/<person>, settings          Loro updates, merged
+a file        assets/<project>/…, a canvas's pen file's pictures, a PDF     by fingerprint (SHA-256), in parts
+a record      agents' records, tasks and their reports                      inside the deck's histories
+a pin         apps.json                                                     a history; the code comes by git (D.15)
+never         agents' conversations, accounts and keys; .zc/core.sqlite, pictures, logins, the browser's data;
+              node_modules and builds; files outside the deck
+
+// a change's way
+machine -> cell   push    { history, update, base }       update: the Loro updates the cell lacks, as bytes
+cell              merges into its own copy of that history (the same zimmo-history), writes it to disk,
+                  gives it the deck's next number, then
+cell -> machine   pushed  { history, number, version }    version: the cell's version vector after merging
+cell -> others    change  { number, history, update }
+machine -> cell   pull    { after: number }               -> the changes after that number, in order, then live
+cell -> machine   reset   { generation }                  the deck was put back from a backup: begin again
+
+// what a machine keeps about the line, .zc/sync/
+state.json        { cloud, account, machine, deck, generation, number }   number: the last change it holds
+confirmed/…       per history, the version vector the cell last confirmed
+key               this machine's key, readable by the person only
+
+// the calls
+call sync.status   {}                        → { on, state, cloud?, account?, machine?, deck?, number, waiting, problems,
+                                                 code?, large, files, checked }
+                                                 // state: off | signed-out | waiting | joining | in-sync | sending | offline | problem
+call sync.signin   { cloud?, name? }         → the status, with code: { code, address, until }   // the person finishes in a browser
+call sync.signout  {}
+call sync.set      { on?, deck?, large? }                                  // large: bytes from which a file waits
+call sync.machines {}                        → { account, machines: [{ id, name, made, seen, here }], decks }
+call sync.remove   { machine }                                              // its key stops working
+call sync.fetch    { url }                                                  // bring a waiting file here
+call sync.check    {}                                                       // compare with the cloud now, not at the hour
+event sync.changed the status
+
+// the cloud, one program: zimmo-cloud --data <folder> [--port] [--listen] [--address] [--shares <address>] [--backup <folder>]
+zimmo-cloud check --data <backup>      opens a backup and reads every deck, file and share in it; says what is wrong
+zimmo-cloud restored --data <folder>   run once on data put back from a backup: every deck takes a new generation
+zimmo-cloud reports | takedown <share> | putback <share>, each with --data <folder>   // B.10
 ```
 
-- Off until the person turns it on; works without it.
-- One deck may sync to one server; the person's devices and their agents' machines share it.
+- **Off until the person turns it on, and everything works without it.** A machine keeps the whole deck and never waits for the cloud to do anything the person asked. A deck syncs with one cloud; the person's devices and their agents' machines are its machines.
+- **The cloud is ZimmoCanvas's own**, with accounts, code and servers of its own: nothing is shared with ZimmoOS or any other product. There is one program. Whoever would rather keep their own runs the same program and gives its address in Settings; there is no second, smaller server to keep in step with the first.
+- **The history is its own outbox.** A machine keeps no list of changes to send. For each history it keeps the version the cell last confirmed, and what it must send is whatever its history holds past that, asked of Loro when the line is up. A push sent twice merges to nothing the second time, so a lost answer costs only a resend. Histories are pushed 300 ms after their last change, one push a history at a time.
+- **The cell answers only after it has written.** It merges the update into its own copy with the same zimmo-history the machine uses, appends it to the deck's change list on disk and syncs the file, and only then answers `pushed` and passes the change on. The change list numbers every change of the deck from 1 in the order the cell took them; a machine that has been away asks for the changes after the last number it holds and is given them in order. A list grown long is folded: each history's whole state, then the tail.
+- **A history that clashes merges**, as two windows of one machine already do (B.4, D.8, D.11): a canvas item moved here and coloured there keeps both; text typed in two places keeps both. One case tells the person: a card's code changed on two machines while apart merges as text, and the card may not run as either meant, so the person gets a notification to review (B.9), where the card is, with both versions in its history to put back.
+- **Files go by fingerprint.** Each project has a manifest, a history of path to fingerprint, size and time. A machine sends a file's bytes in parts of 8 MB straight to object storage, each part named by its own fingerprint so a part sent once is never sent again, then says the file is whole; the cell checks the sizes and the fingerprints before the manifest may name it. Two paths with the same bytes are kept once. A file over the size the person sets (50 MB at first, a figure per machine) stays where it was made until another machine asks for it: there it shows as its name and size with Bring it here. A file is dropped from storage 30 days after no manifest and no version names it.
+- **Presence** (where each machine's person and agents are, their selection) is passed on live and never stored or numbered.
+- **What never leaves a machine**: an agent's conversation with its runtime, and the accounts and keys the runtime uses; the core's own database of sessions, the pictures it keeps, sign-ins, the browser's data; anything a build makes. An agent's record, its tasks and their reports are part of the deck and do sync, so another machine shows what was done and by whom, and says of the conversation that it is on the machine that ran it. (The person: "keeps them on the machine that ran them and syncs only reports sounds good".)
+- **The cloud can read a deck**, and says so. Nothing is sealed against it: it merges histories, so it must read them, and a deck opened from a browser on a new device is served by it. What keeps a deck private is who is let in, a key per account under everything at rest, and what never leaves a machine. An agent in the cloud is not part of this design.
+- **Accounts and machines.** The person makes an account on the cloud with an email address and a passkey or a password. `sync.signin` gives a short code and an address; the person opens the address on any device, signs in and types the code, and the machine is then a machine of the account with a key of its own, kept in `.zc/sync/key`. A machine removed in Settings stops being let in at once. A deck belongs to one account; other people see only what is shared (B.10).
+- **Put back.** The cloud backs up each cell's change lists as they are written and the object storage's own listing; a deck put back from a backup takes a new generation, and every machine told `reset` sends what it holds that the cell lacks, so nothing made off line is lost by the cloud going back. As built: every 15 minutes the program writes a backup to the folder `--backup` names, the accounts as one consistent copy, each deck copied while nothing is written to it, each file's bytes once, and the shares; `check` opens such a folder and reads everything in it, which is the test that it can be put back; `restored` gives every deck its new generation.
+- **Kept honest.** Each hour, and when the person presses Check now, a machine sends the cell, for every history both hold the same changes of, a short name of its state: its content written one way (keys in order, empty parts left out) and summed. The cell answers the ones it holds differently and logs them as an alarm. A copy that differs is damaged on one side: the machine puts its own in the trash, asks for the cell's whole, and tells the person with a notification to review. The first comparison is an hour after joining; `sync.status` says when the last was, how many histories it compared and which differed. A queue between the cell and a slow machine is bounded: past the bound the machine is dropped and catches up by number.
+- **Limits**, per account, answered as plain errors: bytes kept (20 GB, files and shares together), the size of one push (16 MB), pushes a minute (600 a line), machines (20), decks (50). The figures are in `rules/sync.json`, which the machine, the cell and their tests all read.
+- **Swept.** Each hour the cloud drops the files no manifest of any of the account's decks has named for 30 days. A deck that cannot be read stops the sweep for its whole account: a file is never dropped on a guess.
+- **Where each part is in the code**: the messages and what both sides must do alike, `crates/zimmo-sync`; the cell, the change list, accounts and bytes, `crates/zimmo-cloud`; the machine's side, `crates/zimmo-core/src/sync/`.
+
+Built in this order, each with its tests: 1 the messages, a cell with a numbered change list, and several copies kept the same through it in one process; 2 accounts, the line and the `sync.*` calls; 3 files by fingerprint; 4 the person's own histories (notifications, workspace, settings) and the review of a card merged from two machines; 5 the cloud in production (cells behind a gateway, backup, the hourly check, limits).
+
+As built on 2026-12-14, steps 1 to 4 and, of step 5, backup, the check, limits and the sweep. The cloud is one program that keeps accounts in SQLite and every deck, file and share as files under its data folder; there is no gateway, no cells and no object storage yet, so one machine's disk is what it can hold. An account is an email address and a password (hashed, with a wait after wrong tries); passkeys and a letter to check the address are to build, as is a key per account under what is kept. What syncs: canvases and Home, cards with their code and state, apps' state, the person's settings, workspace and notifications, the apps' pin, and each project's files, an app's data among them. To build: agents' records, tasks and their reports; a document's text history, which today reaches other machines as the document's file; presence.
 
 #### B.8 Arrows
 
@@ -1246,6 +1343,72 @@ event notify.answered { id, key, answer }        // to its sender
 - **Going there** opens `where` as open anything does (3.4), on the desktop the item is on: a canvas item is flown to and outlined in the sender's colour for 3 s; an app or a document is opened, or brought forward, at its instance, and `at` is handed to it as part of its instance's URL, which it reads to go to the place (Documents: a heading or an edit; Preview: a page or a mark). A `where` that no longer points at anything says so in the item, and the item stays answerable.
 - **Answering**: the person answers with a button in the center, a banner or the place itself; `notify.answer` records it once, whichever came first, and the rest show it answered. An answer to an agent's question goes to it as the question's answer; to an `info` or `review`, an answer is only a press of Go there or Dismiss, and nothing is sent.
 - **Using it well**, for agents and apps alike (the agents' skill and the app guide say it): send only what needs the person or what they would want to know when they come back; one notification per thing, kept current under its key rather than sent again; a title that is the question or the finding, a line of why, at most three answers with the one most likely first; `where` the exact place, never just the canvas; withdraw it as soon as it is not needed. A notification is not a log.
+#### B.10 Sharing, forking and trust
+
+*Protocol, section 12.* How a canvas is shown to other people without its code, how someone makes it their own, and how far its scripts may go for someone who did not write them. The screens are 3.24.
+
+```
+// a shared copy, written by the owner's machine
+<share>/canvas.pen            the canvas (or one frame of it) as a plain pen file: what is there now, nothing else
+<share>/share.json            { id, title, owner, version, made, of: "canvas" | "frame", follows: "published" | "current",
+                                fork: true, live: false, licence?, picture?, items, cards: { <item>: { title, picture, still, live } },
+                                left: { <what>: <how many> }, files: { <path>: { fingerprint, size } } }
+<share>/files/<fingerprint>.<ending>   the pictures the items show, each card's and app's picture, the canvas's own
+<share>/still/<card>/         a card as a still page: index.html and the pictures it shows, no script
+<share>/live/<card>/          only when live is on: the card's own files, as they are
+
+// the four rungs, for someone looking at a canvas that is not theirs
+1 picture        every card and app is its picture. Nothing of theirs runs. How every shared canvas opens.
+2 still page     on going in: the card's HTML and styles as they stood, scripts taken out, in a frame that runs none
+3 live, fenced   "Run live": the card's scripts in a frame with no deck, no account, no network, no storage
+4 trusted        "Trust this canvas": everything runs as if the person had made it
+
+// the calls
+call share.preview { canvas, frame?, live? }                → { title, folder, items, cards, files, bytes, left }   // agents may make this one
+call share.export  { canvas, frame?, live?, folder }        → { folder, files, bytes, left }   // the same copy, as a folder
+call share.create  { canvas, frame?, who?, follows?, fork?, live?, licence? }   → the share: { id, address, title, canvas, here, who,
+                                                               fork, live, follows, licence, version, versions, made, updated,
+                                                               seen: { count, days }, down, reports, sent? }
+call share.update  { share }                                → the share, with changed: false when nothing new was there to send
+call share.set     { share, who?, follows?, fork?, live?, licence? }   → the share
+call share.revoke  { share }
+call share.list    { canvas? }                              → { shares }
+call canvas.fork   { address, title?, group?, trust? }      → { canvas, title, owner, version, items, cards, live, trusted }
+call canvas.origin { canvas, check? }                       → { address, owner, title, version, licence, forked, taken, live,
+                                                               trusted, latest?, gone? } | null
+call canvas.take   { canvas }                               → { version, changed, added, updated, removed, kept }
+call canvas.trust  { canvas }                               → { version, cards: [{ item, card, title }] }   // the person only
+call canvas.untrust { canvas }                              → { cards }
+
+// what the cloud answers for a share
+GET  /s/<id>                  a page that runs nothing: the title, who shared it, the canvas's picture, each card's picture
+GET  /s/<id>/<path>           a file of the version shown;  /s/<id>/v/<n>/<path>  of a version still kept (the last 5)
+GET  /look/<id>               for a share with named people: checks who asks, then sends them on to it
+GET  /report/<id>             a form to say what is wrong with it
+```
+
+- **The owner's machine writes the copy**, and the copy is all that leaves: the cloud is handed finished files, and the viewer never touches the deck. What goes in is an allowlist, not what is left after removing: the items as they are now with the fields the engine draws; the bytes they show; a card's and an app's picture. Left out because never put in: the history and every earlier version, deleted items, who made what and when, comments and prompts, agents and their work, paths on the machine, a picture's EXIF, state, and every script.
+- **A link to something not shared** (another canvas, an asset outside the copy, an app) stays as a chip that says "not shared"; it never opens anything. A link to another canvas that is shared as well opens that share.
+- **The preview is the copy.** Before anything is sent the share sheet draws the very files that will go, with a count of what was left out and why. An agent may ask for a preview and may not share: sharing is the person's own act.
+- **A card or an app goes as both a picture and a still page.** On the canvas it is its picture, drawn at the sizes a zoom needs. Pressed, the viewer goes in: the still page is the card's document as it stood when shared, its HTML and computed styles written out, every script, handler and outward link taken out, shown in a frame the browser itself forbids to run scripts or reach the network. One still page is open at a time. A document or a PDF goes as its picture and its file. (The person: "card go as no js html"; "or both, as pictures shown by default, and user can choose to go in and look at html without code".)
+- **The viewer** is the engine itself in a mode that only looks, with the pan and zoom of the real thing, served from an address apart from the app's so nothing shared can reach a signed-in page. It needs no account for a link share. Shares are kept apart from the cells that sync decks, as plain files behind a CDN; a share can be opened while its owner's machine is off.
+- **Who may look**: anyone with the link (unlisted, long enough not to be guessed), or named accounts. **How it follows**: as published, where the owner sends each new version by hand (the default), or current, where the owner's machine sends the copy afresh a moment after the canvas rests. Revoking removes the files. The last few versions are kept so a fork can ask what changed.
+- **Exported**, the same copy is a folder that opens from any web server or from disk: the pen file, the files, the still pages and the viewer.
+- **A fork** is a new canvas in the forker's own deck, made from the copy: theirs to change, with no tie but a note of where it came from (the share and the version). When the original has a newer version the canvas's bar says so, and `canvas.take` brings the changes in as a change from outside is taken (B.5): by item id, from the version forked, and where both changed one thing the forker's stays. The owner may switch forking off; the licence line travels with the copy.
+- **Rungs 3 and 4 need the scripts**, so they exist only where the owner switched live cards on for that share, with every file that would leave listed first. Off, the canvas stops at rung 2 for everyone.
+- **Live, fenced** (rung 3): the card's own files run in a frame the browser confines: an origin of its own, scripts allowed, nothing else; no deck, no account, no cookies, no storage, no network (a content policy that names no source but the card's own files). It is handed a small bridge: its size, the theme, its own state for as long as the page is open. It is a choice per canvas, made by a press, and undone by leaving.
+- **Trusted** (rung 4): everything on the canvas runs as if the person had made it. In a browser, the fence comes off: scripts may reach the network and keep state. In ZimmoCanvas before forking, the shared link opens as a desktop of the owner's that is read only, its cards run by the core with their whole reach, kept in `.zc/shared/` apart from the deck. In a fork, the cards are written into `cards/` as cards of the deck, and the apps are added from their repositories (D.15), which asks as adding any app does. (The person: "and also allow them to totally trust a canvas and enable everything"; "trust can happen both before forking and after forking".)
+- **Trust is the person's alone.** No agent, card or app can give it; the call answers only the person's page. It is given to one version: the sheet lists every card's scripts and data files and every app's repository, commit and commands, and when a later version changes any of them the canvas falls back to looking only and asks again, showing what changed. Trust given before forking carries into the fork. It is taken back in one press, which stops what runs and, in a fork, leaves the cards in place and switched off.
+- **Where each part is in the code**: writing the copy and the still pages, `crates/zimmo-core/src/share/`; the viewer, the shell built in its looking mode; keeping and handing out shares, `crates/zimmo-cloud`.
+
+- **The cloud checks every file again** before a version is shown, whoever made the copy: only pictures that are pictures by their first bytes, and pages that hold no script, no frame, no form, no handler, no address that runs or reaches out; `live/` files only for a share whose owner switched them on. A copy over what the account may keep is refused. Everything under `/s/` is answered with a policy that lets a browser run nothing and ask for nothing but the copy's own pictures, and may be served from an address apart from the accounts' (`--shares`), where a share for named people is reached through a one use word carried from the accounts' address.
+- **Looked at, reported, taken down.** The cloud counts how often a share's page was opened, by day, and keeps nothing of who. Its page links to a form where anyone can say what is wrong with it; whoever runs the cloud reads the reports and can take a share down, after which nobody is shown it and its owner's sheet says so.
+- **What arrives is checked as what leaves was made.** A fork is built from the copy by the same allowlist: item types and fields the engine draws, links only to the web or to the copy's own items, pictures that are pictures, still pages cleaned once more. A card arrives as a picture with a chip to its still page; its code, when it came along, waits in `.zc/shared/` and runs nowhere until the canvas is trusted.
+
+Built in this order: 1 the copy, its preview and the export as a folder; 2 the viewer and the link; 3 opening in ZimmoCanvas, the fork and taking changes; 4 live cards, the fence and trust.
+
+As built on 2026-12-14: step 1; of step 2 the link, the cloud's keeping and handing out of shares and the plain page, not the viewer; step 3 but for looking without forking; of step 4, live cards sent along and trust in a fork, not the fence (rung 3). So a canvas opens for a stranger at rungs 1 and 2 and, in a fork, at rung 4. Trust is given to the version a fork holds, at the fork ("Trust it at once") or later; a newer version taken afterwards keeps running the code that was trusted until the person trusts that version too. Trust and a fork's origin are kept on the machine that forked (`.zc/shared/`), so taking a newer version and trusting work there and not yet on the forker's other machines. A still page is the card's own page with every script, handler and outward link taken out, so what a script would have drawn is missing from it; the card's picture shows it as drawn. An item the owner moved into another frame is not moved by `canvas.take`. Apps on a shared canvas go as their pictures only.
+
 ### C. Engine and screen
 
 #### C.1 The engine boundary
@@ -2036,6 +2199,41 @@ app.build { app } -> { ok, error? }                // build now
 - serve names a server app's folder of page files. The core serves a file that is there itself, compiling and adding the import map as for a static app; every other request (its API, its WebSocket) goes to the process, so the page shows while the process starts. Without serve, every request goes to the process, as before.
 - The sandbox (3.23): a build command runs on the server like install and start, so it is part of what the person allows, and a change to it asks again.
 - A failed build is told once to the agent that last wrote the app's files, as a card's failed refresh is (D.9).
+
+#### D.15 Apps in git
+
+*Protocol, section 9.* How an app's code is versioned and reaches the person's other machines and other people: each app is a git repository, GitHub carries it, and the deck syncs only which commit to run.
+
+```
+// the pin, apps.json at the deck's root: a history, synced like any other (B.7)
+{ "notes": { "repo": "github.com/you/zimmo-notes",                       // where it is fetched from
+             "commit": "9f2c41d0a7b3e85c6f1d2a4b7c9e0f3a5d6b8c1e",          // the whole 40 characters, always
+             "follows": "main",                                             // the branch updates are looked for on
+             "from": "mine" } }                                             // mine | theirs
+
+// app.json gains
+"data": ["data", "library.sqlite"]     // paths that are the app's data: never in git, synced as files (B.7)
+
+// the calls
+call app.add      { repo, commit?, name?, mine? }   → { app }   // the person only; someone else's unless mine
+call app.publish  { app, repo, private? }    → { repo }     // push it to a repository that is there; the person only
+call app.update   { app, commit? }           → { commit }   // move the pin; to the newest of follows when left out
+call app.versions { app, limit? }            → [{ commit, time, by, message, pinned }]
+call app.restore  { app, commit }            → { commit }   // a new commit that puts that one's files back
+```
+
+- **Each app is a repository of its own**, `apps/<name>/` with its own `.git`, made when the app is made. The core commits after every agent's turn that changed the app's files, with the turn's task as the message and the agent as the author, and once a minute for the person's own edits; undoing a turn (D.8) is a commit that reverts it. An app's code so has a history, read with `app.versions` and shown in History.
+- **Not through the cloud.** Code, its history and what it depends on never go through sync. The deck syncs the pin; each machine, seeing a pin it does not hold, fetches exactly that commit, installs, builds (D.14) and only then swaps the running app for the new one, so a machine never runs half of a change. A commit that cannot be fetched or built leaves the last good one running and says so in the app's status.
+- **The person's own apps** are private repositories on their GitHub account, one an app, made by `app.publish` (the first one asks; a switch in Settings makes the rest without asking). The core pushes after each commit and then moves the pin, so the pin never names a commit GitHub does not have. Before each push the files about to leave are checked for keys and passwords; one found stops the push and tells the person where.
+- **What is the app's data stays out of git**: the paths `data` names in app.json are ignored by its repository and synced as files of the deck (B.7), so the person's notes or library follow them while the code follows the pin. `node_modules` and builds are in neither.
+- **Changed on two machines**, an app merges as git merges: the second machine to push fetches, merges and pushes again. A merge git cannot make is kept as a branch, the pin stays on the first, and the person gets a notification to review (B.9) naming both.
+- **Someone else's app** (`from: theirs`) is added by its repository and commit, from a link, a shared canvas (B.10) or `zc apps add <git url>` (D.5). Adding asks first, showing the repository, the commit and the commands it would run; it is installed at that commit and stays there. A newer commit on the branch it follows is offered, never taken by itself, and what an update would run that the last did not is shown before it is taken.
+- **Signing in to GitHub** is once per machine, by a code typed at github.com, as an app limited to the repositories the person picks or the ones it makes. The token is kept with the machine's other keys and never synced. Git itself must be on the machine; an app works without GitHub, as a repository on this machine only, and says it is not on GitHub.
+- **An app made before this** becomes a repository at its first change after the core is updated: one commit of what is there.
+
+Built in this order: 1 a repository per app and a commit per turn; 2 the pin and following it; 3 GitHub: signing in, publishing, pushing; 4 other people's apps.
+
+As built on 2026-12-14: steps 1, 2 and 4, and of step 3 the pushing. The machine's own git does the work, so whatever lets the person's git reach a repository lets the core reach it; signing in to GitHub from ZimmoCanvas and making the repository there are to build, and `app.publish` is given the address of a repository that exists. Also to build: undoing a turn as a commit that reverts it, an app's versions shown in History. Someone else's app is added by the person alone and runs no command until the person allows exactly the commands it names; the sheet that shows its repository, commit and commands before it is added is to build.
 
 ### E. Agents
 

@@ -222,3 +222,53 @@ Not built, or not measured:
     ways, made it a layer of its own; moving that animation to the stack put the line (which
     has its own, `z-rise`) in front, over the panel's top border. The person: "styling is
     wrong, the hiding behind styling." The live check of the fold looks at which is in front.
+- **Sync, sharing and apps in git, as built (B.7, B.10, D.15).** What the design left open, chosen
+  while building on 2026-12-14:
+  - Zimmo Cloud is one program for now (`crates/zimmo-cloud`): accounts in SQLite, every deck,
+    file and share as files under one data folder. The design's gateway, cells and object storage
+    are not built; the parts are separate in the code (rooms, blobs, shares), so each can move out.
+  - Every figure both sides must agree on is in `rules/sync.json` and `rules/share.json`, read by
+    the core, the cloud and their tests, never written twice.
+  - A machine never lists what to send: a part of the core says a history was touched, and the
+    ledger asks the history itself what the cloud lacks. So a crash loses no change and sends none
+    twice.
+  - The hourly comparison sums a history's content written one way (keys in order, numbers by
+    their bits, empty top-level parts left out, since a machine's document holds empty parts the
+    cell's copy does not). A copy that differs is replaced by the cloud's and put in the trash,
+    with a notification: both sides hold the same changes, so a difference is damage, and the
+    cell's copy is the one every other machine already has.
+  - The sweep drops a file only when every deck of its account could be read and none names it,
+    and a manifest that does not read as one is an error, never "no files".
+  - A shared copy is checked three times: made from an allowlist on the owner's machine, checked
+    file by file by the cloud before a version is shown (so a machine that was tampered with
+    cannot share a script), and taken in by the same allowlist where it is forked.
+  - Shares are answered under a content policy that runs nothing, with an optional address of
+    their own (`--shares`). A share for named people is reached in a browser by a one use word
+    carried from the accounts' address and swapped for a cookie scoped to that share alone.
+  - Looks are counted by day and never by person. A share can be reported by anyone and taken
+    down by whoever runs the cloud (`zimmo-cloud reports`, `takedown`, `putback`).
+  - The copy holds one picture of the whole canvas only when a picture of it as it is now exists
+    (`pictures::current`): an older one may show what the person took off before sharing. The
+    Share sheet has it drawn first. Cards' pictures are still the last ones drawn, as designed.
+  - A fork's origin and trust are kept on the machine that forked, in `.zc/shared/`, which does
+    not sync. Trust is given to one version; code already trusted keeps running when a newer
+    version is taken, until that version is trusted too.
+  - An app is published by giving the address of a repository that exists; the machine's own git
+    and its sign-in do the work. Signing in to GitHub from ZimmoCanvas is not built.
+  - A canvas's list of ids is an index, and its tree is believed (`zimmo-history`, canvas.rs).
+    One holder taking an item off while another moves it could leave, once their changes met,
+    an item on the canvas that the list had lost: it could not be changed or taken off again. A
+    lookup now checks the list against the tree, finds in the tree what the list does not name,
+    and lists it again. Found by the test of five machines editing one canvas at random with
+    lines cut, answers lost and the cell restarted (`deck_tests.rs`), which must end with every
+    machine, a machine that joins late, and the cell holding the same canvas.
+  - The person's menu, as it leaves, no longer closes whatever was opened from it: a press made
+    in a sheet within a moment of choosing it used to shut the sheet.
+  - The interface: sync is a pane of Settings (an app may make the `sync.*` calls, `sync.check`
+    and `share.list`); sharing, forking and trust are the person's alone, so their sheets are in
+    the shell (`src/canvas/chrome/Share.tsx`) and no app can make those calls.
+  - Checked in a browser by `suite/sharing.test.mjs`, with a cloud and two cores: signing in with
+    the code, the comparison, sharing, the link's page, a fork on a second machine, taking a newer
+    version, trust and taking it back, and stopping the share. `ZIMMO_CHECK_TARGET` names a folder
+    of built programs, as `ZIMMO_CHECK_INSTALL` names a built page, so a build can be checked
+    before it replaces the one in use.

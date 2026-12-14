@@ -199,11 +199,12 @@ impl Canvases {
 	}
 
 	/// Takes a page's update (its engine's own changes, A.4), passes it on to the other pages
-	/// watching, and tells the rest of the core.
-	pub fn import(&self, core: &Core, name: &str, update: &[u8], page: u64) -> ApiResult<()> {
+	/// watching, and tells the rest of the core. With no page it is another machine's, from the
+	/// line (B.7), and every page watching is sent it.
+	pub fn import(&self, core: &Core, name: &str, update: &[u8], page: Option<u64>) -> ApiResult<()> {
 		let (edits, version, summary, by, pen) = self.with(core, name, |open| {
 			let edits = open.history.import(update).map_err(|e| ApiError::bad_args(e.to_string()))?;
-			for other in open.watchers.iter().filter(|w| **w != page) {
+			for other in open.watchers.iter().filter(|w| Some(**w) != page) {
 				core.sockets.send(*other, Outgoing::Binary(frame(UPDATE, name, update)));
 			}
 			if !edits.is_empty() {
@@ -216,7 +217,7 @@ impl Canvases {
 		if !edits.is_empty() {
 			// who made it travels in the change itself (B.4): the page said so when it committed
 			let mut caller: Caller = serde_json::from_value(by).unwrap_or_else(|_| core.person());
-			caller.page = Some(page);
+			caller.page = page;
 			changed(core, name, &caller, &version, &summary, &edits, &pen);
 		}
 		Ok(())
@@ -381,6 +382,7 @@ fn append(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// What the rest of the core is told after a canvas changed.
 fn changed(core: &Core, name: &str, caller: &Caller, version: &str, summary: &str, edits: &[Edit], pen: &Value) {
+	core.sync.touched(&crate::sync::histories::canvas(name));
 	crate::canvas::links::reindex_newest(core, name, pen);
 	crate::canvas::outlines::canvas_changed(core, name);
 	core.emit(
@@ -888,6 +890,7 @@ fn remove(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		fs::write(core.deck.canvases().join(name).join(TILE_KEPT), pretty(&stood))?;
 	}
 	core.deck.trash(&core.deck.canvases().join(name))?;
+	core.sync.gone(&crate::sync::histories::canvas(name));
 	// its tile on Home goes with it
 	core.canvases.change(core, HOME, caller, "", |home| {
 		let mut edits = vec![];
@@ -1025,6 +1028,9 @@ fn restore(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	core.canvases.change(core, name, caller, "Restored", |now| Ok(pen::diff(now, &then)))?;
 	Ok(Value::Null)
 }
+
+#[path = "canvases_sync.rs"]
+mod on_line;
 
 #[cfg(test)]
 #[path = "canvases_tests.rs"]

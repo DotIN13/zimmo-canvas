@@ -484,6 +484,8 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 					live.line = helpers_line(&live.helpers);
 				}
 			});
+			// the apps the turn changed are committed, while the task still says what it was for (D.15)
+			crate::apps_git::turn_ended(core, agent);
 			progress::turn_ended(core, agent, failed.is_none() && !stopped);
 			notifications::asks_ended(core, agent);
 			if let Some(error) = failed.as_ref().filter(|_| agent != crate::agents::NARRATOR) {

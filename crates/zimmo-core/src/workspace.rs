@@ -99,7 +99,10 @@ impl Workspace {
 			let file = file(core);
 			let written = file.parent().map(fs::create_dir_all).unwrap_or(Ok(())).and_then(|_| fs::write(&file, deck::pretty(workspace)));
 			match written {
-				Ok(()) => *unwritten = None,
+				Ok(()) => {
+					*unwritten = None;
+					core.sync.touched(crate::sync::own::WORKSPACE);
+				}
 				Err(e) => eprintln!("zimmod: the workspace could not be written: {e}"),
 			}
 		}
@@ -109,6 +112,46 @@ impl Workspace {
 	pub fn desktop(&self, core: &Core) -> String {
 		self.read(core)["desktop"].as_str().unwrap_or_default().to_string()
 	}
+}
+
+/// The part of the workspace that is the person's on every machine, which sync carries (B.7):
+/// the desktop in front, each desktop's camera and windows, the windows shown everywhere, Home.
+const SHARED: &[&str] = &["desktop", "desktops", "everywhere", "home"];
+
+pub(crate) fn shared(core: &Core) -> Value {
+	let workspace = core.workspace.read(core);
+	Value::Object(SHARED.iter().filter_map(|key| Some(((*key).to_string(), workspace.get(*key)?.clone()))).collect())
+}
+
+/// Lays the shared part over the workspace as it came from another machine, and tells the pages.
+/// A desktop in front that is not on this machine yet is left for when it is.
+pub(crate) fn take_shared(core: &Core, came: &Value) -> ApiResult<()> {
+	let front = came["desktop"].as_str().filter(|desktop| desktop_url(core, desktop).is_ok()).map(str::to_string);
+	let (workspace, shown) = core.workspace.with(core, |workspace| {
+		let before = workspace.clone();
+		for key in ["desktops", "home"] {
+			if let Some(value) = came.get(key).filter(|value| value.is_object()) {
+				workspace[key] = value.clone();
+			}
+		}
+		if let Some(value) = came.get("everywhere").filter(|value| value.is_array()) {
+			workspace["everywhere"] = value.clone();
+		}
+		if let Some(front) = &front {
+			workspace["desktop"] = json!(front);
+		}
+		let changed = *workspace != before;
+		let shown = (workspace["desktop"] != before["desktop"]).then(|| workspace["desktop"].as_str().unwrap_or_default().to_string());
+		Ok(((changed.then(|| workspace.clone()), shown), changed))
+	})?;
+	let caller = Caller::core().to_json();
+	if let Some(workspace) = workspace {
+		core.emit("workspace.changed", json!({ "workspace": workspace, "page": null, "caller": caller }), None);
+	}
+	if let Some(Url::Canvas(name)) = shown.as_deref().map(Url::parse) {
+		core.emit("desktop.changed", json!({ "canvas": name, "caller": caller }), None);
+	}
+	Ok(())
 }
 
 pub fn bind(table: &mut Table) {

@@ -1,0 +1,11 @@
+[package]
+name = "zimmo-sync"
+description = "The line between a machine and Zimmo Cloud (spec B.7): its messages, the names histories go by, the figures both sides hold to, and what a machine keeps about what the cloud has confirmed. Shared by the core and the cloud; it does no reading or writing of its own."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+zimmo-history = { path = "../zimmo-history" }
+serde.workspace = true
+serde_json.workspace = true

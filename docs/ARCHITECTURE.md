@@ -34,6 +34,13 @@ crates/
   zimmo-core/             the core, as a library: the deck on disk, every call, the WebSocket, agents
     src/canvas/           canvases, cards, links, pictures, Home
   zimmod/                 the program that starts the core
+  zimmo-sync/             what a machine and the cloud must do alike (B.7): the line's messages, the
+                          ledger of what the cloud confirmed, a history's name, the short name of a state
+                          both sides compare, and the figures of rules/sync.json
+  zimmo-cloud/            Zimmo Cloud, a program of its own (B.7, B.10): accounts and machines, a deck's
+                          numbered change list and its histories merged with zimmo-history, files by
+                          fingerprint, shared canvases as plain files, backup, check and sweep. It uses
+                          zimmo-history and zimmo-sync and nothing of the core
 src/                      everything that runs in the page (one npm package, built by Vite into shell/)
   api/gen/                generated types of the API
   canvas/                 the shell, in Solid 2.0
@@ -189,6 +196,15 @@ crates/zimmo-core/src/
   jsx.rs            a .jsx part turned into JavaScript (oxc)
   apps.rs           apps and server apps (D.5)
   settings.rs       the person's settings
+  sync/             sync with the cloud, the machine's side (B.7): mod.rs (what is kept, the sync.* calls,
+                    signing in with a code), line.rs (the WebSocket to the cell, the hourly comparison),
+                    histories.rs (the deck's histories by their names on the line), files.rs (a project's
+                    files by fingerprint), own.rs (the person's settings, workspace, notifications, the pin)
+  share/            sharing a canvas (B.10): copy.rs (the copy, from an allowlist), still.rs and strip.rs
+                    (a card as a page that runs nothing), cloud.rs (the share.* calls), fetch.rs and
+                    intake.rs (what arrives, checked and taken in by the same allowlist), fork.rs
+                    (canvas.fork, canvas.origin, canvas.take and the merge of three), trust.rs
+  apps_git.rs       apps in git (D.15): a repository an app, a commit a turn, the pin and following it
   agents/           mod.rs (records, agent.*), conversations.rs (E.1), turns.rs, runtimes.rs (E.2),
                     accounts.rs, progress.rs (E.4), presence.rs (E.5), narrator.rs (E.3)
 src/sidecar/        main.ts (the lines of E.2), claude.ts (the Claude Agent SDK), echo.ts
@@ -202,7 +218,8 @@ src/canvas/         main.tsx, shell.css
                     reach.ts (where a window is drawn when it was left off this screen)
   chrome/           Chrome.tsx (top row, tools, zoom, notices), ItemBar.tsx (over the selected item: its
                     inspector, its window, its links), HostBar.tsx (the same two ways in, in browse
-                    mode), Launcher.tsx, Find.tsx, ItemMenu.tsx
+                    mode), Launcher.tsx, Find.tsx, ItemMenu.tsx, Share.tsx (the sheets to share a
+                    canvas and to open a shared one, B.10) with share-words.ts (what they say)
   talk/             Composer.tsx, Conversation.tsx (the status line and the thread it opens),
                     thread.ts (the thread as rows, and its status in one line), made.ts (what a
                     turn made)
@@ -210,6 +227,7 @@ src/canvas/         main.tsx, shell.css
   device/           device.ts
   picture.ts        the page that shows one card alone, for its picture
 suite/              lib.mjs, core.test.mjs (the live core), screens.test.mjs (the page in Chrome)
+                    sharing.test.mjs (a cloud, two cores and Chrome on each: sync and sharing, B.7, B.10)
 ```
 
 ## The core's regular work
@@ -219,7 +237,13 @@ canvas.loro appended; a canvas.pen changed outside since the last write is taken
 that is not valid is left alone, spec B.5), the workspace is written half a second after it changed, and last editors
 are told of state the person changed. Once a second the narrator is woken if there is enough new.
 Every five seconds server apps that idled too long are stopped. The watcher acts on a path 150 ms
-after its last write.
+after its last write. On the same clock, apps' changes that rested are committed (D.15) and a share
+that follows its canvas is sent again once the canvas has rested five seconds (B.10). Sync has a
+task of its own: it keeps the line to the cloud, sends a history 300 ms after its last change, and
+each hour compares what both sides hold (B.7).
+
+Zimmo Cloud's own regular work: each hour the files no deck names any more are swept, and every 15
+minutes a backup is written when a folder for it was given (`--backup`).
 
 Each of these steps, and every change to a canvas, runs whole while holding the canvases' lock, the
 canvas's one owner (principle 9): nothing lands between reading canvas.pen and acting on it. A file

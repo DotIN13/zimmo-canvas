@@ -36,13 +36,36 @@ device. On the server:
   - **Windows:** nothing to install; shell commands are kept to the listed folders, but not out of a
     path blocked inside one, which agents are asked to keep out of instead.
 
+## Sync and sharing
+
+Sync between your machines and sharing a canvas by link go through Zimmo Cloud, a program of its
+own in this repository (spec B.7, B.10). Nobody runs one for everyone yet, so run your own:
+
+```
+cargo run -p zimmo-cloud -- --data ~/zimmo-cloud --port 4780 --address http://127.0.0.1:4780
+```
+
+Then, in ZimmoCanvas: Settings, Deck and sync, type that address and Sign in. Open the address it
+shows, make an account there and type the code. A canvas is shared from your menu, Share this
+canvas; someone else's is opened from Open a shared canvas.
+
+- Beyond one machine, put it behind TLS and give `--address` the https address people reach it at.
+- `--shares <address>` serves shared canvases from a second address, apart from the accounts'.
+- `--backup <folder>` writes a backup there every 15 minutes. `zimmo-cloud check --data <folder>`
+  reads one through, and `zimmo-cloud restored --data <folder>` is run once on data put back
+  from one.
+- `zimmo-cloud reports --data <folder>`, `takedown <share>` and `putback <share>` are for whoever
+  runs it.
+
+What is and is not built of this is in section 13 of the spec.
+
 ## Check it
 
 ```
 cargo test -p zimmo-history      each crate alone: zimmo-core, engine-edit, engine-web, and the rest
 npx vitest run                   the page's unit tests
 npx tsc --noEmit
-cargo build -p zimmod && npm run build:page && npm run check     the live checks in suite/
+cargo build -p zimmod -p zimmo-cloud && npm run build:page && npm run check     the live checks in suite/
 ```
 
 ## Read next

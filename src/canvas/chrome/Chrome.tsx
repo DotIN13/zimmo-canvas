@@ -4,7 +4,7 @@
 // inside (--z-control), so the row reads as a line.
 
 import { createSignal, For, onSettled, Show } from "solid-js";
-import { ChevronDown, Circle, Focus, Frame, Hand, History, House, LayoutGrid, Link, Maximize, Minus, Moon, MousePointer2, MousePointerClick, MoveUpRight, PanelTop, PenLine, Plus, Search, Settings, Square, StickyNote, Sun, TextCursorInput, Trash2, Type, Undo2, UserPlus, Users, WifiOff, X } from "lucide";
+import { ChevronDown, Circle, Focus, Frame, GitFork, Hand, History, House, LayoutGrid, Link, Maximize, Minus, Moon, MousePointer2, MousePointerClick, MoveUpRight, PanelTop, PenLine, Plus, Search, Settings, Share2, Square, StickyNote, Sun, TextCursorInput, Trash2, Type, Undo2, UserPlus, Users, WifiOff, X } from "lucide";
 import type { IconNode } from "lucide";
 import { Face } from "../agents/Face.tsx";
 import type { Mode, Tool } from "../stage/face.ts";
@@ -146,7 +146,8 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 		<button class="z-menu-item" role="menuitem" onClick={() => { close(); run(); }}><Icon icon={icon} class="z-muted" /> {label}</button>
 	);
 	onSettled(() => {
-		const away = (event: PointerEvent) => { if (!(event.target as Element).closest(".z-menu, .z-pair")) close(); };
+		// only while the menu is what is open: as it leaves, a sheet opened from it is not its to close
+		const away = (event: PointerEvent) => { if (overlay()?.kind === "menu" && !(event.target as Element).closest(".z-menu, .z-pair")) close(); };
 		window.addEventListener("pointerdown", away, true);
 		return () => window.removeEventListener("pointerdown", away, true);
 	});
@@ -157,6 +158,8 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 			{item(UserPlus, "New agent", () => void openApp("agents", { view: "new" }))}
 			{item(Settings, "Settings", () => void openApp("settings"))}
 			<div class="z-menu-line" />
+			<Show when={props.canvas !== HOME}>{item(Share2, "Share this canvas", () => setOverlay({ kind: "share", canvas: props.canvas }))}</Show>
+			{item(GitFork, "Open a shared canvas", () => setOverlay({ kind: "fork" }))}
 			<Show when={props.canvas !== HOME}>{item(TextCursorInput, "Rename this canvas", () => setRenaming(props.canvas))}</Show>
 			<Show when={props.canvas !== HOME}>{item(Trash2, "Move this canvas to the trash", () => void trashCanvas(props.canvas))}</Show>
 			{item(History, "History of this canvas", () => void openApp("history", { subject: `#canvas/${props.canvas}` }))}

@@ -209,7 +209,7 @@ async fn a_page_gets_what_it_is_missing_and_its_own_changes_reach_the_core() {
 	let me = zimmo_history::Meta { caller: core.person().to_json(), turn: None, time: 5, kind: "canvas".into(), summary: String::new(), details: None };
 	replica.edit(&[zimmo_history::Edit::Set { id: "first".into(), key: "content".into(), value: Some(json!("mine")) }], &me).expect("edit");
 	let out = replica.take_outgoing().expect("something to send");
-	core.canvases.import(core, "plan", &out, page).expect("the core takes it");
+	core.canvases.import(core, "plan", &out, Some(page)).expect("the core takes it");
 	assert!(inbox.try_recv().is_err(), "a page never gets its own update back");
 	let read = call(core, "canvas.read", json!({ "canvas": "plan", "item": "first" })).await;
 	assert_eq!(read["content"], "mine");

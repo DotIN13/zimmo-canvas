@@ -100,6 +100,39 @@ pub fn convert(core: &Core) {
 	}
 }
 
+/// The settings that are the person's on every machine, which sync carries (B.7). The rest say
+/// how one machine is set up: its folders, its sandbox, whether it syncs.
+const SHARED: &[&str] = &["theme", "accent", "quiet", "language", "shortcuts", "screenReader", "experimental", "openWith"];
+
+/// The shared settings as the line carries them. Quiet hours go as one value, a list of from
+/// and to, so two machines changing them apart never leave a from without its to.
+pub(crate) fn shared(core: &Core) -> Value {
+	let settings = read(core);
+	let mut out = serde_json::Map::new();
+	for key in SHARED {
+		let value = &settings[*key];
+		out.insert((*key).to_string(), if *key == "quiet" && value.is_object() { json!([value["from"], value["to"]]) } else { value.clone() });
+	}
+	Value::Object(out)
+}
+
+/// Writes the shared settings as they came from another machine, as one change like any other.
+/// Nothing is written or told when they are what this machine has already.
+pub(crate) fn take_shared(core: &Core, came: &Value) -> ApiResult<()> {
+	let now = shared(core);
+	if SHARED.iter().all(|key| came.get(*key).is_none_or(|value| *value == now[*key])) {
+		return Ok(());
+	}
+	change(core, |settings| {
+		for key in SHARED {
+			let Some(value) = came.get(*key) else { continue };
+			settings[*key] = if *key == "quiet" && value.is_array() { json!({ "from": value[0], "to": value[1] }) } else { value.clone() };
+		}
+		Ok(())
+	})
+	.map(|_| ())
+}
+
 pub fn bind(table: &mut Table) {
 	table.now("settings.read", |core, _, _| Ok(read(core)));
 	table.now("settings.update", update);
@@ -183,7 +216,7 @@ fn file_access(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 
 /// Makes one change to the settings as one step: read, changed by `make`, checked, written with the
 /// next version, and told. Answers the settings as they now are.
-fn change(core: &Arc<Core>, make: impl FnOnce(&mut Value) -> ApiResult<()>) -> Answer {
+fn change(core: &Core, make: impl FnOnce(&mut Value) -> ApiResult<()>) -> Answer {
 	let _owner = OWNER.lock();
 	let before = read(core);
 	let mut settings = before.clone();
@@ -226,6 +259,7 @@ fn change(core: &Arc<Core>, make: impl FnOnce(&mut Value) -> ApiResult<()>) -> A
 	}
 	fs::write(&file, deck::pretty(&kept))?;
 	core.emit("settings.changed", json!({ "settings": settings }), None);
+	core.sync.touched(crate::sync::own::SETTINGS);
 	// a change to what agents may reach reaches each agent when it starts again, between turns
 	if before["agents"] != settings["agents"] {
 		for agent in crate::agents::all(core) {

@@ -30,6 +30,7 @@ import { attempt, notice } from "../shared/panels.ts";
 import { whileAwake } from "../shared/poll.ts";
 import { glideList } from "../shared/rows.ts";
 import { shortcutsWith } from "./shortcuts.ts";
+import { syncPane } from "./sync.ts";
 import { usagePane } from "./usage.ts";
 
 /** The settings as the core answers them. */
@@ -113,7 +114,8 @@ const language = h("select", { class: "z-select", "aria-label": "Language", onch
 const folders = [h("span", { class: "s-path a-mono" }), h("span", { class: "s-path a-mono" })];
 const name = h("span", null);
 const copyFolder = () => iconButton(Copy, "Copy the folder's path", () => void copy(folders[0]!.textContent ?? "").then((done) => notice(done ? "Path copied" : "The browser would not copy it", !done)));
-const server = h("input", { class: "z-input", placeholder: "https://sync.example.com", "aria-label": "Sync server", onchange: () => void set({ sync: { server: server.value.trim() || null } }) });
+/** Sync with the cloud (B.7), read while its section shows. */
+const sync = syncPane(zimmo);
 const reader = [0, 1].map(() => toggle("Screen reader support", false, (next) => void set({ screenReader: next })));
 const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: { on: next } } }));
 // ---- the folders a sandboxed agent may use (3.23): the deck and the temporary folders always, then the list
@@ -238,9 +240,9 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 				{ class: "a-fields" },
 				fieldRow("Name", name),
 				fieldRow("Folder", folders[1], copyFolder()),
-				fieldRow("Sync", toggle("Sync this deck", false, () => undefined, true).element),
-				fieldRow("Server", server),
 			),
+			h("h2", { class: "z-label s-group" }, "Sync"),
+			sync.element,
 		],
 	},
 	{ id: "shortcuts", title: "Shortcuts", icon: Keyboard, body: [h("p", { class: "a-hint" }, "On Windows and Linux, use Ctrl instead of Command."), shortcuts] },
@@ -303,6 +305,7 @@ function showSection(id: string): void {
 	for (const section of sections) section.dataset.on = String(section.dataset.id === chosen);
 	page.scrollTop = 0;
 	if (id === "usage") void usage.read(zimmo);
+	if (id === "deck") void sync.read();
 }
 showSection(chosen);
 zimmo.on("state", () => {
@@ -329,7 +332,6 @@ function apply(now: Settings): void {
 	language.value = now.language;
 	for (const folder of folders) folder.textContent = now.deck.folder;
 	name.textContent = now.deck.name;
-	if (document.activeElement !== server) server.value = now.sync.server ?? "";
 	for (const one of reader) one.set(now.screenReader);
 	sandbox.set(now.agents.sandbox?.on === true);
 	showFolders(now);
@@ -362,6 +364,7 @@ whileAwake(zimmo, 4000, async () => {
 		apply((await zimmo.call("settings.read", {})) as unknown as Settings);
 		failed.hidden = true;
 		if (chosen === "usage") await usage.read(zimmo);
+		if (chosen === "deck") await sync.read();
 	} catch (error) {
 		failed.textContent = said(error);
 		failed.hidden = false;
