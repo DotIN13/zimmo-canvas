@@ -31,8 +31,6 @@ async fn a_part_written_by_hand_goes_into_the_history_under_who_wrote_it() {
 	assert_eq!(history[0]["caller"]["id"], "ada");
 	assert_eq!(history[0]["turn"], "u1");
 	assert_eq!(history[0]["files"][0]["added"], 1);
-	// and the agent is now the card's last editor
-	assert_eq!(crate::canvas::cards::last_editor(core, "#card/pricing").as_deref(), Some("ada"));
 }
 
 #[tokio::test]

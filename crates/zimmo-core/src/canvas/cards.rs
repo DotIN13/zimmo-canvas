@@ -104,7 +104,6 @@ pub fn manifest(core: &Core, name: &str) -> Value {
 		"size": { "width": 1000, "height": 625 },
 		"grow": false,
 		"files": ["index.html"],
-		"notify": "last-editor",
 	});
 	let _ = fs::write(&file, pretty(&made));
 	made
@@ -382,11 +381,6 @@ fn code_changed(core: &Core, holder: &Url, changes: &[FileChange], version: &str
 	core.emit("card.changed", json!({ "url": url, "files": files, "version": version, "caller": caller.to_json() }), Some(&url));
 }
 
-/// The agent that last wrote a card's code, if any.
-pub fn last_editor(core: &Core, url: &str) -> Option<String> {
-	core.db.kept(&format!("editor:{url}"))
-}
-
 // ---- the calls
 
 pub fn bind(table: &mut Table) {
@@ -434,7 +428,7 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let size = json!({ "width": args["size"]["width"].as_f64().unwrap_or(1000.0), "height": args["size"]["height"].as_f64().unwrap_or(625.0) });
 	fs::write(
 		folder.join("card.json"),
-		pretty(&json!({ "version": 1, "title": title, "size": size, "grow": false, "files": ["index.html"], "notify": "last-editor" })),
+		pretty(&json!({ "version": 1, "title": title, "size": size, "grow": false, "files": ["index.html"] })),
 	)?;
 	fs::write(folder.join("index.html"), maybe(args, "html").map(str::to_string).unwrap_or_else(|| first_html(title, &name)))?;
 	// its history starts here, by whoever made it

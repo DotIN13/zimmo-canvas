@@ -151,8 +151,14 @@ const exposure = zimmo.expose({
 });
 ```
 
-## Who is told
+## Following what the person changes
 
-When the person changes a card's state, the agent named by card.json's `notify` hears of it: the
-agent that last edited the card (`"last-editor"`, the default), a named `"#agent/<id>"`, or nobody
-(`"none"`).
+No agent is told when the person changes a card's state, not even the one that made it. To hear it,
+follow the state: `state.subscribe { url }` answers the version you start from, and each change the
+person makes then comes to you as deltas (each changed key, before and after, never the whole
+state), one message for what changed within three seconds; `state.unsubscribe { url }` stops it.
+Add `full: true` to be answered the whole state too.
+
+Or catch up when you choose: `state.read { url }` is the whole state now, `state.read { url, at }`
+the whole state as it stood at a version or a time (milliseconds), and `state.read { url, since,
+until? }` the deltas between two points, oldest first.

@@ -56,6 +56,15 @@ export function colourOf(part: Part, at: number): string {
 	return COLOURS[part.id] ?? SPARE[at % SPARE.length]!;
 }
 
+/** Why an agent's ring has no figures, in words; undefined when it has them. */
+export function noContextWords(agent: Agent): string | undefined {
+	const context = agent.usage?.context;
+	if (typeof context?.used === "number" && typeof context?.max === "number" && context.max > 0) return undefined;
+	const usage = (agent.can as { usage?: string[] } | undefined)?.usage;
+	if (Array.isArray(usage) && !usage.includes("context")) return "This agent's runtime does not say how full its conversation is.";
+	return "No figures yet: how full the conversation is shows once its runtime has said, at the latest after its first answer.";
+}
+
 export function ContextPanel(props: { agent: Agent; onClose(): void }) {
 	const [breakdown, setBreakdown] = createSignal<Breakdown | null>(null);
 	const [failed, setFailed] = createSignal("");
@@ -74,11 +83,13 @@ export function ContextPanel(props: { agent: Agent; onClose(): void }) {
 		<div class="z-glass z-menu z-pop z-context" role="dialog" aria-label="Context window" onKeyDown={(event) => event.key === "Escape" && props.onClose()}>
 			<div class="z-context-head">
 				<strong>Context</strong>
-				<span class="z-muted">{tokensWords(used())} of {tokensWords(max())} tokens, {shareWords(used(), max())}</span>
+				<Show when={max() > 0} fallback={<span class="z-muted">No figures</span>}>
+					<span class="z-muted">{tokensWords(used())} of {tokensWords(max())} tokens, {shareWords(used(), max())}</span>
+				</Show>
 			</div>
 			<Show when={breakdown()} fallback={
 				<div class="z-context-wait">
-					<Show when={canSay() && !failed()} fallback={<span class="z-muted">{failed() || "This agent's runtime does not break its context window down."}</span>}>
+					<Show when={canSay() && !failed()} fallback={<span class="z-muted">{failed() || noContextWords(props.agent) || "This agent's runtime does not break its context window down."}</span>}>
 						<span class="z-spinner" /><span class="z-muted">Reading the context window</span>
 					</Show>
 				</div>

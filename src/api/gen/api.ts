@@ -840,12 +840,18 @@ export interface Calls {
 		/** Why not. */
 		error?: string;
 	}; answer: void };
-	/** A card's or app's state, with its computed values. */
+	/** A card's or app's state, with its computed values; or, with at, its own state as it stood then. With since (and until), the deltas between two points instead. Nothing is pushed to an agent unless it subscribes (state.subscribe): reading is how an agent catches up to a point in time. */
 	"state.read": { args: {
 		/** The card or app, or an instance of one (its own state). */
 		url: Url;
 		/** A JSON pointer to one value. */
 		pointer?: string;
+		/** A point in time to read the whole state as it stood: a version (from card.history) or a time in milliseconds since 1970. A card's or an app's own state only; now when left out. */
+		at?: Json;
+		/** Read deltas instead of the whole state: the changes made after this point (a version or a time), oldest first, as { deltas: [{ version, time, by, key, before, after }] }. */
+		since?: Json;
+		/** With since, the last point to read deltas to (a version or a time); now when left out. */
+		until?: Json;
 	}; answer: Json };
 	/** Set one key of a card's or app's state, or of one instance's (D.12): the URL says whose. */
 	"state.set": { args: {
@@ -860,6 +866,36 @@ export interface Calls {
 	}; answer: {
 		/** The version after. */
 		version?: string;
+	} };
+	/** Follow a card's or app's state: the person's changes to it are told to you as deltas as they come (each changed key, before and after; never the whole state), one message for everything changed within three seconds, until state.unsubscribe. Answers the version the deltas follow from, and the whole state too with full. No agent is told of a state it does not follow. */
+	"state.subscribe": { args: {
+		/** The card or app, or an instance of one. */
+		url: Url;
+		/** Answer the whole state now too; only the version when left out. */
+		full?: boolean;
+	}; answer: {
+		/** The state followed. */
+		url: Url;
+		/** Whether the agent follows it now. */
+		subscribed: boolean;
+		/** Its version now. */
+		version?: string;
+		/** The whole state now, when asked for with full. */
+		state?: Json;
+	} };
+	/** Stop following a card's or app's state. */
+	"state.unsubscribe": { args: {
+		/** The card or app, or an instance of one. */
+		url: Url;
+	}; answer: {
+		/** The state followed. */
+		url: Url;
+		/** Whether the agent follows it now. */
+		subscribed: boolean;
+		/** Its version now. */
+		version?: string;
+		/** Never given. */
+		state?: Json;
 	} };
 	/** Remove one key of a card's or app's state. */
 	"state.delete": { args: {
@@ -1174,6 +1210,19 @@ export interface Calls {
 		/** The agent's id. */
 		agent: string;
 	}; answer: Command[] };
+	/** A ZimmoCanvas skill's text (how to draw, make a card or an app, every canvas item, what cards are handed, every call, how to narrate or assist): read the one the job needs. With no name, each skill's name and what it is for. */
+	"skill.read": { args: {
+		/** The skill: drawing, card-authoring, app-authoring, canvas-items, bridge, api, narrating, assisting. Left out, the list. */
+		name?: string;
+	}; answer: Json };
+	/** Start an agent's runtime with no turn, as the person switches to it, so its own commands (/compact) and how full its conversation is show before the first message. Answers once the runtime is ready and has listed its commands, having asked what fills its window when the runtime can say. Nothing is sent to the model. */
+	"agent.wake": { args: {
+		/** The agent's id. */
+		agent: string;
+	}; answer: {
+		/** Whether its runtime is running now. */
+		running: boolean;
+	} };
 	/** Take an agent's conversation back to before one of its turns. With undo, the changes its turns made from there on are taken back too. */
 	"agent.rewind": { args: {
 		/** The agent's id. */
@@ -1454,7 +1503,7 @@ export interface Calls {
 		/** The agent will be told. */
 		told?: boolean;
 	} };
-	/** Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). */
+	/** Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). A picture (png, jpg, gif, webp, up to 5 MB) is handed to an agent to look at, answered as { picture, type, bytes }; a PDF is read with pdf.extract. */
 	"file.read": { args: {
 		/** A deck URL, a path inside the deck, or a file:/// URL. */
 		url: string;
@@ -1522,14 +1571,16 @@ export interface Calls {
 		/** The file, as file.read names it. */
 		url: string;
 	}; answer: void };
-	/** Save a picture or another file into assets/, under a project. */
+	/** Save a picture or another file into assets/, under a project: its bytes as base64, or a file of the deck or the server copied in by its address (from). Answers its #asset/ address, which cards, apps and reports load. */
 	"asset.put": { args: {
 		/** The project's folder; shared when left out. */
 		project?: string;
-		/** The file's name. */
-		name: string;
-		/** Its bytes, base64. */
-		base64: string;
+		/** The file's name; the copied file's own when left out. */
+		name?: string;
+		/** Its bytes, base64; or from. */
+		base64?: string;
+		/** A file to copy in instead of base64: a deck URL, a path inside the deck, or a file:/// URL. Its name is kept unless name says another. */
+		from?: string;
 	}; answer: {
 		url?: Url;
 	} };

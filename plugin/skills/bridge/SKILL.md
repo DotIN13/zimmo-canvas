@@ -143,7 +143,6 @@ Beside a card's index.html in cards/<name>/. card.create writes it; edit it to c
 | `size` | { width, height } | Its size when placed, in canvas units; 1000 by 625 by default. |
 | `grow` | boolean | True: as tall as its content, instead of its size's height. |
 | `files` | string[] | Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load. |
-| `notify` | "last-editor" \| "none" \| "#agent/<id>" | Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named. |
 | `accent` | "#rrggbb" \| "app" | Optional. The card's accent colour (--z-accent and its shades): a hex colour that suits its content, or app to follow the accent the person chose in Settings. Left out, the theme's own blue. |
 | `color` | string | Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, its accent when that is a hex colour, else the main colour of the card's picture is taken; with neither, the box is grey. |
 

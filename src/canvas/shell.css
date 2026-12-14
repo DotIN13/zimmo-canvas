@@ -404,6 +404,9 @@ button.z-bar:active { transform: scale(0.97); }
 .z-usage-ring .z-usage-track { stroke: var(--z-line-strong); }
 .z-usage-ring .z-usage-used { stroke: var(--z-accent); transition: stroke-dasharray var(--z-calm) var(--z-ease); }
 .z-usage-ring.z-usage-full .z-usage-used { stroke: var(--z-amber, var(--z-red)); }
+/* no figures (none yet, or the runtime never says): an empty, dashed ring, its title saying why */
+.z-usage-ring.z-usage-none .z-usage-track { stroke-dasharray: 2.2 2.2; }
+.z-usage-ring.z-usage-none .z-usage-used { display: none; }
 .z-model-chip-box { position: relative; display: inline-flex; margin-left: 4px; }
 .z-model-chip { max-width: 220px; }
 .z-model-menu { left: 0; bottom: calc(100% + 6px); min-width: 280px; max-height: 360px; overflow: auto; transform-origin: 0 100%; }

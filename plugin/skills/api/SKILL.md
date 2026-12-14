@@ -64,8 +64,10 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `state.read` | A card's or app's state, with its computed values. | `url`, `pointer?` | person, agent, card, app | none |
+| `state.read` | A card's or app's state, with its computed values; or, with at, its own state as it stood then. With since (and until), the deltas between two points instead. Nothing is pushed to an agent unless it subscribes (state.subscribe): reading is how an agent catches up to a point in time. | `url`, `pointer?`, `at?`, `since?`, `until?` | person, agent, card, app | none |
 | `state.set` | Set one key of a card's or app's state, or of one instance's (D.12): the URL says whose. | `url`, `key`, `value`, `quiet?` | person, agent, card, app | deck |
+| `state.subscribe` | Follow a card's or app's state: the person's changes to it are told to you as deltas as they come (each changed key, before and after; never the whole state), one message for everything changed within three seconds, until state.unsubscribe. Answers the version the deltas follow from, and the whole state too with full. No agent is told of a state it does not follow. | `url`, `full?` | agent | none |
+| `state.unsubscribe` | Stop following a card's or app's state. | `url` | agent | none |
 | `state.delete` | Remove one key of a card's or app's state. | `url`, `key` | person, agent, card, app | deck |
 | `state.instances` | The instances of a card or app (D.12): each URL it was opened on, when it was last shown, and whether it shows now; newest first. | `url` | person, agent, card, app | none |
 | `state.forget` | Drops one instance's own state (D.12). | `url` | person, agent, card, app | deck |
@@ -143,6 +145,18 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `agent.send` | Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not "after"; else it queues behind the turn. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core. | `agent`, `message`, `subject?`, `selection?`, `attachments?`, `when?` | person, agent, card, app | none |
 | `agent.queue` | An agent's queue: list it, edit or remove one message, move one, send one now (added to the turn when the runtime can be steered), or let a held queue go on. | `agent`, `action?`, `turn?`, `message?`, `to?` | person, agent, card, app | none |
 | `agent.commands` | The slash commands an agent takes: ZimmoCanvas's own and its runtime's. | `agent` | person, agent, card, app | none |
+
+## skill
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `skill.read` | A ZimmoCanvas skill's text (how to draw, make a card or an app, every canvas item, what cards are handed, every call, how to narrate or assist): read the one the job needs. With no name, each skill's name and what it is for. | `name?` | agent, person | none |
+
+## agent
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `agent.wake` | Start an agent's runtime with no turn, as the person switches to it, so its own commands (/compact) and how full its conversation is show before the first message. Answers once the runtime is ready and has listed its commands, having asked what fills its window when the runtime can say. Nothing is sent to the model. | `agent` | person, app | none |
 | `agent.rewind` | Take an agent's conversation back to before one of its turns. With undo, the changes its turns made from there on are taken back too. | `agent`, `turn`, `undo?` | person, agent, card, app | none |
 | `agent.fork` | Start a second agent from one of an agent's turns: the same record, a copy of the conversation up to that turn. | `agent`, `turn`, `name?` | person | none |
 | `agent.export` | An agent's conversation as Markdown. | `agent` | person, agent, card, app | none |
@@ -199,7 +213,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `file.read` | Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). | `url` | person, agent, card, app | none |
+| `file.read` | Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). A picture (png, jpg, gif, webp, up to 5 MB) is handed to an agent to look at, answered as { picture, type, bytes }; a PDF is read with pdf.extract. | `url` | person, agent, card, app | none |
 | `file.write` | Write a text file of the deck. A card's part written this way is taken into its history. | `url`, `content` | person, agent, card, app | deck |
 | `file.list` | The files in a folder of the deck, or on the server by a file:/// URL. | `path` | person, agent, card, app | none |
 | `file.places` | Where a folder chooser starts (3.23): the person's own folders on the server (Home, Desktop, Documents, Downloads and the like) and its disks (C:, D: on Windows; / and mounted disks on macOS and Linux), each with its path and file:/// URL. | none | person, app | none |
@@ -211,7 +225,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `asset.put` | Save a picture or another file into assets/, under a project. | `project?`, `name`, `base64` | person, agent, card, app | deck |
+| `asset.put` | Save a picture or another file into assets/, under a project: its bytes as base64, or a file of the deck or the server copied in by its address (from). Answers its #asset/ address, which cards, apps and reports load. | `project?`, `name?`, `base64?`, `from?` | person, agent, card, app | deck |
 
 ## pdf
 

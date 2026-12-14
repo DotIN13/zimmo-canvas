@@ -118,6 +118,54 @@ impl CardHistory {
 		at.checked_sub(1).map(|i| all[i].version.clone())
 	}
 
+	/// The version that stood at a time (milliseconds): the newest change made then or before; None
+	/// when the card had no change yet.
+	pub fn version_at(&self, time: u64) -> Option<String> {
+		log::revisions(&self.doc).into_iter().filter(|r| r.time <= time).last().map(|r| r.version)
+	}
+
+	/// When a version was made, in milliseconds; None for a version not in this card's history.
+	pub fn time_of(&self, version: &str) -> Option<u64> {
+		log::revisions(&self.doc).into_iter().find(|r| r.version == version).map(|r| r.time)
+	}
+
+	/// The changes to the state made after `after` and up to `until` (milliseconds, both optional),
+	/// oldest first, as deltas: each changed key with what it was before and after, the version made,
+	/// when, and by whom. A key taken out is after: null.
+	pub fn state_deltas(&self, after: Option<u64>, until: Option<u64>) -> Result<Vec<Value>, HistoryError> {
+		let all = log::revisions(&self.doc);
+		let mut deltas = vec![];
+		let mut before: Option<Map<String, Value>> = None;
+		for (at, revision) in all.iter().enumerate() {
+			let inside = after.is_none_or(|after| revision.time > after) && until.is_none_or(|until| revision.time <= until);
+			if revision.kind != "state" || !inside {
+				before = None;
+				continue;
+			}
+			let was = match before.take() {
+				Some(was) => was,
+				None => match at.checked_sub(1) {
+					Some(previous) => state_of(&log::at(&self.doc, &all[previous].version)?),
+					None => Map::new(),
+				},
+			};
+			let now = state_of(&log::at(&self.doc, &revision.version)?);
+			let mut keys: Vec<&String> = was.keys().chain(now.keys()).collect();
+			keys.sort();
+			keys.dedup();
+			for key in keys {
+				if was.get(key) != now.get(key) {
+					deltas.push(json!({
+						"version": revision.version, "time": revision.time, "by": revision.caller, "key": key,
+						"before": was.get(key).cloned().unwrap_or(Value::Null), "after": now.get(key).cloned().unwrap_or(Value::Null),
+					}));
+				}
+			}
+			before = Some(now);
+		}
+		Ok(deltas)
+	}
+
 	/// The card's parts and state as they were at a version.
 	pub fn state_at(&self, version: &str) -> Result<(BTreeMap<String, String>, Map<String, Value>), HistoryError> {
 		let then = log::at(&self.doc, version)?;

@@ -2,11 +2,11 @@
 // template (progress.templates), and it is shown here in a shadow root of its own, in the kit's
 // colours and type, so nothing in it reaches the report around it.
 //
-// A picture is a still: what may not be in it is taken out before it is shown. Scripts, handlers,
-// frames, forms and media go; an address outside the deck goes, except a link to a web page, which
-// opens in a tab of its own. An <img> of an #asset/ address loads the deck's file; of an #item/,
-// #card/ or #canvas/ address, its picture as it is now (picture.get); a link to a deck address
-// opens it there.
+// What may not be in a picture is taken out before it is shown. Scripts, handlers, frames and forms
+// go; an address outside the deck goes, except a link to a web page, which opens in a tab of its own.
+// An <img> of an #asset/ address loads the deck's file; of an #item/, #card/ or #canvas/ address,
+// its picture as it is now (picture.get); a <video> or <audio> of an #asset/ address plays the deck's
+// file with its controls, never by itself; a link to a deck address opens it there.
 
 import type { Bridge } from "../shared/app.ts";
 import { openUrl } from "../shared/app.ts";
@@ -17,6 +17,8 @@ const KEPT = new Set(
 		"a", "abbr", "b", "blockquote", "br", "caption", "cite", "code", "col", "colgroup", "dd", "del", "details", "div", "dl", "dt", "em", "figcaption", "figure",
 		"h1", "h2", "h3", "h4", "h5", "h6", "header", "footer", "hr", "i", "img", "ins", "kbd", "li", "mark", "ol", "p", "pre", "q", "s", "section", "small", "span",
 		"strong", "style", "sub", "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "u", "ul", "meter", "progress",
+		// a video or a sound the deck keeps, played only when the person presses play
+		"video", "audio", "source",
 		// SVG, for diagrams and charts
 		"svg", "g", "defs", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "title", "desc", "marker", "lineargradient",
 		"radialgradient", "stop", "clippath", "mask", "pattern", "symbol", "use",
@@ -24,7 +26,7 @@ const KEPT = new Set(
 );
 
 /** Attributes no element keeps, whatever their value. */
-const DROPPED = /^(on|formaction$|srcset$|srcdoc$|xmlns:|ping$|background$)/i;
+const DROPPED = /^(on|formaction$|srcset$|srcdoc$|xmlns:|ping$|background$|autoplay$|poster$)/i;
 /** Attributes holding an address. */
 const ADDRESS = new Set(["href", "src", "xlink:href"]);
 
@@ -108,6 +110,8 @@ h1, h2, h3, h4 { margin: 0 0 6px; font-weight: 650; line-height: 1.25; letter-sp
 h1 { font-size: 18px; } h2 { font-size: 16px; } h3, h4 { font-size: 14px; }
 p { margin: 0 0 6px; } a { color: var(--a-ink, var(--z-ink)); text-underline-offset: 2px; }
 img, svg, video { max-width: 100%; }
+video { display: block; border-radius: 8px; border: 1px solid var(--z-line); background: #000; }
+audio { display: block; width: 100%; }
 img { display: block; height: auto; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); }
 code, kbd, pre { font-family: var(--z-mono, ui-monospace, monospace); font-size: 12px; }
 mark { background: var(--a-soft, var(--z-paper)); color: inherit; border-radius: 3px; padding: 0 2px; }
@@ -206,6 +210,16 @@ export function htmlPicture(zimmo: Bridge, html: string, big: boolean): HTMLElem
 				.then((address) => { if (address) image.src = address; })
 				.catch(() => image.remove());
 		} else if (!isImageData(src)) image.remove();
+	}
+	// a video or a sound plays the deck's own file, with its controls, only when pressed
+	for (const media of body.querySelectorAll("video, audio, source")) {
+		const src = media.getAttribute("src") ?? "";
+		if (src.startsWith("#asset/")) media.setAttribute("src", zimmo.file(src));
+		else media.removeAttribute("src");
+		if (media.localName !== "source") {
+			media.setAttribute("controls", "");
+			media.setAttribute("preload", "metadata");
+		}
 	}
 	// a link to the deck opens there, a web page in a tab of its own
 	body.addEventListener("click", (event) => {

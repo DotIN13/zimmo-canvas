@@ -145,10 +145,6 @@
 					"type": "string[]",
 					"description": "Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load."
 				},
-				"notify": {
-					"type": "\"last-editor\" | \"none\" | \"#agent/<id>\"",
-					"description": "Who hears when the person changes its state: the agent that last edited it, nobody, or the agent named."
-				},
 				"accent": {
 					"type": "\"#rrggbb\" | \"app\"",
 					"description": "Optional. The card's accent colour (--z-accent and its shades): a hex colour that suits its content, or app to follow the accent the person chose in Settings. Left out, the theme's own blue."

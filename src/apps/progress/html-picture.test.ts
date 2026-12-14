@@ -44,3 +44,10 @@ test("no escape, image-set or quoting carries an address past the CSS cleaning",
 	// what loads nothing stays
 	expect(cleanCss(`a{color:red;fill:url( '#g' )}`)).toBe(`a{color:red;fill:url( '#g' )}`);
 });
+
+test("a video or a sound of the deck stays, never playing by itself; one from outside loses its address", () => {
+	const out = shown(`<video src="#asset/demo/run.mp4" autoplay poster="https://x.test/p.png"></video><audio><source src="#asset/demo/voice.m4a"></audio><video src="https://x.test/v.mp4"></video>`);
+	expect(out).toContain(`<video src="#asset/demo/run.mp4">`);
+	expect(out).toContain(`<source src="#asset/demo/voice.m4a">`);
+	expect(out).not.toMatch(/autoplay|poster|x\.test/);
+});

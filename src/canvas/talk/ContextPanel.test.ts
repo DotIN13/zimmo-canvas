@@ -10,3 +10,11 @@ test("a part of the context window is said in tokens and share, and drawn in its
 	expect(colourOf({ id: "system_prompt", name: "System prompt", tokens: 1, kind: "used" }, 0)).toBe("#7c5cf5");
 	expect(colourOf({ id: "brand_new", name: "New", tokens: 1, kind: "used" }, 1)).toBe("#a855f7");
 });
+
+test("an agent with no figures says why: none yet, or its runtime never says", async () => {
+	const { noContextWords } = await import("./ContextPanel.tsx");
+	const agent = (fields: object) => ({ id: "a", name: "A", runtime: "codex", status: "idle", ...fields }) as never;
+	expect(noContextWords(agent({ usage: { context: { used: 10, max: 100 } } }))).toBeUndefined();
+	expect(noContextWords(agent({ can: { usage: ["tokens", "context"] } }))).toMatch(/^No figures yet/);
+	expect(noContextWords(agent({ can: { usage: ["tokens"] } }))).toMatch(/does not say how full/);
+});

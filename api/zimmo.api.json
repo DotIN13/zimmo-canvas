@@ -2542,7 +2542,7 @@
       "since": 1
     },
     "state.read": {
-      "description": "A card's or app's state, with its computed values.",
+      "description": "A card's or app's state, with its computed values; or, with at, its own state as it stood then. With since (and until), the deltas between two points instead. Nothing is pushed to an agent unless it subscribes (state.subscribe): reading is how an agent catches up to a point in time.",
       "args": {
         "type": "object",
         "properties": {
@@ -2553,6 +2553,18 @@
           "pointer": {
             "type": "string",
             "description": "A JSON pointer to one value."
+          },
+          "at": {
+            "$ref": "#/types/Json",
+            "description": "A point in time to read the whole state as it stood: a version (from card.history) or a time in milliseconds since 1970. A card's or an app's own state only; now when left out."
+          },
+          "since": {
+            "$ref": "#/types/Json",
+            "description": "Read deltas instead of the whole state: the changes made after this point (a version or a time), oldest first, as { deltas: [{ version, time, by, key, before, after }] }."
+          },
+          "until": {
+            "$ref": "#/types/Json",
+            "description": "With since, the last point to read deltas to (a version or a time); now when left out."
           }
         },
         "required": [
@@ -2616,6 +2628,102 @@
         "app"
       ],
       "changes": "deck",
+      "since": 1
+    },
+    "state.subscribe": {
+      "description": "Follow a card's or app's state: the person's changes to it are told to you as deltas as they come (each changed key, before and after; never the whole state), one message for everything changed within three seconds, until state.unsubscribe. Answers the version the deltas follow from, and the whole state too with full. No agent is told of a state it does not follow.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app, or an instance of one."
+          },
+          "full": {
+            "type": "boolean",
+            "description": "Answer the whole state now too; only the version when left out."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The state followed."
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Whether the agent follows it now."
+          },
+          "version": {
+            "type": "string",
+            "description": "Its version now."
+          },
+          "state": {
+            "$ref": "#/types/Json",
+            "description": "The whole state now, when asked for with full."
+          }
+        },
+        "required": [
+          "url",
+          "subscribed"
+        ],
+        "description": "Where it stands."
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "state.unsubscribe": {
+      "description": "Stop following a card's or app's state.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card or app, or an instance of one."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The state followed."
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Whether the agent follows it now."
+          },
+          "version": {
+            "type": "string",
+            "description": "Its version now."
+          },
+          "state": {
+            "$ref": "#/types/Json",
+            "description": "Never given."
+          }
+        },
+        "required": [
+          "url",
+          "subscribed"
+        ],
+        "description": "Where it stands."
+      },
+      "who": [
+        "agent"
+      ],
+      "changes": "none",
       "since": 1
     },
     "state.delete": {
@@ -3830,6 +3938,63 @@
       "changes": "none",
       "since": 1
     },
+    "skill.read": {
+      "description": "A ZimmoCanvas skill's text (how to draw, make a card or an app, every canvas item, what cards are handed, every call, how to narrate or assist): read the one the job needs. With no name, each skill's name and what it is for.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The skill: drawing, card-authoring, app-authoring, canvas-items, bridge, api, narrating, assisting. Left out, the list."
+          }
+        },
+        "required": []
+      },
+      "answer": {
+        "$ref": "#/types/Json",
+        "description": "The skill as Markdown, or the list [{ name, about }]."
+      },
+      "who": [
+        "agent",
+        "person"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.wake": {
+      "description": "Start an agent's runtime with no turn, as the person switches to it, so its own commands (/compact) and how full its conversation is show before the first message. Answers once the runtime is ready and has listed its commands, having asked what fills its window when the runtime can say. Nothing is sent to the model.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          }
+        },
+        "required": [
+          "agent"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean",
+            "description": "Whether its runtime is running now."
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "description": "Whether it is running."
+      },
+      "who": [
+        "person",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
     "agent.rewind": {
       "description": "Take an agent's conversation back to before one of its turns. With undo, the changes its turns made from there on are taken back too.",
       "args": {
@@ -4783,7 +4948,7 @@
       "since": 1
     },
     "file.read": {
-      "description": "Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10).",
+      "description": "Read a text file of the deck, or anywhere on the server by a file:/// URL (D.10). A picture (png, jpg, gif, webp, up to 5 MB) is handed to an agent to look at, answered as { picture, type, bytes }; a PDF is read with pdf.extract.",
       "args": {
         "type": "object",
         "properties": {
@@ -5043,7 +5208,7 @@
       "since": 1
     },
     "asset.put": {
-      "description": "Save a picture or another file into assets/, under a project.",
+      "description": "Save a picture or another file into assets/, under a project: its bytes as base64, or a file of the deck or the server copied in by its address (from). Answers its #asset/ address, which cards, apps and reports load.",
       "args": {
         "type": "object",
         "properties": {
@@ -5053,17 +5218,18 @@
           },
           "name": {
             "type": "string",
-            "description": "The file's name."
+            "description": "The file's name; the copied file's own when left out."
           },
           "base64": {
             "type": "string",
-            "description": "Its bytes, base64."
+            "description": "Its bytes, base64; or from."
+          },
+          "from": {
+            "type": "string",
+            "description": "A file to copy in instead of base64: a deck URL, a path inside the deck, or a file:/// URL. Its name is kept unless name says another."
           }
         },
-        "required": [
-          "name",
-          "base64"
-        ]
+        "required": []
       },
       "answer": {
         "type": "object",

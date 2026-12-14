@@ -92,6 +92,12 @@ pub fn events(core: &Core, agent: &str, range: Option<(u64, u64)>, briefly: bool
 	if briefly { chosen.iter().map(brief).collect() } else { chosen }
 }
 
+/// True when the agent's current conversation has nothing in it yet.
+pub fn is_empty(core: &Core, agent: &str) -> bool {
+	let state = runtime_state(core, agent);
+	fs::metadata(file(core, agent, state["conversation"].as_str().unwrap_or("c1"))).map(|meta| meta.len() == 0).unwrap_or(true)
+}
+
 /// Starts a fresh conversation for an agent, keeping the old one's file.
 pub fn start_fresh(core: &Core, agent: &str) {
 	set_runtime_state(core, agent, |state| {

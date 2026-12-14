@@ -839,7 +839,7 @@ pub fn restore(core: &Core) {
 pub const ITS_OWN: [&str; 7] = ["agent.roster", "assistant.ask", "assistant.plan", "assistant.send", "assistant.move", "assistant.stop", "assistant.reply"];
 
 /// What an assistant may read of the deck: it talks and routes, and changes nothing itself.
-const IT_READS: [&str; 20] = [
+const IT_READS: [&str; 22] = [
 	"deck.read",
 	"canvas.list",
 	"canvas.read",
@@ -860,6 +860,8 @@ const IT_READS: [&str; 20] = [
 	"file.read",
 	"file.list",
 	"notify.list",
+	"card.history",
+	"canvas.history",
 ];
 
 /// Whether an agent is given a call as a tool: an assistant its own calls and the deck's reading

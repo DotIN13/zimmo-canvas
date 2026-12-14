@@ -4,7 +4,7 @@
 // runtime said it can do (E.8); what needs no runtime (the queue, ZimmoCanvas's own commands) shows
 // for every agent.
 
-import { ContextPanel } from "./ContextPanel.tsx";
+import { ContextPanel, noContextWords } from "./ContextPanel.tsx";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { Check, ChevronDown, Mic, Pencil, SendHorizontal, Sparkles, Trash2, X } from "lucide";
 import type { Agent, Command, ModelChoice, Queued } from "../../api/gen/api.ts";
@@ -72,7 +72,11 @@ export function useCommands(agent: () => Agent | undefined, text: () => string) 
 		setAll([]);
 		if (!agentId) return;
 		let stopped = false;
-		void call("agent.commands", { agent: agentId }).then((list) => !stopped && setAll(list as Command[])).catch(() => undefined);
+		const read = () => call("agent.commands", { agent: agentId }).then((list) => !stopped && setAll(list as Command[])).catch(() => undefined);
+		void read();
+		// switching to an agent starts its runtime with no turn, so its own commands (/compact) and how full
+		// its conversation is show before the first message; its commands are read again once it is up
+		void call("agent.wake", { agent: agentId }).then(() => !stopped && read()).catch(() => undefined);
 		return () => { stopped = true; };
 	});
 	// a runtime lists its commands once it has started: read them again the first time / is typed
@@ -124,15 +128,16 @@ export function CommandAnswer(props: { words: string; onClose(): void }) {
 
 // ---- usage
 
-/** How full the agent's conversation is, as a ring; a press opens the usage in Settings. */
+/** How full the agent's conversation is, as a ring, always shown: empty, with the reason, when there are no figures. A press shows what fills it. */
 export function UsageRing(props: { agent: Agent }) {
 	const context = () => props.agent.usage?.context;
+	const none = () => noContextWords(props.agent);
 	const share = () => {
 		const used = context()?.used;
 		const max = context()?.max;
 		return typeof used === "number" && typeof max === "number" && max > 0 ? Math.min(1, used / max) : null;
 	};
-	const title = () => `The conversation is ${Math.round((share() ?? 0) * 100)}% full: ${tokensWords(context()?.used ?? 0)} of ${tokensWords(context()?.max ?? 0)} tokens. Show what fills it`;
+	const title = () => none() ?? `The conversation is ${Math.round((share() ?? 0) * 100)}% full: ${tokensWords(context()?.used ?? 0)} of ${tokensWords(context()?.max ?? 0)} tokens. Show what fills it`;
 	const r = 7;
 	const around = 2 * Math.PI * r;
 	// a press shows what fills the window, part by part (ContextPanel); a press anywhere else puts it away
@@ -142,9 +147,9 @@ export function UsageRing(props: { agent: Agent }) {
 	window.addEventListener("pointerdown", away);
 	onCleanup(() => window.removeEventListener("pointerdown", away));
 	return (
-		<Show when={share() !== null}>
+		<>
 			<span class="z-usage-box" ref={box}>
-				<button class={["z-icon-button z-usage-ring", { "z-usage-full": (share() ?? 0) >= 0.8 }]} title={title()} aria-label={title()} aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}>
+				<button class={["z-icon-button z-usage-ring", { "z-usage-full": (share() ?? 0) >= 0.8, "z-usage-none": share() === null }]} title={title()} aria-label={title()} aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}>
 					<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
 						<circle cx="9" cy="9" r={r} fill="none" class="z-usage-track" stroke-width="2.5" />
 						<circle cx="9" cy="9" r={r} fill="none" class="z-usage-used" stroke-width="2.5" stroke-linecap="round" stroke-dasharray={`${around * (share() ?? 0)} ${around}`} transform="rotate(-90 9 9)" />
@@ -152,7 +157,7 @@ export function UsageRing(props: { agent: Agent }) {
 				</button>
 				<Show when={open()}><ContextPanel agent={props.agent} onClose={() => setOpen(false)} /></Show>
 			</span>
-		</Show>
+		</>
 	);
 }
 

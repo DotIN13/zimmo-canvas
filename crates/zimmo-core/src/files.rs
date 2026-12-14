@@ -92,14 +92,48 @@ fn open_file(core: &Core, written: &str) -> ApiResult<(PathBuf, String)> {
 	Ok((core.deck.within(&path)?, path))
 }
 
-fn read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
+/// A picture's type by its file ending: what an agent is handed to look at (file.read).
+pub fn picture_type(path: &str) -> Option<&'static str> {
+	match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+		"png" => Some("image/png"),
+		"jpg" | "jpeg" => Some("image/jpeg"),
+		"gif" => Some("image/gif"),
+		"webp" => Some("image/webp"),
+		_ => None,
+	}
+}
+
+/// The most a picture handed to an agent may weigh.
+pub const LARGEST_PICTURE: u64 = 5 * 1024 * 1024;
+
+fn read(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let (file, path) = located(core, text(args, "url"))?;
 	let size = fs::metadata(&file).map_err(|_| ApiError::not_found(format!("the file {path}")))?.len();
+	// a picture is handed to an agent to look at (the MCP endpoint adds it), not read as text
+	if let Some(kind) = picture_type(&path) {
+		if caller.kind != crate::api::Who::Agent {
+			return Err(ApiError::refused(format!("{path} is a picture: load it by its address")));
+		}
+		if size > LARGEST_PICTURE {
+			return Err(ApiError::refused(format!("{path} is {} MB: too large a picture to look at", size / 1024 / 1024)));
+		}
+		return Ok(json!({ "picture": text(args, "url"), "type": kind, "bytes": size }));
+	}
+	// a document, a video or a sound is not read as text: each has its own way
+	let ending = path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+	if ending == "pdf" {
+		return Err(ApiError::refused(format!("{path} is a PDF: read its words with pdf.extract")));
+	}
+	if matches!(ending.as_str(), "mp4" | "mov" | "webm" | "m4v" | "mp3" | "m4a" | "wav" | "ogg" | "aac" | "flac") {
+		return Err(ApiError::refused(format!(
+			"{path} is a video or a sound: copy it into assets with asset.put {{ from }} and show it in a report or a card with <video> or <audio>"
+		)));
+	}
 	if size > LARGEST_TEXT {
 		return Err(ApiError::refused(format!("{path} is {} MB: too large to read as text", size / 1024 / 1024)));
 	}
 	let bytes = fs::read(&file)?;
-	let content = String::from_utf8(bytes).map_err(|_| ApiError::refused(format!("{path} is not a text file")))?;
+	let content = String::from_utf8(bytes).map_err(|_| ApiError::refused(format!("{path} is not a text file: copy it into assets with asset.put {{ from }} to show it")))?;
 	Ok(json!({ "content": content, "hash": deck::hash(content.as_bytes()) }))
 }
 
@@ -291,13 +325,25 @@ fn remove(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 /// Saves a file into assets/, under a project (spec B.6); what every project uses goes in shared.
 fn put(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let project = maybe(args, "project").map(deck::slug).filter(|p| !p.is_empty()).unwrap_or_else(|| "shared".to_string());
-	let name = text(args, "name").rsplit(['/', '\\']).next().unwrap_or_default().trim();
+	// named as given, or as the file copied in is
+	let given = maybe(args, "name").filter(|name| !name.trim().is_empty()).or_else(|| maybe(args, "from")).unwrap_or_default();
+	let name = given.rsplit(['/', '\\']).next().unwrap_or_default().trim();
 	if name.is_empty() || name.starts_with('.') {
 		return Err(ApiError::bad_args("a file needs a name"));
 	}
-	let bytes = base64::engine::general_purpose::STANDARD
-		.decode(text(args, "base64").trim())
-		.map_err(|_| ApiError::bad_args("base64 holds the file's bytes as base64"))?;
+	// the bytes as base64, or a file of the deck or the server copied in by its address
+	let bytes = match maybe(args, "from").filter(|from| !from.trim().is_empty()) {
+		Some(from) => {
+			let (file, path) = located(core, from)?;
+			if fs::metadata(&file).map_err(|_| ApiError::not_found(format!("the file {path}")))?.len() > LARGEST_ASSET as u64 {
+				return Err(ApiError::refused("that file is more than 64 MB: keep it where it is and name it by a file:/// URL"));
+			}
+			fs::read(&file)?
+		}
+		None => base64::engine::general_purpose::STANDARD
+			.decode(text(args, "base64").trim())
+			.map_err(|_| ApiError::bad_args("base64 holds the file's bytes as base64; or name the file to copy in from"))?,
+	};
 	if bytes.len() > LARGEST_ASSET {
 		return Err(ApiError::refused("that file is more than 64 MB: keep it where it is and name it by a file:/// URL"));
 	}

@@ -124,6 +124,29 @@ pub(crate) fn sidecar(core: &Core) -> Vec<String> {
 }
 
 impl Runtimes {
+	/// Starts an agent's runtime when it is not running, with no turn: what it can do, its commands and its
+	/// models are then said before the person's first message (agent.wake, when the person switches to it).
+	pub async fn ensure(&self, core: &Arc<Core>, agent: &str) -> ApiResult<()> {
+		if self.is_running(agent).await {
+			return Ok(());
+		}
+		super::installs::ready_for(core, agent).await?;
+		let mut running = self.running.lock().await;
+		self.started(core, &mut running, agent).await
+	}
+
+	/// The agent in its runtime, started anew when it is not, or when a change of settings made it stale.
+	async fn started(&self, core: &Arc<Core>, running: &mut Running, agent: &str) -> ApiResult<()> {
+		let stale = self.stale.lock().remove(agent);
+		if running.agents.contains_key(agent) && (stale || !running.alive(agent)) {
+			self.leave(core, running, agent).await;
+		}
+		if !running.agents.contains_key(agent) {
+			self.start(core, running, agent).await?;
+		}
+		Ok(())
+	}
+
 	/// Sends an agent's runtime one line, starting the runtime first when it is not running.
 	pub async fn tell(&self, core: &Arc<Core>, agent: &str, line: &Value) -> ApiResult<()> {
 		// a runtime ZimmoCanvas installs for itself is installed before its first start, outside the lock others wait on
@@ -131,13 +154,7 @@ impl Runtimes {
 			super::installs::ready_for(core, agent).await?;
 		}
 		let mut running = self.running.lock().await;
-		let stale = self.stale.lock().remove(agent);
-		if running.agents.contains_key(agent) && (stale || !running.alive(agent)) {
-			self.leave(core, &mut running, agent).await;
-		}
-		if !running.agents.contains_key(agent) {
-			self.start(core, &mut running, agent).await?;
-		}
+		self.started(core, &mut running, agent).await?;
 		let group_key = running.agents.get(agent).map(|member| member.group.clone()).ok_or_else(|| ApiError::failed("the runtime did not start"))?;
 		let group = running.groups.get_mut(&group_key).ok_or_else(|| ApiError::failed("the runtime did not start"))?;
 		write(group, agent, line).await

@@ -525,3 +525,99 @@ async fn an_accounts_models_are_asked_of_its_runtime_before_any_session_and_kept
 	// kept for the next start
 	assert!(core.db.kept(&format!("models|tool|{id}")).is_some_and(|kept| kept.contains("big-k1")));
 }
+
+/// A stand-in runtime that, started, says what it can do and its own commands, and answers what fills its window.
+const WAKE_STAND_IN: &str = r#"
+case "$1" in
+	list) printf '[{"runtime":"tool","title":"Tool","ready":true,"models":[],"can":{}}]\n' ;;
+	tool)
+		while IFS= read -r line; do
+			case "$line" in
+				*'"type":"start"'*)
+					printf '{"type":"ready","can":{"commands":true,"compact":"manual","context":true}}\n'
+					printf '{"type":"commands","commands":[{"name":"compact","about":"Compact"}]}\n' ;;
+				*'"type":"context"'*)
+					ask=$(printf '%s' "$line" | sed 's/.*"ask":"\([^"]*\)".*/\1/')
+					printf '{"type":"context","ask":"%s","breakdown":{"used":5000,"max":200000,"parts":[]}}\n' "$ask" ;;
+			esac
+		done ;;
+esac
+"#;
+
+#[tokio::test]
+async fn switching_to_an_agent_wakes_its_runtime_with_no_turn() {
+	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), WAKE_STAND_IN.into(), "stand-in".into()]));
+	let core = &scratch.core;
+	call(core, "runtime.list", json!({})).await;
+	let id = call(core, "agent.create", json!({ "name": "Ada", "runtime": "tool" })).await["id"].as_str().expect("an id").to_string();
+	assert!(!core.agents.runtimes.is_running(&id).await);
+	assert_eq!(call(core, "agent.wake", json!({ "agent": id })).await["running"], true);
+	// its own commands and how full its conversation is are known before any message, and nothing was said to it
+	let names: Vec<String> = call(core, "agent.commands", json!({ "agent": id })).await.as_array().expect("a list").iter().map(|one| one["name"].as_str().unwrap_or_default().to_string()).collect();
+	assert!(names.contains(&"compact".to_string()), "{names:?}");
+	let usage = core.agents.live.lock().get(&id).expect("live").usage.clone();
+	assert_eq!((&usage["context"]["used"], &usage["context"]["max"]), (&json!(5000), &json!(200000)));
+	assert_eq!(call(core, "agent.events", json!({ "agent": id })).await.as_array().map(Vec::len), Some(0));
+	// waking it again changes nothing
+	assert_eq!(call(core, "agent.wake", json!({ "agent": id })).await["running"], true);
+}
+
+/// A stand-in runtime that says nothing of its window until a turn, as Codex does: then it says it.
+const TURN_WINDOW_STAND_IN: &str = r#"
+case "$1" in
+	list) printf '[{"runtime":"tool","title":"Tool","ready":true,"models":[],"can":{}}]\n' ;;
+	tool)
+		while IFS= read -r line; do
+			case "$line" in
+				*'"type":"start"'*) printf '{"type":"ready","can":{"commands":true}}\n' ;;
+				*'"type":"turn"'*)
+					turn=$(printf '%s' "$line" | sed 's/.*"turn":"\([^"]*\)".*/\1/')
+					printf '{"type":"usage","turn":"%s","tokens":10,"context":{"used":900,"max":258400}}\n' "$turn"
+					printf '{"type":"done","turn":"%s","usage":{}}\n' "$turn" ;;
+			esac
+		done ;;
+esac
+"#;
+
+#[tokio::test]
+async fn a_models_window_said_in_a_turn_fills_a_new_agents_ring_on_waking() {
+	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), TURN_WINDOW_STAND_IN.into(), "stand-in".into()]));
+	let core = &scratch.core;
+	call(core, "runtime.list", json!({})).await;
+	let first = call(core, "agent.create", json!({ "name": "Ada", "runtime": "tool", "model": "big" })).await["id"].as_str().expect("an id").to_string();
+	// before any turn on the model, nothing is known of its window
+	call(core, "agent.wake", json!({ "agent": first })).await;
+	assert!(core.agents.live.lock().get(&first).expect("live").usage["context"].is_null());
+	call(core, "agent.send", json!({ "agent": first, "message": "hello" })).await;
+	until_turn_ends(core, &first).await;
+	// a new agent on the same model starts empty, in that window
+	let second = call(core, "agent.create", json!({ "name": "Bo", "runtime": "tool", "model": "big" })).await["id"].as_str().expect("an id").to_string();
+	call(core, "agent.wake", json!({ "agent": second })).await;
+	let usage = core.agents.live.lock().get(&second).expect("live").usage.clone();
+	assert_eq!((&usage["context"]["used"], &usage["context"]["max"]), (&json!(0), &json!(258400)));
+}
+
+#[test]
+fn what_a_card_exposes_goes_along_as_an_index_not_its_whole_state() {
+	let long = "x".repeat(500);
+	let state = serde_json::Map::from_iter([("seats".to_string(), json!(12)), ("notes".to_string(), json!(long))]);
+	let index = super::turns::exposed_index("#card/pricing", &json!({ "title": "Pricing", "computed": { "total": 240 }, "controls": { "reset": {} } }), &state);
+	assert_eq!((&index["url"], &index["title"]), (&json!("#card/pricing"), &json!("Pricing")));
+	assert_eq!((&index["values"]["seats"], &index["values"]["total"]), (&json!(12), &json!(240)));
+	assert_eq!(index["larger"]["notes"], json!(502));
+	assert_eq!(index["controls"], json!(["reset"]));
+	assert!(index.to_string().len() < 300);
+}
+
+#[tokio::test]
+async fn a_skill_is_read_by_name_and_listed_without_one() {
+	let scratch = core();
+	let core = &scratch.core;
+	let skills = core.deck.own().join("skills").join("narrating");
+	std::fs::create_dir_all(&skills).expect("a folder");
+	std::fs::write(skills.join("SKILL.md"), "---\nname: narrating\ndescription: For the narrator only\n---\n\n# Narrating\n").expect("written");
+	assert!(call(core, "skill.read", json!({ "name": "narrating" })).await.as_str().is_some_and(|text| text.contains("# Narrating")));
+	let listed = call(core, "skill.read", json!({})).await;
+	assert!(listed.as_array().expect("a list").iter().any(|one| one["name"] == "narrating" && one["about"] == "For the narrator only"));
+	assert!(core.call("skill.read", json!({ "name": "../keys" }), core.person()).await.is_err());
+}

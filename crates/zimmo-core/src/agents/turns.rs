@@ -272,12 +272,12 @@ async fn pump(core: &Arc<Core>, agent: &str) {
 	);
 	progress::turn_started(core, agent, &waiting);
 	notifications::agent_resumed(core, agent);
-	// what a card or app exposes goes along when the message is about one
+	// what a card or app exposes goes along as an index when the message is about one
 	let exposed = waiting.subject.as_deref().and_then(|subject| match Url::parse(subject).whole() {
 		holder @ (Url::Card { .. } | Url::App { .. }) => {
-			let mut exposure = core.exposures.reported(&holder.to_string()).unwrap_or_else(|| json!({}));
-			exposure["state"] = core.cards.with(core, &holder, |open| Ok(Value::Object(open.history.state()))).unwrap_or(Value::Null);
-			Some(exposure)
+			let exposure = core.exposures.reported(&holder.to_string()).unwrap_or_else(|| json!({}));
+			let state = core.cards.with(core, &holder, |open| Ok(open.history.state())).unwrap_or_default();
+			Some(exposed_index(&holder.to_string(), &exposure, &state))
 		}
 		_ => None,
 	});
@@ -594,4 +594,35 @@ pub fn wrote_lately(core: &Core, path: &str) -> Option<Caller> {
 	let mut wrote = core.agents.wrote.lock();
 	wrote.retain(|_, (_, _, time)| now().saturating_sub(*time) < 60_000);
 	wrote.get(path).filter(|(_, _, time)| now().saturating_sub(*time) <= 2000).map(|(agent, turn, _)| Caller::agent(agent.clone(), turn.clone()))
+}
+
+/// The longest a value goes along in a message as it is; a longer one is named with its size.
+const SHORT_VALUE: usize = 120;
+/// The most the short values together take in a message.
+const SHORT_VALUES: usize = 600;
+
+/// What a card or app exposes, as an index for a message about it (E.2): its URL and title, its short
+/// values as they are, its longer ones by name and size, and its controls by name. Nothing large is
+/// put in the message: the agent reads the rest with state.read when it needs it.
+pub(crate) fn exposed_index(url: &str, exposure: &Value, state: &serde_json::Map<String, Value>) -> Value {
+	let mut all: Vec<(String, Value)> = state.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+	for (key, value) in exposure["computed"].as_object().into_iter().flatten() {
+		all.push((key.clone(), value.clone()));
+	}
+	let (mut values, mut larger, mut room) = (serde_json::Map::new(), serde_json::Map::new(), SHORT_VALUES);
+	for (key, value) in all {
+		let size = value.to_string().len();
+		if size <= SHORT_VALUE && size <= room {
+			room -= size;
+			values.insert(key, value);
+		} else {
+			larger.insert(key, json!(size));
+		}
+	}
+	let controls: Vec<Value> = exposure["controls"].as_object().map(|controls| controls.keys().map(|name| json!(name)).collect()).unwrap_or_default();
+	let mut index = json!({ "url": url, "values": values, "larger": larger, "controls": controls });
+	if let Some(title) = exposure["title"].as_str() {
+		index["title"] = json!(title);
+	}
+	index
 }

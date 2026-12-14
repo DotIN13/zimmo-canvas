@@ -76,6 +76,8 @@ pub fn bind(table: &mut Table) {
 		let to = count(&args, "to");
 		turns::change_queue(&core, &agent, maybe(&args, "action").unwrap_or("list"), maybe(&args, "turn"), maybe(&args, "message"), to).await
 	});
+	table.now("skill.read", |core, args, _| skill_read(core, maybe(args, "name")));
+	table.waits("agent.wake", |core, args, _| async move { wake(&core, &existing(&core, text(&args, "agent"))?).await });
 	table.now("agent.commands", |core, args, _| Ok(Value::Array(commands(core, &existing(core, text(args, "agent"))?))));
 	table.waits("agent.rewind", |core, args, caller| async move { rewind(&core, &args, &caller).await });
 	table.waits("agent.fork", |core, args, caller| async move { fork(&core, &args, &caller).await });
@@ -202,7 +204,25 @@ pub async fn heard(core: &Arc<Core>, agent: &str, kind: &str, turn: &str, said: 
 
 /// What a runtime said of its usage: kept on the agent, its limits kept for the account, a warning
 /// when one nears its end.
+/// Where a model's context window is kept once a runtime has said it, by runtime and model.
+fn window_key(runtime: &str, model: &str) -> String {
+	format!("window|{runtime}|{model}")
+}
+
+/// The agent's runtime and model ("default" when it has none of its own), for what is kept by model.
+fn runtime_and_model(core: &Core, agent: &str) -> (String, String) {
+	let found = record(core, agent);
+	let runtime = found.as_ref().and_then(|r| r["runtime"].as_str().map(str::to_string)).unwrap_or_else(|| "claude".into());
+	let model = found.as_ref().and_then(|r| r["model"].as_str().map(str::to_string)).filter(|m| !m.is_empty()).unwrap_or_else(|| "default".into());
+	(runtime, model)
+}
+
 fn usage_said(core: &Arc<Core>, agent: &str, said: &Value) {
+	// a model's window, once said, is kept, so a new agent on it shows how full it is before its first turn
+	if let Some(max) = said["context"]["max"].as_u64().filter(|max| *max > 0) {
+		let (runtime, model) = runtime_and_model(core, agent);
+		core.db.keep(&window_key(&runtime, &model), &max.to_string());
+	}
 	let account = record(core, agent).and_then(|r| r["account"].as_str().map(str::to_string));
 	let mut usage = Map::new();
 	for key in ["tokens", "cost", "context", "limits"] {
@@ -326,6 +346,74 @@ pub async fn context(core: &Arc<Core>, agent: &str) -> Answer {
 		return Err(ApiError::failed("the agent's runtime answered with no breakdown"));
 	}
 	Ok(breakdown)
+}
+
+// ---- skills
+
+/// A skill's text, as copied into the deck's .zc/skills; with no name, each skill's name and what it is
+/// for, from its header. For an agent with no file tools of its own (the narrator, an assistant) this is
+/// how it reads one; any agent may.
+fn skill_read(core: &Core, name: Option<&str>) -> Answer {
+	let folder = core.deck.own().join("skills");
+	let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
+		let mut listed: Vec<Value> = fs::read_dir(&folder)
+			.into_iter()
+			.flatten()
+			.flatten()
+			.filter_map(|entry| {
+				let name = entry.file_name().to_string_lossy().to_string();
+				let text = fs::read_to_string(entry.path().join("SKILL.md")).ok()?;
+				let about = text.lines().find_map(|line| line.strip_prefix("description:")).unwrap_or_default().trim().trim_matches('"').to_string();
+				Some(json!({ "name": name, "about": about }))
+			})
+			.collect();
+		listed.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+		return Ok(Value::Array(listed));
+	};
+	if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+		return Err(ApiError::bad_args("a skill is named in letters, digits and dashes: skill.read with no name lists them"));
+	}
+	fs::read_to_string(folder.join(name).join("SKILL.md"))
+		.map(Value::String)
+		.map_err(|_| ApiError::not_found(format!("the skill {name}: skill.read with no name lists them")))
+}
+
+/// How long a woken runtime has to say it is ready, and then its commands.
+const WAKE_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Starts an agent's runtime with no turn, as the person switches to it, so its own commands (/compact)
+/// and how full its conversation is show before the first message: answers once the runtime is ready
+/// and has listed its commands (or the time is up), having asked what fills its window when it can say
+/// and nothing has said it yet.
+async fn wake(core: &Arc<Core>, agent: &str) -> Answer {
+	core.agents.runtimes.ensure(core, agent).await?;
+	let deadline = tokio::time::Instant::now() + WAKE_WITHIN;
+	let live = |pick: fn(&agents::Live) -> bool| core.agents.live.lock().get(agent).is_some_and(pick);
+	while !live(|one| !one.can.is_null()) && tokio::time::Instant::now() < deadline {
+		tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+	}
+	// commands come a moment after ready, from the runtime's own session
+	let listed_by = (tokio::time::Instant::now() + std::time::Duration::from_secs(5)).min(deadline);
+	while !live(|one| one.commands.is_array()) && tokio::time::Instant::now() < listed_by {
+		tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+	}
+	let known = || core.agents.live.lock().get(agent).is_some_and(|one| one.usage["context"]["max"].is_u64());
+	if !known()
+		&& can(core, agent)["context"] == true
+		&& let Ok(breakdown) = context(core, agent).await
+		&& breakdown["max"].as_u64().is_some_and(|max| max > 0)
+	{
+		usage_said(core, agent, &json!({ "context": { "used": breakdown["used"], "max": breakdown["max"] } }));
+	}
+	// a runtime that says its window only during a turn (Codex): an agent that has had none starts empty, in
+	// the window its model was last seen with
+	if !known() && conversations::is_empty(core, agent) {
+		let (runtime, model) = runtime_and_model(core, agent);
+		if let Some(max) = core.db.kept(&window_key(&runtime, &model)).and_then(|kept| kept.parse::<u64>().ok()) {
+			usage_said(core, agent, &json!({ "context": { "used": 0, "max": max } }));
+		}
+	}
+	Ok(json!({ "running": core.agents.runtimes.is_running(agent).await }))
 }
 
 /// Tokens in a few letters: 840, 12k, 1.2M.

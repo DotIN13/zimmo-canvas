@@ -209,6 +209,13 @@ pub fn tools() -> Vec<Tool> {
 		.collect()
 }
 
+/// A call's arguments as one JSON Schema with every `$ref` written out; None for a call not in the schema.
+pub fn args_of(name: &str) -> Option<Value> {
+	call(name)?;
+	let schema = schema();
+	Some(inline(&schema["calls"][name]["args"], schema, 0))
+}
+
 /// A schema with every `$ref` replaced by what it points at, so it stands alone.
 fn inline(node: &Value, schema: &Value, depth: usize) -> Value {
 	match node {
