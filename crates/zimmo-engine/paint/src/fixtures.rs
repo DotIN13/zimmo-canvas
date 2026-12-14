@@ -162,7 +162,7 @@ fn words_(g: &mut dyn Backend, words: &engine_text::Text) -> Option<(u32, u32)> 
 }
 
 /// What the spec adds to pen, at 2×: a card and an app as their frames with their titles, a card
-/// with its own corner, stroke and shadow, a portal, links as an arrow with its label and as chips,
+/// with its own corner, stroke and shadow, a portal, links as chips (with a label or the target's name; arrows are items of their own),
 /// a `link` item, linked words, and each of them once more as broken.
 fn links(g: &mut dyn Backend, words: &engine_text::Text) -> Option<(u32, u32)> {
 	if !words.has_fonts() {
