@@ -18,7 +18,7 @@
 	.s-section + .s-section { margin-top: 16px; }
 	:root .s-shortcut .a-field-name { width: auto; font-size: 14px; font-weight: 400; }
 }
-/* places: the folders on the server apps list files from, and a field to add one */
+/* the filesystem: the folders on the server apps may open files from, and a field to add one */
 .s-place-add { display: flex; gap: 8px; max-width: 560px; }
 .s-places .a-field-name { font-family: var(--z-mono); font-size: 13px; overflow-wrap: anywhere; }
 

@@ -155,7 +155,7 @@ const filesView = h(
 			newTitle,
 			button("New", null, { icon: Plus, small: true, type: "submit", title: "Start a new document here" }),
 		),
-		h("p", { class: "d-says" }, "Markdown files. Add folders on the server in Settings, under Places."),
+		h("p", { class: "d-says" }, "Markdown files. Add folders on the server in Settings, under Filesystem."),
 	),
 );
 const side = h("nav", { class: "a-side d-side", "aria-label": "Documents" }, h("div", { class: "d-side-tabs" }, sideTabs.element), filesView, panel.element);

@@ -1,10 +1,10 @@
 // Settings (spec 3.13): the theme, the language, the deck's folder, sync, the keyboard shortcuts as
 // a list to read, screen reader support, whether agents work in a sandbox and the folders they may
 // use (3.23, folders.ts, chosen with the shared folder chooser), what agents used and
-// their accounts' plan limits (3.22, usage.ts), the places on the server apps list files from
+// their accounts' plan limits (3.22, usage.ts), the filesystem: folders on the server apps may open files from
 // (Documents, Preview), and experimental features. Read with
 // settings.read and changed the moment it is set: one setting with settings.update, and one entry
-// of a list (the agents' folders, the places) with sandbox.update and filesystem.update, which the
+// of a list (the agents' sandbox, the filesystem) with sandbox.update and filesystem.update, which the
 // core makes on the list as it then is. Every change answers the settings with their version, and
 // only an answer newer than what is drawn is drawn (principle 9), so quick presses all stay.
 //
@@ -70,7 +70,7 @@ async function set(change: Record<string, unknown>): Promise<void> {
 }
 /** Adds one folder to the agents' list, changes its access, or (no access) takes it out. */
 const setFolder = (path: string, access?: Access) => drawAnswer(zimmo.call("sandbox.update", access ? { path, access } : { path }));
-/** Adds one place, or takes it out. */
+/** Adds one folder to the filesystem, or takes it out. */
 const setPlace = (url: string, remove = false) => drawAnswer(zimmo.call("filesystem.update", { url, remove }));
 
 // ---- the controls, each made once
@@ -195,12 +195,12 @@ function setQuiet(turned?: boolean): Promise<void> {
 }
 const zoomCrossing = toggle("Zoom into and out of canvases", false, (next) => void set({ experimental: { zoomCrossing: next } }));
 const shortcuts = h("div", { class: "a-fields" });
-/** The places as drawn, to draw them again only when they change. */
+/** The filesystem's folders as drawn, to draw them again only when they change. */
 let placesShown = "";
 const placeList = h("div", { class: "a-fields s-places" });
-/** Adds a place, chosen in the folder chooser (3.13, 3.23). */
+/** Adds a folder to the filesystem, chosen in the folder chooser (3.13, 3.23). */
 async function addPlace(): Promise<void> {
-	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a place", lead: "Documents and Preview list its files beside the deck's" });
+	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a folder to the filesystem", lead: "Documents and Preview can open its files, shown beside the deck's" });
 	if (chosen) await setPlace(chosen.url);
 }
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
@@ -257,11 +257,11 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 		body: [h("p", { class: "a-hint" }, "Usage and plan limits, as last reported by each agent."), usage.element],
 	},
 	{
-		id: "places",
-		title: "Places",
+		id: "filesystem",
+		title: "Filesystem",
 		icon: Folder,
 		body: [
-			h("p", { class: "a-hint" }, "Folders on the server shown in Documents and Preview alongside the deck. Files are edited in place."),
+			h("p", { class: "a-hint" }, "Folders on the server that Documents and Preview can open, shown beside the deck. Files are edited where they are. Agents get no access from this; that is the agents' sandbox."),
 			placeList,
 			h("div", { class: "s-place-add" }, button("Add folder…", () => void addPlace(), { icon: FolderPlus, small: true })),
 		],
@@ -340,7 +340,7 @@ function apply(now: Settings): void {
 		fill(
 			placeList,
 			nextPlaces.length
-				? nextPlaces.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the places", () => void setPlace(place, true))))
+				? nextPlaces.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the filesystem", () => void setPlace(place, true))))
 				: h("p", { class: "a-hint" }, "No folders added"),
 		);
 	}

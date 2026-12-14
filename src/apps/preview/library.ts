@@ -48,5 +48,5 @@ export async function showLibrary(zimmo: Bridge, root: HTMLElement): Promise<voi
 		groups.push([decodeURIComponent(place.replace(/^file:\/\//, "").split("/").filter(Boolean).pop() ?? place), found.length ? found.map((f) => row(f.url, f.name, f.size ? size(f.size) : "")) : [h("p", { class: "a-hint" }, "No PDFs here.")]]);
 	}
 	list.replaceChildren(...groups.map(([title, rows]) => h("section", { class: "a-section" }, h("h2", null, title), rows)));
-	if (!(settings.filesystem ?? []).length) list.append(h("p", { class: "a-hint p-places" }, icon(Folder, ICON.small), " Add folders on the server in Settings, under Places."));
+	if (!(settings.filesystem ?? []).length) list.append(h("p", { class: "a-hint p-places" }, icon(Folder, ICON.small), " Add folders on the server in Settings, under Filesystem."));
 }
