@@ -268,9 +268,14 @@ impl Canvases {
 	/// by an agent's own tools: the edits that differ are taken in (B.5).
 	pub fn file_changed(&self, core: &Core, name: &str, by: &Caller) -> ApiResult<()> {
 		let (pen_file, _) = files(core, name);
-		let Ok(bytes) = fs::read(&pen_file) else { return Ok(()) };
+		// read under the same lock the core writes under: a file read just before the core wrote a newer
+		// one would look like a hand edit, and taking it in would undo everything since
+		let (bytes, known) = {
+			let open = self.open.lock();
+			let Ok(bytes) = fs::read(&pen_file) else { return Ok(()) };
+			(bytes, open.get(name).map(|state| state.on_disk.clone()))
+		};
 		let hash = deck::hash(&bytes);
-		let known = self.open.lock().get(name).map(|state| state.on_disk.clone());
 		if known.as_deref() == Some(hash.as_str()) {
 			return Ok(());
 		}
@@ -281,10 +286,17 @@ impl Canvases {
 			// not in memory: reading it in takes the file in
 			return self.with(core, name, |_| Ok(()));
 		}
-		self.with(core, name, |open| {
+		// the core may have written meanwhile: only a file it still did not write is taken in
+		let still = self.with(core, name, |open| {
+			if fs::read(&pen_file).ok().map(|now| deck::hash(&now)).as_deref() != Some(hash.as_str()) || open.on_disk == hash {
+				return Ok(false);
+			}
 			open.on_disk = hash;
-			Ok(())
+			Ok(true)
 		})?;
+		if !still {
+			return Ok(());
+		}
 		let mut found = found;
 		pen::ensure_ids(&mut found);
 		pen::normalize(&mut found);
