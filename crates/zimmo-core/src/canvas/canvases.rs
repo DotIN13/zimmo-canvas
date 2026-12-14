@@ -340,7 +340,7 @@ fn append(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// What the rest of the core is told after a canvas changed.
 fn changed(core: &Core, name: &str, caller: &Caller, version: &str, summary: &str, edits: &[Edit], pen: &Value) {
-	crate::canvas::links::reindex(core, name, pen);
+	crate::canvas::links::reindex_newest(core, name, pen);
 	crate::canvas::outlines::canvas_changed(core, name);
 	core.emit(
 		"canvas.changed",

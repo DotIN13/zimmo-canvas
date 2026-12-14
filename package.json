@@ -14,7 +14,7 @@
 		"build": "node tools/gen-api.mjs --check && tsc --noEmit && vite build && vite build --config vite.zimmo.config.ts",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
-		"check": "node --test --test-timeout=60000 suite/",
+		"check": "node --test --test-concurrency=1 --test-timeout=60000 suite/",
 		"build:page": "vite build && vite build --config vite.zimmo.config.ts && vite build --config vite.kit.config.ts"
 	},
 	"dependencies": {

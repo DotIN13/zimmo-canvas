@@ -59,9 +59,20 @@ function whereOf(row: Found): string {
 	}
 	if (row.kind === "agent") {
 		const agent = agentById(decodeURIComponent(row.url.replace(/^#agent\//, "")));
-		return `Agent, ${agent?.status === "idle" || !agent ? (agent?.brief ?? "idle") : (agent.line ?? agent.status)}`;
+		// what it is for, else what it is doing: never a kind and a comma with nothing after
+		const busy = agent && agent.status !== "idle" ? (agent.line?.trim() || agent.status) : "";
+		const words = busy || agent?.brief?.trim() || "Idle";
+		return words.charAt(0).toUpperCase() + words.slice(1);
 	}
 	return row.where ?? "";
+}
+
+/** A group's heading for what it holds: "Agents and apps" with only agents in it is "Agents". */
+function nameOf(name: string, rows: Row[]): string {
+	const kinds = new Set(rows.map((row) => row.group ?? row.kind));
+	if (name === "Agents and apps" && kinds.size === 1) return kinds.has("agent") ? "Agents" : "Apps";
+	if (name === "Cards and items" && kinds.size === 1) return kinds.has("card") ? "Cards" : "Items";
+	return name;
 }
 
 export function Launcher(props: { request: LauncherRequest; leaving: boolean }) {
@@ -107,7 +118,8 @@ export function Launcher(props: { request: LauncherRequest; leaving: boolean }) 
 		let at = 0;
 		return GROUPS.map(([name, kinds]) => ({ name, rows: found().filter((row) => kinds.includes(row.group ?? row.kind)) }))
 			.filter((group) => group.rows.length > 0)
-			.map((group) => ({ name: group.name, rows: group.rows.map((row) => ({ row, at: at++ })) }));
+			// a group named for two kinds is named for the one it holds when it holds one alone
+			.map((group) => ({ name: nameOf(group.name, group.rows), rows: group.rows.map((row) => ({ row, at: at++ })) }));
 	});
 	const ordered = createMemo(() => grouped().flatMap((group) => group.rows.map(({ row }) => row)));
 

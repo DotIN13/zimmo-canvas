@@ -34,6 +34,18 @@ pub fn title_of(item: &Value) -> String {
 	}
 }
 
+/// One canvas indexed at a time, so the index never goes back to an older state of it.
+static INDEXING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// Rebuilds the index for a canvas after a change, from the canvas as it is when its turn comes:
+/// two changes that land close together each took the canvas as it was, and the older one written
+/// last would take away what the newer one added. `said` is used only if the canvas cannot be read.
+pub fn reindex_newest(core: &Core, canvas: &str, said: &Value) {
+	let _one = INDEXING.lock();
+	let now = core.canvases.pen(core, canvas).unwrap_or_else(|_| said.clone());
+	reindex(core, canvas, &now);
+}
+
 /// Rebuilds what the index holds for one canvas, from the canvas as it now is.
 pub fn reindex(core: &Core, canvas: &str, document: &Value) {
 	let (mut links, mut texts) = (vec![], vec![]);

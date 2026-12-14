@@ -79,7 +79,9 @@ export function chooseOnServer(zimmo: Bridge, options: ChooseOptions = {}): Prom
 		const backButton = iconButton(ChevronLeft, "Back", () => goBack());
 		const upButton = iconButton(ChevronUp, "Enclosing folder", () => here && parentOf(here) && void open(parentOf(here)!));
 		const hiddenButton = button("Show hidden", () => ((hidden = !hidden), (hiddenButton.textContent = hidden ? "Hide hidden" : "Show hidden"), draw()), { small: true });
-		const go = h("input", { class: "z-input a-mono a-chooser-go", placeholder: "Go to a path", spellcheck: false, "aria-label": "Go to a path", onkeydown: (event: KeyboardEvent) => event.key === "Enter" && (event.preventDefault(), goTo()) }) as HTMLInputElement;
+		const go = h("input", { class: "z-input a-mono a-chooser-go", placeholder: "Go to a path", spellcheck: false, "aria-label": "Go to a path", onkeydown: (event: KeyboardEvent) => event.key === "Enter" && (event.preventDefault(), goTo()),
+			// typing a path drops a folder still being listed, which would put its own path over it
+			oninput: () => void opening++ }) as HTMLInputElement;
 		const choose = button("Choose", () => take(), { primary: true });
 		const panel = h(
 			"div",
@@ -253,6 +255,8 @@ export function chooseOnServer(zimmo: Bridge, options: ChooseOptions = {}): Prom
 				start ??= found.home ?? found.drives[0]?.url ?? null;
 				if (opening !== before) return;
 				if (start) await open(start, false);
+				// the person went somewhere meanwhile (or typed a path): theirs stands
+				if (opening !== before + (start ? 1 : 0)) return;
 				// the folder last open has gone since: home instead
 				if (!here && found.home) await open(found.home, false);
 			} catch (failure) {
