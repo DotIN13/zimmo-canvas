@@ -54,7 +54,7 @@ export interface Settings {
 	screenReader: boolean;
 	shortcuts: Record<string, string>;
 	sync: { on: boolean; server: string | null };
-	agents: { sandbox: boolean };
+	agents: { sandbox: { on: boolean; folders?: { path: string; access: string }[] } };
 	firstRun: { done: boolean };
 	/** Features still being tried, each off until switched on: a core that does not know one yet leaves it out. */
 	experimental?: { zoomCrossing?: boolean };
@@ -109,7 +109,7 @@ export const [deck, setDeck] = createStore<Deck>({
 	stories: {},
 	notifications: [],
 	workspace: emptyWorkspace,
-	settings: { theme: "system", language: "en", screenReader: false, shortcuts: {}, sync: { on: false, server: null }, agents: { sandbox: false }, firstRun: { done: true }, deck: { folder: "", name: "" } },
+	settings: { theme: "system", language: "en", screenReader: false, shortcuts: {}, sync: { on: false, server: null }, agents: { sandbox: { on: false, folders: [] } }, firstRun: { done: true }, deck: { folder: "", name: "" } },
 	marks: {},
 	theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
 	notices: [],

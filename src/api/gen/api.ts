@@ -1700,19 +1700,19 @@ export interface Calls {
 	} };
 	/** The person's settings: theme, accent colour, quiet hours, language, shortcuts, sync, screen reader support. */
 	"settings.read": { args: Record<string, unknown>; answer: Json };
-	/** Change settings, and answer them as they now are, with their version (one more with each change). What agents may reach (agents: { sandbox, sandboxFolders: [{ path, access: read | write | block }], updates }) and the folders apps may open files from (fileAccess) are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. A list is better changed one entry at a time, with sandbox.update and filesystem.update. */
+	/** Change settings, and answer them as they now are, with their version (one more with each change). What agents may reach (agents.sandbox: { on, folders: [{ path, access: read | write | block }] }) and the folders apps may open files from (filesystem) are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. A list is better changed one entry at a time, with sandbox.update and filesystem.update. */
 	"settings.update": { args: {
 		/** The settings to set. */
 		set: Record<string, unknown>;
 	}; answer: Json };
-	/** Change the agents' sandbox: add a folder agents may use when the sandbox is on, change its access (read only, read and write, or blocked), or take it out (no access), on the list as it is now (3.23). The deck is always open and is never listed. Answers the settings, with their version. The person's alone: an agent or a card is refused. */
+	/** Change the agents' sandbox (agents.sandbox.folders in the settings): add a folder agents may use when the sandbox is on, change its access (read only, read and write, or blocked), or take it out (no access), on the list as it is now (3.23). The deck is always open and is never listed. Answers the settings, with their version. The person's alone: an agent or a card is refused. */
 	"sandbox.update": { args: {
 		/** The folder's, or a blocked path's, whole path on the server. */
 		path: string;
 		/** Read only, read and write, or blocked; left out or null, it is taken out of the list. */
 		access?: "read" | "write" | "block" | null;
 	}; answer: Json };
-	/** Change what apps may open on the server's filesystem: add a folder on the server that Documents and Preview may open files from (a place), or take it out (remove), on the list as it is now (3.13). It gives agents no access. Answers the settings, with their version. The person's alone: an agent or a card is refused. */
+	/** Change what apps may open on the server's filesystem (filesystem in the settings): add a folder Documents and Preview may open files from (a place), or take it out (remove), on the list as it is now (3.13). It gives agents no access. Answers the settings, with their version. The person's alone: an agent or a card is refused. */
 	"filesystem.update": { args: {
 		/** The folder, as a file:/// URL. */
 		url: Url;

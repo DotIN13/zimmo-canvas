@@ -380,9 +380,9 @@ test("3.13 Settings keeps the places on the server that apps list files from, ch
 	await chooser.locator(".a-chooser-empty:has-text('This folder is empty')").waitFor();
 	await chooser.locator(".a-chooser-foot button:has-text('Choose')").click();
 	await chooser.waitFor({ state: "detached" });
-	await until(async () => ((await me.call("settings.read")).fileAccess ?? []).includes(`file://${folder}`), 4000, "the folder kept as a place");
+	await until(async () => ((await me.call("settings.read")).filesystem ?? []).includes(`file://${folder}`), 4000, "the folder kept as a place");
 	await settings.locator(".s-places button[title='Take this folder out of the places']").click();
-	await until(async () => ((await me.call("settings.read")).fileAccess ?? []).length === 0, 4000, "taken out again");
+	await until(async () => ((await me.call("settings.read")).filesystem ?? []).length === 0, 4000, "taken out again");
 	await closeWindows();
 });
 
@@ -394,7 +394,7 @@ test("3.23 the agents' sandbox: switched on, the deck and temporary folders are 
 		const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
 		await settings.locator(".a-item:has-text('Agents')").click();
 		await settings.locator("button[role='switch'][aria-label='Agents sandbox']").click();
-		await until(async () => (await me.call("settings.read")).agents.sandbox === true, 4000, "the sandbox on");
+		await until(async () => (await me.call("settings.read")).agents.sandbox.on === true, 4000, "the sandbox on");
 		await settings.locator(".s-enforced").waitFor();
 		assert.match(await settings.locator(".s-enforced").textContent(), /Enforced on this server|Shell commands/);
 		await settings.locator(".s-folder:has-text('The deck, always read and write')").waitFor();
@@ -411,10 +411,10 @@ test("3.23 the agents' sandbox: switched on, the deck and temporary folders are 
 		await chooser.locator(".a-chooser-foot button:has-text('Choose “drafts”')").click();
 		await chooser.waitFor({ state: "detached" });
 		const drafts = join(folder, "drafts");
-		await until(async () => ((await me.call("settings.read")).agents.sandboxFolders ?? []).some((one) => one.path === drafts && one.access === "read"), 4000, "drafts listed, read only");
+		await until(async () => ((await me.call("settings.read")).agents.sandbox.folders ?? []).some((one) => one.path === drafts && one.access === "read"), 4000, "drafts listed, read only");
 		const row = settings.locator(`.s-folder:has-text('${drafts}')`);
 		await row.locator("button:has-text('Read and write')").click();
-		await until(async () => ((await me.call("settings.read")).agents.sandboxFolders ?? []).some((one) => one.path === drafts && one.access === "write"), 4000, "drafts read and write");
+		await until(async () => ((await me.call("settings.read")).agents.sandbox.folders ?? []).some((one) => one.path === drafts && one.access === "write"), 4000, "drafts read and write");
 		// a path blocked, through the chooser, a file this time; hidden files are shown on asking
 		await settings.locator(".s-folder-add button:has-text('Block path')").click();
 		await chooser.locator(".a-chooser-go").fill(folder);
@@ -423,7 +423,7 @@ test("3.23 the agents' sandbox: switched on, the deck and temporary folders are 
 		await chooser.locator(".a-chooser-row:has-text('.env')").click();
 		await chooser.locator(".a-chooser-foot button:has-text('Block “.env”')").click();
 		await settings.locator(".s-folder-blocked:has-text('.env')").waitFor();
-		assert.ok(((await me.call("settings.read")).agents.sandboxFolders ?? []).some((one) => one.access === "block" && one.path.endsWith(".env")));
+		assert.ok(((await me.call("settings.read")).agents.sandbox.folders ?? []).some((one) => one.access === "block" && one.path.endsWith(".env")));
 		// an agent's own settings narrow the list: Fen is let use none of it
 		const fen = await me.call("agent.create", { name: "Fen", runtime: "echo" });
 		await me.call("state.set", { url: "#app/agents", key: "agent", value: `#agent/${fen.id}` });
@@ -438,13 +438,13 @@ test("3.23 the agents' sandbox: switched on, the deck and temporary folders are 
 		// taken out, and the sandbox off again
 		await settings.locator(".s-folder-blocked button[title^='Take']").click();
 		await row.locator("button[title^='Take']").click();
-		await until(async () => ((await me.call("settings.read")).agents.sandboxFolders ?? []).length === 0, 4000, "the list empty");
+		await until(async () => ((await me.call("settings.read")).agents.sandbox.folders ?? []).length === 0, 4000, "the list empty");
 		await settings.locator("button[role='switch'][aria-label='Agents sandbox']").click();
-		await until(async () => (await me.call("settings.read")).agents.sandbox === false, 4000, "the sandbox off");
+		await until(async () => (await me.call("settings.read")).agents.sandbox.on === false, 4000, "the sandbox off");
 		await closeWindows();
 	} finally {
 		// the sandbox is left off for every check after this one, whatever happened
-		await me.call("settings.update", { set: { agents: { sandbox: false, sandboxFolders: [] } } });
+		await me.call("settings.update", { set: { agents: { sandbox: { on: false, folders: [] } } } });
 	}
 });
 
@@ -518,7 +518,7 @@ test("3.18 Documents: outline and versions, find, places on the server, and file
 	// a folder of this device, added as a place in Settings, is listed beside the deck's own files
 	const outside = mkdtempSync(join(tmpdir(), "zc-place-"));
 	writeFileSync(join(outside, "elsewhere.md"), "# Elsewhere\n\nOn this device.\n");
-	await me.call("settings.update", { set: { fileAccess: [`file://${outside}`] } });
+	await me.call("settings.update", { set: { filesystem: [`file://${outside}`] } });
 	await app.locator(".d-side-tabs button:has-text('Files')").click();
 	await app.locator(".d-places button").nth(1).waitFor({ timeout: 6000 });
 	await app.locator(".d-places button").nth(1).click();
@@ -529,7 +529,7 @@ test("3.18 Documents: outline and versions, find, places on the server, and file
 	await page.keyboard.press("Meta+ArrowDown");
 	await page.keyboard.type("Written back.");
 	await until(() => readFileSync(join(outside, "elsewhere.md"), "utf8").includes("Written back."), 3000, "written back where it is");
-	await me.call("settings.update", { set: { fileAccess: [] } });
+	await me.call("settings.update", { set: { filesystem: [] } });
 	await closeWindows();
 });
 

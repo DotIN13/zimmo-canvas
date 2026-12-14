@@ -118,10 +118,10 @@ pub fn inside(path: &Path, folder: &Path) -> bool {
 /// The rules, when the sandbox is on.
 pub fn rules(core: &Core) -> Option<Rules> {
 	let settings = settings::read(core);
-	if settings["agents"]["sandbox"] != true {
+	if settings["agents"]["sandbox"]["on"] != true {
 		return None;
 	}
-	let folders = settings["agents"]["sandboxFolders"]
+	let folders = settings["agents"]["sandbox"]["folders"]
 		.as_array()
 		.into_iter()
 		.flatten()
@@ -235,7 +235,7 @@ pub fn check_folders(folders: &Value) -> ApiResult<()> {
 	if folders.is_null() {
 		return Ok(());
 	}
-	let list = folders.as_array().ok_or_else(|| ApiError::bad_args("agents.sandboxFolders is a list of { path, access }"))?;
+	let list = folders.as_array().ok_or_else(|| ApiError::bad_args("agents.sandbox.folders is a list of { path, access }"))?;
 	let mut seen: Vec<PathBuf> = vec![];
 	for one in list {
 		let path = one["path"].as_str().map(str::trim).filter(|path| !path.is_empty()).ok_or_else(|| ApiError::bad_args("each folder has a path"))?;

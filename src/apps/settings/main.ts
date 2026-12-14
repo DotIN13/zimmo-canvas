@@ -39,14 +39,14 @@ interface Settings {
 	shortcuts: Record<string, string>;
 	sync: { on: boolean; server?: string | null };
 	screenReader: boolean;
-	agents: { sandbox: boolean; sandboxFolders?: AgentFolder[]; updates?: boolean };
+	agents: { sandbox: { on: boolean; folders?: AgentFolder[] }; updates?: boolean };
 	experimental?: { zoomCrossing?: boolean };
 	/** The accent colour every app uses ("#rrggbb"); null while each app keeps its own (3.13). */
 	accent?: string | null;
 	/** When no banner comes in, "HH:MM" to "HH:MM"; null for never (3.20). */
 	quiet?: { from: string; to: string } | null;
 	/** Folders on the server apps may open files from, as file:/// URLs (3.13, D.13). */
-	fileAccess?: string[];
+	filesystem?: string[];
 	deck: { folder: string; name: string };
 	/** One more with each change: what tells a newer answer from an older one. */
 	version?: number;
@@ -115,7 +115,7 @@ const name = h("span", null);
 const copyFolder = () => iconButton(Copy, "Copy the folder's path", () => void copy(folders[0]!.textContent ?? "").then((done) => notice(done ? "Path copied" : "The browser would not copy it", !done)));
 const server = h("input", { class: "z-input", placeholder: "https://sync.example.com", "aria-label": "Sync server", onchange: () => void set({ sync: { server: server.value.trim() || null } }) });
 const reader = [0, 1].map(() => toggle("Screen reader support", false, (next) => void set({ screenReader: next })));
-const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: next } }));
+const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: { on: next } } }));
 // ---- the folders a sandboxed agent may use (3.23): the deck and the temporary folders always, then the list
 /** The deck and the list as drawn, to draw them again only when they change. */
 let foldersShown = "";
@@ -160,8 +160,8 @@ function folderRow(folder: AgentFolder): HTMLElement {
 	return h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), access.element, remove);
 }
 function showFolders(now: Settings): void {
-	const next = (now.agents.sandboxFolders ?? []).filter((one) => one && typeof one.path === "string");
-	const on = now.agents.sandbox === true;
+	const next = (now.agents.sandbox?.folders ?? []).filter((one) => one && typeof one.path === "string");
+	const on = now.agents.sandbox?.on === true;
 	sandboxed.hidden = !on;
 	const shown = JSON.stringify([now.deck.folder, next]);
 	if (shown === foldersShown && folderList.childElementCount) return;
@@ -331,10 +331,10 @@ function apply(now: Settings): void {
 	name.textContent = now.deck.name;
 	if (document.activeElement !== server) server.value = now.sync.server ?? "";
 	for (const one of reader) one.set(now.screenReader);
-	sandbox.set(now.agents.sandbox);
+	sandbox.set(now.agents.sandbox?.on === true);
 	showFolders(now);
 	runtimes.show(now.agents.updates !== false);
-	const nextPlaces = (now.fileAccess ?? []).filter((place) => typeof place === "string");
+	const nextPlaces = (now.filesystem ?? []).filter((place) => typeof place === "string");
 	if (nextPlaces.join("\n") !== placesShown || !placeList.childElementCount) {
 		placesShown = nextPlaces.join("\n");
 		fill(

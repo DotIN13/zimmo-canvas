@@ -37,13 +37,13 @@ pub fn read(core: &Core) -> Value {
 		"screenReader": false,
 		// with the sandbox on, agents work only in the deck, the temporary folders and these (3.23)
 		// updates: keep the runtimes ZimmoCanvas installs for itself up to date (E.2)
-		"agents": { "sandbox": false, "sandboxFolders": [], "updates": true },
+		"agents": { "sandbox": { "on": false, "folders": [] }, "updates": true },
 		"firstRun": { "done": false },
 		// features still being tried, each off until the person switches it on (3.13)
 		"experimental": { "zoomCrossing": false },
 		// which app opens each kind of file, and the folders on the server apps may open files from (3.13, D.10)
 		"openWith": {},
-		"fileAccess": [],
+		"filesystem": [],
 		// one more with each change, so a page tells a newer answer from an older one (3.13)
 		"version": 0,
 	});
@@ -56,22 +56,34 @@ pub fn read(core: &Core) -> Value {
 	settings
 }
 
-/// Settings written under the old names, taken to the new: `agents.folders` is `agents.sandboxFolders`
-/// (the agents' sandbox, 3.23) and `places` is `fileAccess` (the folders apps may open files from,
-/// 3.13). True when anything was renamed.
+/// Settings written under older names, taken to the current ones (spec 0.54): the agents' sandbox
+/// is `agents.sandbox` = { on, folders } (3.23), once a switch `agents.sandbox` beside a list
+/// `agents.folders` or `agents.sandboxFolders`; the folders apps may open files from are
+/// `filesystem` (3.13), once `places` or `fileAccess`. True when anything was renamed.
 fn renamed(settings: &mut Value) -> bool {
 	let mut any = false;
-	if let Some(agents) = settings.get_mut("agents").and_then(Value::as_object_mut)
-		&& let Some(old) = agents.shift_remove("folders")
-	{
-		agents.entry("sandboxFolders").or_insert(old);
-		any = true;
+	if let Some(agents) = settings.get_mut("agents").and_then(Value::as_object_mut) {
+		if let Some(on) = agents.get("sandbox").and_then(Value::as_bool) {
+			agents.insert("sandbox".into(), json!({ "on": on }));
+			any = true;
+		}
+		for old in ["folders", "sandboxFolders"] {
+			if let Some(list) = agents.shift_remove(old) {
+				let sandbox = agents.entry("sandbox").or_insert_with(|| json!({}));
+				if let Some(sandbox) = sandbox.as_object_mut() {
+					sandbox.entry("folders").or_insert(list);
+				}
+				any = true;
+			}
+		}
 	}
-	if let Some(fields) = settings.as_object_mut()
-		&& let Some(old) = fields.shift_remove("places")
-	{
-		fields.entry("fileAccess").or_insert(old);
-		any = true;
+	if let Some(fields) = settings.as_object_mut() {
+		for old in ["places", "fileAccess"] {
+			if let Some(list) = fields.shift_remove(old) {
+				fields.entry("filesystem").or_insert(list);
+				any = true;
+			}
+		}
 	}
 	any
 }
@@ -107,7 +119,7 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	// a caller still using the old names is understood
 	let mut wanted = args["set"].clone();
 	renamed(&mut wanted);
-	if wanted.get("agents").is_some() || wanted.get("fileAccess").is_some() {
+	if wanted.get("agents").is_some() || wanted.get("filesystem").is_some() {
 		persons_own(caller)?;
 	}
 	change(core, |settings| {
@@ -139,12 +151,12 @@ fn agent_sandbox(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		if same_path(&path, &deck) {
 			return Ok(());
 		}
-		let mut list: Vec<Value> = settings["agents"]["sandboxFolders"].as_array().cloned().unwrap_or_default();
+		let mut list: Vec<Value> = settings["agents"]["sandbox"]["folders"].as_array().cloned().unwrap_or_default();
 		list.retain(|one| !one["path"].as_str().is_some_and(|there| same_path(there, &path)));
 		if let Some(access) = access {
 			list.push(json!({ "path": path, "access": access }));
 		}
-		settings["agents"]["sandboxFolders"] = Value::Array(list);
+		settings["agents"]["sandbox"]["folders"] = Value::Array(list);
 		Ok(())
 	})
 }
@@ -159,12 +171,12 @@ fn file_access(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	}
 	let remove = args["remove"].as_bool().unwrap_or(false);
 	change(core, |settings| {
-		let mut list: Vec<Value> = settings["fileAccess"].as_array().cloned().unwrap_or_default();
+		let mut list: Vec<Value> = settings["filesystem"].as_array().cloned().unwrap_or_default();
 		list.retain(|one| one.as_str() != Some(url.as_str()));
 		if !remove {
 			list.push(json!(url));
 		}
-		settings["fileAccess"] = Value::Array(list);
+		settings["filesystem"] = Value::Array(list);
 		Ok(())
 	})
 }
@@ -198,10 +210,10 @@ fn change(core: &Arc<Core>, make: impl FnOnce(&mut Value) -> ApiResult<()>) -> A
 	if !settings["agents"]["updates"].is_boolean() {
 		return Err(crate::api::ApiError::bad_args("agents.updates is true or false"));
 	}
-	if !settings["agents"]["sandbox"].is_boolean() {
-		return Err(crate::api::ApiError::bad_args("agents.sandbox is true or false"));
+	if !settings["agents"]["sandbox"]["on"].is_boolean() {
+		return Err(crate::api::ApiError::bad_args("agents.sandbox.on is true or false"));
 	}
-	crate::sandbox::check_folders(&settings["agents"]["sandboxFolders"])?;
+	crate::sandbox::check_folders(&settings["agents"]["sandbox"]["folders"])?;
 	// where the deck is belongs to how the core was started, not to the file
 	let mut kept = settings.clone();
 	if let Some(fields) = kept.as_object_mut() {

@@ -5768,7 +5768,7 @@
       "since": 1
     },
     "settings.update": {
-      "description": "Change settings, and answer them as they now are, with their version (one more with each change). What agents may reach (agents: { sandbox, sandboxFolders: [{ path, access: read | write | block }], updates }) and the folders apps may open files from (fileAccess) are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. A list is better changed one entry at a time, with sandbox.update and filesystem.update.",
+      "description": "Change settings, and answer them as they now are, with their version (one more with each change). What agents may reach (agents.sandbox: { on, folders: [{ path, access: read | write | block }] }) and the folders apps may open files from (filesystem) are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. A list is better changed one entry at a time, with sandbox.update and filesystem.update.",
       "args": {
         "type": "object",
         "properties": {
@@ -5794,7 +5794,7 @@
       }
     },
     "sandbox.update": {
-      "description": "Change the agents' sandbox: add a folder agents may use when the sandbox is on, change its access (read only, read and write, or blocked), or take it out (no access), on the list as it is now (3.23). The deck is always open and is never listed. Answers the settings, with their version. The person's alone: an agent or a card is refused.",
+      "description": "Change the agents' sandbox (agents.sandbox.folders in the settings): add a folder agents may use when the sandbox is on, change its access (read only, read and write, or blocked), or take it out (no access), on the list as it is now (3.23). The deck is always open and is never listed. Answers the settings, with their version. The person's alone: an agent or a card is refused.",
       "args": {
         "type": "object",
         "properties": {
@@ -5833,7 +5833,7 @@
       "since": 1
     },
     "filesystem.update": {
-      "description": "Change what apps may open on the server's filesystem: add a folder on the server that Documents and Preview may open files from (a place), or take it out (remove), on the list as it is now (3.13). It gives agents no access. Answers the settings, with their version. The person's alone: an agent or a card is refused.",
+      "description": "Change what apps may open on the server's filesystem (filesystem in the settings): add a folder Documents and Preview may open files from (a place), or take it out (remove), on the list as it is now (3.13). It gives agents no access. Answers the settings, with their version. The person's alone: an agent or a card is refused.",
       "args": {
         "type": "object",
         "properties": {

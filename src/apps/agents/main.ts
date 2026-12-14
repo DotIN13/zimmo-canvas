@@ -178,9 +178,9 @@ function wanted(): View {
 let first = true;
 const reading = whileAwake(zimmo, 3000, async () => {
 	try {
-		let settings: { agents?: { sandbox?: boolean; sandboxFolders?: ListedFolder[] } };
+		let settings: { agents?: { sandbox?: { on?: boolean; folders?: ListedFolder[] } } };
 		[agents, runtimes, accounts, stories, settings] = await Promise.all([zimmo.call("agent.list", {}), zimmo.call("runtime.list", {}), zimmo.call("account.list", {}), zimmo.call("progress.read", {}), zimmo.call("settings.read", {}) as Promise<typeof settings>]);
-		sandbox = settings.agents?.sandbox === true ? (settings.agents.sandboxFolders ?? []) : null;
+		sandbox = settings.agents?.sandbox?.on === true ? (settings.agents.sandbox.folders ?? []) : null;
 		failure = "";
 	} catch (error) {
 		failure = said(error);
