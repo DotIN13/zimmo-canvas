@@ -105,6 +105,8 @@ const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { s
 // ---- the folders a sandboxed agent may use (3.23): the deck and the temporary folders always, then the list
 let deckNow = "";
 let foldersNow: AgentFolder[] = [];
+/** The list as drawn: what a redraw is compared with (foldersNow runs ahead of it while a change is saved). */
+let foldersDrawn = "";
 const enforced = h("p", { class: "s-enforced" });
 const folderList = h("div", { class: "a-fields s-folders" });
 const sandboxed = h(
@@ -120,7 +122,12 @@ const sandboxed = h(
 		button("Block path…", () => void blockPath(), { icon: Ban, small: true }),
 	),
 );
-const saveFolders = (next: AgentFolder[]) => set({ agents: { folders: next } });
+/** Saves the list, and keeps it as the one the next change builds on: two quick changes would
+ * otherwise both start from the list before either, and the second would put back what the first took out. */
+const saveFolders = (next: AgentFolder[]) => {
+	foldersNow = next;
+	return set({ agents: { folders: next } });
+};
 async function addFolder(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a folder for agents", lead: "Agents can read what is in it; you choose whether they may write" });
 	if (chosen) await saveFolders(withFolder(foldersNow, chosen.path, "read", deckNow));
@@ -150,8 +157,9 @@ function showFolders(now: Settings): void {
 	const next = (now.agents.folders ?? []).filter((one) => one && typeof one.path === "string");
 	const on = now.agents.sandbox === true;
 	sandboxed.hidden = !on;
-	if (JSON.stringify(next) === JSON.stringify(foldersNow) && deckNow === now.deck.folder && folderList.childElementCount) return;
 	foldersNow = next;
+	if (JSON.stringify(next) === foldersDrawn && deckNow === now.deck.folder && folderList.childElementCount) return;
+	foldersDrawn = JSON.stringify(next);
 	deckNow = now.deck.folder;
 	fill(folderList, [fixedRow(deckNow, "The deck, always read and write"), fixedRow("Temporary folders", "The system's, always read and write"), ordered(foldersNow).map(folderRow)]);
 }
@@ -183,11 +191,16 @@ function setQuiet(turned?: boolean): Promise<void> {
 const zoomCrossing = toggle("Zoom into and out of canvases", false, (next) => void set({ experimental: { zoomCrossing: next } }));
 const shortcuts = h("div", { class: "a-fields" });
 let placesNow: string[] = [];
+/** The places as drawn, as foldersDrawn is for the folders. */
+let placesDrawn = "";
 const placeList = h("div", { class: "a-fields s-places" });
 /** Adds a place, chosen in the folder chooser (3.13, 3.23). */
 async function addPlace(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a place", lead: "Documents and Preview list its files beside the deck's" });
-	if (chosen && !placesNow.includes(chosen.url)) await set({ places: [...placesNow, chosen.url] });
+	if (chosen && !placesNow.includes(chosen.url)) {
+		placesNow = [...placesNow, chosen.url];
+		await set({ places: placesNow });
+	}
 }
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
 const general = h("div", { class: "a-fields" });
@@ -315,12 +328,16 @@ function apply(now: Settings): void {
 	showFolders(now);
 	runtimes.show(now.agents.updates !== false);
 	const nextPlaces = (now.places ?? []).filter((place) => typeof place === "string");
-	if (nextPlaces.join("\n") !== placesNow.join("\n") || !placeList.childElementCount) {
-		placesNow = nextPlaces;
+	placesNow = nextPlaces;
+	if (nextPlaces.join("\n") !== placesDrawn || !placeList.childElementCount) {
+		placesDrawn = nextPlaces.join("\n");
 		fill(
 			placeList,
 			placesNow.length
-				? placesNow.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the places", () => void set({ places: placesNow.filter((one) => one !== place) }))))
+				? placesNow.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the places", () => {
+					placesNow = placesNow.filter((one) => one !== place);
+					void set({ places: placesNow });
+				})))
 				: h("p", { class: "a-hint" }, "No folders added"),
 		);
 	}
