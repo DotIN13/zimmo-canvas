@@ -3,7 +3,10 @@
 // use (3.23, folders.ts, chosen with the shared folder chooser), what agents used and
 // their accounts' plan limits (3.22, usage.ts), the places on the server apps list files from
 // (Documents, Preview), and experimental features. Read with
-// settings.read and changed with settings.update, one setting at a time, the moment it is set.
+// settings.read and changed the moment it is set: one setting with settings.update, and one entry
+// of a list (the agents' folders, the places) with sandbox.update and filesystem.update, which the
+// core makes on the list as it then is. Every change answers the settings with their version, and
+// only an answer newer than what is drawn is drawn (principle 9), so quick presses all stay.
 //
 // The page is made once. What the core answers is then put into the controls that are there, so
 // a switch slides to where it now is and a field being typed in is left alone.
@@ -19,7 +22,7 @@ import { useAccent } from "../shared/accent.ts";
 import { chooseOnServer } from "../shared/chooser.ts";
 import { pathOf } from "../shared/places.ts";
 import { runtimesPane } from "./runtimes.ts";
-import { enforcedWords, ordered, withFolder, without, type Access, type Confines, type Folder as AgentFolder } from "./folders.ts";
+import { enforcedWords, ordered, type Access, type Confines, type Folder as AgentFolder } from "./folders.ts";
 import { said, startApp, stateText } from "../shared/app.ts";
 import { button, choice, fieldRow, ICON, iconButton, keys, toggle } from "../shared/controls.ts";
 import { copy, fill, h, icon, type Child } from "../shared/dom.ts";
@@ -36,15 +39,17 @@ interface Settings {
 	shortcuts: Record<string, string>;
 	sync: { on: boolean; server?: string | null };
 	screenReader: boolean;
-	agents: { sandbox: boolean; folders?: AgentFolder[]; updates?: boolean };
+	agents: { sandbox: boolean; sandboxFolders?: AgentFolder[]; updates?: boolean };
 	experimental?: { zoomCrossing?: boolean };
 	/** The accent colour every app uses ("#rrggbb"); null while each app keeps its own (3.13). */
 	accent?: string | null;
 	/** When no banner comes in, "HH:MM" to "HH:MM"; null for never (3.20). */
 	quiet?: { from: string; to: string } | null;
-	/** Folders on the server apps list files from, as file:/// URLs (3.13, D.13). */
-	places?: string[];
+	/** Folders on the server apps may open files from, as file:/// URLs (3.13, D.13). */
+	fileAccess?: string[];
 	deck: { folder: string; name: string };
+	/** One more with each change: what tells a newer answer from an older one. */
+	version?: number;
 }
 
 
@@ -53,11 +58,20 @@ const zimmo = await startApp();
 accent(zimmo);
 const root = document.getElementById("app")!;
 
-/** Changes one part of the settings, and reads them again to show what the core kept. */
-async function set(change: Record<string, unknown>): Promise<void> {
-	await attempt(zimmo.call("settings.update", { set: change }));
-	reading.now();
+/** Draws the settings a change answered, what the core kept. */
+async function drawAnswer(doing: Promise<unknown>): Promise<void> {
+	let answer: unknown;
+	const done = await attempt(doing.then((now) => void (answer = now)));
+	if (done && answer && typeof answer === "object") apply(answer as Settings);
 }
+/** Changes one part of the settings. */
+async function set(change: Record<string, unknown>): Promise<void> {
+	await drawAnswer(zimmo.call("settings.update", { set: change }));
+}
+/** Adds one folder to the agents' list, changes its access, or (no access) takes it out. */
+const setFolder = (path: string, access?: Access) => drawAnswer(zimmo.call("sandbox.update", access ? { path, access } : { path }));
+/** Adds one place, or takes it out. */
+const setPlace = (url: string, remove = false) => drawAnswer(zimmo.call("filesystem.update", { url, remove }));
 
 // ---- the controls, each made once
 const theme = choice(
@@ -103,10 +117,8 @@ const server = h("input", { class: "z-input", placeholder: "https://sync.example
 const reader = [0, 1].map(() => toggle("Screen reader support", false, (next) => void set({ screenReader: next })));
 const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: next } }));
 // ---- the folders a sandboxed agent may use (3.23): the deck and the temporary folders always, then the list
-let deckNow = "";
-let foldersNow: AgentFolder[] = [];
-/** The list as drawn: what a redraw is compared with (foldersNow runs ahead of it while a change is saved). */
-let foldersDrawn = "";
+/** The deck and the list as drawn, to draw them again only when they change. */
+let foldersShown = "";
 const enforced = h("p", { class: "s-enforced" });
 const folderList = h("div", { class: "a-fields s-folders" });
 const sandboxed = h(
@@ -122,23 +134,17 @@ const sandboxed = h(
 		button("Block path…", () => void blockPath(), { icon: Ban, small: true }),
 	),
 );
-/** Saves the list, and keeps it as the one the next change builds on: two quick changes would
- * otherwise both start from the list before either, and the second would put back what the first took out. */
-const saveFolders = (next: AgentFolder[]) => {
-	foldersNow = next;
-	return set({ agents: { folders: next } });
-};
 async function addFolder(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a folder for agents", lead: "Agents can read what is in it; you choose whether they may write" });
-	if (chosen) await saveFolders(withFolder(foldersNow, chosen.path, "read", deckNow));
+	if (chosen) await setFolder(chosen.path, "read");
 }
 async function blockPath(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "any", title: "Block a path for agents", lead: "Agents never read or write it, even inside a folder they may use", button: "Block" });
-	if (chosen) await saveFolders(withFolder(foldersNow, chosen.path, "block", deckNow));
+	if (chosen) await setFolder(chosen.path, "block");
 }
 const fixedRow = (path: string, says: string) => h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: path }, path), h("span", { class: "s-folder-says" }, says), h("span"));
 function folderRow(folder: AgentFolder): HTMLElement {
-	const remove = iconButton(Trash2, `Take ${folder.path} out of the list`, () => void saveFolders(without(foldersNow, folder.path)));
+	const remove = iconButton(Trash2, `Take ${folder.path} out of the list`, () => void setFolder(folder.path));
 	if (folder.access === "block") {
 		return h("div", { class: "s-folder s-folder-blocked" }, icon(Ban, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), h("span", { class: "s-folder-says" }, "Blocked"), remove);
 	}
@@ -148,20 +154,19 @@ function folderRow(folder: AgentFolder): HTMLElement {
 			{ value: "write", label: "Read and write" },
 		],
 		folder.access,
-		(next) => void saveFolders(withFolder(foldersNow, folder.path, next, deckNow)),
+		(next) => void setFolder(folder.path, next),
 		`What agents may do in ${folder.path}`,
 	);
 	return h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), access.element, remove);
 }
 function showFolders(now: Settings): void {
-	const next = (now.agents.folders ?? []).filter((one) => one && typeof one.path === "string");
+	const next = (now.agents.sandboxFolders ?? []).filter((one) => one && typeof one.path === "string");
 	const on = now.agents.sandbox === true;
 	sandboxed.hidden = !on;
-	foldersNow = next;
-	if (JSON.stringify(next) === foldersDrawn && deckNow === now.deck.folder && folderList.childElementCount) return;
-	foldersDrawn = JSON.stringify(next);
-	deckNow = now.deck.folder;
-	fill(folderList, [fixedRow(deckNow, "The deck, always read and write"), fixedRow("Temporary folders", "The system's, always read and write"), ordered(foldersNow).map(folderRow)]);
+	const shown = JSON.stringify([now.deck.folder, next]);
+	if (shown === foldersShown && folderList.childElementCount) return;
+	foldersShown = shown;
+	fill(folderList, [fixedRow(now.deck.folder, "The deck, always read and write"), fixedRow("Temporary folders", "The system's, always read and write"), ordered(next).map(folderRow)]);
 }
 /** What this server's runtime says it can enforce, read once the section is shown. */
 async function readEnforced(): Promise<void> {
@@ -190,17 +195,13 @@ function setQuiet(turned?: boolean): Promise<void> {
 }
 const zoomCrossing = toggle("Zoom into and out of canvases", false, (next) => void set({ experimental: { zoomCrossing: next } }));
 const shortcuts = h("div", { class: "a-fields" });
-let placesNow: string[] = [];
-/** The places as drawn, as foldersDrawn is for the folders. */
-let placesDrawn = "";
+/** The places as drawn, to draw them again only when they change. */
+let placesShown = "";
 const placeList = h("div", { class: "a-fields s-places" });
 /** Adds a place, chosen in the folder chooser (3.13, 3.23). */
 async function addPlace(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a place", lead: "Documents and Preview list its files beside the deck's" });
-	if (chosen && !placesNow.includes(chosen.url)) {
-		placesNow = [...placesNow, chosen.url];
-		await set({ places: placesNow });
-	}
+	if (chosen) await setPlace(chosen.url);
 }
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
 const general = h("div", { class: "a-fields" });
@@ -309,8 +310,14 @@ zimmo.on("state", () => {
 	if (wanted && wanted !== chosen) showSection(wanted);
 });
 
-/** Puts what the core answered into the controls that are there. */
+/** The version of the settings drawn: an answer older than it is never drawn over it. */
+let shownVersion = -1;
+
+/** Puts what the core answered into the controls that are there, unless something newer is drawn. */
 function apply(now: Settings): void {
+	const version = now.version ?? 0;
+	if (version < shownVersion) return;
+	shownVersion = version;
 	theme.set(now.theme);
 	showAccent(now.accent ?? null);
 	quiet.set(!!now.quiet);
@@ -327,17 +334,13 @@ function apply(now: Settings): void {
 	sandbox.set(now.agents.sandbox);
 	showFolders(now);
 	runtimes.show(now.agents.updates !== false);
-	const nextPlaces = (now.places ?? []).filter((place) => typeof place === "string");
-	placesNow = nextPlaces;
-	if (nextPlaces.join("\n") !== placesDrawn || !placeList.childElementCount) {
-		placesDrawn = nextPlaces.join("\n");
+	const nextPlaces = (now.fileAccess ?? []).filter((place) => typeof place === "string");
+	if (nextPlaces.join("\n") !== placesShown || !placeList.childElementCount) {
+		placesShown = nextPlaces.join("\n");
 		fill(
 			placeList,
-			placesNow.length
-				? placesNow.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the places", () => {
-					placesNow = placesNow.filter((one) => one !== place);
-					void set({ places: placesNow });
-				})))
+			nextPlaces.length
+				? nextPlaces.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the places", () => void setPlace(place, true))))
 				: h("p", { class: "a-hint" }, "No folders added"),
 		);
 	}
@@ -353,7 +356,8 @@ function apply(now: Settings): void {
 	fill(shortcuts, groups.map((group) => [h("h2", { class: "z-label s-group" }, group.group), group.shortcuts.map((shortcut) => shortcutRow(shortcut.does, shortcut.keys, shortcut.changed))]));
 }
 
-const reading = whileAwake(zimmo, 4000, async () => {
+// read again every few seconds while awake, for changes made elsewhere (another window, an agent's app)
+whileAwake(zimmo, 4000, async () => {
 	try {
 		apply((await zimmo.call("settings.read", {})) as unknown as Settings);
 		failed.hidden = true;

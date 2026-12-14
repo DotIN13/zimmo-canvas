@@ -1,15 +1,23 @@
 //! The person's settings (spec 3.13): theme, language, shortcuts, sync, screen reader support,
 //! and experimental features, each off until switched on.
-//! One file per person, `.zc/people/<person>/settings.json`; the last writer wins.
+//! One file per person, `.zc/people/<person>/settings.json`.
+//!
+//! One owner (principle 9): every change is read, made and written as one step under `OWNER`, so
+//! two changes close together both stay. A list is changed one entry at a time (`sandbox.update`,
+//! `filesystem.update`), never sent whole by a page that read it earlier, and every change answers the
+//! settings with their `version`, one more than before, so a page draws only what is newer.
 
-use crate::api::Caller;
-use crate::calls::{Answer, Table};
+use crate::api::{ApiResult, Caller};
+use crate::calls::{Answer, Table, text};
 use crate::workspace::merge;
 use crate::{Core, deck};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// The one owner of the settings: a change holds it from reading the file to writing it.
+static OWNER: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 fn file(core: &Core) -> PathBuf {
 	core.deck.own().join("people").join(deck::slug(&core.options.person)).join("settings.json")
@@ -29,15 +37,18 @@ pub fn read(core: &Core) -> Value {
 		"screenReader": false,
 		// with the sandbox on, agents work only in the deck, the temporary folders and these (3.23)
 		// updates: keep the runtimes ZimmoCanvas installs for itself up to date (E.2)
-		"agents": { "sandbox": false, "folders": [], "updates": true },
+		"agents": { "sandbox": false, "sandboxFolders": [], "updates": true },
 		"firstRun": { "done": false },
 		// features still being tried, each off until the person switches it on (3.13)
 		"experimental": { "zoomCrossing": false },
-		// which app opens each kind of file, and the folders on the server apps list files from (3.13, D.10)
+		// which app opens each kind of file, and the folders on the server apps may open files from (3.13, D.10)
 		"openWith": {},
-		"places": [],
+		"fileAccess": [],
+		// one more with each change, so a page tells a newer answer from an older one (3.13)
+		"version": 0,
 	});
-	if let Some(found) = fs::read(file(core)).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object) {
+	if let Some(mut found) = fs::read(file(core)).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object) {
+		renamed(&mut found);
 		merge(&mut settings, &found);
 	}
 	settings["deck"] = json!({ "folder": core.deck.root.display().to_string(), "name": core.deck.name });
@@ -45,19 +56,127 @@ pub fn read(core: &Core) -> Value {
 	settings
 }
 
+/// Settings written under the old names, taken to the new: `agents.folders` is `agents.sandboxFolders`
+/// (the agents' sandbox, 3.23) and `places` is `fileAccess` (the folders apps may open files from,
+/// 3.13). True when anything was renamed.
+fn renamed(settings: &mut Value) -> bool {
+	let mut any = false;
+	if let Some(agents) = settings.get_mut("agents").and_then(Value::as_object_mut)
+		&& let Some(old) = agents.shift_remove("folders")
+	{
+		agents.entry("sandboxFolders").or_insert(old);
+		any = true;
+	}
+	if let Some(fields) = settings.as_object_mut()
+		&& let Some(old) = fields.shift_remove("places")
+	{
+		fields.entry("fileAccess").or_insert(old);
+		any = true;
+	}
+	any
+}
+
+/// Rewrites the person's settings file under the new names, once, as the core starts.
+pub fn convert(core: &Core) {
+	let _owner = OWNER.lock();
+	let file = file(core);
+	let Some(mut found) = fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object) else { return };
+	if renamed(&mut found)
+		&& let Err(e) = fs::write(&file, deck::pretty(&found))
+	{
+		eprintln!("zimmod: the settings could not be written under their new names: {e}");
+	}
+}
+
 pub fn bind(table: &mut Table) {
 	table.now("settings.read", |core, _, _| Ok(read(core)));
 	table.now("settings.update", update);
+	table.now("sandbox.update", agent_sandbox);
+	table.now("filesystem.update", file_access);
+}
+
+/// What agents may reach is the person's alone to say (3.23).
+fn persons_own(caller: &Caller) -> ApiResult<()> {
+	if matches!(caller.kind, crate::api::Who::Agent | crate::api::Who::Card) {
+		return Err(crate::api::ApiError::refused("what agents may reach, and the places apps list, are the person's to change"));
+	}
+	Ok(())
 }
 
 fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
-	// what agents may reach is the person's alone to say (3.23)
-	if matches!(caller.kind, crate::api::Who::Agent | crate::api::Who::Card) && (args["set"].get("agents").is_some() || args["set"].get("places").is_some()) {
-		return Err(crate::api::ApiError::refused("what agents may reach, and the places apps list, are the person's to change"));
+	// a caller still using the old names is understood
+	let mut wanted = args["set"].clone();
+	renamed(&mut wanted);
+	if wanted.get("agents").is_some() || wanted.get("fileAccess").is_some() {
+		persons_own(caller)?;
 	}
+	change(core, |settings| {
+		merge(settings, &wanted);
+		Ok(())
+	})
+}
+
+/// Two paths name the same folder, written with a trailing separator or without.
+fn same_path(a: &str, b: &str) -> bool {
+	a.trim_end_matches(['/', '\\']) == b.trim_end_matches(['/', '\\'])
+}
+
+/// One folder of the agents' list added, changed or (access null) taken out, on the list as it is
+/// now (3.23). The deck is always open, so it is never listed.
+fn agent_sandbox(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
+	persons_own(caller)?;
+	let path = text(args, "path").trim().to_string();
+	if path.is_empty() {
+		return Err(crate::api::ApiError::bad_args("path is the folder's whole path on the server"));
+	}
+	let access = match &args["access"] {
+		Value::Null => None,
+		Value::String(access) if matches!(access.as_str(), "read" | "write" | "block") => Some(access.clone()),
+		_ => return Err(crate::api::ApiError::bad_args("access is \"read\", \"write\", \"block\", or null to take it out")),
+	};
+	let deck = core.deck.root.display().to_string();
+	change(core, |settings| {
+		if same_path(&path, &deck) {
+			return Ok(());
+		}
+		let mut list: Vec<Value> = settings["agents"]["sandboxFolders"].as_array().cloned().unwrap_or_default();
+		list.retain(|one| !one["path"].as_str().is_some_and(|there| same_path(there, &path)));
+		if let Some(access) = access {
+			list.push(json!({ "path": path, "access": access }));
+		}
+		settings["agents"]["sandboxFolders"] = Value::Array(list);
+		Ok(())
+	})
+}
+
+/// One folder Documents and Preview list files from (a place) added, or (remove) taken out, on
+/// the list as it is now (3.13).
+fn file_access(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
+	persons_own(caller)?;
+	let url = text(args, "url").to_string();
+	if !url.starts_with("file:///") {
+		return Err(crate::api::ApiError::bad_args("url is a folder on the server, as a file:/// URL"));
+	}
+	let remove = args["remove"].as_bool().unwrap_or(false);
+	change(core, |settings| {
+		let mut list: Vec<Value> = settings["fileAccess"].as_array().cloned().unwrap_or_default();
+		list.retain(|one| one.as_str() != Some(url.as_str()));
+		if !remove {
+			list.push(json!(url));
+		}
+		settings["fileAccess"] = Value::Array(list);
+		Ok(())
+	})
+}
+
+/// Makes one change to the settings as one step: read, changed by `make`, checked, written with the
+/// next version, and told. Answers the settings as they now are.
+fn change(core: &Arc<Core>, make: impl FnOnce(&mut Value) -> ApiResult<()>) -> Answer {
+	let _owner = OWNER.lock();
 	let before = read(core);
 	let mut settings = before.clone();
-	merge(&mut settings, &args["set"]);
+	make(&mut settings)?;
+	settings["version"] = json!(before["version"].as_u64().unwrap_or(0) + 1);
 	if !matches!(settings["theme"].as_str(), Some("light" | "dark" | "system")) {
 		return Err(crate::api::ApiError::bad_args("theme is \"light\", \"dark\" or \"system\""));
 	}
@@ -82,7 +201,7 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	if !settings["agents"]["sandbox"].is_boolean() {
 		return Err(crate::api::ApiError::bad_args("agents.sandbox is true or false"));
 	}
-	crate::sandbox::check_folders(&settings["agents"]["folders"])?;
+	crate::sandbox::check_folders(&settings["agents"]["sandboxFolders"])?;
 	// where the deck is belongs to how the core was started, not to the file
 	let mut kept = settings.clone();
 	if let Some(fields) = kept.as_object_mut() {
@@ -103,5 +222,5 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 			}
 		}
 	}
-	Ok(Value::Null)
+	Ok(settings)
 }

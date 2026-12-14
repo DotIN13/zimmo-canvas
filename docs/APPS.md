@@ -189,7 +189,9 @@ Controls and computed values come from a page that has the card or app open.
 
 ## Settings (spec 3.13)
 
-`settings.read`, and `settings.update { set }` the moment a setting is changed. Sections in a
+`settings.read`, and `settings.update { set }` the moment a setting is changed; the agents' folders
+and the places change one entry at a time (`sandbox.update`, `filesystem.update`). Each change answers
+the settings with their `version`, and the app draws only an answer newer than what it shows. Sections in a
 list: General (theme: Light, Dark, As the Mac; language, English only; the deck's folder, to copy;
 sync, off; the three shortcuts reached for first; screen reader support), Deck and sync (name,
 folder, the sync switch that cannot be turned on, the server field), Shortcuts (the whole list, to

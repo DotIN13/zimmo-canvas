@@ -1,6 +1,6 @@
 # ZimmoCanvas: the spec
 
-Version 0.53, 2026-12-13. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
+Version 0.54, 2026-12-13. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
 
 ## 1. What it is
 
@@ -22,6 +22,7 @@ What it is for:
 6. **Everything is linkable.** Every item, card, app, state value and control has a URL, so links, agents and the composer can point at it.
 7. **Its own tools are apps.** Progress, Shadowheart, Documents and the rest are apps on the same bridge as anyone's (3.17).
 8. **A whiteboard first.** A canvas opens ready to change: what the pointer is over lights up, a press selects it and the same press drags it, while cards and apps stay live. Browse mode, where nothing moves, is one key away.
+9. **One owner, changes not copies.** Each canvas, with its file, and the settings has one owner that handles what comes to it one step at a time, each step whole: a page's edit, a file changed on disk, a save. What travels is a change and what it was made from, never a whole copy: a file edited outside is merged from the version it was read at, a list in the settings is changed one entry at a time. Every copy that is read carries its version, and one older than a copy already seen is never put back. So two changes close together both stay, whatever order they land in.
 
 ## 3. Screens
 
@@ -148,7 +149,8 @@ Progress follows tasks, not agents. A task is what the person asked for; it can 
 
 - Theme (light, dark, follow the system), the accent colour, quiet hours (when no banner comes in, 3.20), language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, the places on the server that apps list files from, and the agents' sandbox with its folder list (3.23).
 - **Accent colour**: the colour every app uses for what is chosen or primary (the chosen row, the primary button, a bar that fills), chosen from a row of swatches beside the theme: each app's own (the default), eight colours, or any colour picked. Chosen, it replaces each app's own colour in every app at once, and the page's own accent (the shell's chosen controls) follows it. A card's accent is its own: the colour its card.json names to suit its content (`"accent": "#rrggbb"`), the chosen colour when it says `"accent": "app"`, and the theme's own blue, with ink as the second colour, when it says nothing (D.3). Every card is also told the chosen colour in its view (`view.accent`, D.1); set back to each app's own, every app has its own colour again. Each app's icon keeps its own colour, so apps can still be told apart. Shades are worked out from the one colour so that words on it and in it read in light and in dark. Kept as `accent` in the settings, "#rrggbb" or null; anything else is refused. The canvas's selection outline, drawn by the engine, keeps its own blue for now.
-- **Places**: folders on the server that Documents and Preview list beside the deck's own files, added with the folder chooser (3.23), where a path can also be typed the server's way (/Users/me/Notes, or C:\Notes on Windows), and taken out with a press. A file there is opened where it is and written back there.
+- **Places**: folders on the server that Documents and Preview list beside the deck's own files (`fileAccess` in the settings; `places` before 0.54, converted when the core starts), added with the folder chooser (3.23), where a path can also be typed the server's way (/Users/me/Notes, or C:\Notes on Windows), and taken out with a press. A file there is opened where it is and written back there.
+- **Lists change one entry at a time.** The agents' folders and the places are changed by commands that add, change or take out one entry (`sandbox.update` for a folder in the agents' sandbox, `filesystem.update` for a folder apps may open files from), applied by the core to the list as it is then; a page never sends a whole list it read earlier. Every change answers the settings with their `version`, a number that goes up with each change, and the page draws only an answer newer than what it shows (principle 9). Two quick presses, two Settings windows and an agent at once all keep their change.
 - **Experimental**: features still being tried, each off until the person switches it on (`experimental` in the settings). For now one: zoom into and out of canvases (C.7).
 - An app like any other, opening as a window (3.17).
 
@@ -622,7 +624,7 @@ Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on 
 
 ## 13. What is built
 
-The program runs from its own repository, and answers 105 API calls and 23 events as the API schema lists them (all of them on the running program since 2026-12-12). Each of the 42 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished: 25 are built, 14 partly, 3 not (E.6, designed on 2026-12-12, and E.7, designed on 2026-12-13, are two). All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
+The program runs from its own repository, and answers 107 API calls and 23 events as the API schema lists them (all of them on the running program since 2026-12-12). Each of the 42 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08 and again on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished: 25 are built, 14 partly, 3 not (E.6, designed on 2026-12-12, and E.7, designed on 2026-12-13, are two). All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
 
 | | Design | State | What is missing |
 |---|---|---|---|
@@ -634,7 +636,7 @@ The program runs from its own repository, and answers 105 API calls and 23 event
 | B.2 | Links | Built |  |
 | B.3 | Home's layout | Built | |
 | B.4 | Canvas history | Partly | Folding history older than 90 days: histories only grow |
-| B.5 | Changes from outside | Built | |
+| B.5 | Changes from outside | Built | Since 0.54: the base, the file's own edits on top, and the check before a save |
 | B.6 | The deck on disk | Partly | The upgrade from a Decks deck; emptying the trash after 30 days |
 | B.7 | Sync | Not built | All of it: there is no sync server |
 | B.8 | Arrows | Built |  |
@@ -827,6 +829,7 @@ Each is the person's to decide. A question its design has since answered is no l
 - 2026-12-12: Zooming alone no longer goes into a canvas or back out to Home unless the person switches it on, under a new Experimental section of Settings (`experimental.zoomCrossing`, off by default); a press on a tile, open anything, a link and the way Home still fly in and out. Version 0.22. (The person: "can you disable the zoom in enter and zoom out exit for now?"; "add it to experimental settings".)
 - 2026-12-12: Hover and press take what they touch, however deep, not the top-level item first (no nested, outside-in selection): a press on a shape inside a group or a frame takes that shape, a press on a filled frame's bare fill takes the frame. Command or Control no longer changes what a press takes; held through a drag it turns snapping off, so a child is dragged exactly. Nothing is gone into: the double press that went in now only types into words, and Escape no longer steps out of a frame. A marquee takes top-level items. Version 0.21. (The person: "in the editor, it should hover and click to select based on contact, not figma style nested selection"; "don't do command->move frame, instead, drag a child with snapping off by holding Command".)
 - 2026-12-12: A card or an app in edit mode is made active by a double click, not a click: one click selects it, as any item. Over items and cards the cursor is the default one, and the closed hand while dragging. The double click only activates: no click reaches the card until the next one. Version 0.20. (The person: "double click to activate"; "cursor default to default cursor, single click select the card and other items alike, cursor still default, when drag use drag hand cursor, then double click activates and allow interacting with card".)
+- 2026-12-13: One owner, changes not copies (principle 9). Each canvas and the settings handle one step at a time, each whole. A canvas keeps a base, the file it last wrote or took in and the version it holds; a file changed outside is merged from that base onto everything since, and a save takes in a changed file first, so an outside edit is never written over and never undoes changes made meanwhile (B.5). Settings' lists change by one entry (sandbox.update for the agents' sandbox, filesystem.update for the folders apps may open files from), and their keys are named for what they are: agents.folders is agents.sandboxFolders and places is fileAccess, converted when the core starts) and every answer carries a version (3.13, E.9). This replaces the two narrower fixes, a locked reread of the canvas file and the Settings app keeping its own copy of the lists. Version 0.54. (The person: "how to fundamentally avoid these races", "add this design to the spec, implement this, supercede the two fixes", "can you give them more understandable names?", "like one is agent sandbox the other is filesystem access, use more obvious names", "convert them".)
 
 ## Appendix: detailed APIs and data
 
@@ -1096,15 +1099,25 @@ commit message: { "caller": Caller, "turn": "u9", "time": 1765150300000 }
 *Protocol, section 12.* An agent or a person edits canvas.pen or a card's file by hand: the core notices, works out the change, and takes it into the history with who made it if it can tell.
 
 ```
-on a change to canvas.pen not written by the core (its hash differs from the last write):
+each open canvas keeps its base: canvas.pen as last written or taken in (its hash and its canvas)
+every step below runs whole, one at a time, under the canvas's owner (principle 9)
+
+on a change to canvas.pen (watcher, file.write, or found before a save):
+  same hash as the base: the core's own write, nothing to do
   parse it, check it against the schema
-  diff the pen tree with the history by id: added, removed, moved, fields changed
-  commit the diff with caller:
+  edits = diff by id from the base to the file: added, removed, moved, fields changed
+  keep the edits that still apply to the canvas as it is now, commit them as one change by:
     { kind: "agent", id } if that agent's runtime reported file.changed for this path in the last 2 s
     { kind: "file", path } otherwise
+  the base becomes the file; the canvas is written out again
+
+saving a canvas (1 s after changes settle, and on close):
+  canvas.pen differs from the base: take it in first (above), then write
+  canvas.pen is not valid: leave it, write only the history; it is taken in once valid
 ```
 
-- The diff is applied on top of live edits, field by field: the file's value wins for the fields it changed.
+- The file's edits go on top of everything since the base, field by field: the file wins for the fields it changed, and a change made meanwhile to anything else stays. An item the file changed that was removed meanwhile stays removed; an item the file added goes where the file put it among the items it knew. The change is the newest in the history, so undoing a turn works on it as on any other.
+- The core never writes over a canvas.pen it has not read.
 - A card's part changed by hand or by an agent's own tools: the core works out which lines differ, adds them to the card's history (D.8) under that agent's turn if it can tell, and every placement refreshes or restyles (D.9); no canvas's history changes.
 - An invalid file is not taken; the person and the agent are told why, and the history stays.
 - On open, a file changed while ZimmoCanvas was closed is taken in the same way.
@@ -1983,7 +1996,7 @@ add_blank_page { before }
 - Pages are drawn by pdf.js in the app's page, only those near the window, at the zoom times how large the app is shown (view.scale, D.1) times the screen's pixel density, so a PDF on a canvas zoomed in stays sharp; no page holds more than 16 million pixels. In ZimmoOS a 43 MB PDF showed its first page in 365 ms, and a mark took 40 to 100 ms.
 - On a canvas: a PDF dropped or inserted on a canvas is placed as pen's `browser` item on `#app/preview?open=<URL>`, 560 by 760, live: the page there is an instance like a window's, hears a change to the file at once (open.changed) and takes control.run like one. A file whose kind no app opens stays a link chip. Several files dropped at once stand side by side.
 - The library opens a PDF picked in it where it is (open here, D.10): on a canvas its item's url becomes `#app/preview?open=<URL>`, in a window the window does; Open another PDF, in the ⋯ menu, opens it on nothing again in the same place. In a plain browser tab a PDF picked opens a window.
-- The places the library lists are settings.places: file:/// URLs of folders added in Settings, under Places (3.13), each checked to be readable when added, shared with Documents.
+- The places the library lists are settings.fileAccess: file:/// URLs of folders added in Settings, under Places (3.13), each checked to be readable when added, shared with Documents.
 - Where the code goes: crates/zimmo-core/src/pdf.rs holds the file's form (reading the line back, writing the update, with lopdf) and the calls; documents.rs shares the history for each file and its watching; src/apps/preview/ is engine.ts, view.ts, model.ts, marks.ts, links.ts, pages.ts, adding.ts (another PDF's pages), find.ts, side.ts, controls.ts, library.ts and main.ts, carried from ZimmoOS's Preview.
 
 #### D.14 Building an app
@@ -2398,7 +2411,10 @@ agent record:  "effort", "skills": ["own"] | ["own", "user"], "mcp": { … }, "f
 *Protocol, sections 5 and 11.* The rules, where each is enforced, and how a runtime declares what it can confine.
 
 ```
-settings.agents = { "sandbox": true, "folders": [{ "path": "/Users/me/Research", "access": "read" | "write" | "block" }] }
+settings.agents = { "sandbox": true, "sandboxFolders": [{ "path": "/Users/me/Research", "access": "read" | "write" | "block" }] }
+settings.fileAccess = ["file:///Users/me/Notes"]   // the places apps may open files from (3.13)
+sandbox.update    { path, access?: "read" | "write" | "block" } → settings   // no access: out
+filesystem.update { url, remove? } → settings      // a place (3.13); settings.version + 1
 agent record:     "folders": ["/Users/me/Research"] | null        // the listed folders it may use; null for all
 
 core → start { …, "sandbox": { "deck", "temp": [..], "home", "folders": [{ path, access }] } | null,

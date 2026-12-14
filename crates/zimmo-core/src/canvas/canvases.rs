@@ -8,6 +8,12 @@
 //! index and the outline are told, and the event goes out.
 //!
 //! Home is a canvas too (B.3), named "home": its pen document is `home.pen` at the deck's root.
+//!
+//! One owner (principle 9): every step that reads or writes a canvas or its file runs whole while
+//! holding `open`, so a page's edit, a file changed on disk and a save are handled one at a time and
+//! nothing lands between reading a file and acting on it. A file changed outside is merged from the
+//! base, the version the core last wrote or took in, so what changed since stays; and a save takes a
+//! changed file in before it writes, so an outside edit is never written over (B.5).
 
 use crate::api::{ApiError, ApiResult, Caller, Who};
 use crate::calls::{Answer, Table, count, maybe, text};
@@ -51,8 +57,11 @@ struct Open {
 	history: CanvasHistory,
 	/// When it last changed, if its files are behind; None when they are current.
 	unwritten: Option<u64>,
-	/// The hash of `canvas.pen` as the core last wrote or read it, to tell a hand edit from an echo.
+	/// The base (B.5): the hash of `canvas.pen` as the core last wrote or took it in, to tell an
+	/// outside edit from its own write, and the canvas that file holds, which an outside edit's own
+	/// edits are worked out from.
 	on_disk: String,
+	base: Value,
 	/// The pages following it.
 	watchers: HashSet<u64>,
 }
@@ -107,17 +116,21 @@ impl Canvases {
 		let (pen_file, history_file) = files(core, name);
 		let found = fs::read(&pen_file).ok();
 		let found_pen: Option<Value> = found.as_ref().and_then(|bytes| serde_json::from_slice(bytes).ok());
-		let on_disk = found.as_deref().map(deck::hash).unwrap_or_default();
+		// a file that cannot be read as a canvas is no base: it is left alone until it can (B.5)
+		let on_disk = found.as_deref().filter(|_| found_pen.is_some()).map(deck::hash).unwrap_or_default();
 		let by_file = Caller::file(core.deck.relative(&pen_file).unwrap_or_default());
 		if let Ok(bytes) = fs::read(&history_file) {
 			let mut history = CanvasHistory::load(&bytes).map_err(refused)?;
 			let mut unwritten = None;
+			// the history and the file are written together, so the history as it stands is the
+			// version the file was made from: a file that differs was changed while the core was away
 			if let Some(found) = &found_pen
 				&& !history.take_in(found, &meta(&by_file, "")).map_err(refused)?.is_empty()
 			{
 				unwritten = Some(now());
 			}
-			let mut open = Open { history, unwritten, on_disk, watchers: HashSet::new() };
+			let base = history.pen().clone();
+			let mut open = Open { history, unwritten, on_disk, base, watchers: HashSet::new() };
 			arrows_in(&mut open, name)?;
 			return Ok(open);
 		}
@@ -130,7 +143,8 @@ impl Canvases {
 			(None, _) => return Err(ApiError::not_found(format!("the canvas {name}"))),
 		};
 		let history = CanvasHistory::create(&first, &meta(&by_file, "")).map_err(refused)?;
-		let mut open = Open { history, unwritten: Some(0), on_disk, watchers: HashSet::new() };
+		let base = history.pen().clone();
+		let mut open = Open { history, unwritten: Some(0), on_disk, base, watchers: HashSet::new() };
 		arrows_in(&mut open, name)?;
 		Ok(open)
 	}
@@ -232,75 +246,90 @@ impl Canvases {
 	/// Writes out every canvas whose changes have settled: `canvas.pen` whole, and what is new of
 	/// its history. Called a few times a second; `all` writes even what has not settled, on the way out.
 	pub fn write_out(&self, core: &Core, all: bool) {
-		let mut open = self.open.lock();
-		for (name, state) in open.iter_mut() {
-			let Some(since) = state.unwritten else { continue };
-			if !all && now().saturating_sub(since) < SETTLE {
-				continue;
-			}
-			let (pen_file, history_file) = files(core, name);
-			if let Some(folder) = pen_file.parent() {
-				let _ = fs::create_dir_all(folder);
-			}
-			let text = pretty(&state.history.file());
-			let whole = !history_file.exists();
-			let wrote = fs::write(&pen_file, &text).and_then(|_| {
-				if whole {
-					fs::write(&history_file, state.history.snapshot())
-				} else {
-					match state.history.save() {
-						Some(more) => append(&history_file, &more),
-						None => Ok(()),
+		let mut told = vec![];
+		{
+			let mut open = self.open.lock();
+			for (name, state) in open.iter_mut() {
+				let Some(since) = state.unwritten else { continue };
+				if !all && now().saturating_sub(since) < SETTLE {
+					continue;
+				}
+				let (pen_file, history_file) = files(core, name);
+				if let Some(folder) = pen_file.parent() {
+					let _ = fs::create_dir_all(folder);
+				}
+				// never over a file the core has not read: one changed outside is taken in first, and one
+				// that is not a canvas yet is left as it is, with only the history written (B.5)
+				let mut pen_too = true;
+				if let Ok(bytes) = fs::read(&pen_file)
+					&& deck::hash(&bytes) != state.on_disk
+				{
+					let by = crate::watch::who(core, &core.deck.relative(&pen_file).unwrap_or_default());
+					match take_in_file(core, name, state, &bytes, &by) {
+						Ok(step) => told.extend(step.map(|step| (name.clone(), step))),
+						Err(_) => pen_too = false,
 					}
 				}
-			});
-			match wrote {
-				Ok(()) => {
-					state.on_disk = deck::hash(text.as_bytes());
-					state.unwritten = None;
+				let text = pretty(&state.history.file());
+				let whole = !history_file.exists();
+				let wrote = if pen_too { fs::write(&pen_file, &text) } else { Ok(()) }.and_then(|_| {
+					if whole {
+						fs::write(&history_file, state.history.snapshot())
+					} else {
+						match state.history.save() {
+							Some(more) => append(&history_file, &more),
+							None => Ok(()),
+						}
+					}
+				});
+				match wrote {
+					Ok(()) if pen_too => {
+						state.on_disk = deck::hash(text.as_bytes());
+						state.base = state.history.pen().clone();
+						state.unwritten = None;
+					}
+					// the file is tried again at the next save, until it reads as a canvas
+					Ok(()) => {}
+					Err(e) => eprintln!("zimmod: {name} could not be written: {e}"),
 				}
-				Err(e) => eprintln!("zimmod: {name} could not be written: {e}"),
 			}
+		}
+		for (name, step) in told {
+			step.tell(core, &name);
 		}
 	}
 
 	/// A canvas's pen file changed on disk. When the core did not write it, it was edited by hand or
-	/// by an agent's own tools: the edits that differ are taken in (B.5).
+	/// by an agent's own tools: its edits since the base are taken in, on top of what changed since
+	/// (B.5). Read and taken in as one step, so no save lands in between.
 	pub fn file_changed(&self, core: &Core, name: &str, by: &Caller) -> ApiResult<()> {
 		let (pen_file, _) = files(core, name);
-		// read under the same lock the core writes under: a file read just before the core wrote a newer
-		// one would look like a hand edit, and taking it in would undo everything since
-		let (bytes, known) = {
-			let open = self.open.lock();
-			let Ok(bytes) = fs::read(&pen_file) else { return Ok(()) };
-			(bytes, open.get(name).map(|state| state.on_disk.clone()))
-		};
-		let hash = deck::hash(&bytes);
-		if known.as_deref() == Some(hash.as_str()) {
-			return Ok(());
-		}
-		let found: Value =
-			serde_json::from_slice(&bytes).map_err(|e| ApiError::bad_args(format!("{name}'s canvas.pen is not valid JSON, so it was not taken in: {e}")))?;
-		check_document(&found)?;
-		if known.is_none() {
-			// not in memory: reading it in takes the file in
-			return self.with(core, name, |_| Ok(()));
-		}
-		// the core may have written meanwhile: only a file it still did not write is taken in
-		let still = self.with(core, name, |open| {
-			if fs::read(&pen_file).ok().map(|now| deck::hash(&now)).as_deref() != Some(hash.as_str()) || open.on_disk == hash {
-				return Ok(false);
-			}
-			open.on_disk = hash;
-			Ok(true)
+		let step = self.with(core, name, |open| {
+			let Ok(bytes) = fs::read(&pen_file) else { return Ok(None) };
+			take_in_file(core, name, open, &bytes, by)
 		})?;
-		if !still {
-			return Ok(());
+		if let Some(step) = step {
+			step.tell(core, name);
 		}
-		let mut found = found;
-		pen::ensure_ids(&mut found);
-		pen::normalize(&mut found);
-		self.change(core, name, by, "", |now| Ok(pen::diff(now, &found)))?;
+		Ok(())
+	}
+
+	/// A call writes a canvas's pen file for `by` (file.write): written and taken in as one step,
+	/// so the change is theirs and no save can write over it first.
+	pub fn write_file(&self, core: &Core, name: &str, content: &str, by: &Caller) -> ApiResult<()> {
+		let (pen_file, _) = files(core, name);
+		if !pen_file.exists() {
+			// a canvas that has no file yet is made from it
+			fs::write(&pen_file, content)?;
+			return self.file_changed(core, name, by);
+		}
+		let step = self.with(core, name, |open| {
+			fs::write(&pen_file, content)?;
+			take_in_file(core, name, open, content.as_bytes(), by)
+		})?;
+		if let Some(step) = step {
+			step.tell(core, name);
+		}
 		Ok(())
 	}
 
@@ -378,6 +407,65 @@ fn changed(core: &Core, name: &str, caller: &Caller, version: &str, summary: &st
 		items.dedup();
 		crate::agents::presence::touched(core, agent, name, &items, pen);
 	}
+}
+
+/// A file taken in, for the rest of the core to be told once the canvas is let go.
+struct TakenIn {
+	caller: Caller,
+	version: String,
+	summary: String,
+	edits: Vec<Edit>,
+	pen: Value,
+}
+
+impl TakenIn {
+	fn tell(self, core: &Core, name: &str) {
+		changed(core, name, &self.caller, &self.version, &self.summary, &self.edits, &self.pen);
+	}
+}
+
+/// Takes in the bytes of a canvas's pen file, inside a step that holds the canvas (B.5): nothing
+/// when they are the base, else their edits from the base made on top of everything since, the
+/// pages watching sent the change, and the file the new base. An invalid file is refused and
+/// stays no base, so no save writes over it.
+fn take_in_file(core: &Core, name: &str, open: &mut Open, bytes: &[u8], by: &Caller) -> ApiResult<Option<TakenIn>> {
+	let hash = deck::hash(bytes);
+	if hash == open.on_disk {
+		return Ok(None);
+	}
+	let found: Value =
+		serde_json::from_slice(bytes).map_err(|e| ApiError::bad_args(format!("{name}'s canvas.pen is not valid JSON, so it was not taken in: {e}")))?;
+	check_document(&found)?;
+	let had = open.history.have();
+	let mut edits = open.history.take_in_from(&open.base, &found, &meta(by, "")).map_err(refused)?;
+	let mut base = found;
+	pen::ensure_ids(&mut base);
+	pen::normalize(&mut base);
+	open.on_disk = hash;
+	open.base = base;
+	// written out again: the canvas holds what changed since the base too, and ids the file may lack
+	open.unwritten = Some(now());
+	if edits.is_empty() {
+		return Ok(None);
+	}
+	// an arrow the file moved an end of is baked again, as a change made by the core
+	let baked = super::arrows::bake(open.history.pen());
+	if !baked.is_empty() {
+		open.history.edit(&baked, &meta(&Caller::core(), "")).map_err(refused)?;
+		edits.extend(baked);
+	}
+	let update = open.history.updates_since(Some(&had)).map_err(refused)?;
+	for page in &open.watchers {
+		core.sockets.send(*page, Outgoing::Binary(frame(UPDATE, name, &update)));
+	}
+	let newest = open.history.revisions(1).pop();
+	Ok(Some(TakenIn {
+		caller: by.clone(),
+		version: newest.as_ref().map(|r| r.version.clone()).unwrap_or_default(),
+		summary: newest.map(|r| r.summary).unwrap_or_default(),
+		edits,
+		pen: open.history.pen().clone(),
+	}))
 }
 
 // ---- checking what goes in (B.1)
@@ -652,6 +740,8 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	// reading it in makes its history, by whoever made it
 	core.canvases.with(core, &name, |open| {
 		open.history = CanvasHistory::create(&json!({ "version": "2.26", "name": title, "children": [] }), &meta(caller, "")).map_err(refused)?;
+		// the file just written is what this history holds: its base (B.5)
+		open.base = open.history.pen().clone();
 		open.unwritten = Some(0);
 		Ok(())
 	})?;

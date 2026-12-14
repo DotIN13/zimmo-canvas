@@ -253,7 +253,19 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `settings.read` | The person's settings: theme, accent colour, quiet hours, language, shortcuts, sync, screen reader support. | none | person, agent, card, app | none |
-| `settings.update` | Change settings. What agents may reach (agents: { sandbox, folders: [{ path, access: read | write | block }], updates }) and the places apps list are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. | `set` | person, agent, card, app | none |
+| `settings.update` | Change settings, and answer them as they now are, with their version (one more with each change). What agents may reach (agents: { sandbox, sandboxFolders: [{ path, access: read | write | block }], updates }) and the folders apps may open files from (fileAccess) are the person's to change, by hand or through an app such as Settings; an agent or a card is refused. A list is better changed one entry at a time, with sandbox.update and filesystem.update. | `set` | person, agent, card, app | none |
+
+## sandbox
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `sandbox.update` | Change the agents' sandbox: add a folder agents may use when the sandbox is on, change its access (read only, read and write, or blocked), or take it out (no access), on the list as it is now (3.23). The deck is always open and is never listed. Answers the settings, with their version. The person's alone: an agent or a card is refused. | `path`, `access?` | person, agent, card, app | none |
+
+## filesystem
+
+| Call | What it does | Arguments | Who | Changes |
+|---|---|---|---|---|
+| `filesystem.update` | Change what apps may open on the server's filesystem: add a folder on the server that Documents and Preview may open files from (a place), or take it out (remove), on the list as it is now (3.13). It gives agents no access. Answers the settings, with their version. The person's alone: an agent or a card is refused. | `url`, `remove?` | person, agent, card, app | none |
 
 ## account
 
@@ -317,7 +329,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `progress.changed` | A task or its report changed. | everyone |
 | `link.broken` | A link's target is gone. | everyone |
 | `app.changed` | A server app's state changed, or an app's build started, ended or failed. | everyone |
-| `settings.changed` | Settings changed. | the person |
+| `settings.changed` | Settings changed: the settings as they now are, with their version. | the person |
 | `picture.changed` | A newer picture of a canvas, a card or a frame is ready. | everyone |
 | `outline.changed` | A canvas's outline was remade, at most every 500 ms for one canvas: the canvas changed, or the colour of a card on it did. | everyone |
 | `pdf.changed` | What is put on a PDF changed, or the PDF was rewritten; pages showing it hear it. | everyone |

@@ -38,15 +38,15 @@ export async function showLibrary(zimmo: Bridge, root: HTMLElement): Promise<voi
 	const row = (url: string, name: string, line: string, drawing = FileText) => h("button", { class: "a-item", type: "button", "data-url": url, onclick: () => open(url) }, icon(drawing, ICON.row), h("span", { class: "a-item-words" }, h("b", null, name), h("span", null, line)));
 
 	const recent = ((await zimmo.call("state.instances", { url: zimmo.self }).catch(() => [])) as { open: string; used: number }[]).slice(0, 8);
-	const settings = (await zimmo.call("settings.read", {}).catch(() => ({}))) as { places?: string[] };
+	const settings = (await zimmo.call("settings.read", {}).catch(() => ({}))) as { fileAccess?: string[] };
 	const groups: [string, Node[]][] = [];
 	if (recent.length) groups.push(["Recent", recent.map((r) => row(r.open, decodeURIComponent(r.open.split("/").pop() ?? r.open), `Opened ${ago(r.used)}`, Clock))]);
 	const assets = await pdfsUnder(zimmo, "assets");
 	groups.push(["In this deck", assets.length ? assets.map((f) => row(f.url, f.name, [f.where.replace(/^assets\/?/, "") || "assets", f.size ? size(f.size) : ""].filter(Boolean).join(", "))) : [h("p", { class: "a-hint" }, "No PDFs in the deck's assets yet.")]]);
-	for (const place of settings.places ?? []) {
+	for (const place of settings.fileAccess ?? []) {
 		const found = await pdfsUnder(zimmo, place, 1);
 		groups.push([decodeURIComponent(place.replace(/^file:\/\//, "").split("/").filter(Boolean).pop() ?? place), found.length ? found.map((f) => row(f.url, f.name, f.size ? size(f.size) : "")) : [h("p", { class: "a-hint" }, "No PDFs here.")]]);
 	}
 	list.replaceChildren(...groups.map(([title, rows]) => h("section", { class: "a-section" }, h("h2", null, title), rows)));
-	if (!(settings.places ?? []).length) list.append(h("p", { class: "a-hint p-places" }, icon(Folder, ICON.small), " Add folders on the server in Settings, under Places."));
+	if (!(settings.fileAccess ?? []).length) list.append(h("p", { class: "a-hint p-places" }, icon(Folder, ICON.small), " Add folders on the server in Settings, under Places."));
 }

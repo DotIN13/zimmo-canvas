@@ -59,37 +59,113 @@ async fn the_folder_list_is_checked_and_is_the_persons_alone() {
 		{ "path": write.display().to_string(), "access": "write" },
 		{ "path": blocked.display().to_string(), "access": "block" },
 	]);
-	call(core, "settings.update", json!({ "set": { "agents": { "sandbox": true, "folders": folders } } })).await;
+	call(core, "settings.update", json!({ "set": { "agents": { "sandbox": true, "sandboxFolders": folders } } })).await;
 	let rules = super::rules(core).expect("on");
 	assert_eq!(rules.folders.len(), 3);
 	assert!(rules.temp.iter().any(|temp| temp.is_absolute()));
 	let bad = |set: serde_json::Value| async move {
 		core.call("settings.update", json!({ "set": { "agents": set } }), core.person()).await.expect_err("refused").code
 	};
-	assert_eq!(bad(json!({ "folders": [{ "path": "relative/path", "access": "read" }] })).await, "bad-arguments");
-	assert_eq!(bad(json!({ "folders": [{ "path": root.join("missing").display().to_string(), "access": "read" }] })).await, "not-found");
-	assert_eq!(bad(json!({ "folders": [{ "path": read.display().to_string(), "access": "all" }] })).await, "bad-arguments");
+	assert_eq!(bad(json!({ "sandboxFolders": [{ "path": "relative/path", "access": "read" }] })).await, "bad-arguments");
+	assert_eq!(bad(json!({ "sandboxFolders": [{ "path": root.join("missing").display().to_string(), "access": "read" }] })).await, "not-found");
+	assert_eq!(bad(json!({ "sandboxFolders": [{ "path": read.display().to_string(), "access": "all" }] })).await, "bad-arguments");
 	assert_eq!(
-		bad(json!({ "folders": [{ "path": read.display().to_string(), "access": "read" }, { "path": read.display().to_string(), "access": "write" }] })).await,
+		bad(json!({ "sandboxFolders": [{ "path": read.display().to_string(), "access": "read" }, { "path": read.display().to_string(), "access": "write" }] })).await,
 		"bad-arguments"
 	);
 	let root_of_disk = if cfg!(windows) { "C:\\" } else { "/" };
-	assert_eq!(bad(json!({ "folders": [{ "path": root_of_disk, "access": "read" }] })).await, "bad-arguments");
+	assert_eq!(bad(json!({ "sandboxFolders": [{ "path": root_of_disk, "access": "read" }] })).await, "bad-arguments");
 	// a blocked path need not exist yet
 	call(
 		core,
 		"settings.update",
-		json!({ "set": { "agents": { "folders": [{ "path": root.join("later/secret").display().to_string(), "access": "block" }] } } }),
+		json!({ "set": { "agents": { "sandboxFolders": [{ "path": root.join("later/secret").display().to_string(), "access": "block" }] } } }),
 	)
 	.await;
 	// agents and cards cannot change it; an app acting for the person (Settings) can
 	let agent = core.call("settings.update", json!({ "set": { "agents": { "sandbox": false } } }), Caller::agent("ada", None)).await.expect_err("an agent");
 	assert_eq!(agent.code, "refused");
-	let card = core.call("settings.update", json!({ "set": { "places": [] } }), Caller::card("#card/x", None)).await.expect_err("a card");
+	let card = core.call("settings.update", json!({ "set": { "fileAccess": [] } }), Caller::card("#card/x", None)).await.expect_err("a card");
 	assert_eq!(card.code, "refused");
-	core.call("settings.update", json!({ "set": { "agents": { "folders": folders } } }), Caller::app("#app/settings", Some("you".into())))
+	core.call("settings.update", json!({ "set": { "agents": { "sandboxFolders": folders } } }), Caller::app("#app/settings", Some("you".into())))
 		.await
 		.expect("Settings changes it");
+	let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn folders_and_places_change_one_at_a_time_so_quick_changes_all_stay() {
+	let scratch = core();
+	let core = &scratch.core;
+	let root = outside_root("one-at-a-time");
+	let (read, write, blocked) = places(&root);
+	let settings = Caller::app("#app/settings", Some("you".into()));
+	let folder = |path: &Path, access: serde_json::Value| core.call("sandbox.update", json!({ "path": path.display().to_string(), "access": access }), settings.clone());
+	// three presses before any answer comes back: each lands on the list as the one before left it
+	let (a, b, c) = tokio::join!(folder(&read, json!("read")), folder(&write, json!("write")), folder(&blocked, json!("block")));
+	let versions: Vec<u64> = [a, b, c].into_iter().map(|answer| answer.expect("changed")["version"].as_u64().expect("a version")).collect();
+	let mut sorted = versions.clone();
+	sorted.sort();
+	assert_eq!(sorted, [1, 2, 3], "each change is one more version");
+	let now = call(core, "settings.read", json!({})).await;
+	assert_eq!(now["agents"]["sandboxFolders"].as_array().map(Vec::len), Some(3));
+	// one changed and one taken out, both at once
+	let (changed, gone) = tokio::join!(folder(&read, json!("write")), folder(&blocked, serde_json::Value::Null));
+	changed.expect("changed");
+	let answer = gone.expect("taken out");
+	assert_eq!(answer["version"], 5);
+	let now = call(core, "settings.read", json!({})).await;
+	let list: Vec<(String, String)> = now["agents"]["sandboxFolders"]
+		.as_array()
+		.expect("a list")
+		.iter()
+		.map(|one| (one["path"].as_str().unwrap_or("").to_string(), one["access"].as_str().unwrap_or("").to_string()))
+		.collect();
+	assert_eq!(list.len(), 2);
+	assert!(list.contains(&(read.display().to_string(), "write".into())) && list.contains(&(write.display().to_string(), "write".into())), "{list:?}");
+	// the deck is always open, so it is never listed
+	let deck = folder(&core.deck.root, json!("read")).await.expect("answered");
+	assert_eq!(deck["agents"]["sandboxFolders"].as_array().map(Vec::len), Some(2));
+	assert_eq!(folder(&read, json!("all")).await.expect_err("no such access").code, "bad-arguments");
+	// places, the same way
+	let place = |url: String, remove: bool| core.call("filesystem.update", json!({ "url": url, "remove": remove }), settings.clone());
+	let (one, two) = (file_url(&read), file_url(&write));
+	let (x, y) = tokio::join!(place(one.clone(), false), place(two.clone(), false));
+	x.expect("added");
+	y.expect("added");
+	assert_eq!(call(core, "settings.read", json!({})).await["fileAccess"].as_array().map(Vec::len), Some(2));
+	let after = place(one, true).await.expect("taken out");
+	assert_eq!(after["fileAccess"], json!([two]));
+	// still the person's alone
+	let agent = core.call("sandbox.update", json!({ "path": read.display().to_string(), "access": null }), Caller::agent("ada", None)).await.expect_err("an agent");
+	assert_eq!(agent.code, "refused");
+	let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn settings_saved_under_the_old_names_are_converted() {
+	let scratch = core();
+	let core = &scratch.core;
+	let root = outside_root("old-names");
+	let (read, _, _) = places(&root);
+	let file = core.deck.own().join("people").join(crate::deck::slug(&core.options.person)).join("settings.json");
+	fs::create_dir_all(file.parent().expect("a folder")).expect("made");
+	let old = json!({ "theme": "dark", "agents": { "sandbox": true, "folders": [{ "path": read.display().to_string(), "access": "read" }] }, "places": [file_url(&read)] });
+	fs::write(&file, old.to_string()).expect("written");
+	// read under the new names before the file is rewritten
+	let now = call(core, "settings.read", json!({})).await;
+	assert_eq!(now["agents"]["sandboxFolders"].as_array().map(Vec::len), Some(1));
+	assert_eq!(now["fileAccess"], json!([file_url(&read)]));
+	assert!(now["agents"].get("folders").is_none() && now.get("places").is_none());
+	// and rewritten under them, keeping everything else
+	crate::settings::convert(core);
+	let kept: serde_json::Value = serde_json::from_slice(&fs::read(&file).expect("file")).expect("JSON");
+	assert_eq!(kept["theme"], "dark");
+	assert!(kept["agents"]["sandboxFolders"].is_array() && kept["fileAccess"].is_array());
+	assert!(kept["agents"].get("folders").is_none() && kept.get("places").is_none());
+	// a caller still using the old names is understood
+	call(core, "settings.update", json!({ "set": { "places": [] } })).await;
+	assert_eq!(call(core, "settings.read", json!({})).await["fileAccess"], json!([]));
 	let _ = fs::remove_dir_all(root);
 }
 
@@ -108,7 +184,7 @@ async fn a_sandboxed_agent_is_refused_files_outside_its_folders_and_agents_resta
 	call(
 		core,
 		"settings.update",
-		json!({ "set": { "agents": { "sandbox": true, "folders": [
+		json!({ "set": { "agents": { "sandbox": true, "sandboxFolders": [
 		{ "path": read.display().to_string(), "access": "read" },
 		{ "path": write.display().to_string(), "access": "write" },
 		{ "path": blocked.display().to_string(), "access": "block" },
@@ -163,7 +239,7 @@ async fn an_agents_own_settings_narrow_its_folders_and_never_widen_them() {
 	call(
 		core,
 		"settings.update",
-		json!({ "set": { "agents": { "sandbox": true, "folders": [
+		json!({ "set": { "agents": { "sandbox": true, "sandboxFolders": [
 		{ "path": read.display().to_string(), "access": "read" },
 		{ "path": write.display().to_string(), "access": "write" },
 	] } } }),

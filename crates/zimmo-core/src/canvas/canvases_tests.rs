@@ -96,6 +96,101 @@ async fn the_pen_file_is_written_out_and_a_hand_edit_is_taken_in() {
 	assert_eq!(after[0]["caller"]["kind"], "file");
 }
 
+/// The file on disk as JSON.
+fn on_disk(file: &std::path::Path) -> Value {
+	serde_json::from_slice(&std::fs::read(file).expect("canvas.pen")).expect("JSON")
+}
+
+fn contents(pen: &Value) -> Vec<String> {
+	pen["children"].as_array().expect("children").iter().map(|item| item["content"].as_str().unwrap_or("").to_string()).collect()
+}
+
+#[tokio::test]
+async fn a_hand_edit_from_an_older_file_keeps_what_changed_since() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
+	core.canvases.write_out(core, true);
+	let file = scratch.root.join("canvases/plan/canvas.pen");
+	let mut pen = on_disk(&file);
+	// an agent adds a note, not saved yet; meanwhile the older file is edited by hand
+	core.call("canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "Second", "content": "two" } }), Caller::agent("ada", Some("t1".into()))).await.expect("insert");
+	pen["children"][0]["content"] = json!("one, by hand");
+	std::fs::write(&file, serde_json::to_vec_pretty(&pen).expect("JSON")).expect("write");
+	core.canvases.file_changed(core, "plan", &Caller::file("canvases/plan/canvas.pen")).expect("taken in");
+	let read = call(core, "canvas.read", json!({ "canvas": "plan" })).await;
+	assert_eq!(contents(&read), ["one, by hand", "two"], "the agent's note stays");
+	core.canvases.write_out(core, true);
+	assert_eq!(contents(&on_disk(&file)), ["one, by hand", "two"]);
+}
+
+#[tokio::test]
+async fn a_save_takes_in_an_outside_edit_before_it_writes() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
+	core.canvases.write_out(core, true);
+	let file = scratch.root.join("canvases/plan/canvas.pen");
+	// edited by hand, and before the watcher sees it, a change comes in and the save runs
+	let mut pen = on_disk(&file);
+	pen["children"].as_array_mut().expect("children").push(json!({ "type": "note", "name": "By hand", "content": "hand" }));
+	std::fs::write(&file, serde_json::to_vec_pretty(&pen).expect("JSON")).expect("write");
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "Second", "content": "two" } })).await;
+	core.canvases.write_out(core, true);
+	let mut saved = contents(&on_disk(&file));
+	saved.sort();
+	assert_eq!(saved, ["hand", "one", "two"], "the hand edit is not written over, and the change made meanwhile stays");
+	// the watcher's late look finds the core's own write
+	let revisions = call(core, "canvas.history", json!({ "canvas": "plan" })).await.as_array().map(Vec::len);
+	core.canvases.file_changed(core, "plan", &Caller::file("canvases/plan/canvas.pen")).expect("echo");
+	assert_eq!(call(core, "canvas.history", json!({ "canvas": "plan" })).await.as_array().map(Vec::len), revisions);
+}
+
+#[tokio::test]
+async fn an_agent_writing_the_file_keeps_what_changed_since_and_the_change_is_its_own() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
+	core.canvases.write_out(core, true);
+	let ada = Caller::agent("ada", Some("t1".into()));
+	let read = core.call("file.read", json!({ "url": "canvases/plan/canvas.pen" }), ada.clone()).await.expect("read");
+	let mut pen: Value = serde_json::from_str(read["content"].as_str().expect("text")).expect("JSON");
+	// the person adds a note while the agent works on the file it read
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "Mine", "content": "person" } })).await;
+	pen["children"][0]["content"] = json!("one, by ada");
+	core.call("file.write", json!({ "url": "canvases/plan/canvas.pen", "content": serde_json::to_string_pretty(&pen).expect("JSON") }), ada).await.expect("write");
+	let read = call(core, "canvas.read", json!({ "canvas": "plan" })).await;
+	assert_eq!(contents(&read), ["one, by ada", "person"]);
+	let history = call(core, "canvas.history", json!({ "canvas": "plan" })).await;
+	assert_eq!(history[0]["caller"]["id"], "ada");
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_a_canvas_is_never_written_over() {
+	let scratch = core();
+	let core = &scratch.core;
+	call(core, "canvas.create", json!({ "title": "Plan" })).await;
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
+	core.canvases.write_out(core, true);
+	let file = scratch.root.join("canvases/plan/canvas.pen");
+	let good = on_disk(&file);
+	std::fs::write(&file, "{ \"children\": [ half typed").expect("write");
+	assert!(core.canvases.file_changed(core, "plan", &Caller::file("canvases/plan/canvas.pen")).is_err(), "refused in words");
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "Second", "content": "two" } })).await;
+	core.canvases.write_out(core, true);
+	assert!(std::fs::read_to_string(&file).expect("file").contains("half typed"), "left as the person left it");
+	// finished by hand: taken in, and saved with what came meanwhile
+	let mut done = good.clone();
+	done["children"][0]["content"] = json!("one, finished");
+	std::fs::write(&file, serde_json::to_vec_pretty(&done).expect("JSON")).expect("write");
+	core.canvases.file_changed(core, "plan", &Caller::file("canvases/plan/canvas.pen")).expect("taken in");
+	core.canvases.write_out(core, true);
+	assert_eq!(contents(&on_disk(&file)), ["one, finished", "two"]);
+}
+
 #[tokio::test]
 async fn a_page_gets_what_it_is_missing_and_its_own_changes_reach_the_core() {
 	let scratch = core();

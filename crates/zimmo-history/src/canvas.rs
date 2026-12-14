@@ -156,6 +156,23 @@ impl CanvasHistory {
 		Ok(edits)
 	}
 
+	/// Takes in a pen document made from `base`, the canvas as it was when the document was read (a
+	/// file as last written or taken in) and edited since. The edits from `base` to the document go on
+	/// top of the canvas as it is now, as one change: a change made meanwhile stays, the document wins
+	/// for the fields it changed, and an edit to an item removed meanwhile is dropped (B.5). Answers
+	/// the edits made.
+	pub fn take_in_from(&mut self, base: &Value, found: &Value, meta: &Meta) -> Result<Vec<Edit>, HistoryError> {
+		let mut found = found.clone();
+		if !found.is_object() {
+			return Err(HistoryError("A canvas is an object with its items under children".into()));
+		}
+		pen::ensure_ids(&mut found);
+		pen::normalize(&mut found);
+		let edits = pen::still_apply(&self.pen, pen::diff(base, &found));
+		self.edit(&edits, meta)?;
+		Ok(edits)
+	}
+
 	/// Brings the canvas back to what it was at a version, as a new change on top: nothing is
 	/// erased, so going back can itself be undone.
 	pub fn restore(&mut self, version: &str, meta: &Meta) -> Result<Vec<Edit>, HistoryError> {

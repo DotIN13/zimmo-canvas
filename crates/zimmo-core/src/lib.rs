@@ -159,6 +159,8 @@ impl Core {
 		agents::turns::restore_queues(&core);
 		agents::assistants::restore(&core);
 		core.copy_skills();
+		// settings saved under the old names are written under the new (3.13, 3.23)
+		settings::convert(&core);
 		canvas::links::rebuild_if_behind(&core);
 		canvas::outlines::forget_if_behind(&core);
 		Ok(core)

@@ -296,6 +296,14 @@ pub fn apply(document: &mut Value, edits: &[Edit]) -> Result<(), String> {
 
 // ---- what turns one document into another
 
+/// The edits that still apply to a document, in order, each on what the ones before left: edits
+/// worked out against another version of it lose those whose item, or the item they go into, is
+/// gone here, or that would put an item in itself.
+pub fn still_apply(document: &Value, edits: Vec<Edit>) -> Vec<Edit> {
+	let mut work = document.clone();
+	edits.into_iter().filter(|edit| apply(&mut work, std::slice::from_ref(edit)).is_ok()).collect()
+}
+
 /// The edits that turn `before` into `after`, item by item, by id. Applied in order they give
 /// `after` exactly, as long as every item in both has an id (`ensure_ids`).
 pub fn diff(before: &Value, after: &Value) -> Vec<Edit> {

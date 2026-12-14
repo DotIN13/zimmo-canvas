@@ -78,8 +78,8 @@ let places: string[] = [];
 const roots = () => [TOP, ...places];
 
 async function readPlaces(): Promise<void> {
-	const settings = (await zimmo.call("settings.read", {}).catch(() => ({}))) as { places?: unknown };
-	const next = Array.isArray(settings.places) ? settings.places.filter((place): place is string => typeof place === "string" && place.startsWith("file:///")) : [];
+	const settings = (await zimmo.call("settings.read", {}).catch(() => ({}))) as { fileAccess?: unknown };
+	const next = Array.isArray(settings.fileAccess) ? settings.fileAccess.filter((place): place is string => typeof place === "string" && place.startsWith("file:///")) : [];
 	if (next.join("\n") === places.join("\n")) return;
 	places = next;
 	if (!roots().includes(rootOf(folder, roots()))) folder = TOP;

@@ -112,11 +112,25 @@ fn write(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	if let Some(parent) = file.parent() {
 		fs::create_dir_all(parent)?;
 	}
+	// a canvas's file is written and taken in as one step, so no save writes over it first (B.5)
+	if let Some(name) = canvas_of(&path).filter(|_| outside_path(&path).is_none()) {
+		core.canvases.write_file(core, &name, content, caller)?;
+		return Ok(json!({ "hash": deck::hash(content.as_bytes()) }));
+	}
 	fs::write(&file, content)?;
 	if outside_path(&path).is_none() {
 		took_in(core, &path, caller)?;
 	}
 	Ok(json!({ "hash": deck::hash(content.as_bytes()) }))
+}
+
+/// The canvas whose pen file a deck path is, if it is one.
+fn canvas_of(path: &str) -> Option<String> {
+	match path.split('/').collect::<Vec<_>>().as_slice() {
+		["canvases", name, "canvas.pen"] => Some(name.to_string()),
+		["home.pen"] => Some(HOME.to_string()),
+		_ => None,
+	}
 }
 
 /// A file of the deck was written by `caller`: when it is a card's part or a canvas's pen file, the

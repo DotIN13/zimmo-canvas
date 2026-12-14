@@ -161,6 +161,43 @@ fn a_file_edited_by_hand_is_taken_in_as_the_edits_that_differ() {
 }
 
 #[test]
+fn a_file_edited_from_an_older_version_keeps_what_changed_since() {
+	let mut history = canvas();
+	// the file as written, and the version it holds
+	let base = history.pen().clone();
+	let mut found = history.file();
+	// meanwhile an agent adds an item and moves the title
+	history.edit(&[add("box", None), Edit::Set { id: "title".into(), key: "y".into(), value: Some(json!(40)) }], &by("ada", Some("t1"), 2_000)).unwrap();
+	// and by hand, from the older file: the title moved across, a note added
+	found["children"][0]["x"] = json!(120);
+	found["children"].as_array_mut().unwrap().push(json!({ "type": "note", "name": "By hand", "content": "hello" }));
+	let file = Meta { caller: json!({ "kind": "file", "path": "canvases/plan/canvas.pen" }), ..by("you", None, 3_000) };
+	let edits = history.take_in_from(&base, &found, &file).unwrap();
+	assert_eq!(edits.len(), 2, "only the file's own edits: {edits:?}");
+	// the note goes where the file put it among the items it knew; the agent's item stays
+	assert_eq!(ids(history.pen()), ["title", "pricing", "by-hand", "box"]);
+	assert_eq!(history.pen()["children"][0]["x"], 120, "the file's field is taken");
+	assert_eq!(history.pen()["children"][0]["y"], 40, "the field changed meanwhile stays");
+	assert_eq!(history.revisions(1)[0].caller["kind"], "file", "the change is the file's, and the newest");
+	// the same file again, from itself, changes nothing
+	let mut next = found.clone();
+	pen::ensure_ids(&mut next);
+	pen::normalize(&mut next);
+	assert!(history.take_in_from(&next, &found, &file).unwrap().is_empty());
+}
+
+#[test]
+fn a_file_that_changes_an_item_removed_meanwhile_leaves_it_removed() {
+	let mut history = canvas();
+	let base = history.pen().clone();
+	let mut found = history.file();
+	history.edit(&[Edit::Remove { id: "title".into() }], &by("ada", Some("t1"), 2_000)).unwrap();
+	found["children"][0]["content"] = json!("Launch plan, v2");
+	history.take_in_from(&base, &found, &by("you", None, 3_000)).unwrap();
+	assert_eq!(ids(history.pen()), ["pricing"]);
+}
+
+#[test]
 fn going_back_is_a_new_change_and_can_be_undone() {
 	let mut history = canvas();
 	let first = history.version();

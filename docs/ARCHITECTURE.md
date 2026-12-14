@@ -215,7 +215,14 @@ suite/              lib.mjs, core.test.mjs (the live core), screens.test.mjs (th
 ## The core's regular work
 
 Four times a second: canvases whose changes settled a second ago are written out (canvas.pen whole,
-canvas.loro appended), the workspace is written half a second after it changed, and last editors
+canvas.loro appended; a canvas.pen changed outside since the last write is taken in first, and one
+that is not valid is left alone, spec B.5), the workspace is written half a second after it changed, and last editors
 are told of state the person changed. Once a second the narrator is woken if there is enough new.
 Every five seconds server apps that idled too long are stopped. The watcher acts on a path 150 ms
 after its last write.
+
+Each of these steps, and every change to a canvas, runs whole while holding the canvases' lock, the
+canvas's one owner (principle 9): nothing lands between reading canvas.pen and acting on it. A file
+changed outside is compared with the base, the canvas as the core last wrote or took it in, and only
+its own edits go on top of the canvas as it is now. The settings have their own owner the same way
+(settings.rs), and a list in them changes one entry at a time.

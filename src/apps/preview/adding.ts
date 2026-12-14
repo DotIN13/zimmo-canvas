@@ -107,8 +107,8 @@ export function askPages(zimmo: Bridge, file: File | null, count: number, before
 		}
 		body.replaceChildren(h("p", { class: "a-hint" }, "Reading the library…"));
 		void (async () => {
-			const settings = (await zimmo.call("settings.read", {}).catch(() => ({}))) as { places?: string[] };
-			const found = [...(await pdfsUnder(zimmo, "assets")), ...(await Promise.all((settings.places ?? []).map((p) => pdfsUnder(zimmo, p, 1)))).flat()].filter((f) => f.url !== self);
+			const settings = (await zimmo.call("settings.read", {}).catch(() => ({}))) as { fileAccess?: string[] };
+			const found = [...(await pdfsUnder(zimmo, "assets")), ...(await Promise.all((settings.fileAccess ?? []).map((p) => pdfsUnder(zimmo, p, 1)))).flat()].filter((f) => f.url !== self);
 			if (!found.length) return void body.replaceChildren(h("p", { class: "a-hint" }, "No other PDF in the library. Drop one on the small pictures instead."));
 			body.replaceChildren(
 				h("div", { class: "p-adding-list" }, found.map((f) => h("button", { class: "a-item", type: "button", "data-url": f.url, onclick: () => void attempt((async () => {

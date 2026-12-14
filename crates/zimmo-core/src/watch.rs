@@ -125,7 +125,7 @@ fn act(core: &Arc<Core>, paths: Vec<String>) {
 
 /// Who changed a file: the agent whose runtime said it wrote it in the last two seconds, else
 /// nobody the core knows, and the file is named instead.
-fn who(core: &Core, path: &str) -> Caller {
+pub(crate) fn who(core: &Core, path: &str) -> Caller {
 	turns::wrote_lately(core, path).unwrap_or_else(|| Caller::file(path))
 }
 
