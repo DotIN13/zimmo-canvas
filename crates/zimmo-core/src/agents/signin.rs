@@ -114,16 +114,17 @@ async fn methods_of(core: &Arc<Core>, runtime: &str) -> (String, Vec<String>, Ve
 	(title, listed, shared)
 }
 
-/// What a sign-in of the runtime's own login on the server answers: no account is kept (agents with
-/// no account of their own use that login), and the folder it was given goes.
-fn server_signed_in(runtime: &str, title: &str, folder: &std::path::Path, said: &Value) -> Value {
+/// What a sign-in of the runtime's own login on the server answers: no folder is kept (agents with
+/// no account of their own use that login), only a note of who signed in, listed under the runtime.
+fn server_signed_in(core: &Core, runtime: &str, title: &str, folder: &std::path::Path, said: &Value) -> Phase {
 	let _ = std::fs::remove_dir_all(folder);
-	let mut account = json!({ "id": "server", "runtime": runtime, "kind": "server", "shared": true, "title": format!("Server's {title} sign-in") });
-	if let Some(email) = said["email"].as_str().filter(|email| !email.is_empty()) {
-		account["email"] = json!(email);
-		account["title"] = json!(email);
+	match accounts::remember_server(core, runtime, title, said) {
+		Ok(mut account) => {
+			account["shared"] = json!(true);
+			Phase::Done(account)
+		}
+		Err(e) => Phase::Failed(e.message),
 	}
-	account
 }
 
 /// Waits until a sign-in's phase is past `from`, or the time is up.
@@ -188,7 +189,7 @@ async fn start(core: &Arc<Core>, runtime: &str, method: &str) -> Answer {
 			let Ok(said) = serde_json::from_str::<Value>(&line) else { continue };
 			let next = match said["type"].as_str() {
 				Some("link") => said["url"].as_str().map(|_| Phase::Link(said.clone())),
-				Some("done") if shared => Some(Phase::Done(server_signed_in(&reader_runtime, &reader_title, &reader_folder, &said))),
+				Some("done") if shared => Some(server_signed_in(&reader_core, &reader_runtime, &reader_title, &reader_folder, &said)),
 				Some("done") => Some(match accounts::remember_login(&reader_core, &reader_id, &reader_folder, &reader_runtime, &reader_method, &said) {
 					Ok(account) => Phase::Done(account),
 					Err(e) => Phase::Failed(e.message),

@@ -138,7 +138,7 @@ pub async fn heard(core: &Arc<Core>, agent: &str, kind: &str, turn: &str, said: 
 			let account = record(core, agent).and_then(|r| r["account"].as_str().map(str::to_string));
 			let models: Vec<Value> = said["models"].as_array().into_iter().flatten().filter(|one| one["id"].is_string()).cloned().collect();
 			if !models.is_empty() {
-				core.agents.accounts_said.models.lock().insert(format!("{runtime}|{}", account_key(account.as_deref())), Value::Array(models));
+				remember_models(core, &runtime, account.as_deref(), Value::Array(models));
 			}
 		}
 		"usage" => usage_said(core, agent, said),
@@ -628,9 +628,56 @@ fn day_name(day: u64) -> String {
 
 // ---- models
 
-/// The models an account can use, as its runtime last listed them; else the runtime's own list.
+/// Where an account's models are kept between starts, by runtime and account.
+fn models_key(runtime: &str, account: Option<&str>) -> String {
+	format!("models|{runtime}|{}", account_key(account))
+}
+
+/// Keeps the models an account can use, as its runtime said them, for this run and the next.
+fn remember_models(core: &Core, runtime: &str, account: Option<&str>, models: Value) {
+	core.db.keep(&models_key(runtime, account), &models.to_string());
+	core.agents.accounts_said.models.lock().insert(format!("{runtime}|{}", account_key(account)), models);
+}
+
+/// How long the runtime has to list an account's models when asked (`main.ts models <runtime>`).
+const MODELS_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Asks the runtime itself which models the account can use, with no turn and no cost: the sidecar's
+/// `models <runtime>`, run with the account's variables as its agents are. Nothing when it cannot say.
+async fn ask_models(core: &Arc<Core>, runtime: &str, account: Option<&str>) -> Option<Value> {
+	let command = runtimes::sidecar(core);
+	let asked = tokio::process::Command::new(&command[0])
+		.args(&command[1..])
+		.arg("models")
+		.arg(runtime)
+		.current_dir(&core.deck.root)
+		.envs(accounts::env(core, account))
+		.stdin(std::process::Stdio::null())
+		.stderr(std::process::Stdio::null())
+		.kill_on_drop(true)
+		.output();
+	let output = tokio::time::timeout(MODELS_WITHIN, asked).await.ok()?.ok()?;
+	let said: Value = String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|line| line["type"] == "models")?;
+	let models: Vec<Value> = said["models"].as_array()?.iter().filter(|one| one["id"].is_string()).cloned().collect();
+	(!models.is_empty()).then(|| Value::Array(models))
+}
+
+/// The models an account can use: as its runtime last listed them (kept across starts), else asked of
+/// the runtime now, else the runtime's own list.
 async fn models(core: &Arc<Core>, runtime: &str, account: Option<&str>) -> Value {
-	let listed = core.agents.accounts_said.models.lock().get(&format!("{runtime}|{}", account_key(account))).cloned();
+	let mut listed = core.agents.accounts_said.models.lock().get(&format!("{runtime}|{}", account_key(account))).cloned();
+	if listed.is_none()
+		&& let Some(kept) = core.db.kept(&models_key(runtime, account)).and_then(|text| serde_json::from_str::<Value>(&text).ok())
+	{
+		core.agents.accounts_said.models.lock().insert(format!("{runtime}|{}", account_key(account)), kept.clone());
+		listed = Some(kept);
+	}
+	if listed.is_none()
+		&& let Some(asked) = ask_models(core, runtime, account).await
+	{
+		remember_models(core, runtime, account, asked.clone());
+		listed = Some(asked);
+	}
 	let mut listed = match listed {
 		Some(listed) => listed,
 		None => {

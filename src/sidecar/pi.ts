@@ -1112,10 +1112,29 @@ export function pi(wire: Wire): Runtime {
 	return runtime;
 }
 
+/**
+ * The models the account in this environment can use (pi's own sign-ins and provider keys, with an account's key
+ * laid over its own provider as an agent's is), for `main.ts models`: pi's model registry, asked with no session.
+ */
+export async function piModels(): Promise<Json[]> {
+	const loaded = await loadSdk();
+	if (!loaded) return [];
+	const models = await loaded.ModelRuntime.create();
+	const key = process.env[KEY_VARIABLE];
+	if (key) {
+		const settings = loaded.SettingsManager?.create?.(process.cwd(), loaded.getAgentDir());
+		const provider = keyProviderOf(key, settings?.getDefaultProvider?.());
+		if (provider) await models.setRuntimeApiKey(provider, key);
+	}
+	const available = [...(await models.getAvailable())];
+	return available.length ? modelsOf(available, await supportedOf()) : [];
+}
+
 export const piModule: RuntimeModule = {
 	id: "pi",
 	title: "Pi",
 	install: PI_INSTALL,
+	models: piModels,
 	listed: piListed,
 	make: pi,
 	// many agents of one account in one process, sharing the loaded SDK (see the top of this file)

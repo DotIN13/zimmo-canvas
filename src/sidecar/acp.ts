@@ -706,6 +706,34 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 	};
 }
 
+/**
+ * The models the account in this environment can use (the agent's own sign-in, or a key), for `main.ts models`:
+ * the agent started on its own, initialized and asked for a session, whose answer lists them; no prompt is
+ * sent, so no turn runs and nothing is spent. Nothing when it is not installed yet or not signed in.
+ */
+export async function acpModels(agent: AcpAgent): Promise<{ id: string; title: string; effort?: string[]; about?: string }[]> {
+	const program = programOf(agent);
+	if (!program) return [];
+	const spawned = spawn(program.command, program.args, { cwd: process.cwd(), env: process.env, stdio: ["pipe", "pipe", "ignore"], shell: program.command.endsWith(".cmd") });
+	spawned.stdin?.on("error", () => undefined);
+	const failed = new Promise<never>((_, reject) => spawned.on("error", (error) => reject(error)));
+	failed.catch(() => undefined);
+	const link = connect(spawned.stdout!, spawned.stdin!, { request: async () => null, notify: () => undefined });
+	const ask = (method: string, params: Json) => Promise.race([link.request(method, params), failed]);
+	try {
+		const init = await ask("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "zimmocanvas", title: "ZimmoCanvas", version: "0.1.0" } });
+		const methods = (init?.authMethods ?? []).map((one: Json) => String(one.id));
+		if (agent.auth.key && process.env[agent.auth.key] && agent.keyMethod && methods.includes(agent.keyMethod)) await ask("authenticate", { methodId: agent.keyMethod });
+		const said = (await ask("session/new", { cwd: process.cwd(), mcpServers: [] })) ?? {};
+		const models = modelsOf(said);
+		return models.length ? [{ id: "default", title: "Default" }, ...models] : [];
+	} finally {
+		try {
+			spawned.kill();
+		} catch {}
+	}
+}
+
 /** Every ACP agent as a runtime of its own. */
 export const acpModules: RuntimeModule[] = AGENTS.map((agent) => ({
 	id: agent.id,
@@ -725,6 +753,7 @@ export const acpModules: RuntimeModule[] = AGENTS.map((agent) => ({
 		: {}),
 	listed: () => listedOf(agent),
 	make: (wire: Wire) => acpRuntime(agent, wire),
+	models: () => acpModels(agent),
 	// a Google sign-in into an account folder, for an agent whose CLI can do one with the browser elsewhere
 	...(agent.logins?.length
 		? {

@@ -1108,3 +1108,14 @@ test("an unknown sign-in method is refused", async () => {
 	await new Promise((resolve) => child.on("exit", resolve));
 	expect(JSON.parse(out.trim())).toMatchObject({ type: "failed" });
 });
+
+test("`models codex` lists the account's models with no session, as the core asks before any agent has run", async () => {
+	const child = spawn(process.execPath, [MAIN, "models", "codex"], { env: { ...process.env, ZIMMO_CODEX_BIN: STAND_IN }, stdio: ["ignore", "pipe", "ignore"] });
+	let out = "";
+	child.stdout.on("data", (data: Buffer) => (out += data.toString()));
+	const code = await new Promise((resolve) => child.on("exit", resolve));
+	expect(code).toBe(0);
+	const said = JSON.parse(out.trim().split("\n").at(-1)!);
+	expect(said.type).toBe("models");
+	expect(said.models.map((one: Json) => one.id)).toEqual(["default", "gpt-stand", "gpt-other"]);
+});

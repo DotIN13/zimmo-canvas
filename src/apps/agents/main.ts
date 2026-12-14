@@ -125,7 +125,7 @@ function draw(): void {
 	whole.hidden = view.kind !== "accounts";
 	if (view.kind === "accounts") {
 		if (made !== "accounts") fill(whole, accountsShown.element);
-		accountsShown.show(accounts, agents);
+		accountsShown.show(accounts, agents, runtimes);
 		page.stop();
 		made = "accounts";
 		return;

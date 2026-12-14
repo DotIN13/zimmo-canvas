@@ -129,14 +129,22 @@ esac
 "#;
 
 #[tokio::test]
-async fn a_sign_in_of_the_runtimes_own_login_keeps_no_account_and_leaves_no_folder() {
+async fn a_sign_in_of_the_runtimes_own_login_is_listed_under_its_runtime_and_leaves_no_folder() {
 	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), SHARED_STAND_IN.into(), "stand-in".into()]));
 	let core = &scratch.core;
 	let before = call(core, "account.list", json!({})).await.as_array().expect("a list").len();
 	call(core, "account.signin", json!({ "action": "start", "runtime": "own", "method": "google" })).await;
 	let done = call(core, "account.signin", json!({ "action": "code", "code": "4/abc" })).await;
-	assert_eq!((&done["account"]["id"], &done["account"]["shared"], &done["account"]["title"]), (&json!("server"), &json!(true), &json!("ada@example.com")));
-	assert_eq!(call(core, "account.list", json!({})).await.as_array().expect("a list").len(), before);
+	assert_eq!((&done["account"]["id"], &done["account"]["shared"], &done["account"]["title"]), (&json!("server-own"), &json!(true), &json!("ada@example.com")));
+	// listed once, under its own runtime, as the server's login: not with Claude's, and with no folder or key
+	call(core, "account.signin", json!({ "action": "start", "runtime": "own", "method": "google" })).await;
+	call(core, "account.signin", json!({ "action": "code", "code": "4/def" })).await;
+	let listed = call(core, "account.list", json!({})).await;
+	let listed = listed.as_array().expect("a list");
+	assert_eq!(listed.len(), before + 1);
+	let own = listed.iter().find(|one| one["id"] == "server-own").expect("listed");
+	assert_eq!((&own["runtime"], &own["kind"], own.get("folder")), (&json!("own"), &json!("machine"), None));
+	assert!(super::accounts::env(core, Some("server-own")).is_empty());
 	let left = std::fs::read_dir(core.deck.own().join("logins")).map(|entries| entries.count()).unwrap_or(0);
 	assert_eq!(left, 0, "the folder it was given is gone");
 }

@@ -1115,3 +1115,19 @@ describe("many agents in one process", () => {
 		expect(await eventually(() => !alive(pid))).toBe(true);
 	});
 });
+
+test("`models opencode` lists the models from a server of its own, which then ends", async () => {
+	const folder = mkdtempSync(join(tmpdir(), "zc-opencode-test-"));
+	try {
+		const child = spawn(process.execPath, [MAIN, "models", "opencode"], { env: { ...process.env, ZIMMO_OPENCODE_BIN: STAND_IN, STAND_IN_URL_FILE: join(folder, "url"), ZIMMO_RUNTIMES: folder, OPENCODE_DB: "" }, stdio: ["ignore", "pipe", "ignore"] });
+		let out = "";
+		child.stdout.on("data", (data: Buffer) => (out += data.toString()));
+		expect(await new Promise((resolve) => child.on("exit", resolve))).toBe(0);
+		const said = JSON.parse(out.trim().split("\n").at(-1)!);
+		expect(said.type).toBe("models");
+		expect(said.models[0]).toEqual({ id: "default", title: "Default" });
+		expect(said.models.length).toBeGreaterThan(1);
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+});

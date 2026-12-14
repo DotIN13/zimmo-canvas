@@ -936,3 +936,14 @@ describe("many agents in one process (--shared)", () => {
 		}
 	});
 });
+
+test("`models pi` lists the models pi can use here, with no session", async () => {
+	const child = spawn(process.execPath, [MAIN, "models", "pi"], { env: { ...process.env, ZIMMO_PI_SDK: SDK }, stdio: ["ignore", "pipe", "ignore"] });
+	let out = "";
+	child.stdout.on("data", (data: Buffer) => (out += data.toString()));
+	expect(await new Promise((resolve) => child.on("exit", resolve))).toBe(0);
+	const said = JSON.parse(out.trim().split("\n").at(-1)!);
+	expect(said.type).toBe("models");
+	expect(said.models[0]).toEqual({ id: "default", title: "Default" });
+	expect(said.models.length).toBeGreaterThan(1);
+});

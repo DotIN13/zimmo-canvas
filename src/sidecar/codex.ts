@@ -1919,4 +1919,18 @@ export async function codexListed(): Promise<Json> {
 	};
 }
 
-export const codexModule: RuntimeModule = { id: "codex", title: "Codex", install: INSTALL, listed: codexListed, make: codex, shared: true, closeAll, login: (method, folder) => codexLogin(method, folder) };
+/** The models the account in this environment (its CODEX_HOME, or a key) can use, from an app-server of its own: model/list, no turn. */
+export async function codexModels(): Promise<Json[]> {
+	const peer = open({ ...process.env }, async () => null, () => undefined, () => undefined);
+	try {
+		await peer.call("initialize", { clientInfo: { name: "zimmocanvas", title: "ZimmoCanvas", version: "0.1.0" }, capabilities: { experimentalApi: true } });
+		peer.notify("initialized");
+		const listed = await peer.call("model/list", { limit: 100 });
+		const models = modelsOf(listed?.data);
+		return models.length ? [{ id: "default", title: "Default" }, ...models] : [];
+	} finally {
+		quit(peer);
+	}
+}
+
+export const codexModule: RuntimeModule = { id: "codex", title: "Codex", install: INSTALL, listed: codexListed, make: codex, shared: true, closeAll, login: (method, folder) => codexLogin(method, folder), models: codexModels };

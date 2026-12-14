@@ -23,6 +23,7 @@
 // the process ends when its input closes.
 //
 // `node main.ts list` prints the runtimes the server can run, as JSON, and ends.
+// `node main.ts models <runtime>` prints the models the account in its environment can use, as a `models` line, and ends.
 // `node main.ts install <runtime> [--update]` installs a runtime ZimmoCanvas keeps for itself (installs.ts).
 // `node main.ts login <runtime> <method> <folder>` signs in to a runtime into a new folder, with the runtime's
 // own CLI (its module's login: Claude's login.ts, Codex's device code, Antigravity's over ACP).
@@ -90,6 +91,18 @@ if (named === "install") {
 		process.exit(0);
 	} catch (error) {
 		send({ type: "failed", runtime: module.id, message: String((error as Error)?.message ?? error) });
+		process.exit(1);
+	}
+}
+if (named === "models") {
+	// models <runtime>: the account's models, as the runtime lists them, in the `models` line a session says
+	const module = moduleOf(process.argv[3] ?? "");
+	try {
+		const models = module?.models ? await module.models() : [];
+		send({ type: "models", models });
+		process.exit(0);
+	} catch (error) {
+		send({ type: "failed", message: String((error as Error)?.message ?? error) });
 		process.exit(1);
 	}
 }

@@ -30,21 +30,60 @@ fn added(core: &Core) -> Vec<Value> {
 	fs::read(file(core)).ok().and_then(|bytes| serde_json::from_slice::<Vec<Value>>(&bytes).ok()).unwrap_or_default()
 }
 
-/// Every account, each with the agents it pays for.
+/// Every account, each with the agents it pays for. A runtime's own login on the server ("machine":
+/// Claude's always, another's once it was signed in from here) pays for that runtime's agents with
+/// no account of their own.
 pub fn all(core: &Core) -> Vec<Value> {
 	let mut accounts = vec![json!({ "id": MACHINE, "runtime": "claude", "title": "Server's Claude login", "kind": "machine" })];
 	accounts.extend(added(core));
 	let agents = crate::agents::all(core);
 	for account in &mut accounts {
 		let id = account["id"].as_str().unwrap_or_default().to_string();
+		let server = account["kind"] == "machine";
 		let uses: Vec<&Value> = agents
 			.iter()
-			.filter(|agent| agent["account"].as_str().unwrap_or(MACHINE) == id && agent["runtime"] == account["runtime"])
+			.filter(|agent| agent["runtime"] == account["runtime"])
+			.filter(|agent| match agent["account"].as_str() {
+				None | Some(MACHINE) => server,
+				Some(own) => own == id,
+			})
 			.map(|agent| &agent["id"])
 			.collect();
 		account["agents"] = json!(uses);
 	}
 	accounts
+}
+
+/// The id of a runtime's own login on the server: Claude's is "machine", another's "server-<runtime>".
+pub fn server_id(runtime: &str) -> String {
+	if runtime == "claude" { MACHINE.to_string() } else { format!("server-{runtime}") }
+}
+
+/// Whether the account is a runtime's own login on the server, which an agent uses by having none.
+pub fn is_server(core: &Core, id: &str) -> bool {
+	id == MACHINE || find(core, id).is_some_and(|account| account["kind"] == "machine")
+}
+
+/// Keeps a note that the runtime's own login on the server was signed in from here (signin.rs, a
+/// `shared` way), so the Accounts page lists it under its runtime. No folder and no key: agents of
+/// that runtime with no account of their own use it. Signing in again takes the note's place.
+pub(crate) fn remember_server(core: &Core, runtime: &str, title: &str, said: &Value) -> ApiResult<Value> {
+	let id = server_id(runtime);
+	let mut account = json!({ "id": id, "runtime": runtime, "title": format!("Server's {title} login"), "kind": "machine" });
+	for (key, from) in [("email", "email"), ("plan", "plan")] {
+		if let Some(value) = said[from].as_str().filter(|value| !value.is_empty()) {
+			account[key] = json!(value);
+		}
+	}
+	if let Some(email) = said["email"].as_str().filter(|email| !email.is_empty()) {
+		account["title"] = json!(email);
+	}
+	let mut accounts = added(core);
+	accounts.retain(|one| one["id"] != id.as_str());
+	accounts.push(account.clone());
+	write(core, &accounts)?;
+	core.emit("settings.changed", json!({ "settings": crate::settings::read(core) }), None);
+	Ok(account)
 }
 
 pub fn find(core: &Core, id: &str) -> Option<Value> {
@@ -158,7 +197,7 @@ fn add(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	}
 	let mut accounts = added(core);
 	let mut id = deck::slug(title);
-	while id.is_empty() || id == MACHINE || accounts.iter().any(|account| account["id"] == id.as_str()) {
+	while id.is_empty() || id == MACHINE || id.starts_with("server-") || accounts.iter().any(|account| account["id"] == id.as_str()) {
 		id = format!("{}-{}", deck::slug(title), crate::new_id(3)).trim_start_matches('-').to_string();
 	}
 	if args.get("folder").is_some() {

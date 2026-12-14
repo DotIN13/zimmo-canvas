@@ -362,11 +362,11 @@ test("3.13 an accent colour chosen in Settings is every app's, and the page's; e
 	await closeWindows();
 });
 
-test("3.13 Settings keeps the places on the server that apps list files from, chosen in the folder chooser", async () => {
+test("3.13 Settings keeps the filesystem, the folders on the server apps may open files from, chosen in the folder chooser", async () => {
 	const folder = mkdtempSync(join(tmpdir(), "zc-place-"));
 	await me.call("window.open", { url: "#app/settings" });
 	const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
-	await settings.locator(".a-item:has-text('Places')").click();
+	await settings.locator(".a-item:has-text('Filesystem')").click();
 	await settings.locator("text=No folders added").waitFor({ timeout: 15_000 });
 	await settings.locator(".s-place-add button:has-text('Add folder')").click();
 	const chooser = settings.locator(".a-chooser[role='dialog']");
@@ -381,7 +381,7 @@ test("3.13 Settings keeps the places on the server that apps list files from, ch
 	await chooser.locator(".a-chooser-foot button:has-text('Choose')").click();
 	await chooser.waitFor({ state: "detached" });
 	await until(async () => ((await me.call("settings.read")).filesystem ?? []).includes(`file://${folder}`), 4000, "the folder kept as a place");
-	await settings.locator(".s-places button[title='Take this folder out of the places']").click();
+	await settings.locator(".s-places button[title='Take this folder out of the filesystem']").click();
 	await until(async () => ((await me.call("settings.read")).filesystem ?? []).length === 0, 4000, "taken out again");
 	await closeWindows();
 });
@@ -952,7 +952,7 @@ test("3.22 while an agent works: words queue for a runtime that cannot be steere
 	await page.waitForSelector(".z-composer-folded");
 });
 
-test("3.10 Add account is a modal wizard: choose the kind, give what it needs, and the account is listed; Escape puts it away", async () => {
+test("3.10 Add account is a modal wizard: choose the kind, give what it needs, and the account is listed under its runtime with a tag for how it pays; Escape puts it away", async () => {
 	await closeWindows();
 	await me.call("window.open", { url: "#app/agents" });
 	const agents = page.frameLocator(".z-window[data-url='#app/agents'] iframe");
@@ -991,6 +991,9 @@ test("3.10 Add account is a modal wizard: choose the kind, give what it needs, a
 	const made = after.find((one) => one.title === "Wizard key");
 	assert.equal(made.kind, "api");
 	await agents.locator(".g-account:has-text('Wizard key') span:has-text('API key')").waitFor();
+	// listed under its own runtime, Claude, with a one-word tag for how it pays
+	await agents.locator(".g-account-group[data-runtime='claude'] h2:has-text('Claude')").waitFor();
+	assert.equal(await agents.locator(".g-account-group[data-runtime='claude'] .g-account:has-text('Wizard key') .g-account-tag").textContent(), "API");
 	await me.call("account.remove", { account: made.id });
 	await closeWindows();
 });

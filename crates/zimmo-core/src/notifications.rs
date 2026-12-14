@@ -483,7 +483,7 @@ async fn answer(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		if let Some(account) = chosen.strip_prefix("account:") {
 			let (core, person, account) = (core.clone(), caller.clone(), account.to_string());
 			tokio::spawn(async move {
-				let set = json!({ "agent": limited, "set": { "account": if account == agents::accounts::MACHINE { Value::Null } else { json!(account) } } });
+				let set = json!({ "agent": limited, "set": { "account": if agents::accounts::is_server(&core, &account) { Value::Null } else { json!(account) } } });
 				match core.call("agent.update", set, person.clone()).await {
 					Ok(_) => {
 						let message = "Your account was switched after a plan limit. Go on where you stopped.".to_string();
@@ -678,6 +678,8 @@ pub(crate) fn limit_reached(core: &Core, agent: &str, window: &str, resets: Opti
 	let mut answers: Vec<Value> = agents::accounts::all(core)
 		.into_iter()
 		.filter(|account| account["runtime"] == record["runtime"] && account["id"] != current.as_str())
+		// the server's own login is the one an agent with no account already uses
+		.filter(|account| !(account["kind"] == "machine" && agents::accounts::is_server(core, &current)))
 		.map(|account| json!({ "id": format!("account:{}", account["id"].as_str().unwrap_or_default()), "label": format!("Switch to {}", account["title"].as_str().unwrap_or("another account")) }))
 		.take(2)
 		.collect();

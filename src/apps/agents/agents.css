@@ -52,9 +52,16 @@
 
 /* accounts */
 .g-accounts-page { max-width: 640px; width: 100%; margin: 0 auto; flex: 1; }
-.g-accounts { display: flex; flex-direction: column; }
+.g-accounts { display: flex; flex-direction: column; gap: 18px; }
+.g-account-group { display: flex; flex-direction: column; }
+.g-account-runtime { margin: 0; padding: 0 0 2px; font-size: 12.5px; font-weight: 600; color: var(--z-muted); }
 .g-account { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; min-width: 0; }
 .g-account + .g-account { border-top: 1px solid var(--z-line); }
+.g-account-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.g-account-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* how it pays, in one word, as Decks's model picker shows it: the plan, or API */
+.a-item-words .g-account-tag { flex: none; padding: 1px 7px; border-radius: 5px; background: var(--z-raised); color: var(--z-muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
+.a-item-words .g-account-tag[data-kind="api"] { background: color-mix(in srgb, var(--z-amber) 28%, transparent); color: var(--z-ink); }
 .g-key { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--z-raised); color: var(--z-muted); flex: none; }
 .g-users { display: flex; flex: none; }
 .g-users .z-face-wrap + .z-face-wrap { margin-left: -6px; }

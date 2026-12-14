@@ -719,3 +719,15 @@ describe("signing in with Google", () => {
 
 // a file the checks write lands only in their own scratch folder
 writeFileSync(join(scratch, ".keep"), "");
+
+test("`models antigravity` lists the signed-in account's models from a session of its own, with no prompt sent", async () => {
+	const child = spawn(process.execPath, [MAIN, "models", "antigravity"], { env: { ...process.env, ZIMMO_ACP_STANDIN: STANDIN }, stdio: ["ignore", "pipe", "ignore"] });
+	let out = "";
+	child.stdout.on("data", (data: Buffer) => (out += data.toString()));
+	const code = await new Promise((resolve) => child.on("exit", resolve));
+	expect(code).toBe(0);
+	const said = JSON.parse(out.trim().split("\n").at(-1)!);
+	expect(said.type).toBe("models");
+	expect(said.models[0]).toEqual({ id: "default", title: "Default" });
+	expect(said.models.length).toBeGreaterThan(1);
+});

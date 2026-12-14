@@ -3,7 +3,7 @@
 // ZimmoCanvas installs it for itself, what to install (`install`, installs.ts). A runtime is added
 // by writing its module and listing it here; the core and the page fit themselves to what it declares.
 
-import { CLAUDE_INSTALL, claude, claudeListed } from "./claude.ts";
+import { CLAUDE_INSTALL, claude, claudeListed, claudeModels } from "./claude.ts";
 import { login } from "./login.ts";
 import { ECHO_CAN, echo } from "./echo.ts";
 import { installed, isInstalled, type Install } from "./installs.ts";
@@ -77,6 +77,12 @@ export interface RuntimeModule {
 	 *   says  { type: "done", email?, org?, plan?, kind? } | { type: "failed", message }
 	 */
 	login?(method: string, folder: string): Promise<void>;
+	/**
+	 * The models the account in this process's environment can use, asked of the runtime itself with no turn
+	 * and no cost, for `node main.ts models <runtime>`: the core runs it with an account's variables (its folder
+	 * or key) when it knows no list for that account yet, so the model menu is the account's own from the start.
+	 */
+	models?(): Promise<Descriptor["models"]>;
 }
 
 export const MODULES: RuntimeModule[] = [
@@ -89,6 +95,7 @@ export const MODULES: RuntimeModule[] = [
 		listed: claudeListed as () => Promise<Omit<Descriptor, "install">>,
 		make: claude,
 		login: (method, folder) => login(method === "api" ? "api" : "subscription", folder),
+		models: claudeModels,
 	},
 	{
 		id: "echo",

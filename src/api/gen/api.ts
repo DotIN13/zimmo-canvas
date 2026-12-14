@@ -1727,7 +1727,7 @@ export interface Calls {
 		runtime: string;
 		/** Its title. */
 		title?: string;
-		/** machine (the server's Claude login), api (an API key) or folder (another Claude Code login). */
+		/** machine (the runtime's own login on the server: Claude's always, another runtime's once signed in from here, id server-<runtime>), login (a sign-in kept in its own folder), api (an API key) or folder (another Claude Code login). */
 		kind?: string;
 		/** The agents that use it. */
 		agents?: string[];

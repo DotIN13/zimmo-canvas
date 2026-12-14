@@ -499,3 +499,29 @@ async fn streamed_words_are_not_kept_a_todo_list_is_and_a_latest_only_fork_refus
 	let newest = core.call("agent.fork", json!({ "agent": id, "turn": "u2" }), core.person()).await;
 	assert!(newest.is_ok(), "{:?}", newest.err().map(|e| e.message));
 }
+
+/// A stand-in runtime that lists one model by itself, and, asked an account's models (`models <runtime>`),
+/// answers the ones that account can use, saying which folder it was asked for.
+const MODELS_STAND_IN: &str = r#"
+case "$1" in
+	list) printf '[{"runtime":"tool","title":"Tool","ready":true,"models":[{"id":"placeholder","title":"Placeholder"}],"can":{},"auth":{"key":"TOOL_API_KEY"}}]\n' ;;
+	models) printf '{"type":"models","models":[{"id":"default","title":"Default"},{"id":"big-%s","title":"Big"},{"id":"small","title":"Small"}]}\n' "${TOOL_API_KEY:-none}" ;;
+esac
+"#;
+
+#[tokio::test]
+async fn an_accounts_models_are_asked_of_its_runtime_before_any_session_and_kept() {
+	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), MODELS_STAND_IN.into(), "stand-in".into()]));
+	let core = &scratch.core;
+	// the runtimes are listed, as at any start, so the key goes in the variable the runtime names
+	call(core, "runtime.list", json!({})).await;
+	let account = call(core, "account.add", json!({ "title": "Work", "runtime": "tool", "key": "k1" })).await;
+	let id = account["id"].as_str().expect("an id").to_string();
+	// no agent has run on it, yet the menu is the account's own, not the runtime's placeholder
+	let ids = |listed: &Value| listed.as_array().expect("a list").iter().map(|one| one["id"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
+	assert_eq!(ids(&call(core, "models.list", json!({ "runtime": "tool", "account": id })).await), vec!["default", "big-k1", "small"]);
+	// the server's own login is asked with no account's variables
+	assert_eq!(ids(&call(core, "models.list", json!({ "runtime": "tool" })).await), vec!["default", "big-none", "small"]);
+	// kept for the next start
+	assert!(core.db.kept(&format!("models|tool|{id}")).is_some_and(|kept| kept.contains("big-k1")));
+}

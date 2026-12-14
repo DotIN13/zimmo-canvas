@@ -126,6 +126,32 @@ const CLAUDE_AUTH = {
 };
 
 /** What `list` says of this runtime. */
+/** The models the account in this environment (its CLAUDE_CONFIG_DIR, or a key) can use: a session that is never sent a prompt, asked supportedModels. */
+export async function claudeModels(): Promise<Json[]> {
+	const loaded = await load();
+	if (!loaded) return [];
+	let closing: () => void = () => undefined;
+	const shut = new Promise<void>((resolve) => (closing = resolve));
+	const silent = (async function* () {
+		await shut;
+	})();
+	const one = loaded.query({ prompt: silent, options: { settingSources: [], strictMcpConfig: true, mcpServers: {}, tools: [], permissionMode: "default" } });
+	void (async () => {
+		try {
+			for await (const _ of one) {}
+		} catch {}
+	})();
+	try {
+		const models = await one.supportedModels?.();
+		return (Array.isArray(models) ? models : []).map((model: Json) => ({ id: String(model.value), title: model.value === "default" ? "Default" : String(model.displayName ?? model.value), about: String(model.description ?? ""), effort: Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : [] }));
+	} finally {
+		closing();
+		try {
+			one.close();
+		} catch {}
+	}
+}
+
 export async function claudeListed(): Promise<Json> {
 	// ready before it is installed, as every runtime ZimmoCanvas installs for itself is; a stand-in SDK must load
 	const ready = process.env.ZIMMO_SIDECAR_SDK ? !!(await load()) : true;

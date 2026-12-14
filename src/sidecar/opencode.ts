@@ -1803,10 +1803,33 @@ export async function opencodeListed(): Promise<Json> {
 	};
 }
 
+/**
+ * The models the account in this environment can use (OpenCode's own providers, or the key in OPENCODE_API_KEY),
+ * for `main.ts models`: its server started on its own, asked GET /api/model, and ended. No session, no turn.
+ */
+export async function opencodeModels(): Promise<Json[]> {
+	const cwd = process.cwd();
+	const server = await serverFor(cwd, null);
+	try {
+		// like a session's, the models of a folder still loading come as none: asked again a few times
+		let models: Json = null;
+		for (let tries = 0; tries < 5; tries++) {
+			models = await request(server, "GET", `/api/model?${at(cwd)}`);
+			if (Array.isArray(models?.data) && models.data.length) break;
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+		}
+		const listed = modelsOf(models?.data);
+		return listed.length > 1 ? listed : [];
+	} finally {
+		stopServer();
+	}
+}
+
 export const opencodeModule: RuntimeModule = {
 	id: "opencode",
 	title: "OpenCode",
 	install: INSTALL,
+	models: opencodeModels,
 	listed: opencodeListed,
 	make: opencode,
 	// one OpenCode server for every agent of the process, each with its own session, tools key, words and settings
