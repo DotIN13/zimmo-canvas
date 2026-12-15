@@ -130,7 +130,7 @@ function makeSheet(info: PageInfo): Sheet {
 	return { obj: info.obj, info, el, inner, canvas, words, html, marks, over, w: info.w, h: info.h, rot: info.rotate, drawn: 0, task: null, text: null };
 }
 
-export function fitZoom(ctx: Ctx, mode: "width" | "page"): number {
+function fitZoom(ctx: Ctx, mode: "width" | "page"): number {
 	const sheets = [...ctx.sheets.values()].map(sized);
 	if (!sheets.length) return 1;
 	const W = ctx.scroller.clientWidth - PAD * 2;

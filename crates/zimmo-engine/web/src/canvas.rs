@@ -13,13 +13,17 @@
 //! - on the overlays canvas, over the cards: what the editor asks for (outlines, handles, guides),
 //!   agents at work, and the places a search found.
 //!
+//! The lists themselves are written in `canvas/drawing.rs`.
+//!
 //! The worker that paints the tiles is told what it needs through notes (`take_notes`).
 
+mod drawing;
+
 use crate::camera::{Camera, Coast, Feel, pan, view};
-use crate::events::{self, of_editor};
+use crate::events::of_editor;
 use crate::hosts::Hosts;
 use crate::mirror::{Mirror, Step};
-use crate::painter::{ICON_STROKE, built, captions_json, key_json, key_of};
+use crate::painter::{ICON_STROKE, captions_json, key_json, key_of};
 use crate::portals;
 use crate::press::{Holds, Press};
 use crate::screen::Screen;
@@ -27,21 +31,15 @@ use crate::scripts;
 use crate::wire;
 use crate::words::{self, Match};
 use engine_edit::{Editor, Event, Input, Mode, Outcome, Tool, View};
-use engine_paint::hosts::{self as host_paint, Caption};
-use engine_paint::links::{self as link_paint, LinkLayer};
-use engine_paint::list::{Affine, Align, Clip, Color, DrawList, Op, Paint, Shape};
-use engine_paint::look::Look;
-use engine_paint::outline::{self, Outline, Place};
-use engine_paint::overlay::{paint_labels, paint_overlay};
-use engine_paint::painter::{Context, IconShape, draw_laid, paint_area};
+use engine_paint::hosts::Caption;
+use engine_paint::list::DrawList;
+use engine_paint::outline::{Outline, Place};
+use engine_paint::painter::IconShape;
 use engine_paint::tiles::{Key, scale_for};
-use engine_scene::geometry::Mat;
-use engine_scene::hosts::{HostKind, host_of};
-use engine_scene::layout::TextStyle;
-use engine_scene::values::parse_color;
+use engine_scene::hosts::HostKind;
 use engine_scene::{Rect, Scene};
+use engine_text::Text;
 use engine_text::atlas::Atlas;
-use engine_text::{Span, Text};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -641,6 +639,11 @@ impl Canvas {
 		}
 	}
 
+	/// A canvas's outline, made from its pen document with this engine's words.
+	pub fn outline_of(&self, canvas: &str, pen: &serde_json::Value) -> serde_json::Value {
+		engine_paint::outline_of::outline(canvas, pen, &self.text, &engine_paint::outline_of::NoHues)
+	}
+
 	/// The outline of the canvas a portal points at, by the portal's url (`#canvas/<name>`): the
 	/// portal is drawn as its boxes from the next frame on. None takes it away, and the portal is
 	/// its canvas's bare ground again.
@@ -887,235 +890,6 @@ impl Canvas {
 		}
 	}
 
-	/// Canvas units to the drawing canvas's device pixels.
-	fn target(&self) -> Mat {
-		let scale = self.camera.zoom * self.dpr;
-		Mat([scale, 0.0, 0.0, scale, -self.camera.x * scale, -self.camera.y * scale])
-	}
-
-	/// The drawing canvas: the tiles, each host's picture or each portal's boxes, and what a drag
-	/// has lifted. Its ground is clear: the page's own background shows under it, so light and dark
-	/// fade there while what is drawn changes at once (spec 3.13).
-	fn drawing(&mut self, want: f32, show_now: bool) -> DrawList {
-		let mut list = DrawList::new(Color::TRANSPARENT);
-		self.screen.tiles(self.camera, self.dpr, self.size.0, self.size.1, want, show_now, &mut list.ops);
-		let live: HashSet<String> = self.lifted.union(&self.landing).cloned().collect();
-		let window = view(self.camera, self.size.0, self.size.1);
-		let target = self.target();
-		let screen = &self.screen;
-		let (image, picture) = (|url: &str| screen.image(url), |url: &str| screen.host_picture(url));
-		let none = HashSet::new();
-		let muted: HashSet<String> = self.muted.iter().cloned().collect();
-		let mut ctx = Context::new(&self.scene, &none, &image).with_text(&self.text, &self.atlas);
-		ctx.mute = Some(&muted);
-		ctx.broken = Some(&self.broken);
-		ctx.icons = Some(&self.icons);
-		ctx.captions = Some(&self.captions);
-		ctx.outlines = Some(&self.outlines);
-		ctx.pixel = self.dpr as f32;
-		// what must show above the cards is drawn on the overlays canvas
-		ctx.links = LinkLayer::Under;
-		// Each host's picture in its box, over the tile that holds its frame and under its page. A
-		// portal's boxes are drawn the same way, now and at the camera's own scale, so they stay
-		// sharp through a zoom into the tile, whatever tiles the worker has painted of Home.
-		let pixels = self.pixels();
-		let seen = [0.0, 0.0, pixels.0 as f32, pixels.1 as f32];
-		let mut covers: Vec<(Clip, HashSet<String>)> = Vec::new();
-		for (root_index, index) in self.scene.hosts() {
-			let root = &self.scene.roots[root_index as usize];
-			let (item, placed) = (&root.tree.items[index as usize], &root.placed[index as usize]);
-			if !placed.visible || !root.bounds[index as usize].meets(&window) || lifted_with(root, index, &live) {
-				continue;
-			}
-			let Some(host) = host_of(item) else { continue };
-			let whole = host_paint::shape_of(&ctx, item, &placed.theme, placed.rect.w, placed.rect.h);
-			let place = target.then(&root.world[index as usize]);
-			if host.kind == HostKind::Portal {
-				// a portal's boxes stop above its foot, where its title is; its ground is in the tile
-				let Some(outline) = self.outlines.get(&host.url) else { continue };
-				let area = host_paint::picture_shape(whole, host_paint::foot_of(Some(host.kind), placed.rect.h));
-				outline::paint(outline, self.dark, area, Affine(place.0.map(|v| v as f32)), self.dpr as f32, Some(seen), &mut list.ops);
-			} else {
-				let Some(held) = picture(&host.url) else { continue };
-				host_paint::picture(whole, Affine(place.0.map(|v| v as f32)), held.0, (held.1, held.2), 1.0, &mut list.ops);
-			}
-			// what is drawn after it and lies over it is in the tiles beneath the picture: painted again over it
-			let over = crate::hosts::covering(&self.scene, (root_index, index), &root.bounds[index as usize]);
-			if !over.is_empty() {
-				covers.push((Clip { shape: whole, transform: Affine(place.0.map(|v| v as f32)) }, over.into_iter().collect()));
-			}
-		}
-		if !covers.is_empty() {
-			let scale = self.camera.zoom * self.dpr;
-			for (clip, over) in &covers {
-				ctx.only = Some(over);
-				list.ops.push(Op::PushClip(*clip));
-				list.ops.extend(built(&self.atlas, || paint_area(&ctx, window, scale, Color::TRANSPARENT)).ops);
-				list.ops.push(Op::PopClip);
-			}
-			ctx.only = None;
-		}
-		// what a drag carries, and what it put down until its tiles come: drawn now, where it is
-		if !live.is_empty() {
-			ctx.only = Some(&live);
-			ctx.host_picture = Some(&picture);
-			let scale = self.camera.zoom * self.dpr;
-			let lifted = built(&self.atlas, || paint_area(&ctx, window, scale, Color::TRANSPARENT));
-			list.ops.extend(lifted.ops);
-		}
-		list
-	}
-
-	/// The overlays canvas: the editor's outlines, handles and guides, agents at work, and what a
-	/// search found. Asked for after the drawing canvas's list has been drawn, since both may cut
-	/// their glyphs into the same texture.
-	pub fn overlays(&mut self) -> DrawList {
-		let look = Look::of(self.dark);
-		let atlas = self.overlay_atlas.as_ref().unwrap_or(&self.atlas);
-		let scale = self.camera.zoom * self.dpr;
-		let target = self.target();
-		let none = HashSet::new();
-		let no_image = |_: &str| None;
-		let mut ctx = Context::new(&self.scene, &none, &no_image).with_text(&self.text, atlas);
-		ctx.broken = Some(&self.broken);
-		ctx.links = LinkLayer::Over;
-		let window = crate::camera::view(self.camera, self.size.0, self.size.1);
-		let view =
-			View { document: &self.mirror.document, scene: &self.scene, measure: &self.text, camera: self.camera, width: self.size.0, height: self.size.1 };
-		// what is drawn after a live card and lies over it: painted above the card, cut to its box
-		let mut covers: Vec<(Clip, HashSet<String>)> = Vec::new();
-		for (root_index, index) in self.scene.hosts() {
-			let root = &self.scene.roots[root_index as usize];
-			let (item, placed) = (&root.tree.items[index as usize], &root.placed[index as usize]);
-			if !placed.visible || !root.bounds[index as usize].meets(&window) || self.hosts.state_of(&item.id).is_none_or(|state| state < crate::hosts::SHOWN) {
-				continue;
-			}
-			let over = crate::hosts::covering(&self.scene, (root_index, index), &root.bounds[index as usize]);
-			if over.is_empty() {
-				continue;
-			}
-			let whole = host_paint::shape_of(&ctx, item, &placed.theme, placed.rect.w, placed.rect.h);
-			covers.push((Clip { shape: whole, transform: Affine(target.then(&root.world[index as usize]).0.map(|v| v as f32)) }, over.into_iter().collect()));
-		}
-		let mut overlay = self.editor.overlay(&view);
-		let rgb = |colour: [f32; 4]| [colour[0], colour[1], colour[2]];
-		(overlay.accent, overlay.guide, overlay.panel) = (rgb(look.accent), rgb(look.red), rgb(look.paper));
-		built(atlas, || {
-			let mut list = DrawList::new(Color::TRANSPARENT);
-			for (clip, over) in &covers {
-				let mut only = Context::new(&self.scene, &none, &no_image).with_text(&self.text, atlas);
-				only.broken = Some(&self.broken);
-				only.outlines = Some(&self.outlines);
-				only.pixel = self.dpr as f32;
-				only.links = LinkLayer::Under;
-				only.only = Some(over);
-				list.ops.push(Op::PushClip(*clip));
-				list.ops.extend(paint_area(&only, window, scale, Color::TRANSPARENT).ops);
-				list.ops.push(Op::PopClip);
-			}
-			// the chips on cards and the heads of arrows that end on one, which the cards would hide
-			link_paint::paint(&ctx, &window, &target, &mut list.ops);
-			if self.names() {
-				self.paint_frame_names(&ctx, &window, &target, &mut list.ops);
-			}
-			self.paint_found(&look, &target, &mut list.ops);
-			paint_overlay(&overlay, self.camera.x, self.camera.y, scale, self.dpr, &mut list.ops);
-			paint_labels(&overlay, &ctx, self.camera.x, self.camera.y, scale, self.dpr, &mut list.ops);
-			self.paint_presence(&ctx, &target, &mut list.ops);
-			list
-		})
-	}
-
-	/// The places a search found: a wash over each, stronger and outlined for the current one.
-	fn paint_found(&self, look: &Look, target: &Mat, ops: &mut Vec<Op>) {
-		let window = view(self.camera, self.size.0, self.size.1);
-		let amber = parse_color("#e59a0c").unwrap_or([0.9, 0.6, 0.05, 1.0]);
-		for (index, found) in self.found.iter().enumerate().filter(|(_, found)| found.rect.meets(&window)) {
-			let current = self.current == Some(index);
-			for (world, mark) in &found.marks {
-				let place = target.then(world).then(&Mat::translate(mark.x, mark.y));
-				let (transform, shape) = (Affine(place.0.map(|v| v as f32)), Shape { w: mark.w as f32, h: mark.h as f32, radii: [0.0; 4], ellipse: false });
-				ops.push(Op::Shape { shape, transform, paint: Paint::Solid(Color::straight(amber, if current { 0.5 } else { 0.28 })), stroke: None });
-				if current {
-					let width = 1.5 * self.dpr as f32 / transform.scale_factor().max(1e-3);
-					ops.push(Op::Shape { shape, transform, paint: Paint::Solid(Color::straight(look.accent, 1.0)), stroke: Some((width, Align::Outside)) });
-				}
-			}
-		}
-	}
-
-	/// Each top-level frame's name, small and quiet above its top-left corner, as pen shows it: the
-	/// same size on the screen at any zoom, and cut at the frame's width. On Home these name the groups.
-	fn paint_frame_names(&self, ctx: &Context, window: &Rect, target: &Mat, ops: &mut Vec<Op>) {
-		let Some(text) = ctx.text else { return };
-		let pixel = self.dpr as f32;
-		// 14 px type in a row 20 px tall, 4 px above the frame's top left corner (C.8): where a press takes it
-		let style = TextStyle { family: "Inter".into(), size: 14.0 * self.dpr, weight: 500.0, italic: false, letter_spacing: 0.0, line_height: None };
-		let (row, gap) = (20.0 * pixel, 4.0 * pixel);
-		for root in self.scene.roots.iter().filter(|root| root.extent.meets(window)) {
-			let (Some(item), true) = (root.tree.items.first(), root.placed.first().is_some_and(|placed| placed.visible)) else { continue };
-			let Some(name) = engine_scene::frame_name(item) else { continue };
-			let bounds = root.bounds[0];
-			let (left, top) = target.apply(bounds.x, bounds.y);
-			let wide = (bounds.w * self.camera.zoom * self.dpr) as f32;
-			// a frame too small on the screen to carry words has none
-			if wide < 24.0 * pixel {
-				continue;
-			}
-			let laid = text.lay(&[Span::plain(name, &style)], None, engine_text::Align::Left);
-			let (x, y) = (left.round() as f32, (top as f32 - gap - row).round());
-			ops.push(Op::PushClip(Clip { shape: Shape { w: wide, h: row, radii: [0.0; 4], ellipse: false }, transform: Affine::translate(x, y) }));
-			// on a patch of the ground, so an arrow passing over the name does not run through its words
-			ops.push(Op::Shape {
-				shape: Shape { w: (laid.width + 4.0 * pixel).min(wide), h: row, radii: [3.0 * pixel; 4], ellipse: false },
-				transform: Affine::translate(x - 2.0 * pixel, y),
-				paint: Paint::Solid(Color::straight(ctx.look.desk, 1.0)),
-				stroke: None,
-			});
-			draw_laid(ctx, &laid, (x as f64, (y + (row - laid.height) / 2.0) as f64), &[Color::straight(ctx.look.muted, 1.0)], &Mat::IDENTITY, ops);
-			ops.push(Op::PopClip);
-		}
-	}
-
-	/// Agents at work: a thin square outline in the agent's colour round each item it is changing,
-	/// and its cursor with its name beside it.
-	fn paint_presence(&self, ctx: &Context, target: &Mat, ops: &mut Vec<Op>) {
-		let pixel = self.dpr as f32;
-		for agent in &self.presence {
-			let colour = Color::straight(parse_color(&agent.color).unwrap_or(ctx.look.accent), 1.0);
-			for id in &agent.items {
-				let Some((root, index)) = self.scene.find(id) else { continue };
-				let bounds = self.scene.roots[root].bounds[index as usize];
-				let on_screen = target.then(&Mat::translate(bounds.x, bounds.y)).bounds(bounds.w, bounds.h);
-				let shape = Shape { w: on_screen.w as f32, h: on_screen.h as f32, radii: [0.0; 4], ellipse: false };
-				ops.push(Op::Shape {
-					shape,
-					transform: Affine::translate(on_screen.x as f32, on_screen.y as f32),
-					paint: Paint::Solid(colour),
-					stroke: Some((1.5 * pixel, Align::Outside)),
-				});
-			}
-			let Some((x, y)) = agent.position else { continue };
-			let (x, y) = target.apply(x, y);
-			let (x, y) = (x.round() as f32, y.round() as f32);
-			let dot = 8.0 * pixel;
-			ops.push(Op::Shape {
-				shape: Shape { w: dot, h: dot, radii: [0.0; 4], ellipse: false },
-				transform: Affine::translate(x - dot / 2.0, y - dot / 2.0),
-				paint: Paint::Solid(colour),
-				stroke: None,
-			});
-			let (Some(text), false) = (ctx.text, agent.name.trim().is_empty()) else { continue };
-			let style = TextStyle { family: "Inter".into(), size: 11.0 * self.dpr, weight: 600.0, italic: false, letter_spacing: 0.0, line_height: None };
-			let laid = text.lay(&[Span::plain(agent.name.trim(), &style)], None, engine_text::Align::Left);
-			let (pad_x, pad_y) = (5.0 * pixel, 2.0 * pixel);
-			let tag = Shape { w: laid.width + pad_x * 2.0, h: laid.height + pad_y * 2.0, radii: [0.0; 4], ellipse: false };
-			let (left, top) = (x + dot, y + dot / 2.0);
-			ops.push(Op::Shape { shape: tag, transform: Affine::translate(left, top), paint: Paint::Solid(colour), stroke: None });
-			draw_laid(ctx, &laid, ((left + pad_x) as f64, (top + pad_y) as f64), &[Color([1.0, 1.0, 1.0, 1.0])], &Mat::IDENTITY, ops);
-		}
-	}
-
 	// ---- for the tests and the bindings
 
 	pub fn scene(&self) -> &Scene {
@@ -1134,55 +908,6 @@ impl Canvas {
 		self.dark
 	}
 }
-
-/// Whether an item of a root, or anything it is inside, is one of `live`.
-fn lifted_with(root: &engine_scene::Root, index: u32, live: &HashSet<String>) -> bool {
-	if live.is_empty() {
-		return false;
-	}
-	let mut next = Some(index);
-	while let Some(at) = next {
-		let item = &root.tree.items[at as usize];
-		if live.contains(&item.id) {
-			return true;
-		}
-		next = item.parent;
-	}
-	false
-}
-
-/// An input as the face writes it (`face.ts`, `InputEvent`): a pointer event, a wheel step or a key.
-pub fn input_of(event: &Value) -> Option<Input> {
-	use engine_edit::{Modifiers, Pointer};
-	let number = |key: &str| event.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-	let flag = |key: &str| event.get(key).and_then(Value::as_bool).unwrap_or(false);
-	let words = |key: &str| event.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
-	let modifiers = Modifiers { shift: flag("shift"), alt: flag("alt"), meta: flag("meta"), ctrl: flag("ctrl") };
-	let pointer = || Pointer {
-		pointer: number("pointer") as u32,
-		x: number("x"),
-		y: number("y"),
-		button: number("button") as u8,
-		clicks: (number("clicks") as u8).max(1),
-		modifiers,
-		touch: flag("touch"),
-	};
-	Some(match event.get("type").and_then(Value::as_str)? {
-		"pointerdown" => Input::PointerDown(pointer()),
-		"pointermove" => Input::PointerMove(pointer()),
-		"pointerup" => Input::PointerUp(pointer()),
-		"pointercancel" => Input::PointerCancel { pointer: number("pointer") as u32 },
-		"wheel" => Input::Wheel { x: number("x"), y: number("y"), delta_x: number("deltaX"), delta_y: number("deltaY"), modifiers, pinch: flag("pinch") },
-		"keydown" => Input::KeyDown { key: words("key"), code: words("code"), modifiers },
-		"keyup" => Input::KeyUp { key: words("key"), code: words("code"), modifiers },
-		// the pointer inside a card or an app, which has it in both modes (C.8)
-		"hostPointer" => Input::HostPointer { x: number("x"), y: number("y"), down: flag("down"), modifiers },
-		_ => return None,
-	})
-}
-
-/// The names the face uses for modes and tools.
-pub use events::{mode_name, mode_named, tool_name, tool_named};
 
 #[cfg(test)]
 #[path = "canvas_tests.rs"]

@@ -286,6 +286,9 @@
           "type": "string",
           "description": "One line on what it is doing now."
         },
+        "work": {
+          "$ref": "#/types/Work"
+        },
         "created": {
           "type": "number",
           "description": "When it was made."
@@ -445,6 +448,14 @@
         "picture": {
           "$ref": "#/types/Picture",
           "description": "Its one picture."
+        },
+        "since": {
+          "type": "number",
+          "description": "When it was begun."
+        },
+        "at": {
+          "type": "number",
+          "description": "When it was done."
         }
       },
       "required": [
@@ -453,6 +464,43 @@
         "status"
       ],
       "description": "One step of a progress story."
+    },
+    "Work": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of its task, or the one its task will have once a report is written on it."
+        },
+        "asked": {
+          "type": "string",
+          "description": "What was asked, its first line."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "working",
+            "done",
+            "stuck",
+            "dropped"
+          ],
+          "description": "How far it got."
+        },
+        "started": {
+          "type": "number",
+          "description": "When it started."
+        },
+        "updated": {
+          "type": "number",
+          "description": "When it last changed."
+        }
+      },
+      "required": [
+        "id",
+        "asked",
+        "status"
+      ],
+      "description": "What an agent was asked last and how far that is (spec E.1), whether or not it is a task: progress.read answers only tasks, which the narrator's reports make. Null for an agent never asked anything."
     },
     "Story": {
       "type": "object",
@@ -520,13 +568,17 @@
               "title": {
                 "type": "string",
                 "description": "Its title."
+              },
+              "still": {
+                "type": "string",
+                "description": "The newest picture of it the agent took."
               }
             },
             "required": [
               "url"
             ]
           },
-          "description": "What the work made."
+          "description": "What the work made, kept by the core from what the agent did, the latest last."
         },
         "question": {
           "description": "null, or { text, ask } when the agent waits on an answer."
@@ -551,10 +603,6 @@
           },
           "description": "How this work connects to other agents'."
         },
-        "inferred": {
-          "type": "boolean",
-          "description": "True when the agent stated no plan and the narrator worked the steps out."
-        },
         "updated": {
           "type": "number",
           "description": "When the story last changed."
@@ -562,12 +610,11 @@
         "by": {
           "type": "string",
           "enum": [
-            "core",
             "agent",
             "narrator",
             "person"
           ],
-          "description": "Who told the story last: the core from what it saw (inferred), the agent's own plan, the narrator, or the person."
+          "description": "Who told the story last: the narrator, the agent's own plan, or the person."
         },
         "from": {
           "type": "object",
@@ -856,6 +903,10 @@
           "type": "string",
           "description": "The colour its icon is shown on, as a hex."
         },
+        "layer": {
+          "type": "string",
+          "description": "The page it draws in front of the canvas and its windows (D.16), as its app.json names it; left out when it has none."
+        },
         "built": {
           "type": "number",
           "description": "When its last good build finished, in epoch milliseconds (D.14)."
@@ -1058,20 +1109,24 @@
     },
     "Picture": {
       "type": "object",
-      "description": "A picture for a step or a task (spec E.4): free HTML, often begun from a template (progress.templates), shown by the page in a box of its own in the kit's look with scripts and outside addresses taken out; or data the page draws: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; item { url } (a canvas item, drawn as it is now); image { url } (a deck picture, such as a screenshot); progress { done, of, left? }; quote { text }. Any may have a caption.",
+      "description": "A picture for a step or a task (spec E.4). The work itself: item { url } (a canvas item or card); image { url } (a deck picture, or a screenshot by its file:/// address, which is copied in); compare { before, after } and gallery { items }, each of them an item, image or video; video { url } and audio { url } (files of the deck). Or free HTML, often begun from a template (progress.templates), shown by the page in a box of its own in the kit's look with scripts and outside addresses taken out; or data the page draws: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; progress { done, of, left? }; quote { text }. Any may have a caption.",
       "properties": {
         "kind": {
           "type": "string",
           "enum": [
-            "html",
-            "checks",
-            "diff",
-            "chart",
-            "sources",
             "item",
             "image",
+            "compare",
+            "gallery",
+            "video",
+            "audio",
+            "chart",
+            "checks",
+            "diff",
+            "sources",
             "progress",
-            "quote"
+            "quote",
+            "html"
           ],
           "description": "Which picture."
         },
@@ -1086,6 +1141,22 @@
         "caption": {
           "type": "string",
           "description": "Words under the picture, up to 300 characters."
+        },
+        "url": {
+          "type": "string",
+          "description": "For item, image, video and audio: what it shows."
+        },
+        "title": {
+          "type": "string",
+          "description": "What that is called."
+        },
+        "still": {
+          "type": "string",
+          "description": "The picture of it as it was then, kept by the core (\"/pictures/<name>.webp\"); without one it is drawn as it is now."
+        },
+        "auto": {
+          "type": "boolean",
+          "description": "True when the core chose it from what the agent made or looked at; it follows the work until the narrator sets one."
         }
       },
       "required": [
@@ -1625,7 +1696,7 @@
       "properties": {
         "on": {
           "type": "boolean",
-          "description": "Whether this deck syncs."
+          "description": "Whether sync is on for this machine: on from signing in, false while the person has paused it."
         },
         "state": {
           "type": "string",
@@ -1667,7 +1738,14 @@
             "string",
             "null"
           ],
-          "description": "The id the deck goes by in the cloud."
+          "description": "The id of the account's deck, which this machine holds: the first machine's deck became it, and every machine signed in joins that one."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name the account's deck goes by in the cloud; null until the cloud has said which deck is the account's."
         },
         "number": {
           "type": "integer",
@@ -1804,7 +1882,8 @@
         "app"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "canvas.create": {
       "description": "Make a canvas.",
@@ -1834,7 +1913,8 @@
         "app"
       ],
       "changes": "deck",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "canvas.rename": {
       "description": "Change a canvas's title; its name and every URL stay.",
@@ -1865,7 +1945,8 @@
         "app"
       ],
       "changes": "deck",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "canvas.remove": {
       "description": "Move a whole canvas to the trash, where it waits 30 days (canvas.untrash brings it back). To take an item off a canvas, use canvas.delete.",
@@ -1888,7 +1969,8 @@
         "app"
       ],
       "changes": "deck",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "canvas.untrash": {
       "description": "Bring a canvas trashed with canvas.remove back out of the trash, with its history, its tile back where it stood on Home (in New when its group is gone). The last one trashed under that name comes back.",
@@ -1914,7 +1996,8 @@
         "app"
       ],
       "changes": "deck",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "canvas.read": {
       "description": "A canvas's items as a pen tree, or one item of it.",
@@ -1948,7 +2031,8 @@
         "app"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "canvas.insert": {
       "description": "Add an item to a canvas.",
@@ -2399,7 +2483,8 @@
         "app"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "card.history": {
       "description": "A card's changes to its code and its state, newest first.",
@@ -2699,7 +2784,8 @@
         "person"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "state.read": {
       "description": "A card's or app's state, with its computed values; or, with at, its own state as it stood then. With since (and until), the deltas between two points instead. Nothing is pushed to an agent unless it subscribes (state.subscribe): reading is how an agent catches up to a point in time.",
@@ -2741,7 +2827,8 @@
         "app"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "state.set": {
       "description": "Set one key of a card's or app's state, or of one instance's (D.12): the URL says whose.",
@@ -2788,7 +2875,8 @@
         "app"
       ],
       "changes": "deck",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "state.subscribe": {
       "description": "Follow a card's or app's state: the person's changes to it are told to you as deltas as they come (each changed key, before and after; never the whole state), one message for everything changed within three seconds, until state.unsubscribe. Answers the version the deltas follow from, and the whole state too with full. No agent is told of a state it does not follow.",
@@ -2922,7 +3010,8 @@
         "app"
       ],
       "changes": "deck",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "state.instances": {
       "description": "The instances of a card or app (D.12): each URL it was opened on, when it was last shown, and whether it shows now; newest first.",
@@ -3059,7 +3148,8 @@
         "app"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "control.run": {
       "description": "Run a control a card or app exposes. It must be open in a page.",
@@ -3191,7 +3281,8 @@
         "app"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "link.outgoing": {
       "description": "The links that leave an item.",
@@ -3345,7 +3436,7 @@
       "since": 1
     },
     "workspace.read": {
-      "description": "The person's workspace: the desktop in front, each canvas's camera and windows, the composer, the agents' bubbles.",
+      "description": "The person's workspace: the desktop in front, each canvas's camera and windows, and which agent's chat is open.",
       "args": {
         "type": "object",
         "properties": {},
@@ -3364,13 +3455,13 @@
       "since": 1
     },
     "workspace.update": {
-      "description": "Change part of the workspace: a camera, the composer, whether agents are tucked.",
+      "description": "Change part of the workspace: a camera, or which agent's chat is open.",
       "args": {
         "type": "object",
         "properties": {
           "set": {
             "type": "object",
-            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { open, agent, line, thread } } (line false hides the open composer's status line; thread true opens the whole conversation above it), { agents: { tucked } }."
+            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open } } (open true opens the chat with that agent, as a link to it does; false closes it)."
           }
         },
         "required": [
@@ -3935,7 +4026,7 @@
       "since": 1
     },
     "agent.send": {
-      "description": "Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not \"after\"; else it queues behind the turn. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core.",
+      "description": "Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not \"after\"; else it queues behind the turn. From a card or an app it queues unless `when` says \"now\" outright, as a composer does for words the person typed in it. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core.",
       "args": {
         "type": "object",
         "properties": {
@@ -3971,7 +4062,7 @@
               "now",
               "after"
             ],
-            "description": "During a turn: now (the default) adds it to the running turn when the runtime can be steered; after queues it."
+            "description": "During a turn: now adds it to the running turn when the runtime can be steered; after queues it. Left out, it is now for the person and after for a card, an app or an agent."
           }
         },
         "required": [
@@ -4228,7 +4319,8 @@
         "$ref": "#/types/Agent"
       },
       "who": [
-        "person"
+        "person",
+        "app"
       ],
       "changes": "none",
       "since": 1
@@ -4637,11 +4729,15 @@
             "type": "string",
             "description": "Or an agent: the task it is on now."
           },
+          "new": {
+            "type": "boolean",
+            "description": "With an agent: begin a new task for it, though it is on one. Say what was asked with setTask."
+          },
           "changes": {
             "type": "array",
             "items": {
               "type": "object",
-              "description": "{ addStep }, { setStep: { id, … } }, { setCurrent: id }, { addMade: { url, title } }, { setQuestion }, { setStatus }, { setTask }, { setTitle }, { setFinding }, { setPicture: { step?, picture } }, { relate: { agent, relation } }."
+              "description": "{ addStep: { title, result?, picture?, events?: [first, last] } }, { setStep: { id, … } }, { setCurrent: id }, { addMade: { url, title } }, { setQuestion }, { setStatus }, { setTask }, { setTitle }, { setFinding }, { setPicture: { step?, picture } }, { relate: { agent, relation } }."
             },
             "description": "The changes, applied in order."
           }
@@ -4705,7 +4801,7 @@
       "since": 1
     },
     "presence.set": {
-      "description": "An agent says where it is working on a canvas.",
+      "description": "An agent says where it is working on a canvas. On Zimmo Cloud, the person at a page says it, for the others editing the canvas with them (C.9).",
       "args": {
         "type": "object",
         "properties": {
@@ -4751,7 +4847,8 @@
         "agent"
       ],
       "changes": "none",
-      "since": 1
+      "since": 1,
+      "cloud": true
     },
     "document.open": {
       "description": "Open a markdown file as a document (D.11): its words and where it stands. A file over 8 MB or not text is refused; one that cannot be written is readOnly. The file is watched from now on; its words are kept in a history the pages share, reached with document.sync, and a change made while the core was not looking comes in there as edits to review.",
@@ -6856,7 +6953,7 @@
       "since": 1
     },
     "assistant.send": {
-      "description": "Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes; the assistant itself only a plan its rule lets go alone.",
+      "description": "Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes, in the page or in an app that shows the card; the assistant itself only a plan its rule lets go alone.",
       "args": {
         "type": "object",
         "properties": {
@@ -6898,13 +6995,14 @@
       },
       "who": [
         "person",
-        "agent"
+        "agent",
+        "app"
       ],
       "changes": "none",
       "since": 1
     },
     "assistant.drop": {
-      "description": "Drops a waiting plan: nothing is sent.",
+      "description": "Drops a waiting plan: nothing is sent. The person drops it from the card, in the page or in an app that shows the card.",
       "args": {
         "type": "object",
         "properties": {
@@ -6922,7 +7020,8 @@
       },
       "who": [
         "person",
-        "agent"
+        "agent",
+        "app"
       ],
       "changes": "none",
       "since": 1
@@ -7154,17 +7253,13 @@
       "since": 1
     },
     "sync.set": {
-      "description": "Switch sync on or off for this deck, say which of the account's decks it is, or set the size over which a file waits to be asked for. The person's alone.",
+      "description": "Pause sync or take it up again on this machine, or set the size over which a file waits to be asked for. Sync is on from signing in, and there is no deck to choose: an account has one. The person's alone.",
       "args": {
         "type": "object",
         "properties": {
           "on": {
             "type": "boolean",
-            "description": "Whether this deck syncs."
-          },
-          "deck": {
-            "type": "string",
-            "description": "The id of the account's deck this one is: left alone, the deck's own id, so it is a deck of its own in the cloud."
+            "description": "False pauses sync on this machine; true takes it up again."
           },
           "large": {
             "type": "integer",
@@ -7184,14 +7279,95 @@
       "since": 1
     },
     "sync.machines": {
-      "description": "The account's machines and decks, as the cloud lists them.",
+      "description": "The account, its machines and its one deck, as the cloud lists them: what Zimmo Cloud's own page shows.",
       "args": {
         "type": "object",
         "properties": {},
         "required": []
       },
       "answer": {
-        "$ref": "#/types/Json"
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "object",
+            "description": "The account: id, email, name."
+          },
+          "machines": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Each machine signed in: id, name, made, seen, and here for the one asking."
+          },
+          "deck": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The account's deck as the cloud holds it; null until a machine has signed in. Its number is 0 until a machine has synced something.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "made": {
+                "type": "number"
+              },
+              "number": {
+                "type": "integer",
+                "description": "The last of the deck's changes the cloud holds."
+              },
+              "changed": {
+                "type": "number",
+                "description": "When the deck last changed, in milliseconds since 1970; 0 when it never has."
+              },
+              "canvases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "title",
+                    "items"
+                  ]
+                },
+                "description": "Each canvas by title, with how many items it holds."
+              },
+              "cards": {
+                "type": "integer"
+              },
+              "files": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "bytes": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "account",
+          "machines",
+          "deck"
+        ]
       },
       "who": [
         "person",
@@ -8772,6 +8948,57 @@
           "status": {
             "type": "string",
             "description": "One line."
+          },
+          "expires": {
+            "type": "number",
+            "description": "When the mark goes."
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
+    "person.presence": {
+      "description": "Where another person is working on a canvas edited together on Zimmo Cloud (C.9). Said to the other pages that follow the canvas; a time that has passed takes the mark away.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string",
+            "description": "Their page, by a name that lasts as long as it is open."
+          },
+          "name": {
+            "type": "string",
+            "description": "The person's name."
+          },
+          "color": {
+            "type": "string",
+            "description": "The colour they are drawn in."
+          },
+          "canvas": {
+            "type": "string",
+            "description": "The canvas's name."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The items they have selected."
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "x"
+              },
+              "y": {
+                "type": "number",
+                "description": "y"
+              }
+            },
+            "required": []
           },
           "expires": {
             "type": "number",

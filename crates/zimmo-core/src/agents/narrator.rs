@@ -6,7 +6,7 @@
 //! open stories. Its budget is 0.05 US dollars per working agent per hour, pooled for the deck;
 //! over it, it is woken at most once a minute.
 
-use crate::agents::{NARRATOR, conversations, name, progress, record, runtimes, turns, url};
+use crate::agents::{NARRATOR, assistants, conversations, name, progress, record, runtimes, shown, turns, url};
 use crate::api::Caller;
 use crate::{Core, now};
 use parking_lot::Mutex;
@@ -79,7 +79,7 @@ impl Narrator {
 		if !due {
 			return;
 		}
-		// one turn at a time, and only when it can run at all: without it the core's own plain stories stand
+		// one turn at a time, and only when it can run at all: without it no reports are written
 		let busy = core.agents.live.lock().get(NARRATOR).is_some_and(|live| live.turn.is_some() || !live.queue.is_empty());
 		let Some(narrator) = record(core, NARRATOR) else { return };
 		if busy || !runtimes::ready(core, narrator["runtime"].as_str().unwrap_or("claude")).await {
@@ -110,15 +110,26 @@ impl Narrator {
 		}
 		let mut named: Vec<String> = vec![];
 		let mut ranges = Map::new();
+		let mut show = Map::new();
 		for (agent, (first, last)) in &unread {
-			named.push(format!("{} {first} to {last}", name(core, agent).unwrap_or_else(|| agent.clone())));
+			// whether a report here makes a new task, or goes on with one there is
+			let on = match progress::current_task(core, agent) {
+				_ if assistants::is_assistant(core, agent) => "an assistant, no tasks".to_string(),
+				Some(task) => format!("on the task {task}"),
+				None => "no task yet".to_string(),
+			};
+			named.push(format!("{} {first} to {last} ({on})", name(core, agent).unwrap_or_else(|| agent.clone())));
 			ranges.insert(url(agent), json!([first, last]));
+			let pictures = shown::to_show(core, agent, (*first, *last));
+			if !pictures.is_empty() {
+				show.insert(url(agent), Value::Array(pictures));
+			}
 		}
 		named.sort();
 		let waiting = turns::Waiting {
 			message: format!("{opening}new events: {}", named.join(", ")),
 			caller: Caller::core(),
-			more: json!({ "events": ranges }),
+			more: json!({ "events": ranges, "show": show }),
 			..turns::Waiting::default()
 		};
 		let _ = turns::send(core, NARRATOR, waiting);

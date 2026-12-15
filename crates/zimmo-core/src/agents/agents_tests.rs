@@ -84,10 +84,12 @@ async fn a_turn_runs_through_the_runtime_and_is_kept() {
 	assert_eq!(kinds, vec!["status", "message", "tool.call", "message", "usage"]);
 	assert_eq!(events[3]["data"]["text"], "You said: hello there");
 	assert_eq!(events[1]["author"], "person");
-	// the runtime's session is kept to resume from, and the core's own plain story ended with the turn
+	// the runtime's session is kept to resume from
 	assert_eq!(crate::agents::conversations::runtime_state(core, &id)["session"], "s-1");
-	let story = &call(core, "progress.read", json!({ "agent": id })).await[0];
-	assert_eq!((&story["task"], &story["status"], &story["inferred"]), (&json!("hello there"), &json!("done"), &json!(true)));
+	// a turn adds no task: the agent's record says what it was asked, and that it is over
+	assert_eq!(call(core, "progress.read", json!({})).await, json!([]));
+	let work = &call(core, "agent.list", json!({})).await[0]["work"];
+	assert_eq!((&work["asked"], &work["status"]), (&json!("hello there"), &json!("done")));
 	let brief = call(core, "agent.events", json!({ "agent": id, "range": [3, 4], "brief": true })).await;
 	assert_eq!(brief.as_array().map(Vec::len), Some(2));
 	assert_eq!(brief[1]["data"]["line"], "You said: hello there");
@@ -102,7 +104,7 @@ async fn a_question_waits_for_its_answer_and_turns_queue() {
 	let second = call(core, "agent.send", json!({ "agent": id, "message": "then this" })).await;
 	assert_eq!(second["turn"], "u2");
 	until(core, &id, "asking").await;
-	assert_eq!(call(core, "progress.read", json!({ "agent": id })).await[0]["question"]["text"], "Go on?");
+	assert_eq!(crate::agents::progress::at_hand(core, &id).expect("what was asked")["question"]["text"], "Go on?");
 	call(core, "agent.answer", json!({ "agent": id, "ask": "a1", "value": "yes" })).await;
 	until(core, &id, "idle").await;
 	let events = call(core, "agent.events", json!({ "agent": id })).await;
@@ -146,7 +148,7 @@ async fn a_story_is_planned_and_told_step_by_step() {
 	.await;
 	assert_eq!((&story["steps"][0]["status"], &story["steps"][1]["status"], &story["steps"][2]["id"]), (&json!("done"), &json!("active"), &json!(3)));
 	assert_eq!(story["made"][0]["title"], "Home");
-	// the bubble's one line is the current step
+	// the agent's one line is the current step
 	assert_eq!(crate::agents::agent_json(core, &id).expect("the agent")["line"], "Compare three layouts");
 	let error = core
 		.call("progress.update", json!({ "agent": id, "changes": [{ "setStep": { "id": 9, "result": "x" } }] }), core.person())
@@ -227,6 +229,12 @@ async fn words_during_a_turn_are_added_to_it_when_the_runtime_can_be_steered() {
 	let waits = call(core, "agent.send", json!({ "agent": id, "message": "later", "when": "after" })).await;
 	assert_eq!((&waits["turn"], &waits["steered"]), (&json!("u3"), &json!(false)));
 	assert_eq!(call(core, "agent.queue", json!({ "agent": id })).await[0]["message"], "later");
+	// an app's own words queue too; the person's, typed in its composer, say `when: now` and are added to the turn
+	let app = crate::api::Caller::app("#app/agents", Some("you".into()));
+	let by_itself = core.call("agent.send", json!({ "agent": id, "message": "from the app" }), app.clone()).await.expect("sent");
+	assert_eq!(by_itself["steered"], false);
+	let typed = core.call("agent.send", json!({ "agent": id, "message": "typed in it", "when": "now" }), app).await.expect("sent");
+	assert_eq!((&typed["turn"], &typed["steered"]), (&json!("u2"), &json!(true)));
 }
 
 #[tokio::test]
@@ -553,7 +561,13 @@ async fn switching_to_an_agent_wakes_its_runtime_with_no_turn() {
 	assert!(!core.agents.runtimes.is_running(&id).await);
 	assert_eq!(call(core, "agent.wake", json!({ "agent": id })).await["running"], true);
 	// its own commands and how full its conversation is are known before any message, and nothing was said to it
-	let names: Vec<String> = call(core, "agent.commands", json!({ "agent": id })).await.as_array().expect("a list").iter().map(|one| one["name"].as_str().unwrap_or_default().to_string()).collect();
+	let names: Vec<String> = call(core, "agent.commands", json!({ "agent": id }))
+		.await
+		.as_array()
+		.expect("a list")
+		.iter()
+		.map(|one| one["name"].as_str().unwrap_or_default().to_string())
+		.collect();
 	assert!(names.contains(&"compact".to_string()), "{names:?}");
 	let usage = core.agents.live.lock().get(&id).expect("live").usage.clone();
 	assert_eq!((&usage["context"]["used"], &usage["context"]["max"]), (&json!(5000), &json!(200000)));

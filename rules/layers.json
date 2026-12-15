@@ -1,0 +1,6 @@
+{
+	"about": "Layers (spec D.16): an app's see-through page in front of the canvas and its windows. Which apps' layers show before the person has said, how many show at once, and how the page cuts each to the boxes its app calls solid. The page reads these figures from here; the core keeps only the person's switches.",
+	"startsOn": "builtin",
+	"most": 4,
+	"box": { "most": 64, "radiusMost": 999 }
+}

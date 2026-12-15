@@ -28,6 +28,8 @@ export interface FieldOptions {
 	sandbox?: ListedFolder[] | null;
 	/** The models an account can use, as its runtime last listed them (models.list), each with the level it thinks at when none is asked for, once known. */
 	listModels?(runtime: string, account: string): Promise<{ id: string; title: string; effortDefault?: string }[]>;
+	/** Opens where accounts are added and removed (Settings); with none, no way there is offered. */
+	manageAccounts?(): void;
 }
 
 
@@ -212,7 +214,7 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 		),
 		fieldRow("Runtime", runtime, why),
 		fieldRow("Model", model),
-		fieldRow("Paid by", account),
+		fieldRow("Paid by", account, options.manageAccounts && h("button", { class: "z-link g-manage", type: "button", onclick: options.manageAccounts }, "Manage accounts")),
 		fieldRow("Brief", brief),
 		effortRow,
 		assistantRow,

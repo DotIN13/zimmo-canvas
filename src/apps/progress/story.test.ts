@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Story } from "../../api/gen/api.ts";
 import { progressCardHtml, progressCardName } from "./card.ts";
-import { taskTitle, chosenTask, fraction, groupOf, listLine, questionOf, relationWords, standing, stepNumber, stepTone, stepWords, TOLD_BY, took, toldBy } from "./story.ts";
+import { coverOf, taskTitle, chosenTask, fraction, groupOf, listLine, questionOf, relationWords, standing, stepNumber, stepTone, stepWords, TOLD_BY, took, toldBy } from "./story.ts";
 
 const story = (given: Partial<Story>): Story => ({ id: "t_1", agent: "#agent/a1", agents: ["#agent/a1"], task: "Redesign the pricing page", status: "working", steps: [], ...given });
 const steps = [
@@ -13,12 +13,10 @@ const steps = [
 ];
 const agents = [{ id: "a1", name: "Ada" }, { id: "b2", name: "Bo" }];
 
-test("who told a story is what the story says; an older story is read from whether it was inferred", () => {
+test("who told a story is what the story says; an older story that does not say is the narrator's", () => {
 	expect(toldBy({ by: "narrator" })).toBe("narrator");
-	expect(toldBy({ by: "agent", inferred: false })).toBe("agent");
+	expect(toldBy({ by: "agent" })).toBe("agent");
 	expect(toldBy({ by: "person" })).toBe("person");
-	expect(toldBy({ by: "core", inferred: true })).toBe("core");
-	expect(toldBy({ inferred: true })).toBe("core");
 	expect(toldBy({})).toBe("narrator");
 	expect(TOLD_BY.narrator).toBe("Told by the narrator");
 });
@@ -126,4 +124,14 @@ test("a task is named by its title, else its finding, else what was asked", () =
 	expect(taskTitle(story({ title: "Grade 5 class deck", finding: "Redrawn as cartoons" }))).toBe("Grade 5 class deck");
 	expect(taskTitle(story({ finding: "Redrawn as cartoons" }))).toBe("Redrawn as cartoons");
 	expect(taskTitle(story({}))).toBe("Redesign the pricing page");
+});
+
+test("the picture that stands for a task is its own, else its last step's, else the last thing made", () => {
+	const item = (still: string) => ({ kind: "item", url: "#card/a", still });
+	const steps = [{ id: 1, title: "One", status: "done", picture: item("/1") }, { id: 2, title: "Two", status: "done", picture: { kind: "compare", before: item("/2a"), after: item("/2b") } }, { id: 3, title: "Three", status: "active" }];
+	const made = [{ url: "#card/a", still: "/made" }, { url: "#card/b" }];
+	expect(coverOf(story({ hero: item("/hero"), steps, made } as never))).toBe("/hero");
+	expect(coverOf(story({ hero: { kind: "chart" }, steps, made } as never))).toBe("/2b");
+	expect(coverOf(story({ steps: [], made } as never))).toBe("/made");
+	expect(coverOf(story({ steps: [], made: [] } as never))).toBe("");
 });

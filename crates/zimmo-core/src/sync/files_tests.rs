@@ -63,8 +63,8 @@ fn read(root: &Path, path: &str) -> Option<Vec<u8>> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_projects_files_are_the_same_on_both_machines() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	for scratch in [&mac, &laptop] {
 		start(scratch.core.clone());
 	}
@@ -108,8 +108,8 @@ async fn a_projects_files_are_the_same_on_both_machines() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_path_changed_on_both_machines_keeps_both_files() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	for scratch in [&mac, &laptop] {
 		start(scratch.core.clone());
 	}
@@ -148,8 +148,8 @@ async fn a_path_changed_on_both_machines_keeps_both_files() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_large_file_stays_where_it_was_made_until_it_is_asked_for() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	for scratch in [&mac, &laptop] {
 		// "large" is anything over a thousand bytes, for the test
 		call(&scratch.core, "sync.set", json!({ "large": 1000 })).await;

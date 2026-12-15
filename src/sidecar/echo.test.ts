@@ -1,4 +1,5 @@
 // @vitest-environment node
+
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";

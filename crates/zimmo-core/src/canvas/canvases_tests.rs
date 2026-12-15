@@ -200,9 +200,9 @@ async fn a_page_gets_what_it_is_missing_and_its_own_changes_reach_the_core() {
 	let all = core.canvases.watch(core, "plan", page, None).expect("watch");
 	let mut replica = zimmo_history::CanvasHistory::replica(&all).expect("a replica");
 	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "note", "name": "First", "content": "one" } })).await;
-	let crate::sockets::Outgoing::Binary(bytes) = inbox.try_recv().expect("an update for the page") else { panic!("binary") };
-	let (kind, name, update) = crate::sockets::unframe(&bytes).expect("a frame");
-	assert_eq!((kind, name), (crate::sockets::UPDATE, "plan"));
+	let zimmo_logic::page::Outgoing::Binary(bytes) = inbox.try_recv().expect("an update for the page") else { panic!("binary") };
+	let (kind, name, update) = zimmo_logic::page::unframe(&bytes).expect("a frame");
+	assert_eq!((kind, name), (zimmo_logic::page::UPDATE, "plan"));
 	replica.import(update).expect("import");
 	assert_eq!(replica.pen()["children"][0]["content"], "one");
 	// the page's own change

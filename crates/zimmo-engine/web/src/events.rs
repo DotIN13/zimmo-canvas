@@ -1,8 +1,37 @@
-//! What happened, as the page reads it: the events of the engine's face (spec C.1, and the
-//! additions `face.ts` marks), each a small JSON object.
+//! What the page and the engine tell each other, as JSON (spec C.1, and the additions `face.ts`
+//! marks): the input the page hands in, and what happened, as the page reads it.
 
-use engine_edit::{Event, Mode, Tool};
+use engine_edit::{Event, Input, Mode, Modifiers, Pointer, Tool};
 use serde_json::{Value, json};
+
+/// An input as the face writes it (`face.ts`, `InputEvent`): a pointer event, a wheel step or a key.
+pub fn input_of(event: &Value) -> Option<Input> {
+	let number = |key: &str| event.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+	let flag = |key: &str| event.get(key).and_then(Value::as_bool).unwrap_or(false);
+	let words = |key: &str| event.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
+	let modifiers = Modifiers { shift: flag("shift"), alt: flag("alt"), meta: flag("meta"), ctrl: flag("ctrl") };
+	let pointer = || Pointer {
+		pointer: number("pointer") as u32,
+		x: number("x"),
+		y: number("y"),
+		button: number("button") as u8,
+		clicks: (number("clicks") as u8).max(1),
+		modifiers,
+		touch: flag("touch"),
+	};
+	Some(match event.get("type").and_then(Value::as_str)? {
+		"pointerdown" => Input::PointerDown(pointer()),
+		"pointermove" => Input::PointerMove(pointer()),
+		"pointerup" => Input::PointerUp(pointer()),
+		"pointercancel" => Input::PointerCancel { pointer: number("pointer") as u32 },
+		"wheel" => Input::Wheel { x: number("x"), y: number("y"), delta_x: number("deltaX"), delta_y: number("deltaY"), modifiers, pinch: flag("pinch") },
+		"keydown" => Input::KeyDown { key: words("key"), code: words("code"), modifiers },
+		"keyup" => Input::KeyUp { key: words("key"), code: words("code"), modifiers },
+		// the pointer inside a card or an app, which has it in both modes (C.8)
+		"hostPointer" => Input::HostPointer { x: number("x"), y: number("y"), down: flag("down"), modifiers },
+		_ => return None,
+	})
+}
 
 pub fn mode_name(mode: Mode) -> &'static str {
 	match mode {
@@ -61,6 +90,33 @@ pub fn of_editor(event: &Event) -> Value {
 mod tests {
 	use super::*;
 	use engine_scene::Rect;
+
+	#[test]
+	fn an_input_is_read_as_the_face_writes_it() {
+		let down = input_of(&json!({ "type": "pointerdown", "pointer": 3, "x": 10.5, "y": 20, "button": 2, "clicks": 2, "shift": true, "alt": false, "meta": false, "ctrl": false, "touch": true })).unwrap();
+		assert_eq!(
+			down,
+			Input::PointerDown(Pointer {
+				pointer: 3,
+				x: 10.5,
+				y: 20.0,
+				button: 2,
+				clicks: 2,
+				modifiers: Modifiers { shift: true, ..Modifiers::default() },
+				touch: true
+			})
+		);
+		assert_eq!(
+			input_of(&json!({ "type": "wheel", "x": 1, "y": 2, "deltaX": 3, "deltaY": -4, "ctrl": true, "meta": false, "pinch": true })).unwrap(),
+			Input::Wheel { x: 1.0, y: 2.0, delta_x: 3.0, delta_y: -4.0, modifiers: Modifiers { ctrl: true, ..Modifiers::default() }, pinch: true }
+		);
+		assert_eq!(
+			input_of(&json!({ "type": "keydown", "key": "e", "code": "KeyE", "shift": false, "alt": false, "meta": true, "ctrl": false })).unwrap(),
+			Input::KeyDown { key: "e".into(), code: "KeyE".into(), modifiers: Modifiers { meta: true, ..Modifiers::default() } }
+		);
+		assert_eq!(input_of(&json!({ "type": "pointercancel", "pointer": 3 })).unwrap(), Input::PointerCancel { pointer: 3 });
+		assert_eq!(input_of(&json!({ "type": "scroll" })), None);
+	}
 
 	#[test]
 	fn events_are_written_as_the_face_declares_them() {

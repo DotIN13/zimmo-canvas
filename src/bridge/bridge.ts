@@ -6,12 +6,12 @@
 // until the card or app asks for one, and all of them go when it is taken down.
 
 import type { Answer, Args, CallName, Caller, Json, Url } from "../api/gen/api.ts";
-import type { Bridge, BridgeControl, BridgeDeps, Control, ControlArg, Exposed, Exposure, Instance, InstanceStart, MakeBridge, State, View } from "./face.ts";
+import type { Bridge, BridgeControl, BridgeDeps, Control, ControlArg, Desk, Exposed, Exposure, Instance, InstanceStart, Layer, MakeBridge, State, View } from "./face.ts";
 import { browserOutbox } from "./outbox.ts";
 import { makeStores, type StateMember, type Stores } from "./state.ts";
 
 /** How long a control asked for before the page offers it is waited for, in milliseconds. */
-export const CONTROL_WAIT = 15_000;
+const CONTROL_WAIT = 15_000;
 
 /** A failure as every call gives it: a code to act on and words to read. */
 export class BridgeError extends Error {
@@ -35,7 +35,12 @@ export interface BridgeHost {
 	exposureChanged?(): void;
 	/** Someone else changed its state and it has no "state" listener to hear it. */
 	stateUnheard?(keys: string[], caller: Caller): void;
+	/** For an app's layer (D.16): how it says where it is solid. */
+	layer?: Layer;
 }
+
+/** What is in front where no page says: a tab of an app's own, with no canvas behind it. */
+const NO_DESK: Desk = { canvas: "home", camera: null, selection: [], window: null };
 
 /** What makeBridge needs of the page besides its deps: where state waits, and the browser's frame clock. */
 export interface BridgeParts {
@@ -57,6 +62,11 @@ export function makeBridgeWith(parts: BridgeParts) {
 		const stateListeners = new Set<(keys: string[], caller: Caller) => void>();
 		const instanceListeners = new Set<(keys: string[], caller: Caller) => void>();
 		const openListeners = new Set<(version: string, caller: Caller) => void>();
+		const deskListeners = new Set<(desk: Desk) => void>();
+		/** Stops the page telling of the desk: asked for only while something listens. */
+		let stopDesk: (() => void) | undefined;
+		/** What stops each hearing of the core's events, so all end when it is taken down. */
+		const hearings = new Set<() => void>();
 		let listened = false;
 
 		let exposed: Exposed = {};
@@ -166,10 +176,24 @@ export function makeBridgeWith(parts: BridgeParts) {
 			frameId = undefined;
 		};
 
-		const on = (event: "view" | "state" | "instance" | "open", fn: unknown): (() => void) => {
-			if (event !== "view" && event !== "state" && event !== "instance" && event !== "open") throw new TypeError(`There is no "${String(event)}" event: listen for "view", "state", "instance" or "open".`);
+		const on = (event: "view" | "state" | "instance" | "open" | "desk", fn: unknown): (() => void) => {
+			if (event !== "view" && event !== "state" && event !== "instance" && event !== "open" && event !== "desk") throw new TypeError(`There is no "${String(event)}" event: listen for "view", "state", "instance", "open" or "desk".`);
 			if (typeof fn !== "function") throw new TypeError("A listener must be a function.");
 			if (disposed) return () => undefined;
+			if (event === "desk") {
+				const listener = fn as (desk: Desk) => void;
+				deskListeners.add(listener);
+				stopDesk ??= deps.desk?.on((desk) => {
+					for (const told of [...deskListeners]) guarded(() => told(desk));
+				});
+				return () => {
+					deskListeners.delete(listener);
+					if (!deskListeners.size) {
+						stopDesk?.();
+						stopDesk = undefined;
+					}
+				};
+			}
 			if (event === "open") {
 				const listener = fn as (version: string, caller: Caller) => void;
 				openListeners.add(listener);
@@ -215,6 +239,21 @@ export function makeBridgeWith(parts: BridgeParts) {
 			file: (name) => deps.fileUrl(self, name),
 			state: stateFace,
 			instance,
+			get desk() {
+				return deps.desk?.now() ?? NO_DESK;
+			},
+			...(host.layer ? { layer: host.layer } : {}),
+			hear(names, fn, about) {
+				if (!Array.isArray(names) || names.some((name) => typeof name !== "string")) throw new TypeError("hear takes the events' names as a list: hear([\"agent.changed\"], listener).");
+				if (typeof fn !== "function") throw new TypeError("A listener must be a function.");
+				if (disposed || !deps.hear) return () => undefined;
+				const stop = deps.hear(names, (name, data) => (disposed ? undefined : guarded(() => fn(name, data))), about);
+				const end = () => {
+					if (hearings.delete(end)) stop();
+				};
+				hearings.add(end);
+				return end;
+			},
 		};
 
 		const control: BridgeControl = {
@@ -286,6 +325,10 @@ export function makeBridgeWith(parts: BridgeParts) {
 				stateListeners.clear();
 				instanceListeners.clear();
 				openListeners.clear();
+				deskListeners.clear();
+				stopDesk?.();
+				stopDesk = undefined;
+				for (const end of [...hearings]) end();
 				store.leave(member);
 				instanceStore?.leave(instanceMember);
 				abort.abort();

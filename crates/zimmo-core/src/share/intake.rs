@@ -210,18 +210,18 @@ impl Taking<'_> {
 			}
 		}
 		out.insert("cornerRadius".into(), json!(12));
-		if let Some(page) = entry["still"].as_str().filter(|path| is_path(path) && path.starts_with("still/") && path.ends_with(".html")) {
-			if let Some(html) = self.received.files.get(page) {
-				// cleaned again here: this side does not rely on how the copy was made
-				let (clean, found) = still::page(&title, &String::from_utf8_lossy(html), &[]);
-				let beside = page.rsplit_once('/').map(|(folder, _)| folder).unwrap_or_default().to_string();
-				for shown in found.pictures {
-					let path = format!("{beside}/{shown}");
-					let _ = self.picture(&path);
-				}
-				self.assets.insert(format!("shared/{page}"), clean.into_bytes());
-				out.insert("links".into(), json!([{ "href": self.asset(page), "show": "chip", "label": "Look inside" }]));
+		if let Some(page) = entry["still"].as_str().filter(|path| is_path(path) && path.starts_with("still/") && path.ends_with(".html"))
+			&& let Some(html) = self.received.files.get(page)
+		{
+			// cleaned again here: this side does not rely on how the copy was made
+			let (clean, found) = still::page(&title, &String::from_utf8_lossy(html), &[]);
+			let beside = page.rsplit_once('/').map(|(folder, _)| folder).unwrap_or_default().to_string();
+			for shown in found.pictures {
+				let path = format!("{beside}/{shown}");
+				let _ = self.picture(&path);
 			}
+			self.assets.insert(format!("shared/{page}"), clean.into_bytes());
+			out.insert("links".into(), json!([{ "href": self.asset(page), "show": "chip", "label": "Look inside" }]));
 		}
 		self.cards.push(id.to_string());
 		out

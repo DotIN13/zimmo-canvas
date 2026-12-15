@@ -4,11 +4,11 @@
 // crates/zimmo-engine/web is built to wasm twice, and wasm-bindgen writes each build's JavaScript
 // beside it:
 //
-//   src/canvas/stage/pkg/      draws with WebGPU only, for the browsers that have it (most)
-//   src/canvas/stage/pkg-gl/   draws with WebGL 2 as well (wgpu's GL backend and naga's GLSL writer)
+//   src/stage/pkg/      draws with WebGPU only, for the browsers that have it (most)
+//   src/stage/pkg-gl/   draws with WebGL 2 as well (wgpu's GL backend and naga's GLSL writer)
 //
 // WebGL 2 costs several hundred kilobytes of wasm that a browser with WebGPU should not download,
-// so the page chooses which to load before it loads either (src/canvas/stage/backend.ts).
+// so the page chooses which to load before it loads either (src/stage/backend.ts).
 //
 // Needs Rust with the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.129, the version the
 // crate pins: the CLI and the crate must be the same.
@@ -50,7 +50,7 @@ const builds = [
 // `node tools/build-engine.mjs pkg` builds one of the two.
 const only = process.argv[2];
 for (const build of builds.filter((each) => !only || each.folder === only)) {
-	const out = join(root, "src", "canvas", "stage", build.folder);
+	const out = join(root, "src", "stage", build.folder);
 	run("cargo", ["build", "-p", "engine-web", "--target", "wasm32-unknown-unknown", "--profile", "wasm", ...build.features]);
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out, { recursive: true });

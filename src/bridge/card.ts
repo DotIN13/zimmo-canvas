@@ -64,7 +64,7 @@ interface Run {
 }
 
 /** The tokens and the base styles in one cascade layer, so any rule a card writes wins over all of them. */
-const giveCardStyles = sharedStyles(`@layer zimmo {\n${tokens}\n${cardCss}\n}`);
+export const giveCardStyles = sharedStyles(`@layer zimmo {\n${tokens}\n${cardCss}\n}`);
 
 export function mountCardWith(parts: CardParts): MountCard {
 	return (element, url, deps) => {

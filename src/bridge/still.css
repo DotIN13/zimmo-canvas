@@ -1,0 +1,9 @@
+/* A card that runs nothing (spec B.10, still.ts): its picture, and its still page behind "Look inside". */
+.zimmo-still { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; background: var(--z-paper); color: var(--z-ink); }
+.zimmo-still-picture { display: block; width: 100%; height: 100%; object-fit: fill; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.zimmo-still-none { display: grid; place-items: center; height: 100%; padding: 16px; box-sizing: border-box; color: var(--z-muted); font: 13px/1.4 var(--z-font); text-align: center; }
+.zimmo-still-page { position: absolute; inset: 0; overflow: auto; background: var(--z-paper); }
+.zimmo-still-look { position: absolute; right: 8px; bottom: 8px; height: 28px; padding: 0 11px; border: 1px solid var(--z-line); border-radius: 999px; background: var(--z-raised); color: var(--z-ink); font: 500 12px/1 var(--z-font); box-shadow: var(--z-shadow); cursor: pointer; opacity: 0; transition: opacity var(--z-fast); }
+.zimmo-still:hover .zimmo-still-look, .zimmo-still-look:focus-visible, .zimmo-still-look[aria-pressed="true"] { opacity: 1; }
+.zimmo-still-look:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+@media (hover: none) { .zimmo-still-look { opacity: 1; } }

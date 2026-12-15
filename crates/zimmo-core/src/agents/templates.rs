@@ -99,6 +99,7 @@ fn list(_: &Arc<Core>, _: &Value, _: &Caller) -> Answer {
 #[cfg(test)]
 mod tests {
 	use super::{MOST, TEMPLATES};
+	use crate::agents::progress::{PICTURE_WORDS, words_in};
 
 	#[test]
 	fn every_template_is_named_once_short_and_free_of_scripts() {
@@ -108,6 +109,7 @@ mod tests {
 		assert_eq!(names.len(), TEMPLATES.len());
 		for (name, _, html) in TEMPLATES {
 			assert!(html.len() < MOST / 8, "{name} is short");
+			assert!(words_in(html) <= PICTURE_WORDS, "{name} is within the words a picture may hold");
 			assert!(!html.contains("<script") && !html.split_whitespace().any(|word| word.starts_with("on") && word.contains('=')), "{name} runs nothing");
 			assert!(html.contains("class=\"t-"), "{name} uses the page's classes");
 		}

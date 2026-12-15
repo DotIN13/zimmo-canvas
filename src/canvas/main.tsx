@@ -1,21 +1,23 @@
 // The shell: what the page shows. One desktop fills the screen (the canvas in front, or Home),
-// its windows over it, agents along the edge, and whatever is open over everything.
+// its windows over it, the apps' layers over those (the agents float there), and whatever is open
+// over everything.
 
 import { For, Show } from "solid-js";
 import { render } from "@solidjs/web";
 import "../look/tokens.css";
 import "../look/kit.css";
+import "../stage/stage.css";
 import "./shell.css";
-import { Bubbles } from "./agents/Bubbles.tsx";
 import { Notices } from "./chrome/Chrome.tsx";
 import { NotificationBanners, NotificationCenter } from "./chrome/Notifications.tsx";
 import { Launcher } from "./chrome/Launcher.tsx";
 import { ForkSheet, ShareSheet } from "./chrome/Share.tsx";
 import { overlay } from "./core/actions.ts";
 import { deck } from "./core/deck.ts";
-import { lingering } from "./core/motion.ts";
+import { lingering } from "../look/motion.ts";
 import { Journey } from "./desk/Journey.tsx";
 import { FirstRun } from "./desk/FirstRun.tsx";
+import { Layers } from "./desk/Layers.tsx";
 import { Windows } from "./desk/Windows.tsx";
 import { guardPinch } from "../bridge/pinch.ts";
 
@@ -30,7 +32,8 @@ function Shell() {
 			{/* Home's desktop, and the canvas's laid over it: going in changes who draws, never what is seen */}
 			<Journey />
 			<Windows />
-			<Bubbles />
+			{/* each app's layer: the agents' faces and their chat, over the windows */}
+			<Layers />
 			<Notices />
 			<NotificationCenter />
 			<NotificationBanners />

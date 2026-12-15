@@ -27,8 +27,12 @@ export function progressCardHtml(agent: string, name: string): string {
 	.pc-bar .held { background: var(--z-green); }
 	.pc-bar .failed { background: var(--z-red); }
 	.pc-bar .now { background: var(--z-accent); }
+	.pc-shots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; flex: none; }
+	.pc-shots:empty { display: none; }
+	.pc-shots img { display: block; width: 100%; height: clamp(64px, 24cqh, 180px); object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); }
+	.pc-step span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 	.pc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; flex: 1; min-height: 0; }
-	@container card (width < 420px) { .pc-cols { grid-template-columns: 1fr; } }
+	@container card (width < 420px) { .pc-cols { grid-template-columns: 1fr; } .pc-cols .pc-log { display: none; } }
 	.pc-cols > * { margin: 0; padding: 0; list-style: none; overflow: auto; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 	.pc-step { display: grid; grid-template-columns: 16px 1fr; gap: 0 8px; }
 	.pc-step::before { content: ""; width: 8px; height: 8px; margin: 5px 4px; border-radius: 50%; background: var(--z-line-strong); }
@@ -41,7 +45,7 @@ export function progressCardHtml(agent: string, name: string): string {
 	.pc-log li { display: grid; grid-template-columns: 40px 1fr; gap: 0 8px; font-size: 12.5px; }
 	.pc-log time { font: 11px/18px var(--z-mono); color: var(--z-faint); }
 	.pc-log b { font-weight: 600; }
-	.pc-log .came { grid-column: 2; color: var(--z-muted); }
+	.pc-log .came { grid-column: 2; color: var(--z-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 	.pc-log .more { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 	.pc-log button { font: inherit; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--z-line); background: var(--z-paper); color: var(--z-accent); cursor: pointer; }
 	.pc-log button:hover { background: var(--z-raised); }
@@ -54,13 +58,14 @@ export function progressCardHtml(agent: string, name: string): string {
 	<div class="pc-told" id="told"></div>
 	<div class="pc-bar" id="bar"></div>
 	<div class="pc-ask" id="ask" hidden></div>
+	<div class="pc-shots" id="shots"></div>
 	<div class="pc-cols"><ol class="pc-steps" id="steps" aria-label="Steps"></ol><ul class="pc-log" id="log" aria-label="Log"></ul></div>
 </div>
 <script type="application/json" id="agent">${JSON.stringify(agent).replace(/</g, "\\u003c")}</script>
 <script type="module">
 	const logLines = ${logLines.toString()};
 	const WORD = { you: "You", said: "Said", did: "Did", asked: "Asked", changed: "Changed" };
-	const TOLD = { core: "Inferred from its message", agent: "The agent's own plan", narrator: "Told by the narrator", person: "Told by you" };
+	const TOLD = { agent: "The agent's own plan", narrator: "Told by the narrator", person: "Told by you" };
 	export default function (zimmo) {
 		const part = (id) => zimmo.root.getElementById(id);
 		const agent = JSON.parse(part("agent").textContent).replace(/^#agent\\//, "");
@@ -85,31 +90,40 @@ export function progressCardHtml(agent: string, name: string): string {
 		// what was drawn last: a read that finds the same leaves the card alone, so nothing in it blinks
 		let drawn = "";
 
+		// how the work looked, the latest last: the pictures kept with its steps, then what it made
+		const stills = (picture) => (!picture ? [] : [picture, picture.before, picture.after].concat(picture.items || []).map((one) => one && one.still).filter(Boolean));
+		const shots = (story) => [...new Set(story.steps.flatMap((step) => stills(step.picture)).concat((story.made || []).map((one) => one.still).filter(Boolean)))].slice(-3);
+
 		function draw(story, events) {
-			part("task").textContent = story.task || "No task named";
+			part("task").textContent = story.title || story.task || "No task named";
 			part("status").textContent = story.question ? "Asks a question" : story.status === "done" ? "Done" : story.status === "stuck" ? "Stuck" : "Working";
-			part("told").textContent = (TOLD[story.by] || (story.inferred === true ? TOLD.core : TOLD.narrator)) + (story.updated ? ", last changed " + clock(story.updated) : "");
+			part("told").textContent = (TOLD[story.by] || TOLD.narrator) + (story.updated ? ", last changed " + clock(story.updated) : "");
 			part("bar").replaceChildren(...story.steps.map((step) => make("i", tone(step))));
 			part("ask").hidden = !story.question;
 			part("ask").textContent = story.question ? story.question.text : "";
+			part("shots").replaceChildren(...shots(story).map((src) => Object.assign(make("img", ""), { src, alt: "" })));
 			part("steps").replaceChildren(
-				...story.steps.map((step) => {
+				...story.steps.slice(-6).map((step) => {
 					const line = make("li", "pc-step " + tone(step));
 					line.append(make("b", "", step.title));
-					for (const [label, words] of [["Goal", step.goal], ["How", step.method], [step.status === "done" ? "Result" : "So far", step.result]]) if (words) line.append(make("span", "", label + ": " + words));
+					const says = step.result || (step.status === "active" ? step.goal : "");
+					if (says) line.append(make("span", "", says));
 					return line;
 				}),
 			);
 			if (!story.steps.length) part("steps").replaceChildren(make("li", "pc-told", "No steps yet."));
+			// the step in hand, or the last, is the one in sight
+			part("steps").scrollTop = part("steps").scrollHeight;
 			const lines = logLines(events).slice(-12);
 			part("log").replaceChildren(
 				...lines.map((line) => {
 					const row = make("li", "");
 					const words = make("span", "");
-					words.append(make("b", "", WORD[line.kind] + " "), line.words);
+					words.append(make("b", "", (line.verb ?? WORD[line.kind]) + " "), line.words, line.times ? ", " + line.times + " times" : "");
 					row.append(make("time", "", clock(line.time)), words);
 					// how far it got: what came of it, or that nothing has yet
-					if (line.kind === "did") row.append(make("span", "came", line.running ? "Still running" : "Came to: " + line.result));
+					const running = line.running && line === lines.at(-1) && story.status === "working";
+					if (line.kind === "did" && (running || line.result)) row.append(make("span", "came", running ? "Still running" : "Came to: " + line.result));
 					if (line.links.length || line.pictures.length) {
 						const more = make("span", "more");
 						for (const picture of line.pictures) more.append(Object.assign(make("img", ""), { src: zimmo.file(picture), alt: "" }));

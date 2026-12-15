@@ -4,37 +4,23 @@
 // inside (--z-control), so the row reads as a line.
 
 import { createSignal, For, onSettled, Show } from "solid-js";
-import { ChevronDown, Circle, Focus, Frame, GitFork, Hand, History, House, LayoutGrid, Link, Maximize, Minus, Moon, MousePointer2, MousePointerClick, MoveUpRight, PanelTop, PenLine, Plus, Search, Settings, Share2, Square, StickyNote, Sun, TextCursorInput, Trash2, Type, Undo2, UserPlus, Users, WifiOff, X } from "lucide";
+import { ChevronDown, GitFork, History, House, LayoutGrid, Moon, MousePointerClick, PenLine, Plus, Search, Settings, Share2, Sun, TextCursorInput, Trash2, UserPlus, Users, WifiOff, X } from "lucide";
 import type { IconNode } from "lucide";
 import { Face } from "../agents/Face.tsx";
-import type { Mode, Tool } from "../stage/face.ts";
-import type { StageHandle } from "../stage/Stage.tsx";
+import type { Mode } from "../../stage/face.ts";
 import { goHome, newCanvas, openApp, overlay, renameCanvas, renaming, setOverlay, setRenaming, toggleTheme, trashCanvas } from "../core/actions.ts";
 import { HOME, agentById, deck, dismissNotice, socket, titleOfCanvas, wasOwnChange } from "../core/deck.ts";
-import { focusWhenShown } from "../core/focus.ts";
-import { Icon } from "../core/Icon.tsx";
-import { Kbd } from "../core/Kbd.tsx";
-import { lingering } from "../core/motion.ts";
-import { phone } from "../device/device.ts";
+import { focusWhenShown } from "../../look/focus.ts";
+import { Icon } from "../../look/Icon.tsx";
+import { Kbd } from "../../look/Kbd.tsx";
+import { lingering } from "../../look/motion.ts";
+import { phone } from "../../look/device.ts";
 import { NotificationBell } from "./Notifications.tsx";
 
-/** The tools of edit mode, in the row's order (3.2). The two shapes share one place. */
-const TOOLS: [Tool, IconNode, string, string][] = [
-	["select", MousePointer2, "Select", "V"],
-	["hand", Hand, "Hand", "H"],
-	["frame", Frame, "Frame", "F"],
-	["text", Type, "Text", "T"],
-	["note", StickyNote, "Note", "N"],
-	["rectangle", Square, "Shape", "R"],
-	["arrow", MoveUpRight, "Arrow", "A"],
-	["link", Link, "Link", "L"],
-	["card", PanelTop, "Card", "K"],
-];
-
 /**
- * After a press with the pointer on a control of the canvas (a tool, the mode), the keys go back
- * to the canvas: a focused button would take the space bar that pans, and keep a ring it has no
- * use for. A press made with the keyboard keeps its place.
+ * After a press with the pointer on a control of the canvas (the mode), the keys go back to the
+ * canvas: a focused button would take the space bar that pans, and keep a ring it has no use for.
+ * A press made with the keyboard keeps its place.
  */
 const release = (event: MouseEvent) => {
 	if (event.detail > 0) (event.currentTarget as HTMLElement).blur();
@@ -164,58 +150,6 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 			<Show when={props.canvas !== HOME}>{item(Trash2, "Move this canvas to the trash", () => void trashCanvas(props.canvas))}</Show>
 			{item(History, "History of this canvas", () => void openApp("history", { subject: `#canvas/${props.canvas}` }))}
 			{item(Plus, "New canvas", () => void newCanvas())}
-		</div>
-	);
-}
-
-/**
- * The tools of edit mode. The shape tool is one place for two shapes: pressing it again while it
- * is in hand swaps the rectangle for the ellipse, and the keys R and O still pick each directly.
- */
-export function Tools(props: { tool: Tool; leaving?: boolean; onTool(tool: Tool): void; onInsert(): void }) {
-	const [shape, setShape] = createSignal<"rectangle" | "ellipse">("rectangle");
-	const isShape = (tool: Tool) => tool === "rectangle" || tool === "ellipse";
-	// what the keys picked is what the shape's place shows
-	const shown = () => (isShape(props.tool) ? (props.tool as "rectangle" | "ellipse") : shape());
-	const press = (tool: Tool) => {
-		if (tool !== "rectangle") return props.onTool(tool);
-		const next = isShape(props.tool) ? (shown() === "rectangle" ? "ellipse" : "rectangle") : shown();
-		setShape(next);
-		props.onTool(next);
-	};
-	return (
-		<div class={["z-tools", { "z-leaving": props.leaving }]}>
-			<div class="z-glass z-bar z-tool-row" role="toolbar" aria-label="Tools">
-				<For each={TOOLS}>
-					{([tool, icon, label, key]) => {
-						const on = () => (tool === "rectangle" ? isShape(props.tool) : props.tool === tool);
-						const title = () => (tool === "rectangle" ? (shown() === "rectangle" ? "Rectangle (R). Press again for an ellipse (O)" : "Ellipse (O). Press again for a rectangle (R)") : `${label} (${key})`);
-						return (
-							<button class={["z-icon-button z-tool", { "z-on": on() }]} data-tool={tool === "rectangle" ? "shape" : tool} title={title()} aria-label={title()} aria-pressed={on() ? "true" : "false"} onClick={(event) => { press(tool); release(event); }}>
-								<Icon icon={tool === "rectangle" && shown() === "ellipse" ? Circle : icon} />
-							</button>
-						);
-					}}
-				</For>
-				<span class="z-tool-line" />
-				<button class="z-icon-button z-tool" data-tool="insert" title="Insert a picture or a file" aria-label="Insert a picture or a file" onClick={props.onInsert}><Icon icon={Plus} /></button>
-			</div>
-		</div>
-	);
-}
-
-export function Zoom(props: { stage: StageHandle; back?: (() => void) | undefined }) {
-	const percent = () => `${Math.round(props.stage.camera().zoom * 100)}%`;
-	return (
-		<div class="z-glass z-bar z-zoom">
-			<Show when={props.back}>{(back) => <button class="z-icon-button z-zoom-back" title="Back to where you were" onClick={back()}><Icon icon={Undo2} /></button>}</Show>
-			<button class="z-icon-button" title="Zoom out" onClick={(event) => { props.stage.zoomBy(1 / 1.25); release(event); }}><Icon icon={Minus} /></button>
-			<button class="z-zoom-level" title="Actual size (1)" onClick={(event) => { props.stage.command("zoom-100"); release(event); }}>{percent()}</button>
-			<button class="z-icon-button" title="Zoom in" onClick={(event) => { props.stage.zoomBy(1.25); release(event); }}><Icon icon={Plus} /></button>
-			<button class="z-icon-button" title="Zoom to fit (0)" onClick={(event) => { props.stage.command("zoom-fit"); release(event); }}><Icon icon={Maximize} /></button>
-			<Show when={props.stage.selection().length > 0}>
-				<button class="z-icon-button z-fade-in" title="Zoom to the selection (2)" onClick={(event) => { props.stage.command("zoom-selection"); release(event); }}><Icon icon={Focus} /></button>
-			</Show>
 		</div>
 	);
 }

@@ -1,6 +1,10 @@
 /* The Agents app: the agents in a list, one agent's page, the New agent form, and Accounts. */
 
 .g-count { font-size: 13px; color: var(--z-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the field and the New agent foot stay while a long list scrolls between them */
+:root .g-find { position: sticky; top: 0; z-index: 2; flex: none; margin-bottom: 4px; }
+.a-side > .a-side-foot { position: sticky; bottom: -8px; z-index: 2; margin-bottom: -8px; padding-bottom: 8px; background: var(--z-raised); }
+.g-unfound { margin: 0; padding: 12px 8px; }
 .g-rows { display: flex; flex-direction: column; gap: 4px; }
 .g-new { margin: 4px 0 0; align-self: flex-start; }
 
@@ -50,23 +54,6 @@
 .g-said.g-tool span { font-family: var(--z-mono); font-size: 12px; }
 .g-said.g-ask { border: 1px solid color-mix(in srgb, var(--z-amber) 50%, transparent); background: none; }
 
-/* accounts */
-.g-accounts-page { max-width: 640px; width: 100%; margin: 0 auto; flex: 1; }
-.g-accounts { display: flex; flex-direction: column; gap: 18px; }
-.g-account-group { display: flex; flex-direction: column; }
-.g-account-runtime { margin: 0; padding: 0 0 2px; font-size: 12.5px; font-weight: 600; color: var(--z-muted); }
-.g-account { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; min-width: 0; }
-.g-account + .g-account { border-top: 1px solid var(--z-line); }
-.g-account-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.g-account-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* how it pays, in one word, as Decks's model picker shows it: the plan, or API */
-.a-item-words .g-account-tag { flex: none; padding: 1px 7px; border-radius: 5px; background: var(--z-raised); color: var(--z-muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
-.a-item-words .g-account-tag[data-kind="api"] { background: color-mix(in srgb, var(--z-amber) 28%, transparent); color: var(--z-ink); }
-.g-key { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--z-raised); color: var(--z-muted); flex: none; }
-.g-users { display: flex; flex: none; }
-.g-users .z-face-wrap + .z-face-wrap { margin-left: -6px; }
-.g-users .z-face { box-shadow: 0 0 0 2px var(--z-paper); }
-
 /* MCP servers of the person's own, as JSON (3.22) */
 .g-servers { width: 100%; min-height: 84px; font-family: var(--z-mono); font-size: 12.5px; line-height: 1.45; resize: vertical; }
 .g-servers-row .a-field-value { flex-direction: column; align-items: stretch; gap: 4px; }
@@ -74,41 +61,7 @@
 /* a personal assistant in the list (3.21) */
 .g-assistant-chip { flex: none; min-height: 20px; padding: 0 8px; font-size: 11px; color: var(--z-muted); }
 
-/* Add account: a modal wizard (3.10), one step at a time */
-.g-accounts-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.g-wiz { width: min(440px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.g-wiz-title { font-size: 16px; font-weight: 600; }
-.g-wiz-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-.g-wiz-foot { display: flex; align-items: center; gap: 8px; }
-.g-wiz-lead { color: var(--z-muted); line-height: 1.45; }
-.g-wiz-options { display: flex; flex-direction: column; gap: 6px; }
-.g-wiz-option { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); text-align: left; color: inherit; cursor: pointer; transition: border-color var(--z-fast), background var(--z-fast); }
-.g-wiz-option:hover { border-color: var(--z-line-strong); }
-.g-wiz-option[aria-checked="true"] { border-color: var(--z-accent); background: color-mix(in srgb, var(--z-accent) 6%, var(--z-paper)); }
-.g-wiz-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--z-line-strong); transition: border-color var(--z-fast), border-width var(--z-fast); }
-.g-wiz-option[aria-checked="true"] .g-wiz-radio { border: 5px solid var(--z-accent); }
-.g-wiz-option-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.g-wiz-option-words b { font-size: 13px; font-weight: 600; }
-.g-wiz-option-words span { font-size: 12px; color: var(--z-muted); }
-.g-wiz-open { align-self: flex-start; text-decoration: none; gap: 6px; }
-.g-wiz-label { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--z-muted); }
-.g-wiz-link { display: flex; gap: 6px; }
-.g-wiz-url { flex: 1; min-width: 0; font-size: 12px; color: var(--z-muted); }
-.g-wiz-code { font-family: var(--z-mono); }
-.g-wiz-note { font-size: 12px; color: var(--z-muted); }
-.g-wiz-inline { padding: 0; border: 0; background: none; color: var(--z-accent); font: inherit; cursor: pointer; }
-.g-wiz-inline:hover { text-decoration: underline; }
-.g-wiz-options { max-height: min(360px, 52vh); overflow-y: auto; }
 /* a device code: entered on the sign-in page, on any device, and the sign-in ends by itself */
-.g-wiz-device { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); }
-.g-wiz-device-code { font-family: var(--z-mono); font-size: 22px; font-weight: 600; letter-spacing: 0.08em; user-select: all; }
-.g-wiz-wait, .g-wiz-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--z-muted); }
-.g-wiz-end { display: flex; align-items: flex-start; gap: 12px; }
-.g-wiz-end b { font-size: 14px; font-weight: 600; }
-.g-wiz-end p { margin-top: 4px; font-size: 13px; color: var(--z-muted); overflow-wrap: anywhere; }
-.g-wiz-end-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
-.g-wiz-ok { background: color-mix(in srgb, var(--z-green) 16%, transparent); color: var(--z-green); }
-.g-wiz-bad { background: color-mix(in srgb, var(--z-red) 14%, transparent); color: var(--z-red); }
 
 /* with the agents' sandbox on: the listed folders this agent may use (3.23) */
 :root .g-folders-row { align-items: flex-start; }
@@ -118,3 +71,9 @@
 .g-folder + .g-folder { border-top: 1px solid var(--z-line); }
 .g-folder-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .g-folder-access { font-size: 12px; color: var(--z-muted); }
+/* the way to Settings' accounts, beside Paid by: a link's look on a button, as it opens a window */
+.g-manage { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+
+/* ---- an agent's chat in the window, where the faces do not show on the canvas: the kit's chat, filling the page */
+.g-chat { display: flex; flex: 1; min-height: 0; padding: 12px; }
+.g-chat .z-chat { flex: 1; max-width: 760px; margin: 0 auto; box-shadow: none; }

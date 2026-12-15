@@ -5,7 +5,9 @@
 
 import { Activity, ArrowLeft, ChevronRight, MessageCircle, RotateCcw, Trash2 } from "lucide";
 import type { Agent, Story } from "../../api/gen/api.ts";
-import type { Bridge } from "../shared/app.ts";
+import { markdown } from "../../kit/agents/markdown.ts";
+import { workOf } from "../../kit/agents/ring.ts";
+import { openUrl, type Bridge } from "../shared/app.ts";
 import { button, ICON, iconButton } from "../shared/controls.ts";
 import { fill, h, icon, part, type Child } from "../shared/dom.ts";
 import { face } from "../shared/face.ts";
@@ -23,7 +25,7 @@ export interface AgentPage {
 	stop(): void;
 }
 
-export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; back(): void }): AgentPage {
+export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; back(): void; manageAccounts(): void; talk(agent: string): void }): AgentPage {
 	const listModels = modelLister(zimmo);
 	const head = h("header", { class: "g-head a-head" });
 	const fields = h("div", { class: "a-fields" });
@@ -49,7 +51,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 			"div",
 			{ class: "g-head-buttons" },
 			iconButton(Activity, "Its story in the Progress app", () => void attempt(zimmo.call("state.delete", { url: "#app/progress", key: "task" }).then(() => zimmo.call("state.set", { url: "#app/progress", key: "agent", value: `#agent/${shown.agent.id}` })).then(() => zimmo.call("window.open", { url: "#app/progress" })))),
-			button("Talk", () => void attempt(zimmo.call("workspace.update", { set: { composer: { agent: `#agent/${shown.agent.id}`, open: true } } })), { icon: MessageCircle, primary: true }),
+			button("Talk", () => done.talk(shown.agent.id), { icon: MessageCircle, primary: true }),
 		),
 	]);
 
@@ -73,7 +75,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 				}
 			});
 		};
-		fill(fields, agentFields(draft, { runtimes, chooseRuntime: false, changed: () => undefined, settled: save, listModels, sandbox }));
+		fill(fields, agentFields(draft, { runtimes, chooseRuntime: false, changed: () => undefined, settled: save, listModels, sandbox, manageAccounts: done.manageAccounts }));
 	};
 
 	const drawTalks = part(talks, (shown: { name: string; talks: Conversation[]; open: string }): Child => [
@@ -93,7 +95,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 								h("span", { class: "g-talk-when" }, dayWhen(one.time)),
 								h("span", { class: `g-talk-turn ${isOpen ? "g-open" : ""}` }, icon(ChevronRight, ICON.small)),
 							),
-							isOpen && h("div", { class: "g-talk z-rise" }, one.lines.map((line) => h("div", { class: `g-said g-${line.tone}`, title: moment(line.time) }, h("small", null, `${line.speaker}, ${clock(line.time)}`), h("span", null, line.words)))),
+							isOpen && h("div", { class: "g-talk z-rise" }, one.lines.map((line) => h("div", { class: `g-said g-${line.tone}`, title: moment(line.time) }, h("small", null, `${line.speaker}, ${clock(line.time)}`), line.tone === "agent" ? h("div", { class: "z-md" }, markdown(line.words, { open: (url) => void attempt(openUrl(zimmo, url)), file: (url) => zimmo.file(url) })) : h("span", null, line.words)))),
 						];
 					}),
 				)
@@ -124,7 +126,8 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 			agent = next;
 			runtimes = offered;
 			sandbox = folders;
-			drawHead({ agent: next, work: workLine(next, story?.status === "working" ? story.task : undefined) });
+			const work = workOf(next, story);
+			drawHead({ agent: next, work: workLine(next, work?.status === "working" ? work.title : undefined) });
 			drawFoot({ id: next.id, name: next.name, narrator: isNarrator(next) });
 			if (other) openTurn = "";
 			// the rows are left alone, with what the person is typing, unless the saved settings themselves changed elsewhere

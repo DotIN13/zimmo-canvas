@@ -23,12 +23,16 @@ src/apps/
     face.ts              an agent's face, and the person's
     diff.ts              a line diff, a unified diff read into the same lines, and its view
     time.ts, values.ts   times and values in words
+    solid.ts             keepSolid: an app's layer says where it is solid (D.16)
     shared.css           the scale of what is pressed, the frame, rows, panels (classes a-…)
   progress/              main.ts, story.ts (reading a story), card.ts and log.ts (the progress card)
   inspector/             main.ts, controls.ts (controls, arguments, what is exported)
   history/               main.ts, preview.ts (a card as it was), revisions.ts (a change in words)
-  agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, accounts.ts, model.ts
-  settings/              main.ts, shortcuts.ts (the list to read)
+  agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, model.ts: its window.
+                         layer.html, layer.ts, layer.css: its layer, the agents' faces over the
+                         canvas (3.6); spots.ts: where each face stands
+  settings/              main.ts, accounts.ts and add-account.ts (3.10), usage.ts, layers.ts (On the
+                         canvas), folders.ts, sync.ts, shortcuts.ts (the list to read)
   documents/             main.ts, files.ts (paths and names), shared-text.ts (Loro), outside.ts,
                          panel.ts (the sidebar's tabs), find.ts, editor/ (CodeMirror 6)
   preview/               main.ts, library.ts, engine.ts (pdf.js), view.ts, model.ts, marks.ts, links.ts,
@@ -111,16 +115,46 @@ agent's look and behave like these:
 - An app's `.ts`, `.tsx` and `.jsx` files are compiled as they are served (`compile.rs`), and an
   app may name a build command instead (`apps.rs`, build and serve in app.json).
 
+## The agent kit (spec D.17)
+
+`src/kit/agents/` is `zimmo/agents`: what any app needs to work with the deck's agents. The Agents
+app's window and its layer are made of it (no other built-in app holds a chat), and it is served to the deck's own
+apps at `/zimmo/agents.js` and `/zimmo/agents.css` (`vite.kit.config.ts --mode agents`), named in
+the same import map as `zimmo/kit`.
+
+- **What is known, kept live.** `agentsOf(zimmo)` holds the agents and each one's task, from the
+  core's events (`zimmo.hear`), read again every 20 s as a safeguard. `talkWith(zimmo, id)` holds
+  one conversation as rows (`thread.ts`), with whether the agent is busy, its queue and its status
+  in one line. `ringOf` turns an agent and its task into the ring a face is drawn in. An agent's
+  record says what it is on (`work`); its task is there only once the narrator has reported on it,
+  so every part draws without one too.
+- **What is done** is one call each on a `Talk`: send (with what the message is about), stop,
+  answer, and the queue. A message sent from a composer says `when: "now"`, which is how the core
+  knows the person typed it (spec 3.22).
+- **What is drawn**: `agentFace`, `peek`, `composer`, `conversation`, `taskStory` and `chat`, which
+  is all of them as one panel with its Chat and Progress tabs. Each is plain elements made with
+  `h` and redrawn with `morph`, styled in `agents.css` from the kit's tokens.
+- An app that only wants a composer takes `chat(zimmo, agents, { agent, about, marked, choose, … })`
+  and puts its `element` where it likes.
+- Its exports are listed in `api/bridge.schema.json` under `agents`, checked against
+  `src/kit/agents/index.ts` by `tools/gen-api.mjs`, as the kit's are.
+- Tests sit beside it and run on a deck in memory (`testing.ts`): no core and no browser.
+
 ## Progress (spec 3.7)
 
-Every agent's work in a list (face, task, and a line on where it stands or how it connects:
-"Waits on Ada", "Step 3 of 5", "Done 1 h ago"), the chosen story beside it.
+Every task in a list, and the chosen one's report beside it, made to be looked at: one large
+picture, what was made as a strip, the steps as a storyboard.
 
 - Reads `progress.read` and `agent.list`.
-- The story: the task; who told it (`by`: the narrator, the agent's own plan, you, or inferred
-  from its message) and how fresh; a bar with one piece a step and "Step 3 of 5"; each step with
-  its mark, the one in hand open with its goal, how and result so far, any other opened by a
-  press; what was made as links; how it connects to other agents' work; the agent's question.
+- **The pictures** (`pictures.ts`, styled by `pictures.css`) are the report's data drawn: the work
+  itself (`item`, `image`, `compare`, `gallery`, `video`, `audio`), data (`chart`, `checks`, `diff`,
+  `sources`, `progress`, `quote`) and free HTML (`html-picture.ts`, in a shadow root). `thing` draws
+  one piece of the work: the kept picture (`still`), else the item as it is now from `picture.get`,
+  else an empty tile. `coverOf` (`story.ts`) picks the one picture that stands for a task. The agent
+  kit uses the same two files for the chat's Progress tab and the peek.
+- **The steps** are tiles: a picture, a title, a line of result; a step with no picture is its words
+  on a plain tile. Goal, method and expectation open with a press where the step has them. Past
+  eight steps the last six show, under "N earlier steps".
 - **The question.** The story holds its words and its ask id. Its choices are read from the
   agent's own events (the `ask` event with that id). A choice, or an answer in words, goes to
   `agent.answer`.
@@ -130,9 +164,11 @@ Every agent's work in a list (face, task, and a line on where it stands or how i
   `progress-<id>`; a card from an earlier build is brought up to date with `file.write`) and puts
   it on the canvas in front with `canvas.insert`, a little in from the corner of the camera.
 - **The progress card** (`card.ts`) reads `progress.read` and `agent.events` for its agent every
-  2 s while awake: the steps on one side, the log on the other. A log line is what was said or
+  2 s while awake: the last three pictures of the work, then the last six steps on one side and the
+  log on the other. A log line is what was said or
   done, with what came of it ("Came to: …", or "Still running"), and the links and pictures it
-  names (`log.ts`, whose own text is written into the card).
+  names (`log.ts`, whose own text is written into the card). A program's own output is not told, and
+  the same thing done over and over is one line ("Ran a command, 3 times").
 
 ## Inspector (spec 3.8)
 
@@ -171,10 +207,25 @@ Controls and computed values come from a page that has the card or app open.
 - A canvas as it was cannot be looked at (the core has no call for it): the pane shows the canvas
   as it is now and says so.
 
-## Agents (spec 3.10)
+## Agents (spec 3.5, 3.6, 3.10)
 
-- Reads `agent.list`, `runtime.list`, `account.list` and `progress.read`.
-- Agents or Accounts at the top. The list of agents, the narrator apart, New agent at its foot.
+Two pages of one app, sharing its state: the window, and the layer over the canvas.
+
+- **The layer** (`layer.html`, `layer.ts`; spec D.16) is the agents' faces, the bar over them, the
+  peek and one chat, all from the agent kit. `spots.ts` says where each face stands: its slot in
+  the row, the place it was dragged to (kept from the right and top edges), or beside the item its
+  agent is changing on the canvas in front, and it keeps faces from lying on one another.
+  `crowd.ts` says who has a seat in the row when there are more agents than fit, and how the list
+  of them all (`roster.ts`) groups them; both only choose, and are tried without a page.
+  `keepSolid` tells the page where the layer is solid: every element marked `data-solid`.
+- What it keeps is the app's state, written quietly: `places`, `tucked`, `pins` (kept on screen), and `read` (the finished
+  task each agent's chat was last opened on). Which chat is open is not its own: it is
+  `composer` in the workspace, which it writes on a press and follows when anything else changes
+  it, so a link to an agent from any app opens that chat.
+- It exposes one control, `talk`, which the page runs for ⌘J, "/" and a link to an agent.
+- **The window** reads `agent.list`, `runtime.list`, `account.list` and `progress.read`. The list
+  of agents, the narrator apart, New agent at its foot; Accounts in its top row opens Settings.
+  With the layer switched off, Talk opens the same chat in the window (`view: "chat"`).
 - **An agent's page**: its face, name and what it is doing, with Talk and a way to its story in
   Progress; its settings as rows (name; face: a colour, an emoji, a drawing or a photo; its
   runtime, shown; model and account from its runtime's lists; brief; permission: Ask, Edit or
@@ -184,8 +235,6 @@ Controls and computed values come from a page that has the card or app open.
 - **A drawn face** is white strokes on the face's colour; a photo is cut square and made 96 px.
   Both are kept as `face.svg` (`face-drawing.ts`).
 - **New agent**: the same rows with the runtime to choose; `agent.create`.
-- **Accounts**: each with how it pays and the faces of the agents that use it; add one by a name
-  and an API key or the folder of another Claude Code login; remove one, asked first.
 
 ## Settings (spec 3.13)
 
@@ -195,7 +244,9 @@ the settings with their `version`, and the app draws only an answer newer than w
 list: General (theme: Light, Dark, As the Mac; language, English only; the deck's folder, to copy;
 sync, off; the three shortcuts reached for first; screen reader support), Deck and sync (name,
 folder, the sync switch that cannot be turned on, the server field), Shortcuts (the whole list, to
-read, from docs/EDITOR.md and the shell's own keys), Agents (the sandbox), Accessibility.
+read, from docs/EDITOR.md and the shell's own keys), Agents (the sandbox), Accounts (3.10: each
+with how it pays and the agents that use it, added by a wizard, removed after asking), Usage, On
+the canvas (a switch for each app that has a layer, D.16; `layers.ts`), Accessibility.
 
 ## Documents (spec 3.18, D.11)
 
@@ -211,6 +262,9 @@ read, from docs/EDITOR.md and the shell's own keys), Agents (the sandbox), Acces
 - One sidebar with three tabs: the files, the outline and the versions (`panel.ts`); find and
   replace is a bar in the kit (`find.ts`). Renaming the open file opens the page again on its new
   name; moving it to the trash goes back to the list.
+- **No chat.** An agent is spoken to in its own chat, which is about the window in front. It reads
+  the open document from what the page exposes (path, outline, the words selected, edits waiting)
+  and can go to a heading or find in it (`zimmo.expose` in `main.ts`).
 - Word and Google Docs are not built.
 
 ## Preview (spec 3.19, D.13)

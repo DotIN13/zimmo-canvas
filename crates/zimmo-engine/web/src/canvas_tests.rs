@@ -5,6 +5,13 @@ use super::*;
 use crate::hosts::{ACTIVE, FAR, HOST_NUMBERS, SHOWN};
 use crate::painter::TilePainter;
 use engine_edit::{Modifiers, Pointer, Step as EditorStep};
+use engine_paint::hosts as host_paint;
+use engine_paint::list::{Align, Color, Op, Paint};
+use engine_paint::look::Look;
+use engine_paint::outline;
+use engine_scene::layout::TextStyle;
+use engine_scene::values::parse_color;
+use engine_text::Span;
 use engine_text::atlas::Atlas;
 use zimmo_history::{CanvasHistory, Edit, Meta};
 
@@ -578,33 +585,6 @@ fn the_worker_stays_in_step_through_every_kind_of_change() {
 	assert!(paint(&mut painter, &mut canvas) > 0);
 	assert_eq!(painter.window_left(), 0);
 	assert_eq!(canvas.pen(), core.pen());
-}
-
-#[test]
-fn an_input_is_read_as_the_face_writes_it() {
-	let down = input_of(&json!({ "type": "pointerdown", "pointer": 3, "x": 10.5, "y": 20, "button": 2, "clicks": 2, "shift": true, "alt": false, "meta": false, "ctrl": false, "touch": true })).unwrap();
-	assert_eq!(
-		down,
-		Input::PointerDown(Pointer {
-			pointer: 3,
-			x: 10.5,
-			y: 20.0,
-			button: 2,
-			clicks: 2,
-			modifiers: Modifiers { shift: true, ..Modifiers::default() },
-			touch: true
-		})
-	);
-	assert_eq!(
-		input_of(&json!({ "type": "wheel", "x": 1, "y": 2, "deltaX": 3, "deltaY": -4, "ctrl": true, "meta": false, "pinch": true })).unwrap(),
-		Input::Wheel { x: 1.0, y: 2.0, delta_x: 3.0, delta_y: -4.0, modifiers: Modifiers { ctrl: true, ..Modifiers::default() }, pinch: true }
-	);
-	assert_eq!(
-		input_of(&json!({ "type": "keydown", "key": "e", "code": "KeyE", "shift": false, "alt": false, "meta": true, "ctrl": false })).unwrap(),
-		Input::KeyDown { key: "e".into(), code: "KeyE".into(), modifiers: Modifiers { meta: true, ..Modifiers::default() } }
-	);
-	assert_eq!(input_of(&json!({ "type": "pointercancel", "pointer": 3 })).unwrap(), Input::PointerCancel { pointer: 3 });
-	assert_eq!(input_of(&json!({ "type": "scroll" })), None);
 }
 
 // ---- fonts, icons and portals

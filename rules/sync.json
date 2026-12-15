@@ -9,5 +9,5 @@
 	"check": { "every": 3600000 },
 	"keep": { "sweepEvery": 3600000, "backupEvery": 900000 },
 	"code": { "letters": 8, "lasts": 600000 },
-	"account": { "rounds": 600000, "passwordLeast": 10, "sessionDays": 30, "wrongTries": 5, "wrongWait": 900000, "machines": 20, "decks": 50, "bytes": 21474836480 }
+	"account": { "rounds": 600000, "passwordLeast": 10, "sessionDays": 30, "wrongTries": 5, "wrongWait": 900000, "machines": 20, "bytes": 21474836480 }
 }

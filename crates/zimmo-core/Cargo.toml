@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 zimmo-history = { path = "../zimmo-history" }
 zimmo-sync = { path = "../zimmo-sync" }
+zimmo-logic = { path = "../zimmo-logic" }
 engine-shot = { path = "../zimmo-engine/shot" }
 # the engine's own layout and words, for a canvas's outline (C.7)
 engine-doc = { path = "../zimmo-engine/doc" }

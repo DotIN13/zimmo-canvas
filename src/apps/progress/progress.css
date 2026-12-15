@@ -24,26 +24,36 @@
 .p-bar .p-failed { background: var(--z-red); }
 .p-bar .p-now { background: var(--z-accent); }
 
-/* a step: its mark, its title, and under the one that is open its goal, how and result */
-.p-steps { margin: 0 -8px; padding: 0; list-style: none; display: flex; flex-direction: column; }
-.p-step { min-width: 0; }
-.p-step-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--a-hit-small); padding: 4px 8px; border: 0; border-radius: 8px; background: none; text-align: left; color: inherit; cursor: pointer; transition: background var(--z-fast); }
+/* the steps as a storyboard: each with its picture, its name and one line of what came of it. A step
+   with nothing to show is a panel with its words, and an opened one takes the width to say the rest */
+.p-steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.p-step { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.p-step-open { grid-column: 1 / -1; }
+.p-step-plain { align-self: start; padding: 8px 6px; border: 1px solid var(--z-line); border-radius: 10px; background: var(--z-raised); }
+.p-step-open .p-pic { --p-tall: auto; }
+.p-step-head { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 1px 8px; width: 100%; padding: 4px 6px; border: 0; border-radius: 8px; background: none; text-align: left; color: inherit; cursor: pointer; transition: background var(--z-fast); }
 .p-step-head:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
 .p-step-head:disabled { cursor: default; background: none; }
-.p-step-icon { display: grid; place-items: center; width: 16px; height: 16px; flex: none; color: var(--z-faint); }
+.p-step-icon { display: grid; place-items: center; width: 16px; height: 20px; color: var(--z-faint); }
 .p-held .p-step-icon { color: var(--z-green); }
 .p-failed .p-step-icon { color: var(--z-red); }
 .p-now .p-step-icon { color: var(--z-accent); }
-.p-step-title { font-weight: 500; flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 20px; }
-.p-now .p-step-title { font-weight: 600; }
-.p-todo .p-step-title { color: var(--z-muted); }
-.p-step-lines { margin: 0; padding: 0 8px 8px 36px; display: grid; grid-template-columns: 48px 1fr; gap: 4px 8px; font-size: 13px; line-height: 18px; animation: z-rise var(--z-quick) var(--z-ease) both; }
+.p-step-title { font-size: 13.5px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; line-height: 20px; }
+.p-todo .p-step-title { color: var(--z-muted); font-weight: 500; }
+.p-step-says { grid-column: 2 / -1; font-size: 12.5px; line-height: 17px; color: var(--z-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.p-step-plain .p-step-says { -webkit-line-clamp: 4; }
+.p-step-open .p-step-says { display: none; }
+.p-step-lines { margin: 0; padding: 0 8px 8px 30px; display: grid; grid-template-columns: 48px 1fr; gap: 4px 8px; font-size: 13px; line-height: 18px; animation: z-rise var(--z-quick) var(--z-ease) both; }
 .p-step-lines dt { color: var(--z-muted); font-weight: 500; }
 .p-step-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 /* the step in hand turns slowly while its agent is at work */
 .p-turning { animation: p-turn 2.4s linear infinite; }
 @keyframes p-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .p-turning { animation: none; } }
+
+/* what the work made, side by side, the latest first */
+.p-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 168px; gap: 10px; overflow-x: auto; padding-bottom: 6px; overscroll-behavior-x: contain; --p-tall: 96px; }
+.p-strip .p-thing { align-self: start; }
 
 :root .p-made { background: var(--z-paper); gap: 4px; font-weight: 500; }
 :root .p-made .z-icon { color: var(--a-ink); }
@@ -71,43 +81,9 @@
 .p-head { gap: 6px; }
 .p-title { font-size: 20px; line-height: 1.3; text-wrap: pretty; }
 .p-finding { margin: 2px 0 0; font-size: 15px; line-height: 1.4; color: var(--z-ink); text-wrap: pretty; }
-.p-asked { font-size: 13px; color: var(--z-muted); }
+.p-asked { font-size: 13px; color: var(--z-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 4px; font-size: 13px; }
 .p-meta-who { font-weight: 600; margin-right: 2px; }
 .p-meta .z-chip { font-weight: 500; }
 .p-step-by { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--z-muted); }
 
-/* a picture: a step's under its title, the task's own larger, in a frame of its own */
-.p-pic { margin: 2px 0 8px 36px; color: var(--z-ink); }
-.p-pic-big { margin: 0; padding: 14px; border-radius: var(--z-r-card, 12px); border: 1px solid var(--z-line); background: var(--z-raised); }
-.p-pic-svg { display: block; width: auto; max-width: 100%; height: 22px; overflow: visible; }
-.p-pic-big .p-pic-svg { height: auto; width: 100%; max-height: 180px; }
-.p-pic-chart .p-pic-svg, .p-pic-diff .p-pic-svg { height: auto; width: 100%; max-width: 360px; }
-.p-pic-big.p-pic-chart .p-pic-svg, .p-pic-big.p-pic-diff .p-pic-svg { max-width: none; }
-.p-pic-text { font: 500 11px var(--z-font); fill: var(--z-ink); }
-.p-pic-faint { fill: var(--z-muted); font-weight: 400; }
-.p-pic-strong { font-weight: 650; font-size: 12px; }
-.p-pic-good { fill: var(--z-green); }
-.p-pic-bad { fill: var(--z-red); }
-.p-pic-accent { fill: var(--a-fill); }
-.p-pic-muted { fill: var(--z-line-strong); }
-.p-pic-track { stroke: var(--z-line); }
-.p-pic-ring { stroke: var(--a-fill); }
-.p-pic-image { display: block; max-width: 100%; max-height: 220px; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); object-fit: contain; }
-.p-pic-big .p-pic-image { max-height: 320px; margin: 0 auto; }
-.p-pic-quote { margin: 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--z-line-strong); font-size: 13px; font-style: italic; color: var(--z-muted); }
-.p-pic-sources { display: flex; flex-wrap: wrap; gap: 6px; }
-.p-pic-source { display: flex; flex-direction: column; gap: 1px; max-width: 200px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); color: var(--z-ink); text-decoration: none; font-size: 12px; transition: border-color var(--z-fast); }
-.p-pic-source:hover { border-color: var(--z-line-strong); }
-.p-pic-source b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.p-pic-source span { color: var(--z-muted); font-size: 11.5px; }
-.p-pic-chart-box { display: flex; flex-direction: column; gap: 6px; }
-.p-pic-caption { font-size: 12px; color: var(--z-muted); }
-.p-pic > .p-pic-caption { margin-top: 6px; }
-/* the outer page holds the box: rules inside a picture cannot outgrow it */
-.p-html { --p-ground: var(--z-paper); display: block; position: relative; overflow: hidden; contain: layout paint; max-width: 560px; }
-.p-html.p-small { max-height: 200px; }
-.p-html.p-large { max-height: 360px; }
-.p-pic-big .p-html { --p-ground: var(--z-raised); max-width: none; }
-.p-pic-svg.p-pic-bars { height: 80px; width: auto; max-width: 100%; }
-.p-pic-big .p-pic-svg.p-pic-bars { height: 150px; max-height: none; width: auto; align-self: center; }

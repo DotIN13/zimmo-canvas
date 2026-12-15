@@ -81,6 +81,60 @@ zimmo.on("state", draw);
   Write your own styles only for what is the app's own, on the kit's `--z-` and `--a-` tokens.
 - `root` in app.json serves a folder inside the app's own instead.
 
+## Talking to agents from the app
+
+`zimmo/agents` is the agent kit: the parts ZimmoCanvas's own chat is made of, for an app that wants
+a composer of its own (ask about what is open, review this, explain that). Link
+`/zimmo/agents.css` beside `kit.css`.
+
+```ts
+import { agentsOf, chat } from "zimmo/agents";
+
+const agents = agentsOf(zimmo);            // the deck's agents, kept live
+await agents.ready;
+const panel = chat(zimmo, agents, {
+	agent: agents.all()[0].id,
+	about: () => [{ url: zimmo.instance.url, label: "This report" }],   // what a message is about
+	marked: () => String(getSelection()),                                // goes under it as a quote
+	open: (url) => zimmo.call("window.open", { url }),                   // a link pressed in a reply
+	progress: () => zimmo.call("window.open", { url: "#app/progress" }),
+	settings: () => zimmo.call("window.open", { url: "#app/agents" }),
+	usage: () => zimmo.call("window.open", { url: "#app/settings" }),
+});
+document.querySelector("#ask").append(panel.element);
+```
+
+- One agent has one conversation: what is said in the app shows in the agent's chat on the
+  canvas too, marked with the app it came from.
+- Take less when less is wanted: `agentFace` and `ringOf` for a face that shows how its task
+  stands, `talkWith(zimmo, id)` for the conversation as data, `composer` or `conversation` alone.
+  The **bridge** skill lists every export.
+- To only open the person's chat with an agent, make no composer: follow its URL,
+  `zimmo.call("workspace.update", { set: { composer: { agent: "#agent/<id>", open: true } } })`.
+
+## Drawing over the canvas: a layer
+
+An app may also show a page over the canvas and its windows, for something that should float
+there (as the agents' faces do). Name the page in app.json, `"layer": "layer.html"`. It shows only
+once the person switches the app on in Settings, On the canvas: say so when you make one.
+
+```ts
+import { start, keepSolid } from "zimmo/kit";
+
+const zimmo = await start("notes");
+keepSolid(zimmo);                         // every [data-solid] element is where the layer is solid
+zimmo.on("desk", (desk) => place(desk));  // the canvas in front, its camera, the selection
+```
+
+- The page is as large as the screen and see-through. It is drawn, and takes the pointer, only
+  inside its solid boxes: mark each floating piece `data-solid` (`data-solid="12"` leaves 12 px
+  round it for a shadow). Everything else stays the canvas's. Keep the pieces small and few.
+- `zimmo.desk` says what is in front. A canvas point `p` is on the screen at
+  `(p - desk.camera) * desk.camera.zoom`, so a piece can stand beside an item and follow it.
+- The layer and the app's window are two pages of one app: they share `zimmo.state`.
+- Give the body no background, and draw panels nearly opaque: a blur does not reach the canvas
+  behind another page.
+
 ## A build command
 
 For an app with its own toolchain (npm packages, a bundler, a framework), app.json names a build:

@@ -1,9 +1,10 @@
 // Sync in Settings, under Deck and sync (spec B.7): where this machine stands with the cloud, in a
 // line of words, and what the person can do about it. Signing in shows a short code to type on any
-// device; once in, the pane says the account and the machine, lets sync be switched off for this
-// deck, lists what needs the person, the large files that wait to be asked for, the account's
-// machines (each can be removed) and the canvases it shares (B.10). Everything is read with
-// sync.status; a share is changed from its canvas, never from here.
+// device; once in, the pane says the account, the machine and the account's one deck, lets sync be
+// paused on this machine, lists what needs the person, the large files that wait to be asked for,
+// the account's machines (each can be removed) and the canvases it shares (B.10). An account has
+// one deck: signing in is joining it, and the pane says so before the person does. Everything is
+// read with sync.status and sync.machines; a share is changed from its canvas, never from here.
 
 import { Copy, Download, LogOut, RefreshCw, Trash2 } from "lucide";
 import type { Bridge } from "../shared/app.ts";
@@ -21,6 +22,8 @@ export interface Status {
 	cloud?: string | null;
 	account?: { id?: string; email?: string; name?: string } | null;
 	machine?: { id?: string; name?: string } | null;
+	/** The name the account's deck goes by in the cloud. */
+	name?: string | null;
 	waiting: number;
 	problems: string[];
 	code?: { code?: string; address?: string; until?: number } | null;
@@ -38,6 +41,22 @@ export interface Machine {
 	here?: boolean;
 }
 
+/** The account's deck as the cloud holds it, as sync.machines lists it. */
+export interface CloudDeck {
+	name?: string;
+	/** The last of its changes the cloud holds: 0 until a machine has synced something. */
+	number?: number;
+	canvases?: { name: string; title: string; items: number }[];
+	cards?: number;
+}
+
+/** The account's deck in a line: its name and what it holds, or that nothing of it is in the cloud yet. */
+export function deckWords(deck: CloudDeck | null | undefined, name?: string | null): string {
+	const called = deck?.name || name || "Your deck";
+	if (!deck || !deck.number) return `${called}. Nothing is in the cloud yet`;
+	return `${called}, ${count(deck.canvases?.length ?? 0, "canvas", "canvases")}`;
+}
+
 /** A share, as share.list answers it. */
 export interface Shared {
 	id: string;
@@ -53,13 +72,13 @@ export interface Shared {
 export function syncWords(status: Pick<Status, "state" | "waiting" | "problems" | "account">): { says: string; tone: "good" | "busy" | "quiet" | "bad" } {
 	switch (status.state) {
 		case "off":
-			return { says: status.account ? "Sync is off for this deck" : "Not signed in", tone: "quiet" };
+			return { says: status.account ? "Sync is paused on this machine" : "Not signed in", tone: "quiet" };
 		case "signed-out":
 			return { says: "Not signed in", tone: "quiet" };
 		case "waiting":
 			return { says: "Waiting for the code to be typed", tone: "busy" };
 		case "joining":
-			return { says: "Connecting", tone: "busy" };
+			return { says: "Joining your deck", tone: "busy" };
 		case "in-sync":
 			return { says: "Everything is synced", tone: "good" };
 		case "sending":
@@ -94,10 +113,11 @@ export function syncPane(zimmo: Bridge): { element: HTMLElement; read(): Promise
 	const body = h("div", { class: "s-sync-body" });
 	const element = h("div", { class: "s-sync" }, state, body);
 	const cloud = h("input", { class: "z-input", placeholder: "https://cloud.example.com", "aria-label": "The cloud's address", inputmode: "url" });
-	const on = toggle("Sync this deck", false, (next) => void change(call("sync.set", { on: next })));
+	const on = toggle("Sync on this machine", false, (next) => void change(call("sync.set", { on: next })));
 	const large = h("select", { class: "z-select", "aria-label": "Files over this size wait to be asked for", onchange: () => void change(call("sync.set", { large: Number(large.value) })) });
 	let status: Status | undefined;
 	let machines: Machine[] = [];
+	let deck: CloudDeck | null = null;
 	let shares: Shared[] = [];
 	/** What was last drawn, so a field being typed in is left alone while nothing changed. */
 	let drawn = "";
@@ -120,7 +140,7 @@ export function syncPane(zimmo: Bridge): { element: HTMLElement; read(): Promise
 	};
 
 	const signOut = async () => {
-		if (!(await askFirst({ title: "Sign this machine out?", words: "The deck stays here as it is. It stops syncing until this machine is signed in again.", action: "Sign out", danger: true }))) return;
+		if (!(await askFirst({ title: "Sign this machine out?", words: "The deck stays here as it is, and stays your deck on your other machines. This machine stops syncing until it is signed in again.", action: "Sign out", danger: true }))) return;
 		await change(call("sync.signout"));
 	};
 
@@ -139,7 +159,7 @@ export function syncPane(zimmo: Bridge): { element: HTMLElement; read(): Promise
 		const words = syncWords(status);
 		state.className = `s-sync-state s-sync-${words.tone}`;
 		fill(state, h("span", { class: "s-sync-dot", "aria-hidden": "true" }), h("span", null, words.says));
-		const shown = JSON.stringify([status, machines, shares]);
+		const shown = JSON.stringify([status, machines, deck, shares]);
 		if (shown === drawn) return;
 		drawn = shown;
 
@@ -168,7 +188,7 @@ export function syncPane(zimmo: Bridge): { element: HTMLElement; read(): Promise
 			if (document.activeElement !== cloud) cloud.value = status.cloud ?? cloud.value;
 			fill(
 				body,
-				h("p", { class: "a-hint" }, "Sign in to keep this deck the same on every machine of yours. It works as it does now without an account."),
+				h("p", { class: "a-hint" }, "Sign in to keep one deck on every machine of yours. This machine joins your deck: what it holds is added to it, and nothing is lost. It works as it does now without an account."),
 				h("div", { class: "a-fields" }, fieldRow("Cloud", cloud, button("Sign in", signIn, { primary: true, small: true }))),
 			);
 			return;
@@ -185,7 +205,8 @@ export function syncPane(zimmo: Bridge): { element: HTMLElement; read(): Promise
 				fieldRow("Signed in as", status.account.email ?? status.account.name ?? status.account.id ?? "", button("Sign out", () => void signOut(), { icon: LogOut, small: true })),
 				fieldRow("This machine", status.machine?.name ?? ""),
 				fieldRow("Cloud", h("span", { class: "s-sync-quiet" }, status.cloud ?? "")),
-				fieldRow("Sync this deck", on.element),
+				fieldRow("Your deck", h("span", { class: "s-sync-words" }, deckWords(deck, status.name))),
+				fieldRow("Sync", h("span", { class: "s-sync-large" }, on.element, h("span", { class: "s-sync-words" }, status.on ? "On. Switch off to pause it on this machine" : "Paused on this machine"))),
 				fieldRow("Large files", h("span", { class: "s-sync-large" }, large, h("span", { class: "s-sync-words" }, "and larger wait until asked for"))),
 				fieldRow("Compared", h("span", { class: "s-sync-words" }, checkedWords(status.checked)), button("Check now", () => void change(call("sync.check")), { icon: RefreshCw, small: true })),
 			),
@@ -231,9 +252,11 @@ export function syncPane(zimmo: Bridge): { element: HTMLElement; read(): Promise
 			if (status.account) {
 				const [listed, shared] = await Promise.all([call("sync.machines").catch(() => null), call("share.list").catch(() => null)]);
 				machines = ((listed as { machines?: Machine[] } | null)?.machines ?? machines).slice();
+				if (listed) deck = (listed as { deck?: CloudDeck | null }).deck ?? null;
 				shares = ((shared as { shares?: Shared[] } | null)?.shares ?? shares).slice();
 			} else {
 				machines = [];
+				deck = null;
 				shares = [];
 			}
 			draw();

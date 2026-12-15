@@ -1,11 +1,12 @@
-# Build output: made again by cargo, npm run wasm and npm run build:page
+# Build output: made again by cargo, npm run wasm, npm run build:page and npm run build:viewer
 /target/
 /shell/
+/viewer/
 dist/
 *.wasm
 # the engine built to wasm, with the JavaScript wasm-bindgen writes beside it (npm run wasm)
-/src/canvas/stage/pkg/
-/src/canvas/stage/pkg-gl/
+/src/stage/pkg/
+/src/stage/pkg-gl/
 *.tsbuildinfo
 
 # Packages

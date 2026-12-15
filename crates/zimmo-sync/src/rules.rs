@@ -29,9 +29,8 @@ pub struct Account {
 	/// Wrong passwords in a row before sign-in is refused for `wrong_wait` milliseconds.
 	pub wrong_tries: u32,
 	pub wrong_wait: u64,
-	/// The most machines and decks an account may have.
+	/// The most machines an account may have. (It has one deck: there is no figure for decks.)
 	pub machines: usize,
-	pub decks: usize,
 	/// The most bytes an account may keep on the cloud: its files and its shares together.
 	pub bytes: u64,
 }

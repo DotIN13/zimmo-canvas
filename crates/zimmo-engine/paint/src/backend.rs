@@ -1,7 +1,7 @@
 //! The one interface every graphics backend implements: wgpu on WebGPU or WebGL 2 today, Metal
 //! later, without the painter, the tiles or the document knowing.
 
-use crate::list::{Color, DrawList};
+use crate::list::DrawList;
 
 /// Where a draw list lands: a texture of ours (a tile, a layer) or the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,8 +101,6 @@ impl Recording {
 		self.frames.last().map(|(_, l)| l)
 	}
 }
-
-pub const CLEAR: Color = Color::TRANSPARENT;
 
 /// Hand the glyph texture's new glyphs to the card, making its two textures the first time.
 pub fn flush_glyphs(atlas: &mut engine_text::atlas::Atlas, backend: &mut dyn Backend) {

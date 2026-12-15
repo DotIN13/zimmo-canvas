@@ -138,8 +138,12 @@ async fn separate_tasks_go_at_once_when_sure_and_the_assistant_hears_back() {
 	let kept = &super::read_plans(core, &pip)[&plan];
 	assert_eq!((&kept["tasks"][0]["state"], &kept["tasks"][1]["state"]), (&json!("done"), &json!("done")));
 	assert!(kept["tasks"][0]["said"].as_str().is_some_and(|said| said.starts_with("Done: Pip")));
+	// the work is a task once the narrator reports on it, and says who sent it
+	assert_eq!(call(core, "progress.read", json!({ "agent": ada })).await, json!([]));
+	let narrator = crate::api::Caller::agent("narrator", None);
+	core.call("progress.update", json!({ "agent": ada, "changes": [{ "setTitle": "A pricing slide" }] }), narrator).await.expect("reported");
 	let tasks = call(core, "progress.read", json!({ "agent": ada })).await;
-	assert_eq!(tasks[0]["from"]["kind"], "assistant");
+	assert_eq!((&tasks[0]["from"]["kind"], &tasks[0]["task"]), (&json!("assistant"), &json!("Pricing slide")));
 	assert_eq!(tasks[0]["agents"], json!([format!("#agent/{ada}")]));
 	// the assistant heard each ending, and to tell the person once both were over
 	until("the assistant heard both", || sent_to(core, &pip).iter().any(|said| said.contains("Every task you sent"))).await;
@@ -185,6 +189,39 @@ async fn a_plan_waits_for_the_person_and_a_new_agent_always_does() {
 	assert!(sent_to(core, &bo).is_empty(), "a dropped task is not sent");
 	let again = core.call("assistant.send", json!({ "plan": plan }), core.person()).await.expect_err("sent already");
 	assert_eq!(again.code, "conflict");
+}
+
+#[tokio::test]
+async fn the_person_sends_or_drops_a_plan_from_an_app_that_shows_its_card() {
+	let scratch = with_stand_in();
+	let core = &scratch.core;
+	let pip = make(core, json!({ "name": "Pip", "runtime": "echo", "assistant": { "send": "ask" } })).await;
+	let bo = make(core, json!({ "name": "Bo", "runtime": "echo" })).await;
+	let plan_for = |title: &'static str| {
+		let (core, pip, bo) = (core.clone(), pip.clone(), bo.clone());
+		async move {
+			let planned = core
+				.call("assistant.plan", json!({ "tasks": [{ "title": title, "brief": "Write it", "to": bo, "sure": true }] }), as_agent(&pip))
+				.await
+				.expect("planned");
+			assert_eq!(planned["plan"]["state"], "waiting");
+			planned["plan"]["id"].as_str().expect("a plan").to_string()
+		}
+	};
+	// the chat is the Agents app's: the card's Send is pressed there, and the plan goes as the person's yes
+	let chat = crate::api::Caller::app("#app/agents", Some("you".into()));
+	let first = plan_for("Letter").await;
+	let sent = core.call("assistant.send", json!({ "plan": first }), chat.clone()).await.expect("sent from the app");
+	assert_eq!(sent["plan"]["state"], "sent");
+	assert_eq!(sent["tasks"].as_array().map(Vec::len), Some(1), "the task went to Bo");
+	// dropped from there too, and nothing goes
+	let second = plan_for("Poster").await;
+	let dropped = core.call("assistant.drop", json!({ "plan": second }), chat).await.expect("dropped from the app");
+	assert_eq!(dropped["state"], "dropped");
+	// a card is no place for the person's yes
+	let third = plan_for("Flyer").await;
+	let refused = core.call("assistant.send", json!({ "plan": third }), crate::api::Caller::card("#card/x", Some("you".into()))).await.expect_err("a card");
+	assert_eq!(refused.code, "refused");
 }
 
 #[tokio::test]

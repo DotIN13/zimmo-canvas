@@ -70,3 +70,34 @@ export function glideList(host: HTMLElement): (rows: Row[], chosen?: string) => 
 		place();
 	};
 }
+
+/** One row of a list that keeps them: its element, and how it takes a change to what it shows. */
+export interface KeptRow<T> {
+	element: HTMLElement;
+	show?(one: T): void;
+}
+
+/**
+ * A list whose rows hold controls of their own. A row stays the very element it is for as long as
+ * its key is listed, and is never taken off the page meanwhile: a press on its button counts even
+ * when the list changes under it, as it does when two rows are taken out one after the other.
+ */
+export function keptRows<T>(host: HTMLElement, key: (one: T) => string, make: (one: T) => KeptRow<T>): (rows: T[]) => void {
+	const kept = new Map<string, KeptRow<T>>();
+	return (rows) => {
+		const wanted = new Set(rows.map(key));
+		for (const [name, row] of kept) {
+			if (wanted.has(name)) continue;
+			row.element.remove();
+			kept.delete(name);
+		}
+		let place = host.firstElementChild;
+		for (const one of rows) {
+			let row = kept.get(key(one));
+			if (!row) kept.set(key(one), (row = make(one)));
+			row.show?.(one);
+			if (row.element === place) place = place.nextElementSibling;
+			else host.insertBefore(row.element, place);
+		}
+	};
+}

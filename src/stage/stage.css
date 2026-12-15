@@ -1,0 +1,123 @@
+/* The stage's own look (spec C.9): its layers, the bars over a canvas (tools, zoom, the bar by a
+   selection, an item's menu, find), the switch between browsing and editing, and what is said to
+   the person. Loaded by whatever shows a stage: the shell and Zimmo Cloud's viewer alike, after
+   the tokens and the kit. */
+
+/* ---- what the bars share */
+.z-bar { display: inline-flex; align-items: center; gap: 2px; flex: none; height: var(--z-bar); padding: 0 3px; border-radius: 999px; color: var(--z-ink); }
+button.z-bar { cursor: pointer; transition: transform var(--z-fast), background var(--z-fast), box-shadow var(--z-quick); }
+button.z-bar:hover { background: var(--z-paper); box-shadow: var(--z-shadow-panel), inset 0 1px 0 var(--z-glass-edge); }
+button.z-bar:active { transform: scale(0.97); }
+.z-on-soft, .z-icon-button.z-on-soft { background: var(--z-accent-soft); color: var(--z-accent); }
+.z-fade-in { animation: z-fade var(--z-quick) both; }
+@keyframes z-fade { from { opacity: 0; } }
+@keyframes z-leave { to { opacity: 0; transform: scale(0.97); } }
+@keyframes z-leave-down { to { opacity: 0; transform: translateY(8px); } }
+@keyframes z-leave-up { to { opacity: 0; transform: translateY(-6px); } }
+.z-menu.z-leaving { animation: z-leave var(--z-fast) ease-in both; pointer-events: none; }
+.z-menu-label { padding: 6px 10px 2px; }
+.z-menu-words { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.z-menu-words span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-menu-where { font-size: 12px; white-space: nowrap; }
+.z-menu-item.z-on { background: var(--z-accent-soft); }
+.z-menu-item .z-kbd-plain { font-size: 12px; }
+/* the kit's sheet is loaded after this one, so a rule that changes a kit class names both classes */
+.z-seg.z-seg-small button { padding: 4px 10px; }
+
+/* The stage's layers, bottom to top, as the spec has them (C.2): the engine's drawing, the cards and apps
+   over it, then the engine's own overlays (outlines, handles, guides), then the field a text is typed in.
+   The stage is a stacking context of its own, so a card's z-index (its place among the canvas's cards and
+   apps, from the engine) orders it among the others and never lifts it over the overlays or the shell's
+   controls and windows. */
+.z-stage { position: absolute; inset: 0; overflow: hidden; background: var(--z-desk); touch-action: none; isolation: isolate; }
+.z-stage-drawing, .z-stage-overlays { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.z-stage-overlays { pointer-events: none; z-index: 2; }
+.z-stage-hosts { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.z-stage-hosts > .zimmo-host { border-radius: var(--z-r-card); overflow: hidden; }
+.z-stage-field { position: absolute; z-index: 3; transform-origin: 0 0; margin: 0; padding: 0; border: 0; field-sizing: content; min-width: 1ch; font: 16px/1.4 var(--z-font); outline: 1.5px solid var(--z-accent); background: var(--z-paper); color: var(--z-ink); resize: none; overflow: hidden; user-select: text; -webkit-user-select: text; }
+.z-stage-note, .z-stage-hint { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: min(400px, 86vw); text-align: center; color: var(--z-muted); pointer-events: none; }
+.z-stage-note { flex-direction: row; }
+/* a canvas that opens at once shows no spinner: it comes in only when the wait is worth saying */
+.z-stage-loading { animation: z-fade var(--z-calm) 300ms both; }
+.z-stage-failed { flex-direction: column; pointer-events: auto; }
+.z-stage-hint strong, .z-stage-failed strong { color: var(--z-ink); font-size: 16px; font-weight: 600; }
+.z-stage-hint .z-button { pointer-events: auto; margin-top: 6px; }
+/* an empty canvas says so low on the screen, clear of where the first thing will be drawn (3.14) */
+.z-stage-empty { top: auto; bottom: 96px; transform: translateX(-50%); gap: 6px; }
+.z-stage-empty strong { color: var(--z-muted); }
+.z-stage-empty span { color: var(--z-faint); }
+/* there for a screen reader, and for the first Tab: not drawn */
+.z-reading { position: absolute; left: 0; top: 0; }
+.z-reading > * { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.z-reading > button:focus { position: fixed; left: 16px; top: 70px; width: auto; height: auto; clip-path: none; padding: 8px 14px; border-radius: 9px; border: 1px solid var(--z-line); background: var(--z-paper); z-index: 70; }
+.z-menu.z-item-menu { position: fixed; z-index: 55; min-width: 230px; }
+::highlight(zimmo-find) { background: color-mix(in srgb, var(--z-amber) 55%, transparent); color: inherit; }
+
+/* ---- browse or edit */
+/* browse or edit: two equal halves, and a thumb that slides to the one in use */
+.z-bar.z-mode { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 0 3px; }
+.z-bar.z-mode button { position: relative; z-index: 1; justify-content: center; height: var(--z-control); padding: 0 13px; font-weight: 600; }
+.z-bar.z-mode .z-seg-on, .z-bar.z-mode .z-seg-on.z-seg-accent { background: none; }
+.z-mode-thumb { position: absolute; left: 3px; top: 3px; width: calc(50% - 3px); height: var(--z-control); border-radius: 999px; background: var(--z-ink); transition: transform var(--z-quick) var(--z-ease), background var(--z-quick); }
+.z-mode[data-mode="edit"] .z-mode-thumb { transform: translateX(100%); background: var(--z-accent); }
+.z-bar.z-mode button:active { transform: scale(0.96); }
+
+/* ---- the tools of edit mode: in the middle of the top row, or by the thumb where that is too narrow */
+.z-tools { position: absolute; left: 0; right: 0; top: 14px; display: flex; justify-content: center; pointer-events: none; z-index: 40; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-tools.z-leaving { animation: z-leave-up var(--z-fast) ease-in both; }
+@keyframes z-drop { from { opacity: 0; transform: translateY(-8px); } }
+.z-tool-row { pointer-events: auto; }
+.z-tool-row .z-tool.z-on { background: var(--z-accent-soft); color: var(--z-accent); }
+.z-tool-line { width: 1px; height: 18px; margin: 0 4px; background: var(--z-line); }
+@media (max-width: 1017px), (pointer: coarse) and (max-width: 1179px) {
+	.z-tools { top: auto; bottom: 72px; animation-name: z-rise; }
+	.z-tools.z-leaving { animation-name: z-leave-down; }
+	.z-tool-row { max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: none; }
+}
+
+/* ---- zoom, in the corner */
+.z-corner { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; z-index: 40; }
+.z-zoom-level { min-width: 50px; height: var(--z-control); padding: 0 6px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--z-fast); }
+.z-zoom-level:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+
+/* ---- over the selected item: its bar, a link's details, the links in */
+/* a point to hang the bar and its panels from: the bar grows up from it, a panel down */
+.z-item-bar { position: absolute; width: 1px; height: 1px; z-index: 2; pointer-events: none; }
+.z-arrow-bar .z-bar-gap { width: 1px; height: 18px; margin: 0 4px; align-self: center; background: var(--z-line); }
+.z-item-actions { position: absolute; left: 0; bottom: 0; max-width: inherit; overflow-x: auto; scrollbar-width: none; pointer-events: auto; white-space: nowrap; }
+.z-item-bar .z-menu { left: 0; top: var(--z-drop, 6px); pointer-events: auto; transform-origin: 0 0; }
+/* a link's details are read and typed in: paper, not glass */
+.z-item-bar .z-link-details { background: var(--z-paper); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: var(--z-shadow-panel); }
+.z-link-out { max-width: 190px; color: var(--z-accent); }
+.z-link-out.z-link-broken { max-width: 280px; }
+.z-link-out span { overflow: hidden; text-overflow: ellipsis; }
+.z-item-actions .z-link-out.z-on, .z-item-actions .z-links-in-button.z-on { background: var(--z-accent-soft); }
+.z-link-broken { color: var(--z-red); }
+.z-item-actions .z-link-broken.z-on { background: color-mix(in srgb, var(--z-red) 12%, transparent); }
+.z-links-in-button { color: var(--z-accent); }
+.z-links-in { min-width: 250px; max-width: 340px; max-height: 260px; overflow: auto; }
+.z-link-details { width: 340px; padding: 12px; gap: 10px; }
+.z-link-ends { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+.z-link-end { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-link-field { display: grid; grid-template-columns: 66px 1fr; align-items: center; gap: 10px; font-size: 13px; }
+.z-link-field .z-input { padding: 6px 10px; }
+.z-link-field .z-seg { justify-self: start; }
+.z-link-actions { display: flex; align-items: center; gap: 6px; }
+
+/* ---- what went wrong lately */
+.z-notices { position: absolute; left: 0; right: 0; top: 64px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 60; }
+.z-notice { display: flex; align-items: flex-start; gap: 10px; max-width: min(560px, 90vw); padding: 9px 12px 9px 14px; border-radius: 12px; font-size: 13px; pointer-events: auto; user-select: text; -webkit-user-select: text; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-notice .z-chip-x { margin: 0 -2px 0 0; }
+.z-notice-action { margin: -3px 0; padding: 2px 10px; border: 0; border-radius: 8px; background: color-mix(in srgb, var(--z-accent) 14%, transparent); color: var(--z-accent); font: inherit; font-weight: 600; cursor: pointer; transition: background var(--z-fast); }
+.z-notice-action:hover { background: color-mix(in srgb, var(--z-accent) 24%, transparent); }
+.z-notice-error { border-color: color-mix(in srgb, var(--z-red) 50%, transparent); }
+.z-notice.z-leaving { animation: z-leave-up var(--z-quick) ease-in both; }
+
+@keyframes z-fade-out { to { opacity: 0; } }
+
+/* ---- find */
+.z-find-wrap { position: absolute; left: 0; right: 0; top: 64px; display: flex; justify-content: center; pointer-events: none; z-index: 50; }
+.z-find { pointer-events: auto; gap: 4px; padding: 0 3px 0 12px; animation: z-drop var(--z-calm) var(--z-ease) both; }
+.z-find.z-leaving { animation: z-leave-up var(--z-fast) ease-in both; }
+.z-find input { width: 220px; margin-left: 4px; border: 0; outline: 0; background: none; user-select: text; }
+.z-find-count { font-size: 12px; min-width: 60px; padding: 0 4px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

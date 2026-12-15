@@ -14,7 +14,7 @@ import { fileAddress, selfOfLocation } from "./addresses.ts";
 import { BridgeError, instanceUrl, makeBridge, messageOf, retryWaitingState, waitingStateRead } from "./bridge.ts";
 import type { Bridge, BridgeDeps } from "./face.ts";
 import { makeReporter } from "./report.ts";
-import { openSocket } from "./socket.ts";
+import { hearOn, openSocket } from "./socket.ts";
 import { guardPinch } from "./pinch.ts";
 import { readState } from "./state.ts";
 
@@ -80,6 +80,8 @@ async function standalone(): Promise<Bridge> {
 		fileUrl: fileAddress,
 		theme: () => (dark.matches ? "dark" : "light"),
 		accent: () => accent,
+		// a tab of its own has no canvas behind it, so no desk; the core's events it hears on its own connection
+		hear: hearOn(socket),
 	};
 	const callAsApp = (name: string, args: unknown) => socket.call(name, args, { kind: "app", url: self });
 	// a tab of an app opened on something says so in its address: /app/preview/?open=%23asset%2Fa.pdf (D.10)

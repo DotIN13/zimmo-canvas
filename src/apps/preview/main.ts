@@ -428,15 +428,23 @@ async function openFile(url: string): Promise<void> {
 	}, { signal: sig });
 
 	// ---- what an agent can ask (D.13), and what the page works out
-	zimmo.expose({
+	const selected = () => (document.getSelection()?.toString() ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
+	const exposure = zimmo.expose({
 		title: info.title,
 		// named apart from the instance's own keys (page, zoom, side), which the computed values are laid over
-		computed: () => ({ reading: ctx.pos, pageCount: ctx.pages.length, markCount: marksOf(ctx.state).length, toolInHand: ctx.tool }),
+		computed: () => ({ reading: ctx.pos, pageCount: ctx.pages.length, markCount: marksOf(ctx.state).length, toolInHand: ctx.tool, selected: selected() }),
 		controls: makeControls(ctx, edits, (m) => {
 			goTo(ctx, ctx.pages.findIndex((p) => p.obj === m.page) + 1, boundsOf(m).y);
 			flash(m, m.caller?.color ?? "#8a93a3");
 		}),
 	});
+
+	// told once the pointer rests, not at each word a selection passes
+	let selectedSoon: ReturnType<typeof setTimeout> | undefined;
+	document.addEventListener("selectionchange", () => {
+		clearTimeout(selectedSoon);
+		selectedSoon = setTimeout(() => exposure.changed(), 300);
+	}, { signal: sig });
 
 	// ---- what the PDF holds changed elsewhere (another page, an agent, another program): read it again at once (D.10)
 	let behind = false;

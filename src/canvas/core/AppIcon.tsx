@@ -6,7 +6,7 @@
 import { Activity, AppWindow, AudioLines, BookOpen, Bookmark, Bug, Calculator, Calendar, Camera, ChartColumn, Clock, Code, Database, FileText, Folder, Gamepad2, Globe, Heart, History, Image, Kanban, LayoutGrid, ListChecks, Mail, Map, MessageCircle, MessagesSquare, Mic, Music, NotebookPen, Palette, PanelTop, Rocket, Search, Settings, Shapes, ShoppingCart, SlidersHorizontal, SquareTerminal, Star, StickyNote, Table, Type, Users, Video, Wallet, WandSparkles } from "lucide";
 import type { IconNode } from "lucide";
 import { deck, type App } from "./deck.ts";
-import { Icon } from "./Icon.tsx";
+import { Icon } from "../../look/Icon.tsx";
 
 /** The lucide icons an app may name. Only these are carried in the page: the whole set is far too big to bring for a name. */
 const BY_NAME: Record<string, IconNode> = {
@@ -56,7 +56,7 @@ const BY_NAME: Record<string, IconNode> = {
 };
 
 /** The icon an app names, or the plain app icon for a name this page does not carry. */
-export const appIconOf = (app: Pick<App, "icon"> | undefined): IconNode => BY_NAME[app?.icon ?? ""] ?? AppWindow;
+const appIconOf = (app: Pick<App, "icon"> | undefined): IconNode => BY_NAME[app?.icon ?? ""] ?? AppWindow;
 
 /** The quiet icon of each kind that is not an app. */
 export const KIND_ICONS: Record<string, IconNode> = { canvas: LayoutGrid, card: PanelTop, item: Shapes, asset: FileText, agent: Users, note: StickyNote, text: Type, conversation: MessagesSquare };

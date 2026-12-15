@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zimmo Cloud</title>
+<link rel="icon" type="image/svg+xml" href="/fonts/mark.svg">
+<style>/*LOOK*/</style>
+</head>
+<body>
+<header class="c-bar">
+	<a class="c-pill" href="/"><span class="c-mark" data-icon="cloud"></span>Zimmo Cloud</a>
+	<div class="c-pill c-pill-end" id="person" hidden>
+		<span class="c-face" id="face"></span>
+		<span class="c-who" id="who-short"></span>
+		<button class="c-text" id="out" type="button"><span data-icon="out" data-size="15"></span>Sign out</button>
+	</div>
+</header>
+
+<main class="c-main c-main-narrow" id="enter" hidden>
+	<section class="c-window c-stack c-rise">
+		<div>
+			<h1 id="enter-title">Sign in</h1>
+			<p class="c-lead" id="enter-lead">Your deck, machines and shared canvases.</p>
+		</div>
+		<div class="c-callout" id="enter-code" hidden>
+			<span class="c-tile" data-icon="laptop"></span>
+			<span>A machine is waiting with the code <b id="enter-code-word"></b>. Sign in to say whether it is yours.</span>
+		</div>
+		<label class="c-field">Email <input class="c-input" id="email" type="email" autocomplete="username"></label>
+		<label class="c-field">Password <input class="c-input" id="password" type="password" autocomplete="current-password"></label>
+		<label class="c-field" id="name-row" hidden>Your name <input class="c-input" id="name" autocomplete="name"></label>
+		<div class="c-bad" id="enter-bad" role="alert"></div>
+		<div class="c-ends">
+			<button class="c-text c-text-accent" id="switch" type="button">Make an account</button>
+			<button class="c-button c-primary" id="go" type="button">Sign in</button>
+		</div>
+	</section>
+</main>
+
+<main class="c-main" id="signed" hidden>
+	<div class="c-split">
+		<section class="c-window c-stack c-rise" id="machine">
+			<div>
+				<h1>Sign a machine in</h1>
+				<p class="c-lead">A machine you sign in joins your deck: it reads and changes it, and brings what it holds. Say yes only to one you started yourself.</p>
+			</div>
+			<ol class="c-steps">
+				<li><span>In ZimmoCanvas, open <b>Settings</b>, then <b>Deck and sync</b>, and press <b>Sign in</b>.</span></li>
+				<li><span>Type the code it shows here.</span></li>
+			</ol>
+			<input id="code" class="c-input c-code" maxlength="9" placeholder="ABCD2345" autocomplete="off" spellcheck="false" aria-label="The code ZimmoCanvas shows">
+			<div class="c-callout" id="asks-row" hidden>
+				<span class="c-tile" id="asks-tile" data-icon="laptop"></span>
+				<span id="asks"></span>
+			</div>
+			<div class="c-bad" id="code-bad" role="alert"></div>
+			<div class="c-end"><button class="c-button c-primary" id="approve" type="button">Look it up</button></div>
+		</section>
+
+		<section class="c-window c-rise" id="mine">
+			<h1 id="who"></h1>
+			<p class="c-lead" id="summary"></p>
+			<h2 class="c-label">Machines</h2>
+			<ul id="machines"></ul>
+			<h2 class="c-label">Your deck</h2>
+			<ul id="deck"></ul>
+			<div class="c-end" id="open-deck" hidden><a class="c-button c-primary" href="/">Open your deck</a></div>
+			<ul id="canvases" class="c-nest" hidden></ul>
+			<h2 class="c-label">Shared canvases</h2>
+			<ul id="shares"></ul>
+		</section>
+	</div>
+</main>
+<script>
+	const $ = (id) => document.getElementById(id);
+	const ask = async (method, path, body) => {
+		const answer = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+		const said = await answer.json().catch(() => ({}));
+		if (!answer.ok) throw new Error(said.error || "That did not work");
+		return said;
+	};
+
+	// the same drawings ZimmoCanvas uses (Lucide), kept here because the page asks no other file for anything
+	const ICONS = {
+		cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/>',
+		laptop: '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>',
+		layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>',
+		canvas: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>',
+		share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
+		trash: '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+		out: '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
+		check: '<path d="M20 6 9 17l-5-5"/>',
+		arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+	};
+	const icon = (name, size = 18) => {
+		const holder = document.createElement("span");
+		holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+		return holder.firstChild;
+	};
+	for (const place of document.querySelectorAll("[data-icon]")) place.replaceChildren(icon(place.dataset.icon, Number(place.dataset.size) || 18));
+	const made = (tag, name, ...inside) => {
+		const one = document.createElement(tag);
+		if (name) one.className = name;
+		one.append(...inside);
+		return one;
+	};
+
+	let making = false;
+	let looked = "";
+	const given = new URLSearchParams(location.search).get("code");
+
+	/** How long ago, in words a person would say. */
+	const ago = (ms) => {
+		const minutes = Math.round((Date.now() - ms) / 60000);
+		if (minutes < 1) return "just now";
+		if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
+		const hours = Math.round(minutes / 60);
+		if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
+		const days = Math.round(hours / 24);
+		if (days < 31) return days === 1 ? "yesterday" : `${days} days ago`;
+		return "on " + new Date(ms).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+	};
+	const count = (many, one, more) => `${many} ${many === 1 ? one : more}`;
+	/** A size in bytes, as a person reads it. */
+	const size = (bytes) => {
+		if (bytes < 1000) return count(bytes, "byte", "bytes");
+		const units = ["KB", "MB", "GB", "TB"];
+		let amount = bytes / 1000;
+		let unit = 0;
+		while (amount >= 1000 && unit < units.length - 1) { amount /= 1000; unit += 1; }
+		return (amount < 10 ? amount.toFixed(1) : Math.round(amount)) + " " + units[unit];
+	};
+
+	/** A row: a tile, a name over a quiet line, and what can be done with it. */
+	const row = (drawing, name, under, ...does) => made("li", "c-row", made("span", "c-tile", icon(drawing)), made("div", "", made("div", "c-name", name), made("div", "c-sub", under)), made("div", "c-end", ...does));
+	const none = (words) => made("li", "c-empty", words);
+
+	/** A thing that cannot be undone asks once more in the row itself before it is done. */
+	function sure(label, words, doIt) {
+		const first = made("button", "c-icon-button", icon("trash", 16));
+		first.type = "button";
+		first.title = label;
+		first.setAttribute("aria-label", label);
+		first.onclick = () => {
+			const no = made("button", "c-button c-button-small", "Cancel");
+			const yes = made("button", "c-button c-button-small c-danger", words);
+			no.type = yes.type = "button";
+			no.onclick = () => yes.parentElement.replaceChildren(first);
+			yes.onclick = async () => { yes.disabled = true; try { await doIt(); } finally { show(); } };
+			first.parentElement.replaceChildren(no, yes);
+			yes.focus();
+		};
+		return first;
+	}
+
+	function shareWords(share) {
+		if (share.down) return "Taken down by whoever runs this cloud";
+		if (!share.version) return "Not sent yet";
+		const who = share.who === "link" ? "Anyone with the link" : count(share.who.length, "person", "people") + " named";
+		const seen = share.seen?.count ? "looked at " + count(share.seen.count, "time", "times") : "not looked at yet";
+		return `${who}. Version ${share.version}, ${seen}.`;
+	}
+
+	async function show() {
+		let me = null;
+		try { me = await ask("GET", "/api/me"); } catch { me = null; }
+		$("enter").hidden = !!me;
+		$("signed").hidden = !me;
+		$("person").hidden = !me;
+		if (!me) {
+			$("enter-code").hidden = !given;
+			$("enter-code-word").textContent = given || "";
+			return;
+		}
+		// where the cloud draws the deck, the front door is the deck: a person who just signed in
+		// there, with no machine's code to answer, is taken to it (once: a cloud whose viewer cannot
+		// be read answers with this page again)
+		if (me.viewer && location.pathname === "/" && !given && !sessionStorage.getItem("zimmo.cloud.went")) {
+			sessionStorage.setItem("zimmo.cloud.went", "1");
+			location.replace("/");
+			return;
+		}
+		const name = me.account.name || me.account.email || "";
+		$("face").textContent = name.trim().slice(0, 1) || "?";
+		$("who-short").textContent = name;
+		$("who").textContent = me.account.name + ", " + me.account.email;
+		let shares = [];
+		try { shares = (await ask("GET", "/api/shares")).shares; } catch { shares = []; }
+		// one deck for the account: it is here once a machine has synced something of it
+		const deck = me.deck && me.deck.number > 0 ? me.deck : null;
+		$("open-deck").hidden = !(me.viewer && deck);
+		$("summary").textContent = [count(me.machines.length, "machine", "machines"), deck ? count(deck.canvases.length, "canvas", "canvases") + " in your deck" : "no deck yet", count(shares.length, "shared canvas", "shared canvases")].join(", ") + ".";
+
+		$("machines").replaceChildren(...me.machines.map((machine) => row(
+			"laptop",
+			machine.name,
+			"Last seen " + ago(machine.seen) + ". Signed in " + ago(machine.made) + ".",
+			sure("Remove " + machine.name, "Remove", () => ask("DELETE", "/api/machines/" + machine.id)),
+		)));
+		if (!me.machines.length) $("machines").replaceChildren(none("None yet. Sign one in with the code it shows."));
+
+		if (deck) {
+			const holds = [count(deck.canvases.length, "canvas", "canvases"), count(deck.cards, "card", "cards")];
+			if (deck.files.count) holds.push(count(deck.files.count, "file", "files") + " (" + size(deck.files.bytes) + ")");
+			$("deck").replaceChildren(row("layers", deck.name || "Your deck", holds.join(", ") + ". Last changed " + ago(deck.changed) + ". The same on every machine signed in."));
+			$("deck").firstChild.querySelector(".c-tile").classList.add("c-tile-accent");
+			$("canvases").replaceChildren(...deck.canvases.map((canvas) => row("canvas", canvas.title || canvas.name, count(canvas.items, "item", "items"))));
+		} else {
+			$("deck").replaceChildren(none("Nothing here yet. Your deck appears when a machine has synced it."));
+		}
+		$("canvases").hidden = !deck || !deck.canvases.length;
+
+		$("shares").replaceChildren(...shares.map((share) => {
+			const open = made("a", "c-text c-text-accent", "Open", icon("arrow", 15));
+			open.href = share.address;
+			open.target = "_blank";
+			open.rel = "noopener";
+			const does = share.version && !share.down ? [open] : [];
+			does.push(sure("Stop sharing " + (share.title || "this canvas"), "Stop sharing", () => ask("DELETE", "/api/shares/" + share.id)));
+			return row("share", share.title || "A canvas with no title", shareWords(share), ...does);
+		}));
+		if (!shares.length) $("shares").replaceChildren(none("None yet. In ZimmoCanvas, open your menu and choose Share this canvas."));
+	}
+
+	$("switch").onclick = () => {
+		making = !making;
+		$("enter-title").textContent = making ? "Make an account" : "Sign in";
+		$("enter-lead").textContent = making ? "One account keeps your deck in step on every machine." : "Your deck, machines and shared canvases.";
+		$("go").textContent = making ? "Make it" : "Sign in";
+		$("switch").textContent = making ? "I have an account" : "Make an account";
+		$("name-row").hidden = !making;
+		$("password").autocomplete = making ? "new-password" : "current-password";
+		$("enter-bad").textContent = "";
+	};
+	$("go").onclick = async () => {
+		$("enter-bad").textContent = "";
+		$("go").disabled = true;
+		try {
+			const body = { email: $("email").value, password: $("password").value, name: $("name").value };
+			await ask("POST", making ? "/api/account" : "/api/session", body);
+			$("password").value = "";
+			await show();
+		} catch (e) { $("enter-bad").textContent = e.message; }
+		$("go").disabled = false;
+	};
+	for (const field of [$("email"), $("password"), $("name")]) field.onkeydown = (event) => { if (event.key === "Enter") $("go").click(); };
+	$("out").onclick = async () => { await ask("DELETE", "/api/session"); show(); };
+
+	const said = (words, done) => {
+		$("asks").textContent = words;
+		$("asks-row").hidden = !words;
+		$("asks-row").classList.toggle("c-callout-good", !!done);
+		$("asks-tile").replaceChildren(icon(done ? "check" : "laptop"));
+	};
+	$("code").oninput = () => { looked = ""; said(""); $("approve").textContent = "Look it up"; $("code-bad").textContent = ""; };
+	$("code").onkeydown = (event) => { if (event.key === "Enter") $("approve").click(); };
+	$("approve").onclick = async () => {
+		const code = $("code").value;
+		$("code-bad").textContent = "";
+		try {
+			if (looked !== code) {
+				// first what the code is for, then the yes: never both in one press
+				const found = await ask("GET", "/api/machine/waiting?code=" + encodeURIComponent(code));
+				looked = code;
+				said("This signs in the machine named " + found.name + ".");
+				$("approve").textContent = "Yes, it is mine";
+				return;
+			}
+			const done = await ask("POST", "/api/machine/approve", { code });
+			said(done.name + " is signed in. You can close this page.", true);
+			$("code").value = "";
+			looked = "";
+			$("approve").textContent = "Look it up";
+			// the machine collects its key a moment after the yes: the list is read again until it is there
+			for (const wait of [0, 1500, 4000, 8000, 15000]) setTimeout(show, wait);
+		} catch (e) { $("code-bad").textContent = e.message; }
+	};
+	// what a machine did while the page was out of sight is there when the person comes back to it
+	document.addEventListener("visibilitychange", () => { if (!document.hidden) show(); });
+	if (given) $("code").value = given;
+	show();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// A stand-in ACP agent for the checks (acp.test.ts): JSON-RPC on stdin and stdout, protocol 1,
+// A stand-in ACP agent for the checks (acp/acp.test.ts): JSON-RPC on stdin and stdout, protocol 1,
 // doing what a real agent does in each case the adapter must handle, with no model and no account.
 // What it does depends on the prompt's first word:
 //

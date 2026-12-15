@@ -22,7 +22,7 @@ const toBase64 = (bytes: Uint8Array): string => {
 const fromBase64 = (text: string): Uint8Array => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
 /** The smallest single change that turns one text into another, in the first's positions. */
-export function smallest(before: string, after: string): { from: number; to: number; insert: string } | null {
+function smallest(before: string, after: string): { from: number; to: number; insert: string } | null {
 	if (before === after) return null;
 	let head = 0;
 	while (head < before.length && head < after.length && before[head] === after[head]) head++;

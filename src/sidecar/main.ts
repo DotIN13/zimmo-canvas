@@ -26,42 +26,14 @@
 // `node main.ts models <runtime>` prints the models the account in its environment can use, as a `models` line, and ends.
 // `node main.ts install <runtime> [--update]` installs a runtime ZimmoCanvas keeps for itself (installs.ts).
 // `node main.ts login <runtime> <method> <folder>` signs in to a runtime into a new folder, with the runtime's
-// own CLI (its module's login: Claude's login.ts, Codex's device code, Antigravity's over ACP).
+// own CLI (its module's login: each in the login.ts of its folder).
 // It decides nothing and keeps nothing: conversations, turns and permissions are the core's.
 // Run by Node as it is: the TypeScript here is types only, which Node strips.
 
 import readline from "node:readline";
+import type { Json, Runtime, Wire } from "./contract.ts";
 import { installRuntime } from "./installs.ts";
-import { describe, MODULES, moduleOf } from "./runtimes.ts";
-
-export type Json = any;
-
-/** What a runtime is handed to speak to the core. */
-export interface Wire {
-	say(line: Json): void;
-	/** Asks the person something through the core and waits for the answer, however long it takes. */
-	ask(turn: string, question: string, choices: string[], detail?: Json, extra?: { helper?: string }): { id: string; answer: Promise<Json>; withdraw(): void };
-}
-
-/** One runtime: what it does with each line of the core's. What it can do beyond turns it says in `ready` (E.8). */
-export interface Runtime {
-	start(options: Json): Promise<void>;
-	turn(turn: string, message: string, context: Json): Promise<void>;
-	stop(): Promise<void>;
-	/** Adds words to the running turn, taken at its next step. */
-	steer?(turn: string, message: string, context: Json): Promise<void>;
-	/** Changes the model, thinking level or permission without a restart. */
-	set?(changes: Json): Promise<void>;
-	/** Says what fills its context window, part by part, as `{ type: "context", ask, breakdown }` (or `error`). */
-	context?(ask: string): Promise<void>;
-	/** Goes back to before a turn. */
-	rewind?(toTurn: string, marks: Json, files?: boolean): Promise<void>;
-	/** A copy of the conversation up to and with a turn, for another agent; says `forked`. */
-	fork?(fromTurn: string, agent: string, marks: Json): Promise<void>;
-	/** Ends this agent; what it returns is waited on (a little) before the process exits. */
-	close(): void | Promise<void>;
-}
-
+import { describe, moduleOf, MODULES } from "./runtimes.ts";
 
 const send = (line: Json): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
 

@@ -11,4 +11,4 @@ the files be kept and served with an app unchanged.
 | `noto-color-emoji/` | Noto Color Emoji, Copyright Google Inc. | googlefonts/noto-emoji at commit e20cbc2b, `2D/fonts/NotoColorEmoji.ttf` (the CBDT build) |
 
 The engine starts with Inter and JetBrains Mono. The two Noto files are fetched only when a canvas
-has words in Chinese or emoji (`src/canvas/stage/fonts.ts`).
+has words in Chinese or emoji (`src/stage/fonts.ts`).

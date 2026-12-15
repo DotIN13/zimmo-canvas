@@ -1,0 +1,55 @@
+/* The pictures of a task's report (pictures.ts), wherever one is shown: the Progress app, and the
+   Progress tab of an agent's chat. An app's accent where there is one, else the deck's. */
+
+.p-pic { margin: 0; min-width: 0; color: var(--z-ink); }
+.p-pic-big { margin: 0; padding: 14px; border-radius: var(--z-r-card, 12px); border: 1px solid var(--z-line); background: var(--z-raised); }
+.p-pic-svg { display: block; width: auto; max-width: 100%; height: 22px; overflow: visible; }
+.p-pic-big .p-pic-svg { height: auto; width: 100%; max-height: 180px; }
+.p-pic-chart .p-pic-svg, .p-pic-diff .p-pic-svg { height: auto; width: 100%; max-width: 360px; }
+.p-pic-big.p-pic-chart .p-pic-svg, .p-pic-big.p-pic-diff .p-pic-svg { max-width: none; }
+.p-pic-text { font: 500 11px var(--z-font); fill: var(--z-ink); }
+.p-pic-faint { fill: var(--z-muted); font-weight: 400; }
+.p-pic-strong { font-weight: 650; font-size: 12px; }
+.p-pic-good { fill: var(--z-green); }
+.p-pic-bad { fill: var(--z-red); }
+.p-pic-accent { fill: var(--a-fill, var(--z-accent)); }
+.p-pic-muted { fill: var(--z-line-strong); }
+.p-pic-track { stroke: var(--z-line); }
+.p-pic-ring { stroke: var(--a-fill, var(--z-accent)); }
+.p-pic-quote { margin: 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--z-line-strong); font-size: 13px; font-style: italic; color: var(--z-muted); }
+.p-pic-sources { display: flex; flex-wrap: wrap; gap: 6px; }
+.p-pic-source { display: flex; flex-direction: column; gap: 1px; max-width: 200px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--z-line); background: var(--z-paper); color: var(--z-ink); text-decoration: none; font-size: 12px; transition: border-color var(--z-fast); }
+.p-pic-source:hover { border-color: var(--z-line-strong); }
+.p-pic-source b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-pic-source span { color: var(--z-muted); font-size: 11.5px; }
+.p-pic-chart-box { display: flex; flex-direction: column; gap: 6px; }
+.p-pic-caption { font-size: 12px; color: var(--z-muted); }
+.p-pic > .p-pic-caption { margin-top: 6px; }
+/* the outer page holds the box: rules inside a picture cannot outgrow it */
+.p-html { --p-ground: var(--z-paper); display: block; position: relative; overflow: hidden; contain: layout paint; max-width: 560px; }
+.p-html.p-small { max-height: 200px; }
+.p-html.p-large { max-height: 360px; }
+.p-pic-big .p-html { --p-ground: var(--z-raised); max-width: none; }
+.p-pic-svg.p-pic-bars { height: 80px; width: auto; max-width: 100%; }
+.p-pic-big .p-pic-svg.p-pic-bars { height: 150px; max-height: none; width: auto; align-self: center; }
+
+/* the work itself: an item, a card, a screenshot, as it was then; pressed, it opens */
+.p-thing { position: relative; display: block; width: 100%; padding: 0; border: 1px solid var(--z-line); border-radius: 10px; overflow: hidden; background: var(--z-paper); color: inherit; font: inherit; text-align: left; transition: border-color var(--z-fast), box-shadow var(--z-fast); }
+button.p-thing { cursor: pointer; }
+button.p-thing:hover { border-color: var(--a-fill, var(--z-accent)); box-shadow: 0 2px 10px rgb(0 0 0 / 0.08); }
+.p-thing img { display: block; width: 100%; height: var(--p-tall, 168px); object-fit: cover; object-position: top; }
+.p-thing img:not([src]) { visibility: hidden; }
+.p-thing-blank { display: grid; place-items: center; min-height: 96px; height: var(--p-tall, 168px); color: var(--z-faint); }
+.p-thing-name { display: block; padding: 5px 10px 6px; border-top: 1px solid var(--z-line); font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-thing-tag { position: absolute; top: 8px; left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--z-raised) 92%, transparent); border: 1px solid var(--z-line); font-size: 11.5px; font-weight: 600; }
+.p-thing-after { border-color: color-mix(in srgb, var(--a-fill, var(--z-accent)) 55%, var(--z-line)); }
+.p-pic-big { --p-tall: auto; }
+.p-pic-big .p-thing img { max-height: 420px; object-fit: contain; background: var(--z-paper); }
+.p-things { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.p-things { --p-tall: 110px; }
+.p-things > :only-child { grid-column: 1 / -1; }
+.p-things > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.p-pic-big .p-things { --p-tall: 240px; }
+.p-pic video { display: block; width: 100%; max-height: 420px; border-radius: 10px; border: 1px solid var(--z-line); background: #000; }
+.p-pic audio, .p-thing audio { display: block; width: 100%; }
+.p-thing video { display: block; width: 100%; height: var(--p-tall, 168px); max-height: none; object-fit: cover; border: 0; border-radius: 0; background: #000; }

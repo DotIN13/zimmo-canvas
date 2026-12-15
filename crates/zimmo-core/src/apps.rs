@@ -113,6 +113,14 @@ pub fn opens(core: &Core, name: &str) -> Vec<Value> {
 	manifest(core, name).and_then(|m| m.get("opens").and_then(Value::as_array).cloned()).unwrap_or_default()
 }
 
+/// The page an app draws in front of the canvas and its windows (D.16), as its app.json names it
+/// under `layer`: a page of the app's own folder, never a path out of it.
+pub fn layer(manifest: &Value) -> Option<String> {
+	let page = manifest.get("layer").and_then(Value::as_str)?.trim_start_matches("./");
+	let own = !page.is_empty() && !page.starts_with('/') && !page.contains('\\') && !page.split('/').any(|part| part == ".." || part.is_empty());
+	(own && (page.ends_with(".html") || page.ends_with(".htm"))).then(|| page.to_string())
+}
+
 pub fn is_server(core: &Core, name: &str) -> bool {
 	manifest(core, name).is_some_and(|m| m["kind"] == "server")
 }
@@ -144,6 +152,9 @@ pub(crate) fn app_json(core: &Core, name: &str) -> Value {
 		if let Some(value) = manifest.get(key) {
 			out[key] = value.clone();
 		}
+	}
+	if let Some(page) = layer(&manifest) {
+		out["layer"] = json!(page);
 	}
 	// its repository: where it is kept, the commit it is at, whether that is the pinned one (D.15)
 	if manifest["builtin"] != true

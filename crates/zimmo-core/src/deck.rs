@@ -112,33 +112,17 @@ impl Deck {
 	}
 }
 
-/// Words as a name that is safe as a folder and in a URL: lower case, digits and single dashes.
-pub fn slug(words: &str) -> String {
-	let mut out = String::new();
-	for c in words.chars() {
-		if c.is_alphanumeric() {
-			out.extend(c.to_lowercase());
-		} else if !out.is_empty() && !out.ends_with('-') {
-			out.push('-');
-		}
-	}
-	let out: String = out.trim_end_matches('-').chars().take(48).collect();
-	out.trim_end_matches('-').to_string()
-}
+pub use zimmo_logic::home::slug;
 
 /// A name made from words that no folder in `parent` has yet: the slug, then the slug with a number.
 pub fn free_name(parent: &Path, words: &str, fallback: &str) -> String {
-	let base = match slug(words) {
-		empty if empty.is_empty() => fallback.to_string(),
-		made => made,
-	};
-	let mut name = base.clone();
-	let mut n = 2;
-	while parent.join(&name).exists() {
-		name = format!("{base}-{n}");
-		n += 1;
-	}
-	name
+	zimmo_logic::home::free_name(words, fallback, |name| parent.join(name).exists())
+}
+
+/// The next free name beside one that is taken: `<name>-2`, then `-3`. Free means no folder in
+/// `parent` has it and `taken` does not hold it.
+pub fn beside_name(parent: &Path, name: &str, taken: &std::collections::HashSet<String>) -> String {
+	zimmo_logic::home::beside_name(name, |next| parent.join(next).exists() || taken.contains(next))
 }
 
 /// True for a name that can be a folder of the deck: what `slug` makes, and nothing else.

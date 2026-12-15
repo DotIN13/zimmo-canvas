@@ -13,10 +13,10 @@ import { Face } from "../agents/Face.tsx";
 import { newCanvas, openUrl, openWindow, renameCanvas, trashCanvas } from "../core/actions.ts";
 import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, canvasName, deck, socket, type Agent } from "../core/deck.ts";
-import { focusWhenShown } from "../core/focus.ts";
-import { Icon } from "../core/Icon.tsx";
-import type { Mode } from "../stage/face.ts";
-import type { StageHandle } from "../stage/Stage.tsx";
+import { focusWhenShown } from "../../look/focus.ts";
+import { Icon } from "../../look/Icon.tsx";
+import type { Mode } from "../../stage/face.ts";
+import type { StageHandle } from "../../stage/Stage.tsx";
 
 /** A canvas's tile, in Home's own units from Home's corner. */
 interface Tile {

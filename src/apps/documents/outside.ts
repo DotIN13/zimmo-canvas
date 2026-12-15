@@ -66,9 +66,3 @@ export function outsideEdits(before: string, after: string): OutsideEdit[] {
 	});
 }
 
-/** Applies edits placed in `before`, to check them: the text they make. */
-export function applyEdits(before: string, edits: OutsideEdit[]): string {
-	let text = before;
-	for (const edit of [...edits].sort((a, b) => b.from - a.from)) text = text.slice(0, edit.from) + edit.added + text.slice(edit.from + edit.removed.length);
-	return text;
-}

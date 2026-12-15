@@ -6,7 +6,7 @@
 //! The rules are enforced in layers: the core refuses an agent's call that names a `file:///` path
 //! outside them (here, before any call runs); each runtime is started with them (runtimes.rs), and
 //! the Claude adapter hands them to Claude Code's file tools and to the system's sandbox for shell
-//! commands (sidecar/sandbox.ts); the agent is told them and asked to stay inside. The person's own
+//! commands (sidecar/claude/sandbox.ts); the agent is told them and asked to stay inside. The person's own
 //! MCP servers do not run for a sandboxed agent, and an app's start command runs only once the
 //! person allowed it (apps.rs). The list is the person's alone: agents cannot change it.
 
@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// What the core keeps in `.zc/`, blocked for a sandboxed agent even before it exists.
 const CORE_FILES: &[&str] = &[
-	"accounts.json", "apps", "browser", "core.sqlite", "documents", "home.loro", "keys", "logs", "moves.json", "pdfkeys.json", "people", "pictures", "tasks", "trash",
+	"accounts.json", "apps", "asked", "browser", "core.sqlite", "documents", "home.loro", "keys", "logs", "moves.json", "pdfkeys.json", "people", "pictures", "tasks", "trash",
 ];
 
 /// What in `.zc/` a sandboxed agent may still use: the skills and references it reads, and the

@@ -23,16 +23,7 @@ pub fn bind(table: &mut Table) {
 	table.now("link.repair", repair);
 }
 
-/// The words that name an item: its name, else the start of what it says, else its type.
-pub fn title_of(item: &Value) -> String {
-	let said = |key: &str| item.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-	let words = said("name").or(said("content")).or(said("label")).or(said("type")).unwrap_or("item");
-	let line = words.lines().next().unwrap_or(words);
-	match line.char_indices().nth(80) {
-		Some((cut, _)) => format!("{}…", &line[..cut]),
-		None => line.to_string(),
-	}
-}
+pub use zimmo_logic::deck::title_of;
 
 /// One canvas indexed at a time, so the index never goes back to an older state of it.
 static INDEXING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());

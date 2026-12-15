@@ -323,10 +323,12 @@ fn card_picture(core: &Core, name: &str, width: u32, dark: bool) -> Result<Vec<u
 	let shot = std::env::temp_dir().join(format!("zimmo-card-{}.png", crate::new_id(10)));
 	let profile = core.deck.own().join("browser");
 	let address = format!(
-		"http://127.0.0.1:{}/shell/picture.html?url={}&theme={}",
+		"http://127.0.0.1:{}/shell/picture.html?url={}&theme={}&width={}&height={}",
 		core.port(),
 		crate::urls::encode(&cards::card_url(name)),
-		if dark { "dark" } else { "light" }
+		if dark { "dark" } else { "light" },
+		card_width.round(),
+		card_height.round()
 	);
 	let ran = Command::new(&browser)
 		.args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])

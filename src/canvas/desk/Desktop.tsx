@@ -8,20 +8,23 @@
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { Plus } from "lucide";
 import { instanceUrl } from "../../bridge/bridge.ts";
-import { flight, newCanvas, overlay, setFlight, setOverlay } from "../core/actions.ts";
+import { flight, newCanvas, overlay, setFlight, setOverlay, talkTo } from "../core/actions.ts";
+import { setFrontStage } from "../core/desk.ts";
 import { HOME, attempt, call, canvasUrl, deck, notice, setDeck, socket, type Workspace } from "../core/deck.ts";
-import { Icon } from "../core/Icon.tsx";
-import { lingering } from "../core/motion.ts";
-import { Find } from "../chrome/Find.tsx";
-import { Tools, TopBar, Zoom } from "../chrome/Chrome.tsx";
-import { ItemBar } from "../chrome/ItemBar.tsx";
-import { ArrowBar } from "../chrome/ArrowBar.tsx";
-import { ItemMenu, type MenuAt } from "../chrome/ItemMenu.tsx";
+import { Icon } from "../../look/Icon.tsx";
+import { lingering } from "../../look/motion.ts";
+import { Find } from "../../stage/bars/Find.tsx";
+import { TopBar } from "../chrome/Chrome.tsx";
+import { Tools, Zoom } from "../../stage/bars/Tools.tsx";
+import { coreHolder } from "../core/holder.ts";
+import { ItemBar } from "../../stage/bars/ItemBar.tsx";
+import { ArrowBar } from "../../stage/bars/ArrowBar.tsx";
+import { ItemMenu, type MenuAt } from "../../stage/bars/ItemMenu.tsx";
 import { HomeLayer } from "./Home.tsx";
-import type { Camera, Mode, Tool } from "../stage/face.ts";
-import { Stage, type StageHandle } from "../stage/Stage.tsx";
+import type { Camera, Mode, Tool } from "../../stage/face.ts";
+import { Stage, type StageHandle } from "../../stage/Stage.tsx";
+import { onTheCanvas, useClipboard } from "../../stage/clipboard.ts";
 import type { Role } from "./journey.ts";
-import { Composer } from "../talk/Composer.tsx";
 import { HostBar } from "../chrome/HostBar.tsx";
 import { setFrontWindow } from "./Windows.tsx";
 
@@ -131,6 +134,8 @@ export function Desktop(props: DesktopProps) {
 			const command = event.metaKey || event.ctrlKey;
 			if (command && event.key.toLowerCase() === "k") { event.preventDefault(); setOverlay(overlay()?.kind === "launcher" ? null : { kind: "launcher" }); }
 			else if (command && event.key.toLowerCase() === "f" && stage()) { event.preventDefault(); setOverlay({ kind: "find" }); }
+			// the chat of the agent spoken to last, from anywhere on the canvas (3.5)
+			else if ((command && event.key.toLowerCase() === "j") || (event.key === "/" && !command && !(event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]"))) { event.preventDefault(); talkTo(undefined, { toggle: true }); }
 			else if (event.key === "Escape" && overlay()) setOverlay(null);
 		};
 		window.addEventListener("keydown", keys);
@@ -138,7 +143,13 @@ export function Desktop(props: DesktopProps) {
 			stops.forEach((stop) => stop());
 			window.removeEventListener("keydown", keys);
 			props.onStage(null);
+			setFrontStage(props.canvas, null);
 		};
+	});
+
+	// the desktop in front says which stage is in front: what cards and apps read as the desk (D.16)
+	createEffect(() => [front(), stage()] as const, ([isFront, handle]) => {
+		if (isFront && handle) setFrontStage(props.canvas, handle);
 	});
 
 	// Home's tile captions follow the list of canvases: a canvas renamed, trashed or brought back
@@ -163,51 +174,11 @@ export function Desktop(props: DesktopProps) {
 
 	// ---- the clipboard: items travel as the editor's own JSON, so they paste on any canvas (3.2)
 
-	const ITEMS = "application/x-zimmo-items";
 	/** True when the keys belong to the canvas: edit mode, nothing being typed, no words selected. */
-	const canvasHasKeys = (event: Event) => {
-		const target = event.target as Element | null;
-		return front() && mode() === "edit" && stage() !== undefined && !overlay() && !target?.closest?.("input, textarea, select, [contenteditable], .zimmo-host, .z-window") && !stage()!.world.holdsFocus();
-	};
-	const copyItems = (event: ClipboardEvent, cut: boolean) => {
-		if (!canvasHasKeys(event) || stage()!.selection().length === 0) return;
-		const copied = stage()!.command(cut ? "cut" : "copy");
-		if (!copied) return;
-		event.clipboardData?.setData(ITEMS, JSON.stringify(copied));
-		event.clipboardData?.setData("text/plain", JSON.stringify((copied as { items?: unknown }).items ?? [], null, "\t"));
-		event.preventDefault();
-	};
-	const pasteFrom = (data: DataTransfer | null) => {
-		const handle = stage();
-		if (!handle || !data) return;
-		const items = data.getData(ITEMS);
-		if (items) return void handle.command("paste", JSON.parse(items));
-		if (data.files.length > 0) return void insertFiles(data.files);
-		const words = data.getData("text/plain").trim();
-		if (!words) return;
-		const camera = handle.engine.camera();
-		handle.command("insert", { item: { type: "text", content: words, fontFamily: "Inter", fontSize: 16, lineHeight: 1.4, ...(words.length > 60 ? { textGrowth: "fixed-width", width: 360 } : {}) }, x: camera.x + window.innerWidth / 2 / camera.zoom, y: camera.y + window.innerHeight / 2 / camera.zoom });
-	};
-	onSettled(() => {
-		const copy = (event: ClipboardEvent) => copyItems(event, false);
-		const cut = (event: ClipboardEvent) => copyItems(event, true);
-		const paste = (event: ClipboardEvent) => { if (canvasHasKeys(event)) { event.preventDefault(); pasteFrom(event.clipboardData); } };
-		document.addEventListener("copy", copy);
-		document.addEventListener("cut", cut);
-		document.addEventListener("paste", paste);
-		return () => { document.removeEventListener("copy", copy); document.removeEventListener("cut", cut); document.removeEventListener("paste", paste); };
-	});
-	/** The menu's Copy, Cut and Paste: the same clipboard, asked for by the page instead of by a key. */
-	const menuCopy = (cut: boolean) => {
-		const copied = stage()?.command(cut ? "cut" : "copy");
-		if (copied) void navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([`${ITEMS}\n${JSON.stringify(copied)}`], { type: "text/plain" }) })]).catch(() => notice("The browser did not let the page write to the clipboard"));
-	};
-	const menuPaste = () =>
-		void navigator.clipboard.readText().then(
-			(text) => (text.startsWith(`${ITEMS}\n`) ? stage()?.command("paste", JSON.parse(text.slice(ITEMS.length + 1))) : text.trim() && pasteFrom(wordsAsData(text))),
-			() => notice("The browser did not let the page read the clipboard. Paste with the keys instead."),
-		);
-	const wordsAsData = (text: string) => { const data = new DataTransfer(); data.setData("text/plain", text); return data; };
+	const canvasHasKeys = (event: Event) => front() && mode() === "edit" && stage() !== undefined && !overlay() && onTheCanvas(event, stage()!);
+	const clipboard = useClipboard({ stage, hasKeys: canvasHasKeys, files: (files) => void insertFiles(files), notice: (text) => void notice(text) });
+	const menuCopy = clipboard.copy;
+	const menuPaste = clipboard.paste;
 
 	/** A link let go over nothing: the launcher asks for its target, its label and how it shows (3.9). */
 	// a side dot let go on nothing asks what to link to: an item of this canvas gets an arrow (the
@@ -277,6 +248,7 @@ export function Desktop(props: DesktopProps) {
 	return (
 		<div class={["z-desktop", `z-desktop-${props.role}`, { "z-desktop-home": home, "z-desktop-edit": mode() === "edit" }]} inert={!front()} onContextMenu={(event) => { if (mode() === "edit" && !(event.target as Element).closest(".z-glass, .z-panel")) { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY }); } }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void insertFiles(event.dataTransfer?.files ?? null); }} onPointerDown={(event) => { if ((event.target as Element).closest(".z-stage")) setFrontWindow(null); }}>
 			<Stage
+				holder={coreHolder}
 				canvas={props.canvas}
 				mode={mode()}
 				tool={tool()}
@@ -308,7 +280,7 @@ export function Desktop(props: DesktopProps) {
 								<button class="z-glass z-bar z-home-new" onClick={() => void newCanvas()}><Icon icon={Plus} /> New canvas</button>
 							</Show>
 						</div>
-						<Show when={finding.value()}><Find stage={handle()} leaving={finding.leaving()} /></Show>
+						<Show when={finding.value()}><Find stage={handle()} leaving={finding.leaving()} onClose={() => setOverlay(null)} /></Show>
 						<Show when={menuAt.value()}>{(at) => <ItemMenu stage={handle()} at={at()} leaving={menuAt.leaving()} onClose={() => setMenu(null)} onCopy={menuCopy} onPaste={menuPaste} />}</Show>
 					</Show>
 				)}
@@ -316,7 +288,6 @@ export function Desktop(props: DesktopProps) {
 			<Show when={home && front() && deck.canvases.length === 0}>
 				<div class="z-stage-hint"><strong>No canvases yet</strong><span>A canvas is a desktop of its own: drawings, cards, apps and notes. Make the first one, or double press anywhere here.</span><button class="z-button z-button-primary" onClick={() => void newCanvas("My first canvas")}>Make a canvas</button></div>
 			</Show>
-			<Show when={front()}><Composer canvas={props.canvas} stage={stage()} /></Show>
 		</div>
 	);
 }

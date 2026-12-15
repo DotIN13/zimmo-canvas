@@ -264,6 +264,54 @@ impl CanvasHistory {
 		Ok(self.caught_up())
 	}
 
+	/// Tells apart items that came to share an id. Two holders that each add an item under the
+	/// same id while apart (a tile for a canvas of the same name, a note named the same) leave
+	/// two items with one id once their changes meet, and an edit by that id could then mean
+	/// either. Every such item after the first, in the canvas's own order, is given the next free
+	/// id, as one change made by `meta`. The order is the tree's, which every holder that has
+	/// both items agrees on, so two holders mending the same canvas make the same change.
+	/// Gives each id that was shared with the id given in its place; empty when none was.
+	pub fn mend(&mut self, meta: &Meta) -> Result<Vec<(String, String)>, HistoryError> {
+		// looked for in the pen JSON first, which is in memory: almost always there is nothing
+		let (mut taken, mut shared) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+		ids_in(&self.pen, &mut taken, &mut shared);
+		if shared.is_empty() {
+			return Ok(vec![]);
+		}
+		let tree = self.doc.get_tree(TREE);
+		let ids = self.doc.get_map(IDS);
+		let mut nodes = vec![];
+		in_order(&tree, TreeParentId::Root, &mut nodes);
+		let mut met = std::collections::HashSet::new();
+		let mut given = vec![];
+		for (node, id) in nodes {
+			if !shared.contains(&id) {
+				continue;
+			}
+			if met.insert(id.clone()) {
+				// the first keeps the id, and the list names it
+				ids.insert(&id, node.to_string()).map_err(broken)?;
+				continue;
+			}
+			let mut n = 2;
+			let next = loop {
+				let next = format!("{id}-{n}");
+				if !taken.contains(&next) {
+					break next;
+				}
+				n += 1;
+			};
+			taken.insert(next.clone());
+			tree.get_meta(node).map_err(broken)?.insert("id", next.as_str()).map_err(broken)?;
+			ids.insert(&next, node.to_string()).map_err(broken)?;
+			given.push((id, next));
+		}
+		let summary = if meta.summary.is_empty() { "Told apart items that shared an id".to_string() } else { meta.summary.clone() };
+		log::commit(&self.doc, &Meta { summary, ..meta.clone() });
+		self.pen = read(&self.doc);
+		Ok(given)
+	}
+
 	/// This holder's own changes since the last call, as one update; None when there are none.
 	pub fn take_outgoing(&mut self) -> Option<Vec<u8>> {
 		let now = self.doc.oplog_vv();
@@ -411,6 +459,29 @@ fn node_named(tree: &LoroTree, parent: TreeParentId, id: &str) -> Option<TreeID>
 		}
 	}
 	None
+}
+
+/// Every node on the canvas with its item's id, in the canvas's order: an item, then what is in it.
+fn in_order(tree: &LoroTree, parent: TreeParentId, into: &mut Vec<(TreeID, String)>) {
+	for node in tree.children(parent).unwrap_or_default() {
+		let named = tree.get_meta(node).ok().and_then(|data| data.get("id")).and_then(|v| v.into_value().ok()).and_then(|v| v.into_string().ok());
+		if let Some(named) = named {
+			into.push((node, named.to_string()));
+		}
+		in_order(tree, TreeParentId::Node(node), into);
+	}
+}
+
+/// Every id inside an item, and the ones more than one item has.
+fn ids_in(item: &Value, all: &mut std::collections::HashSet<String>, shared: &mut std::collections::HashSet<String>) {
+	for child in item.get("children").and_then(Value::as_array).into_iter().flatten() {
+		if let Some(id) = child.get("id").and_then(Value::as_str)
+			&& !all.insert(id.to_string())
+		{
+			shared.insert(id.to_string());
+		}
+		ids_in(child, all, shared);
+	}
 }
 
 /// The ids of every item inside an item.

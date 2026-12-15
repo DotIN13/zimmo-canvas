@@ -1,0 +1,104 @@
+/* The Agents app's layer (spec 3.6, D.16): faces floating in front of the canvas, the bar that opens
+   Progress and makes an agent, the peek, the chat and a face's menu. The page is see-through: only
+   what is marked data-solid shows, so every shadow here is short enough to fit the few pixels the
+   mark allows round its element. */
+:root, body.l-body { background: transparent; }
+body.l-body { overflow: hidden; }
+#layer { position: fixed; inset: 0; }
+
+/* glass has nothing of this page behind it to blur, so it is nearly whole here */
+.l-bar, .l-peek .z-peek { background: color-mix(in srgb, var(--z-paper) 94%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 2px 9px rgb(0 0 0 / 0.14); }
+
+/* ---- a face: a slot the size of a working face, with the face in its middle */
+.l-face { position: absolute; left: 0; top: 0; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; touch-action: none; transition: transform var(--z-calm) var(--z-ease); animation: z-fade var(--z-calm) both; }
+.l-face[data-moving] { transition: none; }
+.l-face[data-dragging] { cursor: grabbing; z-index: 2; }
+.l-face .z-agent-face { background: var(--z-paper); box-shadow: 0 1px 6px rgb(0 0 0 / 0.2); transition: scale var(--z-fast) var(--z-ease), opacity var(--z-quick); }
+.l-face:hover .z-agent-face, .l-face[aria-expanded="true"] .z-agent-face { scale: 1.06; }
+.l-face:active .z-agent-face { scale: 0.96; }
+.l-face[data-dragging] .z-agent-face { scale: 1.1; box-shadow: 0 4px 6px rgb(0 0 0 / 0.26); }
+.l-face[data-state="none"] .z-agent-face { opacity: 0.86; }
+.l-face[data-state="none"]:is(:hover, :focus-visible, [aria-expanded="true"]) .z-agent-face { opacity: 1; }
+.l-face[data-state="none"]:is(:hover, :focus-visible, [aria-expanded="true"]) .z-face { opacity: 1; }
+.l-face:focus-visible { outline: 2px solid var(--a-ink); outline-offset: 1px; }
+
+/* ---- the button at the row's end: the agents with no seat, as a small pile with their number */
+.l-more { position: absolute; left: 0; top: 0; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--z-ink); font: inherit; cursor: pointer; transition: transform var(--z-calm) var(--z-ease); animation: z-fade var(--z-calm) both; }
+.l-more[hidden] { display: none; }
+.l-more-count { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--z-paper); box-shadow: 0 0 0 1px var(--z-line), 0 4px 0 -2px var(--z-paper), 0 4px 0 -1px var(--z-line-strong), 0 3px 8px rgb(0 0 0 / 0.16); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; transition: scale var(--z-fast) var(--z-ease), background var(--z-fast), color var(--z-fast); }
+.l-more:hover .l-more-count { scale: 1.06; }
+.l-more:active .l-more-count { scale: 0.96; }
+.l-more[aria-expanded="true"] .l-more-count { background: var(--a-fill); color: var(--a-on); }
+.l-more:focus-visible { outline: 2px solid var(--a-ink); outline-offset: -1px; }
+/* how many out of sight need the person (amber), or have something finished to read (green) */
+.l-unseen { position: absolute; right: -5px; top: -5px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; color: #fff; background: var(--z-green); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; box-shadow: 0 0 0 2px var(--z-paper); animation: z-pop var(--z-quick) var(--z-ease) both; }
+.l-unseen[data-group="needs"] { background: var(--z-amber); }
+.l-tucked .l-unseen { position: static; margin-left: -2px; box-shadow: none; }
+
+/* ---- the list of every agent */
+.l-roster { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+.l-roster-head { display: flex; align-items: center; gap: 6px; flex: none; padding: 8px 8px 8px 16px; color: var(--z-muted); }
+:root .l-roster-field, :root .l-roster-field:focus { flex: 1; min-width: 0; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--z-ink); font-size: 14px; }
+.l-roster-groups { display: flex; flex-wrap: wrap; gap: 6px; flex: none; padding: 0 12px 10px; border-bottom: 1px solid var(--z-line); }
+.l-roster-groups:empty { padding: 0; }
+.l-roster-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--z-ink) 6%, transparent); color: var(--z-muted); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background var(--z-fast), color var(--z-fast); }
+.l-roster-chip b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--z-ink); }
+.l-roster-chip:hover { background: color-mix(in srgb, var(--z-ink) 11%, transparent); }
+.l-roster-chip[data-group="needs"] { background: color-mix(in srgb, var(--z-amber) 20%, transparent); color: color-mix(in srgb, var(--z-amber) 62%, var(--z-ink)); }
+.l-roster-chip[aria-pressed="true"], .l-roster-chip[aria-pressed="true"] b { background: var(--a-fill); color: var(--a-on); }
+.l-roster-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+.l-roster-list { display: flex; flex-direction: column; }
+.l-roster-group { position: sticky; top: 0; z-index: 1; padding-top: 10px; background: var(--z-paper); }
+.l-roster-row { flex: none; gap: 0; padding: 0; min-height: 54px; }
+.l-roster-row:hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
+.l-roster-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 54px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+/* on the line of the name, the first of the two */
+.l-roster-open .a-item-end { align-self: center; margin-bottom: 18px; }
+.l-roster-open:focus-visible { outline: 2px solid var(--a-ink); outline-offset: -2px; }
+/* many faces at once keep still: what each is doing is said beside it */
+.l-roster-row .z-agent-face, .l-roster-row .z-agent-face * { animation: none !important; }
+/* the mark of a smaller face is smaller */
+.l-roster-row .z-agent-mark { width: 15px; height: 15px; right: -2px; top: -2px; }
+.l-roster-row .z-agent-mark .z-icon { width: 9px; height: 9px; }
+/* the pin shows on the row under the pointer, over the words at its end, and stays on one that is kept */
+.l-roster-row .l-roster-pin { position: absolute; right: 8px; color: var(--z-muted); opacity: 0; }
+.l-roster-row:is(:hover, :focus-within) .l-roster-pin, .l-roster-pin.l-roster-pinned { opacity: 1; }
+.l-roster-pin.l-roster-pinned { color: var(--a-ink); }
+.l-roster-row:is(:hover, :focus-within) .a-item-end, .l-roster-row:has(.l-roster-pinned) .a-item-end { opacity: 0; }
+.l-roster-none { margin: 0; padding: 40px 24px; text-align: center; font-size: 13px; overflow-wrap: anywhere; }
+@media (hover: none) {
+	.l-roster-row .l-roster-pin { position: static; opacity: 1; margin-right: 4px; }
+	.l-roster-row .a-item-end { opacity: 1 !important; }
+}
+
+/* ---- the bar: Progress, the plus, and the one that tucks the faces away */
+.l-bar { position: absolute; right: 16px; top: 66px; z-index: 1; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 4px; border-radius: 999px; animation: z-fade var(--z-calm) both; }
+.l-bar:empty { display: none; }
+.l-bar .z-icon-button { position: relative; }
+.l-count { position: absolute; right: -1px; top: -1px; display: grid; place-items: center; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--a-fill); color: var(--a-on); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; box-shadow: 0 0 0 2px var(--z-paper); }
+.l-tucked { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: none; color: var(--z-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background var(--z-fast); }
+.l-tucked:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.l-tucked-faces { display: inline-flex; }
+.l-tucked-faces > * + * { margin-left: -8px; }
+.l-tucked-faces .z-face { box-shadow: 0 0 0 2px var(--z-paper); }
+
+/* ---- the peek, the chat or the list, and a face's menu, each beside what it belongs to */
+.l-peek { position: absolute; z-index: 3; }
+.l-peek .z-peek { width: 100%; }
+.l-beside { position: absolute; z-index: 2; border-radius: var(--z-r-panel); animation: z-pop var(--z-quick) var(--z-ease) both; }
+.l-beside[hidden], .l-peek[hidden], .l-menu[hidden] { display: none; }
+.l-beside[data-side="left"] { transform-origin: 100% 24px; }
+.l-beside[data-side="right"] { transform-origin: 0 24px; }
+.l-chat .z-chat { box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+.l-beside[data-sheet] { left: 0; right: 0; bottom: 0; height: min(86dvh, 640px); border-radius: 18px 18px 0 0; animation: l-sheet var(--z-calm) var(--z-ease) both; }
+.l-beside[data-sheet] :is(.z-chat, .l-roster) { border-radius: 18px 18px 0 0; border-bottom: 0; }
+@keyframes l-sheet { from { transform: translateY(100%); } }
+.l-menu { position: absolute; z-index: 4; }
+.l-menu .z-menu { position: static; box-shadow: 0 4px 12px rgb(0 0 0 / 0.16); white-space: nowrap; }
+
+@media (max-width: 640px) {
+	.l-bar { right: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.l-face, .l-more, .l-beside, .l-bar { animation: none; transition: none; }
+}

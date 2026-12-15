@@ -906,7 +906,6 @@ version = "0.1.0"
 dependencies = [
  "engine-scene",
  "parley",
- "serde_json",
  "swash",
 ]
 
@@ -5758,17 +5757,18 @@ name = "zimmo-cloud"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "futures-util",
  "parking_lot",
  "pbkdf2",
  "rand 0.9.5",
  "rusqlite",
- "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
  "tokio-tungstenite",
  "zimmo-history",
+ "zimmo-logic",
  "zimmo-sync",
 ]
 
@@ -5804,6 +5804,7 @@ dependencies = [
  "tokio-tungstenite",
  "zimmo-cloud",
  "zimmo-history",
+ "zimmo-logic",
  "zimmo-sync",
 ]
 
@@ -5813,6 +5814,18 @@ version = "0.1.0"
 dependencies = [
  "loro",
  "serde_json",
+]
+
+[[package]]
+name = "zimmo-logic"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tokio",
+ "zimmo-history",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@
 //!   machines   id, account, name, key (its SHA-256), made, seen
 //!   sessions   token (its SHA-256), account, until
 //!   codes      code, secret (its SHA-256), name, account?, until
-//!   decks      account, id, name, made
+//!   decks      account, id, name, made      one row an account: its deck
 //! ```
 //!
 //! Nothing that lets anyone in is kept as it is: a password is put through PBKDF2, and a
@@ -38,8 +38,10 @@ pub enum Problem {
 	Wait,
 	/// No such code, or its time is up.
 	Code,
-	/// More machines or decks than an account may have.
+	/// More machines than an account may have.
 	Limit,
+	/// The account's deck is another one than the deck named.
+	OtherDeck,
 	/// Not a name a deck may go by.
 	Name,
 	/// The books could not be read or written.
@@ -58,6 +60,7 @@ impl Problem {
 			Problem::Code => "That code is not waiting. Start again on the machine".into(),
 			Problem::Limit => "This account has as many as it may".into(),
 			Problem::Name => "That is not a name a deck may go by".into(),
+			Problem::OtherDeck => "This account's deck is another one. The machine asks which, and joins that".into(),
 			Problem::Trouble(e) => format!("The cloud could not do that: {e}"),
 		}
 	}
@@ -321,12 +324,6 @@ impl Accounts {
 		Some(machine)
 	}
 
-	/// True while a machine is still a machine of its account: asked again as a line goes on, so
-	/// one removed is let go at once.
-	pub fn is_machine(&self, id: &str) -> bool {
-		self.db.lock().query_row("SELECT 1 FROM machines WHERE id = ?1", params![id], |_| Ok(())).optional().ok().flatten().is_some()
-	}
-
 	pub fn machines(&self, account: &str) -> Vec<Machine> {
 		let db = self.db.lock();
 		let Ok(mut rows) = db.prepare("SELECT id, account, name, made, seen FROM machines WHERE account = ?1 ORDER BY made") else { return vec![] };
@@ -341,36 +338,55 @@ impl Accounts {
 		self.db.lock().execute("DELETE FROM machines WHERE id = ?1 AND account = ?2", params![id, account]).is_ok_and(|removed| removed > 0)
 	}
 
-	// ---- decks
+	// ---- the deck
 
-	/// Notes that a deck is one of an account's, when it is opened; the first time it is made so.
-	pub fn deck(&self, account: &str, id: &str, name: &str, now: u64) -> Result<(), Problem> {
+	/// Which deck is the account's, asked by a machine about to join, offering its own. An account
+	/// has one deck: the one offered becomes it only when the account had none (`first`), and
+	/// every later asker is given that one. Asked by two at once, one offer makes the deck.
+	pub fn claim(&self, account: &str, id: &str, name: &str, now: u64) -> Result<Kept, Problem> {
 		if !is_deck_id(id) {
 			return Err(Problem::Name);
 		}
+		// one holder of the books at a time: the look and the writing down are one step
 		let db = self.db.lock();
-		let known: Option<i64> = db.query_row("SELECT 1 FROM decks WHERE account = ?1 AND id = ?2", params![account, id], |row| row.get(0)).optional()?;
-		if known.is_some() {
-			if !name.is_empty() {
-				db.execute("UPDATE decks SET name = ?1 WHERE account = ?2 AND id = ?3", params![name, account, id])?;
-			}
-			return Ok(());
-		}
-		let decks: i64 = db.query_row("SELECT COUNT(*) FROM decks WHERE account = ?1", params![account], |row| row.get(0))?;
-		if decks as usize >= rules().account.decks {
-			return Err(Problem::Limit);
+		if let Some(kept) = Self::deck_in(&db, account)? {
+			return Ok(kept);
 		}
 		db.execute("INSERT INTO decks (account, id, name, made) VALUES (?1, ?2, ?3, ?4)", params![account, id, name, now as i64])?;
-		Ok(())
+		Ok(Kept { id: id.to_string(), name: name.to_string(), made: now, first: true })
 	}
 
-	/// An account's decks: id and name.
-	pub fn decks(&self, account: &str) -> Vec<(String, String)> {
-		let db = self.db.lock();
-		let Ok(mut rows) = db.prepare("SELECT id, name FROM decks WHERE account = ?1 ORDER BY made") else { return vec![] };
-		let found = rows.query_map(params![account], |row| Ok((row.get(0)?, row.get(1)?)));
-		found.map(|decks| decks.flatten().collect()).unwrap_or_default()
+	/// Lets a machine onto the line of a deck: the account's deck and no other. An account with
+	/// no deck yet takes the one named, as `claim` would.
+	pub fn deck(&self, account: &str, id: &str, name: &str, now: u64) -> Result<(), Problem> {
+		let kept = self.claim(account, id, name, now)?;
+		if kept.id == id { Ok(()) } else { Err(Problem::OtherDeck) }
 	}
+
+	/// The account's deck, when a machine has synced one.
+	pub fn deck_of(&self, account: &str) -> Option<Kept> {
+		Self::deck_in(&self.db.lock(), account).ok().flatten()
+	}
+
+	/// The first deck written down for an account is its deck. (Books from before an account had
+	/// one deck may hold more rows: the later ones are never opened.)
+	fn deck_in(db: &rusqlite::Connection, account: &str) -> Result<Option<Kept>, Problem> {
+		let found = db
+			.query_row("SELECT id, name, made FROM decks WHERE account = ?1 ORDER BY made, rowid LIMIT 1", params![account], |row| {
+				Ok(Kept { id: row.get(0)?, name: row.get(1)?, made: row.get::<_, i64>(2)? as u64, first: false })
+			})
+			.optional()?;
+		Ok(found)
+	}
+}
+
+/// An account's deck as the books keep it. `first` says this asking made it the account's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+	pub id: String,
+	pub name: String,
+	pub made: u64,
+	pub first: bool,
 }
 
 /// True for an id a deck may have: what the core gives one, safe as a folder's name.
@@ -509,7 +525,7 @@ mod tests {
 		assert_eq!(accounts.finish(&started.secret, 2_000), Ok(None), "not yet: nobody said yes");
 		assert_eq!(accounts.finish("another secret", 2_000), Err(Problem::Code));
 		// typed in small letters with a dash, it is the same code
-		let typed = format!("{}-{}", &started.code[..4].to_lowercase(), &started.code[4..]);
+		let typed = format!("{}-{}", started.code[..4].to_lowercase(), &started.code[4..]);
 		assert_eq!(accounts.waiting(&typed, 3_000).as_deref(), Some("Ada's Mac"));
 		assert_eq!(accounts.approve(&ada.id, &typed, 3_000).as_deref(), Ok("Ada's Mac"));
 		assert_eq!(accounts.approve(&ada.id, &typed, 3_000), Err(Problem::Code), "a code is said yes to once");
@@ -533,23 +549,33 @@ mod tests {
 		accounts.approve(&ada.id, &started.code, 0).unwrap();
 		let (machine, key, _) = accounts.finish(&started.secret, 0).unwrap().unwrap();
 		assert!(!accounts.remove_machine(&ben.id, &machine.id), "not another account's to remove");
-		assert!(accounts.is_machine(&machine.id));
+		assert!(accounts.machine(&machine.id, &key, 1).is_some());
 		assert!(accounts.remove_machine(&ada.id, &machine.id));
-		assert!(!accounts.is_machine(&machine.id));
 		assert_eq!(accounts.machine(&machine.id, &key, 1), None);
 	}
 
 	#[test]
-	fn a_deck_is_noted_under_its_account() {
+	fn an_account_has_one_deck_and_the_first_offered_is_it() {
 		let accounts = accounts("decks");
 		let ada = accounts.create("ada@example.org", "correct horse battery", "Ada", 0).unwrap();
-		accounts.deck(&ada.id, "k3j9x0a1b2c3", "Work", 0).unwrap();
-		accounts.deck(&ada.id, "k3j9x0a1b2c3", "Work, renamed", 1).unwrap();
-		assert_eq!(accounts.decks(&ada.id), vec![("k3j9x0a1b2c3".to_string(), "Work, renamed".to_string())]);
+		let bo = accounts.create("bo@example.org", "correct horse battery", "Bo", 0).unwrap();
+		assert_eq!(accounts.deck_of(&ada.id), None, "no deck until a machine has synced one");
+		// the first machine's deck becomes the account's
+		let first = accounts.claim(&ada.id, "k3j9x0a1b2c3", "Work", 5).unwrap();
+		assert_eq!((first.id.as_str(), first.name.as_str(), first.made, first.first), ("k3j9x0a1b2c3", "Work", 5, true));
+		// every later machine is given that one, whatever it offers, and its name stays
+		let second = accounts.claim(&ada.id, "zzzz9999aaaa", "Laptop's deck", 9).unwrap();
+		assert_eq!((second.id.as_str(), second.name.as_str(), second.first), ("k3j9x0a1b2c3", "Work", false));
+		assert_eq!(accounts.deck_of(&ada.id).map(|deck| deck.id), Some("k3j9x0a1b2c3".to_string()));
+		// the line is joined on the account's deck and no other
+		assert_eq!(accounts.deck(&ada.id, "k3j9x0a1b2c3", "Work", 10), Ok(()));
+		assert_eq!(accounts.deck(&ada.id, "zzzz9999aaaa", "x", 10), Err(Problem::OtherDeck));
 		assert_eq!(accounts.deck(&ada.id, "../etc", "x", 0), Err(Problem::Name));
-		for n in 0..49 {
-			accounts.deck(&ada.id, &format!("deck{n}"), "x", 0).unwrap();
-		}
-		assert_eq!(accounts.deck(&ada.id, "one-too-many", "x", 0), Err(Problem::Limit));
+		// another account's deck is its own, under whatever id
+		assert!(accounts.claim(&bo.id, "k3j9x0a1b2c3", "Bo's", 11).unwrap().first);
+		// a machine that never asked joins the line straight away: its deck is the account's when there is none
+		let cy = accounts.create("cy@example.org", "correct horse battery", "Cy", 0).unwrap();
+		assert_eq!(accounts.deck(&cy.id, "onlyone00001", "Cy's", 12), Ok(()));
+		assert_eq!(accounts.deck_of(&cy.id).map(|deck| deck.name), Some("Cy's".to_string()));
 	}
 }

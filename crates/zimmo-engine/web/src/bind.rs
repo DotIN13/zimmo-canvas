@@ -1,12 +1,13 @@
 //! The calls JavaScript makes: `Engine` on the page, one per open canvas, and `TilePainter` in its
 //! render worker. Each is a thin layer over the plain struct of the same job (`canvas.rs`,
 //! `painter.rs`): it turns JavaScript's values into Rust's and back, and runs the draw lists on the
-//! graphics card. `src/canvas/stage/engine.ts` joins the two into the engine the shell sees.
+//! graphics card. `src/stage/engine.ts` joins the two into the engine the shell sees.
 //!
 //! Structured values cross as JSON (parsed on the way in, made into objects on the way out); the
 //! host table crosses as a view on wasm memory; tiles cross as `ImageBitmap`s.
 
-use crate::canvas::{Canvas, Presence, input_of, mode_named, tool_named};
+use crate::canvas::{Canvas, Presence};
+use crate::events::{input_of, mode_named, tool_named};
 use crate::painter;
 use crate::select::{self, Api};
 use crate::words::{Match, ReadingNode, TextLines};
@@ -371,6 +372,14 @@ impl Engine {
 	#[wasm_bindgen(js_name = setOutline)]
 	pub fn set_outline(&mut self, url: &str, outline: JsValue) {
 		self.canvas.set_outline(url, engine_paint::outline::Outline::from_json(&from_js(&outline)));
+	}
+
+	/// The outline of a canvas from its pen document (spec C.7), by the rule a machine's core makes
+	/// one with, measured with this engine's own fonts: what a page hands `setOutline` where there
+	/// is no core to ask (the cloud's viewer). A card and an app are their kinds, with no hue.
+	#[wasm_bindgen(js_name = outlineOf)]
+	pub fn outline_of(&self, canvas: &str, pen: JsValue) -> JsValue {
+		to_js(&self.canvas.outline_of(canvas, &from_js(&pen)))
 	}
 
 	/// Where the window of a portal's canvas lies on this canvas, by the portal's url: `{ x, y,

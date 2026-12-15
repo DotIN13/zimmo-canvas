@@ -14,7 +14,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { Check, Copy, Download, FolderOutput, GitFork, RefreshCw, Send, ShieldCheck, ShieldOff, Unlink, X } from "lucide";
 import { openApp, setOverlay, showDesktop } from "../core/actions.ts";
 import { call, notice, said, titleOfCanvas } from "../core/deck.ts";
-import { Icon } from "../core/Icon.tsx";
+import { Icon } from "../../look/Icon.tsx";
 import { copyWords, leftWords, originWords, people, shareWords, takenWords, trustWords, whoWords, type Origin, type Preview, type Share } from "./share-words.ts";
 
 /** A call by its name, answered as what this sheet reads of it. */

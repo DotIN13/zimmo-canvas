@@ -20,7 +20,7 @@ const COORDS = "Points from the top left corner of the page's crop box, as the p
 const PAGES = { type: "list", of: "number", label: "Pages" } as const;
 
 /** Who asked, as a mark keeps it: an agent with its name and colour, else the person. */
-export async function makerOf(ctx: Ctx, caller: Caller | undefined): Promise<Maker> {
+async function makerOf(ctx: Ctx, caller: Caller | undefined): Promise<Maker> {
 	if (caller?.kind !== "agent" || !caller.id) return { kind: "person", name: "You" };
 	const agents = (await ctx.zimmo.call("agent.list", {}).catch(() => [])) as { id: string; name?: string; face?: { color?: string } }[];
 	const agent = agents.find((a) => a.id === caller.id);
@@ -44,7 +44,7 @@ function objOf(ctx: Ctx, n: number): number {
 }
 
 /** Every mark as the controls answer it. */
-export function listMarks(ctx: Ctx): Json {
+function listMarks(ctx: Ctx): Json {
 	return marksOf(ctx.state).map((m) => ({ id: m.id, page: m.page, at: ctx.pages.findIndex((p) => p.obj === m.page) + 1, kind: m.kind, color: m.color, caller: m.caller?.name ?? null, comment: m.comment ?? null, text: m.text ?? null })) as unknown as Json;
 }
 

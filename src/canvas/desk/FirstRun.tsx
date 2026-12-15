@@ -8,7 +8,7 @@ import { effortWord } from "../../api/words.ts";
 import { Face } from "../agents/Face.tsx";
 import { newCanvas } from "../core/actions.ts";
 import { attempt, call, deck, notice, said } from "../core/deck.ts";
-import { Icon } from "../core/Icon.tsx";
+import { Icon } from "../../look/Icon.tsx";
 
 interface Runtime {
 	runtime: string;

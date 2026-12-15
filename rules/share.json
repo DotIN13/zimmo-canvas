@@ -24,7 +24,6 @@
 		"namedMost": 50,
 		"looksDays": 30,
 		"reportsMost": 200,
-		"reportMost": 1000,
-		"lookLasts": 43200000
+		"reportMost": 1000
 	}
 }

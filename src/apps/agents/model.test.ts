@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Agent, AgentEvent } from "../../api/gen/api.ts";
-import { accountGroups, accountTag, accountWords, apart, foldersAfter, changes, choicesFor, COLOURS, conversations, createArgs, draftOf, eventLine, isAssistant, isNarrator, newDraft, serversOf, statusWord, workLine, type Runtime } from "./model.ts";
+import { apart, foldersAfter, changes, choicesFor, COLOURS, conversations, createArgs, draftOf, eventLine, isAssistant, isNarrator, newDraft, serversOf, statusWord, workLine, type Runtime } from "./model.ts";
 
 const ada: Agent = { id: "a1", name: "Ada", face: { color: "#17a673" }, runtime: "claude", model: "claude-haiku-5-5", brief: "Pricing pages", permission: "edit", status: "idle" };
 const narrator: Agent = { id: "narrator", name: "Narrator", runtime: "claude", role: { narrates: "deck" }, status: "idle" };
@@ -70,26 +70,8 @@ test("an event of a conversation reads as a line, and what says nothing to a per
 	expect(eventLine(event({ data: {} }), "Ada")).toBeUndefined();
 });
 
-test("how an account pays and what an agent is doing are said in words", () => {
-	expect([accountWords({ kind: "machine" }), accountWords({ kind: "api" }), accountWords({ kind: "folder" }), accountWords({})]).toEqual(["Signed in on the server", "API key", "Claude login", ""]);
-	// a Claude sign-in says its way; the plan is its tag
-	expect([accountWords({ kind: "login", method: "subscription" }), accountWords({ kind: "login", method: "api" })]).toEqual(["Claude subscription", "Anthropic Console"]);
-	// another runtime's sign-in or key says its own way, never Claude's
-	const codex = { auth: { keyTitle: "OpenAI API key", login: [{ method: "chatgpt", title: "ChatGPT subscription" }] } };
-	expect([accountWords({ kind: "login", runtime: "codex", method: "subscription" }, codex), accountWords({ kind: "api", runtime: "codex" }, codex)]).toEqual(["ChatGPT subscription", "OpenAI API key"]);
+test("what an agent is doing is said in a word", () => {
 	expect([statusWord("idle"), statusWord("asking"), statusWord("failed")]).toEqual(["Idle", "Asks a question", "Failed"]);
-});
-
-test("an account's tag is one word: API, its plan, or Subscription", () => {
-	expect([
-		accountTag({ kind: "api" }),
-		accountTag({ kind: "login", method: "api", plan: "max" }),
-		accountTag({ kind: "login", method: "subscription", plan: "max" }),
-		accountTag({ kind: "login", method: "subscription", plan: "Plus" }),
-		accountTag({ kind: "login", method: "subscription" }),
-		accountTag({ kind: "machine", plan: "pro" }),
-		accountTag({ kind: "machine" }),
-	]).toEqual(["API", "API", "Max", "Plus", "Subscription", "Pro", undefined]);
 });
 
 test("an agent's events are its conversations, newest first, each named by what the person asked", () => {
@@ -165,10 +147,4 @@ test("an agent's folders narrow the person's list: switching one off lists the r
 	expect(draftOf(pip).folders).toEqual(["/a"]);
 	expect(changes(pip, { ...draftOf(pip), folders: null })).toEqual({ folders: null });
 	expect(createArgs({ ...newDraft(runtimes, 0), name: "Bo", folders: ["/a"] })).toMatchObject({ folders: ["/a"] });
-});
-
-test("accounts are grouped by runtime, in the runtimes' order, and a runtime with none is left out", () => {
-	const listed = [{ id: "machine", runtime: "claude" }, { id: "c1", runtime: "codex" }, { id: "server-antigravity", runtime: "antigravity" }, { id: "k1", runtime: "claude" }];
-	const groups = accountGroups(listed, [{ runtime: "claude", title: "Claude" }, { runtime: "codex", title: "Codex" }, { runtime: "pi", title: "Pi" }, { runtime: "antigravity", title: "Antigravity" }]);
-	expect(groups.map((group) => [group.title, group.accounts.map((one) => one.id)])).toEqual([["Claude", ["machine", "k1"]], ["Codex", ["c1"]], ["Antigravity", ["server-antigravity"]]]);
 });

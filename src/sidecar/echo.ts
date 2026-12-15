@@ -7,8 +7,10 @@
 // hands part of the work to a helper that goes on after the turn ends, and then goes on by itself when
 // the helper is done (E.2 helpers), so helper work can be seen and checked end to end. One that starts
 // with "steps" keeps a to-do list it ticks off and writes its reply word by word (E.2 todo, delta).
+// One that starts with "draw", said about a canvas, puts a note on that canvas through the deck's
+// own tools, so an agent at work on a canvas (E.5) can be seen and checked.
 
-import type { Json, Runtime, Wire } from "./main.ts";
+import type { Json, Runtime, Wire } from "./contract.ts";
 
 /** Echo does turns and nothing more: its words during a turn queue, it lists no commands or models (E.8); it reaches no file and runs no command, so a sandbox has nothing to confine. */
 export const ECHO_CAN = { steer: "none", commands: false, compact: "none", usage: ["tokens"], rewind: false, fork: false, resume: false, models: "fixed", effort: [], images: false, skills: [], mcp: false, live: [], helpers: true, todo: true, stream: true, sandbox: { files: true, commands: "all" } };
@@ -160,6 +162,20 @@ export function echo(wire: Wire): Runtime {
 			}
 		}
 		if (/^helper\b/i.test(message.trim())) help(turn, message.trim().replace(/^helper\s*/i, "") || "A side task");
+		const canvas = /^draw\b/i.test(message.trim()) ? /^#canvas\/([^/?]+)/.exec(String(context?.subject ?? ""))?.[1] : undefined;
+		if (canvas) {
+			// a note put on the canvas the message is about, and left a moment before the reply, so an agent at work on a canvas can be watched
+			event("tool.call", { id: `t${turns}-draw`, name: "canvas_insert", title: "Putting a note on the canvas", input: { canvas } });
+			let drawn = "drawn";
+			try {
+				await tool(options.mcp, "canvas_insert", { canvas: decodeURIComponent(canvas), item: { type: "note", name: "Echo's note", content: message.trim().replace(/^draw\s*/i, "") || "A note", x: 120, y: 120, width: 220, height: 140 } });
+				await new Promise((resolve) => setTimeout(resolve, 1500));
+			} catch (error) {
+				drawn = `I could not draw that: ${(error as Error).message}`;
+			}
+			if (stopped) return;
+			event("tool.result", { use: `t${turns}-draw`, content: drawn, error: drawn !== "drawn" });
+		}
 		event("message", { text: `You said: ${message}${context?.subject ? `\n\nIt was about ${context.subject}.` : ""}` });
 		wire.say({ type: "done", turn, usage: { tokens: message.length, ms: Date.now() - started, cost: 0 } });
 	}

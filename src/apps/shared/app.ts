@@ -44,14 +44,16 @@ export function said(error: unknown): string {
 
 /**
  * Opens what a URL points at, by its kind: a canvas becomes the desktop in front, an item's canvas
- * does too, a card or app opens in a window, an agent gets the composer, and a web address opens
- * in the browser.
+ * does too, a card or app opens in a window, an agent's chat opens, a task opens in Progress, and
+ * a web address opens in the browser.
  */
 export async function openUrl(zimmo: Bridge, url: string): Promise<void> {
 	if (/^(https?:|mailto:)/i.test(url)) return void window.open(url, "_blank", "noopener");
 	const canvas = /^#canvas\/([^/]+)/.exec(url) ?? /^#item\/([^/]+)\//.exec(url);
 	if (canvas) return void (await zimmo.call("desktop.show", { canvas: decodeURIComponent(canvas[1]!) }));
-	if (url.startsWith("#agent/")) return void (await zimmo.call("workspace.update", { set: { composer: { agent: url, open: true } } }));
+	if (url.startsWith("#agent/")) return void (await zimmo.call("workspace.update", { set: { composer: { agent: url.replace(/\?.*$/, ""), open: true } } }));
+	// a task's report, in the Progress app
+	if (url.startsWith("#task/")) return openApp(zimmo, "progress", { task: decodeURIComponent(url.slice("#task/".length)), agent: null });
 	// A state value or a control of a card opens the card itself.
 	const whole = /^#(?:card|app)\/[^/]+/.exec(url);
 	if (whole) await zimmo.call("window.open", { url: whole[0] });
@@ -69,6 +71,16 @@ export function openHere(zimmo: Bridge, open: string | null, otherwise?: () => v
 	if (taken) return;
 	if (otherwise) otherwise();
 	else void zimmo.call("window.open", { url: open ?? zimmo.self }).catch(() => undefined);
+}
+
+/** Opens an app's window on what its state names: Settings on its Accounts page is
+ * `openApp(zimmo, "settings", { view: "accounts" })`. The keys are set first, so the app reads
+ * them as it starts, and hears them when it is already open; a key given as null is taken away,
+ * which tells the app nothing is chosen there. */
+export async function openApp(zimmo: Bridge, name: string, state: Record<string, string | null> = {}): Promise<void> {
+	const url = `#app/${name}`;
+	for (const [key, value] of Object.entries(state)) await (value === null ? zimmo.call("state.delete", { url, key }) : zimmo.call("state.set", { url, key, value }));
+	await zimmo.call("window.open", { url });
 }
 
 /** A file's URL from the deck path it is listed under: "assets/papers/a.pdf" is "#asset/papers/a.pdf"; a file:/// URL is itself. */

@@ -82,8 +82,8 @@ async fn an_app_is_a_repository_with_a_commit_for_each_change_and_its_data_left_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_published_app_reaches_the_other_machine_by_its_pin_and_follows_it() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	notes(&mac);
 	settled(&mac, "notes", None).await;
 	// on this machine only: the laptop hears of it and says why it is not there
@@ -138,8 +138,8 @@ async fn a_published_app_reaches_the_other_machine_by_its_pin_and_follows_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn changes_that_clash_keep_this_machines_as_a_branch_and_ask_the_person() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	notes(&mac);
 	let repo = kept_somewhere();
 	call(&mac.core, "app.publish", json!({ "app": "notes", "repo": repo.display().to_string() })).await;

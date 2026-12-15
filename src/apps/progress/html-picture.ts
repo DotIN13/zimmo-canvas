@@ -124,13 +124,13 @@ figcaption b { color: var(--z-ink); font-weight: 600; margin-right: 4px; }
 .t-num { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--z-paper); border: 1px solid var(--z-line); }
 .t-num b { font-size: 24px; font-weight: 680; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .t-num span { font-size: 12px; color: var(--z-muted); }
-.t-num.t-key { border-color: color-mix(in srgb, var(--a-fill) 45%, var(--z-line)); background: var(--a-soft, var(--z-paper)); }
+.t-num.t-key { border-color: color-mix(in srgb, var(--a-fill, var(--z-accent)) 45%, var(--z-line)); background: var(--a-soft, var(--z-paper)); }
 .t-num.t-key b { color: var(--a-ink, var(--z-ink)); }
 .t-num.t-was b { color: var(--z-muted); font-weight: 560; }
 
 .t-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: start; }
 .t-compare img { width: 100%; max-height: 220px; object-fit: contain; }
-.t-compare .t-after img { border-color: color-mix(in srgb, var(--a-fill) 55%, var(--z-line)); }
+.t-compare .t-after img { border-color: color-mix(in srgb, var(--a-fill, var(--z-accent)) 55%, var(--z-line)); }
 .t-shot img { width: 100%; max-height: 260px; object-fit: contain; }
 
 .t-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -143,7 +143,7 @@ figcaption b { color: var(--z-ink); font-weight: 600; margin-right: 4px; }
 .t-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--z-line); display: grid; gap: 6px; }
 .t-timeline li { position: relative; display: flex; gap: 10px; align-items: baseline; }
 .t-timeline li::before { content: ""; position: absolute; left: -19px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--z-line-strong); }
-.t-timeline .t-now::before { background: var(--a-fill); box-shadow: 0 0 0 3px var(--a-soft, transparent); }
+.t-timeline .t-now::before { background: var(--a-fill, var(--z-accent)); box-shadow: 0 0 0 3px var(--a-soft, transparent); }
 .t-timeline time { flex: none; min-width: 42px; font-size: 12px; color: var(--z-muted); font-variant-numeric: tabular-nums; }
 
 .t-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -154,13 +154,13 @@ figcaption b { color: var(--z-ink); font-weight: 600; margin-right: 4px; }
 
 .t-diagram { display: block; width: 100%; height: auto; max-height: 220px; overflow: visible; }
 .t-diagram .t-box { fill: var(--z-paper); stroke: var(--z-line-strong); stroke-width: 1.5; }
-.t-diagram .t-box.t-key { fill: var(--a-soft, var(--z-paper)); stroke: var(--a-fill); }
+.t-diagram .t-box.t-key { fill: var(--a-soft, var(--z-paper)); stroke: var(--a-fill, var(--z-accent)); }
 .t-diagram .t-label { font: 600 12px var(--z-font); fill: var(--z-ink); text-anchor: middle; }
 .t-diagram .t-note { font: 11px var(--z-font); fill: var(--z-muted); text-anchor: middle; }
 .t-diagram .t-arrow { fill: none; stroke: var(--z-muted); stroke-width: 1.5; }
 .t-diagram .t-head { fill: var(--z-muted); stroke: none; }
 
-.t-brief { margin: 0; padding: 4px 0 4px 12px; border-left: 3px solid var(--a-fill); }
+.t-brief { margin: 0; padding: 4px 0 4px 12px; border-left: 3px solid var(--a-fill, var(--z-accent)); }
 .t-brief p { margin: 0; font-size: 14px; font-style: italic; }
 .t-brief cite { display: block; margin-top: 4px; font-size: 12px; font-style: normal; color: var(--z-muted); }
 `;
@@ -179,7 +179,7 @@ export function deckPicture(zimmo: Bridge, url: string, width: number): Promise<
 	const key = `${width} ${url}`;
 	const known = asked.get(key);
 	if (known && Date.now() - known.at < PICTURE_FOR) return known.url;
-	const answer = zimmo.call("picture.get", { url, width }).then((got) => got?.url ?? undefined);
+	const answer = zimmo.call("picture.get", { url, width, wait: true }).then((got) => got?.url ?? undefined);
 	// a failure is not kept: the next drawing asks again
 	answer.catch(() => asked.delete(key));
 	asked.set(key, { at: Date.now(), url: answer });

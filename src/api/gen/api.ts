@@ -124,6 +124,7 @@ export interface Agent {
 	status: "idle" | "working" | "asking" | "stopped" | "failed";
 	/** One line on what it is doing now. */
 	line?: string;
+	work?: Work;
 	/** When it was made. */
 	created?: number;
 	/** Its thinking level: low, medium, high, xhigh or max. An agent with none takes the level its runtime first runs at. */
@@ -182,6 +183,24 @@ export interface Step {
 	agent?: Url;
 	/** Its one picture. */
 	picture?: Picture;
+	/** When it was begun. */
+	since?: number;
+	/** When it was done. */
+	at?: number;
+}
+
+/** What an agent was asked last and how far that is (spec E.1), whether or not it is a task: progress.read answers only tasks, which the narrator's reports make. Null for an agent never asked anything. */
+export interface Work {
+	/** The id of its task, or the one its task will have once a report is written on it. */
+	id: string;
+	/** What was asked, its first line. */
+	asked: string;
+	/** How far it got. */
+	status: "working" | "done" | "stuck" | "dropped";
+	/** When it started. */
+	started?: number;
+	/** When it last changed. */
+	updated?: number;
 }
 
 /** A task and its report (spec E.4): what was asked, the agents on it, the finding, the steps with their pictures, what was made, and the open question. */
@@ -206,11 +225,13 @@ export interface Story {
 	current?: number;
 	/** The steps. */
 	steps: Step[];
-	/** What the work made. */
+	/** What the work made, kept by the core from what the agent did, the latest last. */
 	made?: {
 		url: Url;
 		/** Its title. */
 		title?: string;
+		/** The newest picture of it the agent took. */
+		still?: string;
 	}[];
 	/** null, or { text, ask } when the agent waits on an answer. */
 	question?: unknown;
@@ -220,12 +241,10 @@ export interface Story {
 		/** waits on, same canvas, … */
 		relation: string;
 	}[];
-	/** True when the agent stated no plan and the narrator worked the steps out. */
-	inferred?: boolean;
 	/** When the story last changed. */
 	updated?: number;
-	/** Who told the story last: the core from what it saw (inferred), the agent's own plan, the narrator, or the person. */
-	by?: "core" | "agent" | "narrator" | "person";
+	/** Who told the story last: the narrator, the agent's own plan, or the person. */
+	by?: "agent" | "narrator" | "person";
 	/** What started it: { kind: message | agent | card | app, url? }. */
 	from?: Record<string, unknown>;
 	/** When it started. */
@@ -342,6 +361,8 @@ export interface App {
 	};
 	/** The colour its icon is shown on, as a hex. */
 	color?: string;
+	/** The page it draws in front of the canvas and its windows (D.16), as its app.json names it; left out when it has none. */
+	layer?: string;
 	/** When its last good build finished, in epoch milliseconds (D.14). */
 	built?: number;
 	/** Its repository (D.15), when it has one or is pinned. */
@@ -403,16 +424,24 @@ export interface PdfState {
 	gone?: Record<string, unknown>;
 }
 
-/** A picture for a step or a task (spec E.4): free HTML, often begun from a template (progress.templates), shown by the page in a box of its own in the kit's look with scripts and outside addresses taken out; or data the page draws: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; item { url } (a canvas item, drawn as it is now); image { url } (a deck picture, such as a screenshot); progress { done, of, left? }; quote { text }. Any may have a caption. */
+/** A picture for a step or a task (spec E.4). The work itself: item { url } (a canvas item or card); image { url } (a deck picture, or a screenshot by its file:/// address, which is copied in); compare { before, after } and gallery { items }, each of them an item, image or video; video { url } and audio { url } (files of the deck). Or free HTML, often begun from a template (progress.templates), shown by the page in a box of its own in the kit's look with scripts and outside addresses taken out; or data the page draws: checks { passed, runs }; diff { files: [{ path, added, removed }] }; chart { title, unit, labels, values }; sources { items: [{ title, url }] }; progress { done, of, left? }; quote { text }. Any may have a caption. */
 export interface Picture {
 	/** Which picture. */
-	kind: "html" | "checks" | "diff" | "chart" | "sources" | "item" | "image" | "progress" | "quote";
+	kind: "item" | "image" | "compare" | "gallery" | "video" | "audio" | "chart" | "checks" | "diff" | "sources" | "progress" | "quote" | "html";
 	/** For html: the picture, up to 24 KB. An <img> of an #asset/ address loads that file, of an #item/ or #card/ address shows it as it is now; a link to a deck address opens it. */
 	html?: string;
 	/** For html: the template it began from, if any. */
 	template?: string;
 	/** Words under the picture, up to 300 characters. */
 	caption?: string;
+	/** For item, image, video and audio: what it shows. */
+	url?: string;
+	/** What that is called. */
+	title?: string;
+	/** The picture of it as it was then, kept by the core ("/pictures/<name>.webp"); without one it is drawn as it is now. */
+	still?: string;
+	/** True when the core chose it from what the agent made or looked at; it follows the work until the narrator sets one. */
+	auto?: boolean;
 }
 
 /** One notification (spec B.9). */
@@ -616,7 +645,7 @@ export interface AssistantPlan {
 
 /** How sync between this machine and the cloud stands (spec B.7). */
 export interface SyncStatus {
-	/** Whether this deck syncs. */
+	/** Whether sync is on for this machine: on from signing in, false while the person has paused it. */
 	on: boolean;
 	/** Where sync stands: off; on with no account; waiting for the code to be typed; joining the line; everything sent and taken; changes still going; no line to the cloud; or something the person must look at. */
 	state: "off" | "signed-out" | "waiting" | "joining" | "in-sync" | "sending" | "offline" | "problem";
@@ -626,8 +655,10 @@ export interface SyncStatus {
 	account?: unknown;
 	/** This machine as the account knows it: id, name. */
 	machine?: unknown;
-	/** The id the deck goes by in the cloud. */
+	/** The id of the account's deck, which this machine holds: the first machine's deck became it, and every machine signed in joins that one. */
 	deck?: unknown;
+	/** The name the account's deck goes by in the cloud; null until the cloud has said which deck is the account's. */
+	name?: unknown;
 	/** The last of the deck's changes this machine holds. */
 	number?: number;
 	/** How many histories hold changes the cloud has not confirmed. */
@@ -1058,11 +1089,11 @@ export interface Calls {
 		/** How many; 24 when left out. */
 		limit?: number;
 	}; answer: Found[] };
-	/** The person's workspace: the desktop in front, each canvas's camera and windows, the composer, the agents' bubbles. */
+	/** The person's workspace: the desktop in front, each canvas's camera and windows, and which agent's chat is open. */
 	"workspace.read": { args: Record<string, unknown>; answer: Json };
-	/** Change part of the workspace: a camera, the composer, whether agents are tucked. */
+	/** Change part of the workspace: a camera, or which agent's chat is open. */
 	"workspace.update": { args: {
-		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { open, agent, line, thread } } (line false hides the open composer's status line; thread true opens the whole conversation above it), { agents: { tucked } }. */
+		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open } } (open true opens the chat with that agent, as a link to it does; false closes it). */
 		set: Record<string, unknown>;
 	}; answer: void };
 	/** Switch to a canvas's desktop, or to Home. */
@@ -1212,7 +1243,7 @@ export interface Calls {
 		/** The agent's id. */
 		agent: string;
 	}; answer: void };
-	/** Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not "after"; else it queues behind the turn. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core. */
+	/** Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not "after"; else it queues behind the turn. From a card or an app it queues unless `when` says "now" outright, as a composer does for words the person typed in it. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core. */
 	"agent.send": { args: {
 		/** The agent's id. */
 		agent: string;
@@ -1224,7 +1255,7 @@ export interface Calls {
 		selection?: string[];
 		/** Files and items sent along. */
 		attachments?: Url[];
-		/** During a turn: now (the default) adds it to the running turn when the runtime can be steered; after queues it. */
+		/** During a turn: now adds it to the running turn when the runtime can be steered; after queues it. Left out, it is now for the person and after for a card, an app or an agent. */
 		when?: "now" | "after";
 	}; answer: {
 		/** The turn it started or queued. */
@@ -1409,6 +1440,8 @@ export interface Calls {
 		task?: string;
 		/** Or an agent: the task it is on now. */
 		agent?: string;
+		/** With an agent: begin a new task for it, though it is on one. Say what was asked with setTask. */
+		new?: boolean;
 		/** The changes, applied in order. */
 		changes: (Record<string, unknown>)[];
 	}; answer: Story };
@@ -1421,7 +1454,7 @@ export interface Calls {
 		/** Its HTML, with example words and addresses to replace. */
 		html: string;
 	}[] };
-	/** An agent says where it is working on a canvas. */
+	/** An agent says where it is working on a canvas. On Zimmo Cloud, the person at a page says it, for the others editing the canvas with them (C.9). */
 	"presence.set": { args: {
 		/** The canvas's name. */
 		canvas: string;
@@ -2009,7 +2042,7 @@ export interface Calls {
 		/** For a plan that went: [{ task, agent, turn, steered }]. */
 		tasks?: (Record<string, unknown>)[];
 	} };
-	/** Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes; the assistant itself only a plan its rule lets go alone. */
+	/** Sends a waiting plan: each task not dropped goes whole to its agent, a new agent is made first. The person sends from the card, with changes, in the page or in an app that shows the card; the assistant itself only a plan its rule lets go alone. */
 	"assistant.send": { args: {
 		/** The plan's id. */
 		plan: string;
@@ -2022,7 +2055,7 @@ export interface Calls {
 		/** [{ task, agent, turn, steered }]. */
 		tasks?: (Record<string, unknown>)[];
 	} };
-	/** Drops a waiting plan: nothing is sent. */
+	/** Drops a waiting plan: nothing is sent. The person drops it from the card, in the page or in an app that shows the card. */
 	"assistant.drop": { args: {
 		/** The plan's id. */
 		plan: string;
@@ -2081,17 +2114,22 @@ export interface Calls {
 	}; answer: SyncStatus };
 	/** Sign this machine out: its key is thrown away and the account forgets it. The deck stays as it is on this machine. The person's alone. */
 	"sync.signout": { args: Record<string, unknown>; answer: SyncStatus };
-	/** Switch sync on or off for this deck, say which of the account's decks it is, or set the size over which a file waits to be asked for. The person's alone. */
+	/** Pause sync or take it up again on this machine, or set the size over which a file waits to be asked for. Sync is on from signing in, and there is no deck to choose: an account has one. The person's alone. */
 	"sync.set": { args: {
-		/** Whether this deck syncs. */
+		/** False pauses sync on this machine; true takes it up again. */
 		on?: boolean;
-		/** The id of the account's deck this one is: left alone, the deck's own id, so it is a deck of its own in the cloud. */
-		deck?: string;
 		/** Bytes over which a file stays on the machine that made it until it is asked for. */
 		large?: number;
 	}; answer: SyncStatus };
-	/** The account's machines and decks, as the cloud lists them. */
-	"sync.machines": { args: Record<string, unknown>; answer: Json };
+	/** The account, its machines and its one deck, as the cloud lists them: what Zimmo Cloud's own page shows. */
+	"sync.machines": { args: Record<string, unknown>; answer: {
+		/** The account: id, email, name. */
+		account: Record<string, unknown>;
+		/** Each machine signed in: id, name, made, seen, and here for the one asking. */
+		machines: (Record<string, unknown>)[];
+		/** The account's deck as the cloud holds it; null until a machine has signed in. Its number is 0 until a machine has synced something. */
+		deck: unknown;
+	} };
 	/** Remove a machine from the account: its key stops working at once. The person's alone. */
 	"sync.remove": { args: {
 		/** The machine's id. */
@@ -2638,6 +2676,27 @@ export interface Events {
 		};
 		/** One line. */
 		status?: string;
+		/** When the mark goes. */
+		expires?: number;
+	};
+	/** Where another person is working on a canvas edited together on Zimmo Cloud (C.9). Said to the other pages that follow the canvas; a time that has passed takes the mark away. */
+	"person.presence": {
+		/** Their page, by a name that lasts as long as it is open. */
+		person?: string;
+		/** The person's name. */
+		name?: string;
+		/** The colour they are drawn in. */
+		color?: string;
+		/** The canvas's name. */
+		canvas?: string;
+		/** The items they have selected. */
+		items?: string[];
+		position?: {
+			/** x */
+			x?: number;
+			/** y */
+			y?: number;
+		};
 		/** When the mark goes. */
 		expires?: number;
 	};

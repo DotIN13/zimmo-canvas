@@ -123,7 +123,6 @@ button.a-item:active { background: color-mix(in srgb, var(--z-ink) 10%, transpar
 }
 .a-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .a-field > small { font-size: 12px; color: var(--z-muted); }
-.a-form { display: flex; flex-direction: column; gap: 16px; max-width: 560px; }
 
 /* ---- lines that were added, removed or stayed */
 .a-diff { margin: 0; padding: 8px 0; border: 1px solid var(--z-line); border-radius: var(--z-r-control); background: var(--z-paper); font: 12px/1.5 var(--z-mono); overflow: auto; max-height: 240px; }

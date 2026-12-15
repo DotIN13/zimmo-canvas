@@ -194,3 +194,20 @@ test("coming back says whether the core still had what was missed", async () => 
 	expect(heard).toEqual([false]);
 	expect(status).toEqual([true, false, true]);
 });
+
+test("a canvas replaced under the page is said to whoever listens, by its name (B.7)", async () => {
+	const { made, connect } = wires();
+	const socket = openSocket("ws://deck.test/ws", connect);
+	const replaced: unknown[] = [];
+	socket.on("canvas.replaced", (data) => replaced.push(data));
+	made[0]!.open();
+	made[0]!.say({ type: "welcome", seq: 0, apiVersion: 1 });
+	await socket.up;
+	// the core says so when another history takes the canvas's name
+	made[0]!.say({ type: "replaced", canvas: "home" });
+	// and an update sent from the copy that left is refused for the same reason
+	made[0]!.say({ type: "refused", canvas: "launch-plan", error: { code: "replaced", message: "open it again" } });
+	// an update refused for another reason is not a replaced canvas
+	made[0]!.say({ type: "refused", canvas: "notes", error: { code: "bad-args", message: "not for this canvas" } });
+	expect(replaced).toEqual([{ canvas: "home" }, { canvas: "launch-plan" }]);
+});

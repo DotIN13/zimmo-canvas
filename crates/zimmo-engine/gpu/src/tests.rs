@@ -632,10 +632,10 @@ fn spares_come_back_and_warming_draws_the_same() {
 	assert_eq!(g.spare_textures[&(64, 64, TextureKind::Color as u8)].len(), 2);
 }
 
-/// A picture's smaller sizes are made on the GPU from its first (`Gpu::fill_levels`), and shrinking it
-/// (`Gpu::shrink`) keeps them, GPU to GPU: one-pixel black and white stripes average to grey.
+/// A picture's smaller sizes are made on the GPU from its first (`Gpu::fill_levels`): one-pixel black
+/// and white stripes average to grey.
 #[test]
-fn a_pictures_smaller_sizes_are_its_averages_and_shrinking_keeps_them() {
+fn a_pictures_smaller_sizes_are_its_averages() {
 	let Some(mut g) = gpu() else { return };
 	let (w, h) = (64u32, 32u32);
 	g.picture_texture(9, w, h);
@@ -655,47 +655,19 @@ fn a_pictures_smaller_sizes_are_its_averages_and_shrinking_keeps_them() {
 		wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
 	);
 	g.fill_levels(9);
-	assert_eq!(g.shrink(9), Some((32, 16)));
-	assert_eq!(g.texture_handle(9).unwrap().mip_level_count(), 6);
-	let half = g.read(9).expect("read back");
+	// the second size, copied where it can be read
+	g.picture_texture(10, w / 2, h / 2);
+	let second = wgpu::TexelCopyTextureInfo { mip_level: 1, ..texture.as_image_copy() };
+	let mut encoder = g.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+	encoder.copy_texture_to_texture(
+		second,
+		g.texture_handle(10).unwrap().as_image_copy(),
+		wgpu::Extent3d { width: w / 2, height: h / 2, depth_or_array_layers: 1 },
+	);
+	g.queue.submit([encoder.finish()]);
+	let half = g.read(10).expect("read back");
 	for (x, y) in [(0, 0), (15, 7), (31, 15)] {
 		let [r, _, _, a] = px(&half, 32, x, y);
 		assert!((120..=135).contains(&r) && a == 255, "({x}, {y}) is {r}/{a}, not the stripes' grey");
 	}
-	assert_eq!(g.shrink(9), Some((16, 8)), "and again, from what it kept");
-}
-
-/// One ASTC block of one colour (the format's "void extent"), RGBA as 16-bit values.
-fn astc_flat(rgba: [u16; 4]) -> [u8; 16] {
-	let mut block = [0u8; 16];
-	block[..8].copy_from_slice(&0xFFFF_FFFF_FFFF_FDFCu64.to_le_bytes());
-	for (i, v) in rgba.iter().enumerate() {
-		block[8 + i * 2..10 + i * 2].copy_from_slice(&v.to_le_bytes());
-	}
-	block
-}
-
-/// A compressed picture is written size by size as it came (`Gpu::write_level`), and shrinks on the
-/// GPU while its half is still whole blocks: 32 × 16 to 16 × 8 to 8 × 4, then no further.
-#[test]
-fn a_compressed_picture_is_written_as_it_came_and_shrinks_by_whole_blocks() {
-	let Some(mut g) = gpu() else { return };
-	if !g.compressed_pictures() {
-		eprintln!("no ASTC on this GPU: skipped");
-		return;
-	}
-	let (w, h) = (32u32, 16u32);
-	let levels = crate::exec::resources::levels_for(w, h);
-	g.compressed_picture(5, w, h, levels);
-	for level in 0..levels {
-		let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-		let blocks = (lw.div_ceil(4) * lh.div_ceil(4)) as usize;
-		let data: Vec<u8> = std::iter::repeat_n(astc_flat([0x8080, 0x4040, 0x2020, 0xFFFF]), blocks).flatten().collect();
-		g.write_level(5, level, &data);
-	}
-	assert_eq!(g.texture_handle(5).unwrap().format(), crate::ASTC);
-	assert_eq!(g.shrink(5), Some((16, 8)));
-	assert_eq!(g.shrink(5), Some((8, 4)));
-	assert_eq!(g.shrink(5), None, "4 × 2 is not whole blocks");
-	assert_eq!(g.texture_handle(5).unwrap().width(), 8);
 }

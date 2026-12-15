@@ -1,6 +1,7 @@
 // The Progress app (spec 3.7, E.4): every task in a list, grouped by what needs the person, what is
 // at work and what is over, and the chosen task's report beside it: what it found, the question it
-// waits on, the picture that shows the finding, its steps each with their own picture, what it made.
+// waits on, how the work looks, what it made, and its steps as a storyboard, each with its picture.
+// Words are kept to a line or two; a step pressed says the rest.
 // Progress follows tasks, not agents: a task names every agent that worked on it.
 //
 // It is told which task to show through its own state: `task` (a task's id), or `agent` (an
@@ -11,11 +12,12 @@ import "../../look/tokens.css";
 import "../../look/kit.css";
 import "../shared/shared.css";
 import "./progress.css";
+import "./pictures.css";
 
-import { Activity, ArrowUpRight, Ban, Circle, CircleCheck, CircleHelp, CircleX, Feather, Loader, MessageCircle, Pin, ScrollText, Square } from "lucide";
+import { Activity, Ban, ChevronDown, Circle, CircleCheck, CircleHelp, CircleX, Feather, Loader, MessageCircle, Pin, Square } from "lucide";
 import type { Agent, AgentEvent, Step, Story } from "../../api/gen/api.ts";
 import { useAccent } from "../shared/accent.ts";
-import { agentId, openUrl, said, startApp, stateText } from "../shared/app.ts";
+import { agentId, openApp, openUrl, said, startApp, stateText } from "../shared/app.ts";
 import { button, ICON } from "../shared/controls.ts";
 import { h, icon, part, type Child } from "../shared/dom.ts";
 import { face } from "../shared/face.ts";
@@ -24,7 +26,7 @@ import { whileAwake } from "../shared/poll.ts";
 import { glideList } from "../shared/rows.ts";
 import { ago, moment } from "../shared/time.ts";
 import { progressCardHtml, progressCardName } from "./card.ts";
-import { drawPicture } from "./pictures.ts";
+import { drawPicture, piece } from "./pictures.ts";
 import { chosenTask, groupOf, taskTitle, listLine, questionOf, relationWords, standing, stepTone, stepWords, TOLD_BY, toldBy, took } from "./story.ts";
 
 const accent = useAccent("progress");
@@ -44,6 +46,10 @@ let agents: Agent[] = [];
 const choices = new Map<string, string[]>();
 /** The steps the person opened or closed, by task and step. */
 const opened = new Map<string, boolean>();
+/** The tasks whose earlier steps the person unfolded. */
+const unfolded = new Set<string>();
+/** Past this many steps, the earlier ones fold away but for the last few. */
+const [FOLDS_PAST, LEFT_OUT] = [8, 6];
 /** True once the person asked to answer a question in their own words. */
 let writing = false;
 let failure = "";
@@ -81,24 +87,36 @@ function stepRow(task: Story, step: Step, busy: boolean, several: boolean): HTML
 	const any = lines.some(([, words]) => words);
 	const open = opened.get(key) ?? false;
 	const by = several && step.agent ? agentOf(step.agent)?.name : undefined;
+	const picture = drawPicture(zimmo, step.picture);
+	const says = step.result ?? (tone === "now" ? step.goal : undefined);
 	return h(
 		"li",
-		{ class: `p-step p-${tone}`, "aria-current": tone === "now" ? "step" : null },
+		{ class: `p-step p-${tone}${picture ? "" : " p-step-plain"}${open ? " p-step-open" : ""}`, "aria-current": tone === "now" ? "step" : null },
+		picture,
 		h(
 			"button",
 			{ class: "p-step-head", type: "button", disabled: !any, "aria-expanded": any ? String(open) : null, onclick: () => (opened.set(key, !open), draw()) },
 			h("span", { class: `p-step-icon ${tone === "now" && busy ? "p-turning" : ""}` }, icon(STEP_ICON[tone], ICON.row)),
 			h("span", { class: "p-step-title" }, step.title, by && h("span", { class: "p-step-by" }, by)),
 			step.verdict === "failed" && h("span", { class: "z-chip z-chip-bad" }, "Did not hold"),
+			says && h("span", { class: "p-step-says" }, says),
 		),
-		drawPicture(zimmo, step.picture),
 		any && open && h("dl", { class: "p-step-lines" }, lines.map(([label, words]) => words && [h("dt", null, label), h("dd", null, words)])),
 	);
 }
 
+/** The steps as a storyboard, the earlier ones of a long task folded into one row. */
+function steps(task: Story, busy: boolean, several: boolean): Child {
+	const over = task.steps.length > FOLDS_PAST && !unfolded.has(task.id) ? task.steps.length - LEFT_OUT : 0;
+	return [
+		over > 0 && button(`${over} earlier steps`, () => (unfolded.add(task.id), draw()), { icon: ChevronDown, small: true }),
+		h("ol", { class: "p-steps" }, task.steps.slice(over).map((step) => stepRow(task, step, busy, several))),
+	];
+}
+
 // kept in place as it changes, which is often while agents work: drawn afresh, a face would blink
 // and the spinning step start over
-const drawPage = part(page, (shown: { task: Story | undefined; lead: Agent | undefined; choices: string[]; fresh: string; failure: string; anyAgents: boolean; opened: [string, boolean][]; writing: boolean; agentsKey: string }): Child => {
+const drawPage = part(page, (shown: { task: Story | undefined; lead: Agent | undefined; choices: string[]; fresh: string; failure: string; anyAgents: boolean; opened: [string, boolean][]; unfolded: boolean; writing: boolean; agentsKey: string }): Child => {
 	if (shown.failure) return h("div", { class: "a-empty" }, h("b", null, "The tasks could not be read"), shown.failure);
 	const task = shown.task;
 	if (!task) {
@@ -107,8 +125,8 @@ const drawPage = part(page, (shown: { task: Story | undefined; lead: Agent | und
 			{ class: "a-empty" },
 			h("span", { class: "a-mark" }, icon(Activity, 22)),
 			h("b", null, "No tasks yet"),
-			"When you ask an agent for something, the task and what it finds show here.",
-			button(shown.anyAgents ? "Talk to an agent" : "Open the composer", () => void attempt(zimmo.call("workspace.update", { set: { composer: { open: true } } })), { icon: MessageCircle, primary: true }),
+			"When an agent works on something, the narrator adds the task here and tells what it finds.",
+			button(shown.anyAgents ? "Talk to an agent" : "Make an agent", () => void attempt(openApp(zimmo, "agents", { view: shown.anyAgents ? "" : "new" })), { icon: MessageCircle, primary: true }),
 		);
 	}
 	const lead = shown.lead;
@@ -119,13 +137,15 @@ const drawPage = part(page, (shown: { task: Story | undefined; lead: Agent | und
 	const several = (task.agents?.length ?? 1) > 1;
 	const answerField = h("input", { class: "z-input", name: "answer", placeholder: "Your answer", "aria-label": "Your answer" });
 	const time = took(task);
+	// the latest first, and not again what the picture above already shows
+	const made = (task.made ?? []).filter((one) => one.url !== (task.hero as { url?: string } | null)?.url).reverse();
 	return [
 		h(
 			"header",
 			{ class: "a-title p-head" },
 			h("h1", { class: "p-title" }, taskTitle(task)),
 			task.title && task.finding && h("p", { class: "p-finding" }, task.finding),
-			task.task && task.task !== taskTitle(task) && h("div", { class: "p-asked" }, "Asked: ", task.task),
+			task.task && task.task !== taskTitle(task) && h("div", { class: "p-asked", title: task.task }, "Asked: ", task.task),
 			h(
 				"div",
 				{ class: "p-meta" },
@@ -162,20 +182,20 @@ const drawPage = part(page, (shown: { task: Story | undefined; lead: Agent | und
 					),
 			),
 		drawPicture(zimmo, task.hero, true),
+		made.length > 0 &&
+			h(
+				"section",
+				{ class: "a-section" },
+				h("h2", null, "Made"),
+				h("div", { class: "p-strip" }, made.map((one) => piece(zimmo, one))),
+			),
 		task.steps.length > 0 &&
 			h(
 				"section",
 				{ class: "p-progress" },
 				h("div", { class: "p-bar", role: "img", "aria-label": stepWords(task) }, task.steps.map((step) => h("i", { class: `p-${stepTone(step, step.id === task.current)}`, title: step.title }))),
 			),
-		task.steps.length > 0 && h("ol", { class: "p-steps" }, task.steps.map((step) => stepRow(task, step, busy, several))),
-		(task.made?.length ?? 0) > 0 &&
-			h(
-				"section",
-				{ class: "a-section" },
-				h("h2", null, "Made"),
-				h("div", { class: "a-actions" }, task.made!.map((made) => h("button", { class: "z-chip p-made", type: "button", title: made.url, onclick: () => void attempt(openUrl(zimmo, made.url)) }, icon(ArrowUpRight, 13), h("span", null, made.title || made.url)))),
-			),
+		task.steps.length > 0 && steps(task, busy, several),
 		(task.relations?.length ?? 0) > 0 &&
 			h(
 				"section",
@@ -192,8 +212,7 @@ const drawFoot = part(foot, (shown: { task: string; lead: string; busy: boolean;
 	if (!task) return null;
 	return [
 		button("Place on canvas", () => void place(task), { icon: Pin, small: true, title: "Keep the lead agent's progress on the canvas in front, as a card that stays current" }),
-		button("Talk", () => void talk(task), { icon: MessageCircle, small: true, title: "Point the composer at the agent on it now" }),
-		button("Conversation", () => void talk(task, true), { icon: ScrollText, small: true, title: "Open the whole conversation with the agent on it now" }),
+		button("Chat", () => void talk(task), { icon: MessageCircle, small: true, title: "Open the chat with the agent on it now" }),
 		h("span", { class: "z-space" }),
 		shown.open && !shown.busy && button("Drop", () => void drop(task), { icon: Ban, small: true, title: "Drop this task: it leaves what is at work" }),
 		shown.busy && button("Stop", () => void attempt(zimmo.call("agent.stop", { agent: agentId(task.agent) }), "Stopped"), { icon: Square, small: true, danger: true }),
@@ -230,6 +249,7 @@ function draw(): void {
 		failure,
 		anyAgents: agents.length > 0,
 		opened: [...opened],
+		unfolded: task ? unfolded.has(task.id) : false,
 		writing,
 		agentsKey: agents.map((a) => `${a.id}${a.name}${a.status}${a.face?.color ?? ""}`).join(),
 	});
@@ -274,9 +294,9 @@ async function drop(task: Story): Promise<void> {
 	reading.now();
 }
 
-/** Points the composer at the agent on the task now and opens it; with `whole`, the whole conversation with it. */
-async function talk(task: Story, whole = false): Promise<void> {
-	await attempt(zimmo.call("workspace.update", { set: { composer: { agent: task.agent, open: true, ...(whole ? { line: true, thread: true } : {}) } } }));
+/** Opens the chat with the agent on the task now. */
+async function talk(task: Story): Promise<void> {
+	await attempt(openUrl(zimmo, task.agent));
 }
 
 /** Makes the lead agent's progress card, or brings it up to date, and puts it on the canvas in front. */
@@ -313,7 +333,7 @@ const reading = whileAwake(zimmo, 1500, async () => {
 	}
 	draw();
 });
-// the shell (a bubble, a notification) asks for a task or an agent: the newer ask wins
+// what opens it (an agent's face or chat, a notification) asks for a task or an agent: the newer ask wins
 zimmo.on("state", (keys) => {
 	if (keys.includes("task") && stateText(zimmo, "task")) {
 		wantedTask = stateText(zimmo, "task");

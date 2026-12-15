@@ -26,6 +26,7 @@ export { size, count, cut } from "../apps/shared/values.ts";
 export { said, openUrl, fileUrl } from "../apps/shared/app.ts";
 export { chooseOnServer } from "../apps/shared/chooser.ts";
 export { accentFor } from "../apps/shared/accent.ts";
+export { keepSolid } from "../apps/shared/solid.ts";
 
 /** A lucide icon's drawing by its name ("hard-drive", "trash"), as lucide's site names it. */
 export function iconNode(name: string): IconNode {

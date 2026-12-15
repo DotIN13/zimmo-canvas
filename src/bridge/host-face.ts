@@ -1,11 +1,11 @@
 // Hosts: the page elements that hold cards and apps. A card is HTML in a shadow root of its own;
 // an app is a same-origin iframe. The same two functions mount them on a canvas and in a window,
 // so a window is simply another mounting. The shell uses only what is here; `card.ts` and
-// `app-host.ts` beside this file make them, and src/canvas/stage/world.ts places the ones on a
+// `app-host.ts` beside this file make them, and src/stage/world.ts places the ones on a
 // canvas.
 
 import type { Caller, Json, Url } from "../api/gen/api.ts";
-import type { BridgeDeps, View } from "./face.ts";
+import type { BridgeDeps, Layer, View } from "./face.ts";
 
 /** What a host needs from the page, beyond what its bridge needs. */
 export interface HostDeps extends BridgeDeps {
@@ -61,4 +61,11 @@ export interface Mounted {
 }
 
 export type MountCard = (element: HTMLElement, url: Url, deps: HostDeps) => Mounted;
-export type MountApp = (element: HTMLElement, url: Url, deps: HostDeps) => Mounted;
+/** An app mounted as something other than its window: another page of its folder, see-through, as its layer (D.16). */
+export interface AppMounting {
+	/** The page of the app's folder to show, in place of index.html. */
+	page?: string;
+	/** What the page is handed as `zimmo.layer`: it names the boxes it is solid in. */
+	layer?: Layer;
+}
+export type MountApp = (element: HTMLElement, url: Url, deps: HostDeps, how?: AppMounting) => Mounted;

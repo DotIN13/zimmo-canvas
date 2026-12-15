@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// One request with a body of bytes: the status, the head and the body as it came.
-async fn raw(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> (u16, String, Vec<u8>) {
+pub(crate) async fn raw(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> (u16, String, Vec<u8>) {
 	let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
 	let mut request = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
 	if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("host")) {
@@ -96,12 +96,19 @@ async fn a_machine_shares_a_canvas_and_anyone_with_the_link_looks_and_runs_nothi
 	assert_eq!(header_of(&head, "access-control-allow-origin"), Some("*"));
 	assert_eq!(header_of(&head, "x-content-type-options"), Some("nosniff"));
 	assert_eq!(header_of(&head, "referrer-policy"), Some("no-referrer"));
-	// a still page is handed out as a page that may run nothing, whatever it holds
+	// a still page is never answered as a page: it is plain text, which a tab opened on it shows
+	// as words and the viewer reads and places; nothing of a share is fenced in a frame
 	let (status, head, still) = raw(run.port, "GET", &format!("/s/{id}/still/chart/index.html"), &[], b"").await;
 	assert_eq!((status, still.as_slice()), (200, STILL));
 	let policy = header_of(&head, "content-security-policy").unwrap();
-	assert!(policy.starts_with("sandbox;") && policy.contains("default-src 'none'") && !policy.contains("script-src"), "{policy}");
-	assert!(header_of(&head, "content-type").unwrap().starts_with("text/html"));
+	assert!(policy.starts_with("default-src 'none'") && !policy.contains("sandbox") && !policy.contains("script-src"), "{policy}");
+	assert!(header_of(&head, "content-type").unwrap().starts_with("text/plain"));
+	// the canvas as the engine takes it: an update that holds what canvas.pen says
+	let (status, head, update) = raw(run.port, "GET", &format!("/s/{id}/canvas.update"), &[], b"").await;
+	assert_eq!((status, header_of(&head, "content-type")), (200, Some("application/octet-stream")));
+	let history = zimmo_history::CanvasHistory::replica(&update).unwrap();
+	let drawn = history.pen();
+	assert_eq!((drawn["children"][0]["id"].as_str(), drawn["children"][0]["url"].as_str()), (Some("chart"), Some("share:chart")));
 	// the cloud wrote in the id, the owner and the version
 	let (_, _, share) = ask(run.port, "GET", &format!("/s/{id}/share.json"), &[], None).await;
 	assert_eq!(
@@ -119,7 +126,8 @@ async fn a_machine_shares_a_canvas_and_anyone_with_the_link_looks_and_runs_nothi
 			&& !page.contains("<script"),
 		"{page}"
 	);
-	assert!(header_of(&head, "content-security-policy").unwrap().starts_with("sandbox;"));
+	let policy = header_of(&head, "content-security-policy").unwrap();
+	assert!(policy.starts_with("default-src 'none'") && !policy.contains("sandbox") && !policy.contains("script-src"), "{policy}");
 
 	// a second version: the first is still there by its number, for a fork that was made from it
 	let second = b"{\"version\":\"2.26\",\"children\":[]}";
@@ -217,29 +225,19 @@ async fn a_share_for_named_people_is_theirs_alone_and_nobody_else_sends_to_it() 
 	assert_eq!(status, 400, "{why}");
 	assert_eq!(raw(run.port, "GET", &pen, &[("Cookie", &bo)], b"").await.2, PEN, "the version shown is still the whole one");
 
-	// in a browser: the share sends who asks to the accounts' address, which checks the sign-in
-	// and sends them back with a word; the word is swapped for a cookie that opens this share alone
-	let (status, head, _) = raw(run.port, "GET", &format!("/s/{id}"), &[], b"").await;
-	assert_eq!((status, header_of(&head, "location")), (303, Some(format!("http://127.0.0.1:{}/look/{id}", run.port).as_str())));
-	assert_eq!(raw(run.port, "GET", &format!("/look/{id}"), &[], b"").await.0, 401, "sign in first");
-	assert_eq!(raw(run.port, "GET", &format!("/look/{id}"), &[("Cookie", &cy)], b"").await.0, 404, "not named: told nothing");
-	let (status, head, _) = raw(run.port, "GET", &format!("/look/{id}"), &[("Cookie", &bo)], b"").await;
-	assert_eq!(status, 303);
-	let carried = header_of(&head, "location").unwrap().to_string();
-	let path = carried.strip_prefix(&format!("http://127.0.0.1:{}", run.port)).unwrap().to_string();
-	assert!(path.starts_with(&format!("/s/{id}?look=")));
-	let (status, head, _) = raw(run.port, "GET", &path, &[], b"").await;
-	let look = cookie_in(&head);
-	assert_eq!(status, 303);
-	assert!(look.starts_with("zc_look=") && head.contains(&format!("Path=/s/{id}")) && head.contains("HttpOnly") && head.contains("SameSite=None"));
-	assert_eq!(raw(run.port, "GET", &path, &[], b"").await.0, 404, "the carried word is good once");
-	// with the cookie alone: the page and its files, of this share and no other
-	assert_eq!(raw(run.port, "GET", &format!("/s/{id}"), &[("Cookie", &look)], b"").await.0, 200);
-	assert_eq!(raw(run.port, "GET", &pen, &[("Cookie", &look)], b"").await.0, 200);
-	let (_, _, other) = ask(run.port, "POST", "/api/shares", &[("Authorization", &bearer)], Some(json!({ "who": ["bo@example.org"] }))).await;
+	// in a browser, at the one address: who is not signed in is asked to; who is not named is
+	// told nothing; the person named sees it, by their sign-in and with no word to carry
+	let (status, _, asked) = raw(run.port, "GET", &format!("/s/{id}"), &[], b"").await;
+	assert!(status == 401 && String::from_utf8_lossy(&asked).contains("Sign in to look"));
+	assert_eq!(raw(run.port, "GET", &format!("/s/{id}"), &[("Cookie", &cy)], b"").await.0, 404, "not named: told nothing");
+	let (status, head, _) = raw(run.port, "GET", &format!("/s/{id}"), &[("Cookie", &bo)], b"").await;
+	assert!(status == 200 && header_of(&head, "set-cookie").is_none() && header_of(&head, "location").is_none(), "{head}");
+	assert_eq!(raw(run.port, "GET", &format!("/look/{id}"), &[("Cookie", &bo)], b"").await.0, 404, "no second door");
+	// another share that names nobody they are is not theirs
+	let (_, _, other) = ask(run.port, "POST", "/api/shares", &[("Authorization", &bearer)], Some(json!({ "who": ["di@example.org"] }))).await;
 	let other = other["id"].as_str().unwrap().to_string();
 	assert_eq!(send(run.port, &key, &other, PEN).await.0, 200);
-	assert_eq!(raw(run.port, "GET", &format!("/s/{other}/canvas.pen"), &[("Cookie", &look)], b"").await.0, 404);
+	assert_eq!(raw(run.port, "GET", &format!("/s/{other}/canvas.pen"), &[("Cookie", &bo)], b"").await.0, 404);
 
 	// the owner opens it to anyone with the link
 	let (status, _, open) = ask(run.port, "POST", &format!("/api/shares/{id}"), &[("Authorization", &bearer)], Some(json!({ "who": "link" }))).await;
@@ -249,30 +247,75 @@ async fn a_share_for_named_people_is_theirs_alone_and_nobody_else_sends_to_it() 
 }
 
 #[tokio::test]
-async fn shares_are_answered_at_their_own_address_and_nothing_else_is() {
-	// one program behind two names: accounts at one, shared canvases at the other
-	let folder = std::env::temp_dir().join(format!("zc-cloud-web-two-names-{}", std::process::id()));
+async fn a_shares_link_opens_the_viewer_and_only_a_live_cards_own_files_are_scripts() {
+	// one address: a deck and the canvases shared with its person are read at the same one
+	let folder = std::env::temp_dir().join(format!("zc-cloud-web-share-viewer-{}", std::process::id()));
 	let _ = std::fs::remove_dir_all(&folder);
+	let viewer = folder.join("viewer");
+	std::fs::create_dir_all(&viewer).unwrap();
+	std::fs::write(viewer.join("index.html"), "<!doctype html><title>Zimmo</title><script type=module src=/view/assets/main.js></script>").unwrap();
 	let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
 	let port = listener.local_addr().unwrap().port();
-	let opened =
-		crate::Opened { address: format!("http://127.0.0.1:{port}"), shared: Some(format!("http://shared.test:{port}")), backup: None, rounds: Some(1_000) };
-	let cloud = crate::Cloud::open_as(&folder, opened).unwrap();
+	let opened = crate::Opened { address: format!("http://127.0.0.1:{port}"), viewer: Some(viewer), rounds: Some(1_000), ..Default::default() };
+	let cloud = crate::Cloud::open_as(&folder.join("data"), opened).unwrap();
 	tokio::spawn(crate::serve(cloud.clone(), listener, std::future::pending()));
 	let cookie = account(port, "ada@example.org").await;
 	let key = machine(port, &cookie, "Ada's Mac").await;
 	let bearer = format!("Bearer {key}");
-	let (_, _, made) = ask(port, "POST", "/api/shares", &[("Authorization", &bearer)], Some(json!({}))).await;
+	let (_, _, made) = ask(port, "POST", "/api/shares", &[("Authorization", &bearer)], Some(json!({ "live": true }))).await;
 	let id = made["id"].as_str().unwrap().to_string();
-	assert_eq!(made["address"].as_str(), Some(format!("http://shared.test:{port}/s/{id}").as_str()), "the link names the shares' own address");
-	assert_eq!(send(port, &key, &id, PEN).await.0, 200);
-	let shared = format!("shared.test:{port}");
-	// the share is read at the shares' address and not at the accounts'
-	assert_eq!(raw(port, "GET", &format!("/s/{id}/canvas.pen"), &[("Host", &shared)], b"").await.0, 200);
-	assert_eq!(raw(port, "GET", &format!("/s/{id}/canvas.pen"), &[], b"").await.0, 404);
-	// and nothing of accounts is answered at the shares' address, with or without a sign-in
-	for path in ["/", "/api/me", "/api/shares", "/health", "/line"] {
-		assert_eq!(raw(port, "GET", path, &[("Host", &shared), ("Cookie", &cookie), ("Authorization", &bearer)], b"").await.0, 404, "{path}");
+	assert_eq!(made["address"].as_str(), Some(format!("http://127.0.0.1:{port}/s/{id}").as_str()), "the link is at the cloud's one address");
+	assert!(ask(port, "GET", "/health", &[], None).await.2.get("shares").is_none(), "there is no second address to say");
+
+	// the copy, with a card's own files beside its still page
+	let share = share_json();
+	let page = b"<p id=\"n\">0</p><script type=\"module\">export default () => 1;</script><script type=\"module\" src=\"main.js\"></script><script type=\"module\">export default () => 2;</script>";
+	let files: [(&str, &[u8]); 7] = [
+		("canvas.pen", PEN),
+		("share.json", &share),
+		("files/chart.png", PICTURE),
+		("still/chart/index.html", STILL),
+		("live/chart/index.html", page),
+		("live/chart/main.js", b"export default () => 3;"),
+		("live/chart/card.json", b"{\"title\":\"Revenue\"}"),
+	];
+	let mut named = serde_json::Map::new();
+	for (path, bytes) in files {
+		assert_eq!(raw(port, "PUT", &format!("/api/shares/{id}/files/{path}"), &[("Authorization", &bearer)], bytes).await.0, 200, "{path}");
+		named.insert(path.to_string(), json!({ "size": bytes.len(), "fingerprint": fingerprint_of(bytes) }));
 	}
-	assert_eq!(ask(port, "GET", "/health", &[], None).await.2["shares"], format!("http://shared.test:{port}"));
+	assert_eq!(ask(port, "POST", &format!("/api/shares/{id}/publish"), &[("Authorization", &bearer)], Some(json!({ "files": named }))).await.0, 200);
+
+	// the link opens the viewer: the page the person's own canvases open in, under its own policy
+	let (status, head, opened) = raw(port, "GET", &format!("/s/{id}"), &[], b"").await;
+	assert!(status == 200 && String::from_utf8_lossy(&opened).contains("/view/assets/main.js"), "{head}");
+	let policy = header_of(&head, "content-security-policy").unwrap();
+	assert!(
+		policy.contains("script-src 'self'")
+			&& !policy.contains("unsafe-inline'; script")
+			&& !policy.contains("sandbox")
+			&& policy.contains("frame-ancestors 'none'"),
+		"{policy}"
+	);
+	// the viewer asks who looks, to say Sign in or show their letter: nobody is an answer, not a refusal
+	assert_eq!(ask(port, "GET", "/api/who", &[], None).await, (200, ask(port, "GET", "/api/who", &[], None).await.1, json!({ "name": null })));
+	assert_eq!(ask(port, "GET", "/api/who", &[("Cookie", &cookie)], None).await.2["name"].as_str().map(str::is_empty), Some(false));
+	// a link that opens nothing says so as before, viewer or not
+	assert_eq!(raw(port, "GET", "/s/nosuchshare0000000000a", &[], b"").await.0, 404);
+
+	// a card's page is plain text here too; what it runs is answered as script files, and only under live/
+	let kind = |head: &str| header_of(head, "content-type").unwrap_or_default().split(';').next().unwrap_or_default().to_string();
+	let (_, head, _) = raw(port, "GET", &format!("/s/{id}/live/chart/index.html"), &[], b"").await;
+	assert_eq!(kind(&head), "text/plain");
+	let (status, head, first) = raw(port, "GET", &format!("/s/{id}/live/chart/index.html.m0.js"), &[], b"").await;
+	assert_eq!((status, kind(&head).as_str(), first.as_slice()), (200, "text/javascript", b"export default () => 1;".as_slice()));
+	assert_eq!(header_of(&head, "x-content-type-options"), Some("nosniff"));
+	assert_eq!(raw(port, "GET", &format!("/s/{id}/live/chart/index.html.m1.js"), &[], b"").await.2, b"export default () => 2;");
+	assert_eq!(raw(port, "GET", &format!("/s/{id}/live/chart/index.html.m2.js"), &[], b"").await.0, 404);
+	let (_, head, _) = raw(port, "GET", &format!("/s/{id}/live/chart/main.js"), &[], b"").await;
+	assert_eq!(kind(&head), "text/javascript");
+	// a still page holds no script, and is never one
+	assert_eq!(raw(port, "GET", &format!("/s/{id}/still/chart/index.html.m0.js"), &[], b"").await.0, 404);
+	let (_, head, _) = raw(port, "GET", &format!("/s/{id}/still/chart/index.html"), &[], b"").await;
+	assert_eq!(kind(&head), "text/plain");
 }

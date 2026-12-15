@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! zimmo-cloud --data <folder> [--port 4780] [--listen 127.0.0.1] [--address https://cloud.example]
-//!             [--shares https://shared.example] [--backup <folder>]
+//!             [--viewer <folder>] [--backup <folder>]
 //! zimmo-cloud check --data <folder>              reads all of a folder and says whether it is whole
 //! zimmo-cloud restored --data <folder>           after a backup was put in place: every deck starts a new life
 //! zimmo-cloud reports --data <folder>            what people reported of shared canvases
@@ -11,9 +11,12 @@
 //!
 //! It keeps everything under one folder and speaks plain HTTP: in front of it stands whatever
 //! ends TLS. `--address` is how people and machines reach it from outside, for the links it
-//! writes and the cookie it sets. `--shares` is a second address, on another host, that
-//! shared canvases are read at; both come to this one program. `--backup` is a folder it keeps
-//! a second copy of everything in, brought level every quarter of an hour.
+//! writes and the cookie it sets: the one address everything is answered at, a person's own deck
+//! and the canvases shared with them alike. `--viewer` is the folder the viewer was built into
+//! (`npm run build:viewer`): the page that draws and edits a deck in a browser, and opens a
+//! shared canvas; without it a deck is shown as a list and a share as words and pictures.
+//! `--backup` is a folder it keeps a second copy of everything in, brought level every quarter
+//! of an hour.
 
 use std::path::PathBuf;
 
@@ -26,8 +29,8 @@ fn stop(words: &str, code: i32) -> ! {
 async fn main() {
 	let mut args = std::env::args().skip(1).peekable();
 	let doing = args.next_if(|first| !first.starts_with("--"));
-	let (mut data, mut port, mut listen, mut address, mut shares, mut backup, mut named) =
-		(None::<PathBuf>, 4780u16, "127.0.0.1".to_string(), None::<String>, None::<String>, None::<PathBuf>, None::<String>);
+	let (mut data, mut port, mut listen, mut address, mut backup, mut named, mut viewer) =
+		(None::<PathBuf>, 4780u16, "127.0.0.1".to_string(), None::<String>, None::<PathBuf>, None::<String>, None::<PathBuf>);
 	while let Some(arg) = args.next() {
 		let mut value = || args.next().unwrap_or_default();
 		match arg.as_str() {
@@ -35,10 +38,10 @@ async fn main() {
 			"--port" => port = value().parse().unwrap_or(port),
 			"--listen" => listen = value(),
 			"--address" => address = Some(value()),
-			"--shares" => shares = Some(value()),
 			"--backup" => backup = Some(PathBuf::from(value())),
+			"--viewer" => viewer = Some(PathBuf::from(value())),
 			other if !other.starts_with("--") && named.is_none() => named = Some(other.to_string()),
-			other => stop(&format!("{other} is not something it takes. It takes --data, --port, --listen, --address, --shares and --backup"), 2),
+			other => stop(&format!("{other} is not something it takes. It takes --data, --port, --listen, --address, --viewer and --backup"), 2),
 		}
 	}
 	let Some(data) = data else { stop("say where it keeps everything, with --data <folder>", 2) };
@@ -75,7 +78,12 @@ async fn main() {
 		Some(other) => stop(&format!("{other} is not something it does. It does check, restored, reports, takedown and putback"), 2),
 	}
 	let address = address.unwrap_or_else(|| format!("http://{listen}:{port}"));
-	let opened = zimmo_cloud::Opened { address: address.clone(), shared: shares, backup, rounds: None };
+	if let Some(folder) = &viewer
+		&& !folder.join("index.html").is_file()
+	{
+		stop(&format!("{} holds no viewer: build it with npm run build:viewer", folder.display()), 2);
+	}
+	let opened = zimmo_cloud::Opened { address: address.clone(), backup, viewer, rounds: None };
 	let cloud = match zimmo_cloud::Cloud::open_as(&data, opened) {
 		Ok(cloud) => cloud,
 		Err(e) => stop(&e, 1),

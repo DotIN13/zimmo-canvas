@@ -1,0 +1,375 @@
+@import "../../apps/progress/pictures.css";
+/* zimmo/agents.css (spec D.17): how the agent kit's parts look, for every app that talks to agents:
+   the composer with what it carries (the queue, a command's answer, the commands, the ring of how
+   full the conversation is, the model chip, dictation), the conversation's rows, a personal
+   assistant's plan, what fills the context window, an agent's face in its ring, the peek, the task's
+   story and the chat that holds them. Built on the kit's tokens and z- controls (zimmo/kit.css),
+   which a page links first. */
+
+/* ---- the composer */
+.z-composer { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px; flex: none; transition: border-color var(--z-fast), box-shadow var(--z-fast); }
+.z-composer:focus-within { border-color: var(--z-line-strong); }
+.z-composer-about { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 28px; }
+/* quiet tags, all one height whether they are pressed or only said: an app's own scale for what is
+   pressed would make some taller than others, so the sizes here start with :root */
+:root .z-composer-about .z-chip { height: 26px; min-height: 0; padding: 0 9px; border: 0; background: color-mix(in srgb, var(--z-ink) 6%, transparent); font-size: 12.5px; font-weight: 500; line-height: 26px; }
+:root .z-composer-about button.z-chip:hover { background: color-mix(in srgb, var(--z-ink) 11%, transparent); }
+:root .z-composer-about .z-chip.z-to { padding: 0 8px 0 3px; font-weight: 600; }
+:root .z-composer-about .z-chip.z-about { max-width: 260px; padding-right: 5px; gap: 5px; }
+.z-about-words { overflow: hidden; text-overflow: ellipsis; }
+.z-composer-about .z-chip-x { width: 16px; height: 16px; margin: 0; }
+:root .z-composer-about .z-chip.z-about-add { width: 26px; padding: 0; justify-content: center; background: none; color: var(--z-faint); }
+:root .z-composer-about .z-chip.z-about-add:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--z-ink) 8%, transparent); color: var(--z-ink); }
+.z-composer .z-composer-small { width: 28px; height: 28px; }
+.z-composer-entry { position: relative; }
+.z-composer-field { display: block; width: 100%; min-height: 46px; max-height: 30vh; padding: 4px 2px; border: 0; outline: 0; resize: none; background: none; font-size: 15px; line-height: 1.45; field-sizing: content; user-select: text; -webkit-user-select: text; }
+.z-composer-field::placeholder { color: var(--z-faint); }
+/* the panel shows that the field has the keys; the field itself needs no ring */
+.z-composer .z-composer-field:focus-visible { outline: none; }
+.z-mentions { left: 0; bottom: calc(100% + 6px); min-width: 240px; max-height: min(320px, 50vh); overflow-y: auto; overscroll-behavior: contain; transform-origin: 0 100%; }
+.z-mentions > .z-menu-item { flex: none; }
+.z-composer-tools { display: flex; align-items: center; gap: 2px; margin: 0 -4px -4px; }
+/* working with an agent while it works (3.22): the queue, a command's answer, the commands, the ring, the model chip, dictation */
+.z-composer-queue { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--z-ink) 4%, transparent); animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-composer-queue-held { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 4px 8px; font-size: 12.5px; color: var(--z-muted); }
+.z-composer-queued { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-left: 8px; border-radius: 8px; font-size: 13px; }
+.z-composer-queued:hover { background: color-mix(in srgb, var(--z-ink) 5%, transparent); }
+.z-composer-queued-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-composer-queued .z-icon-button { color: var(--z-muted); }
+.z-composer-queued .z-icon-button:hover { color: var(--z-ink); }
+.z-composer-answer { display: flex; align-items: flex-start; gap: 6px; padding: 8px 6px 8px 12px; border-radius: 12px; background: var(--z-accent-soft); font-size: 13px; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-composer-answer-words { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; max-height: 160px; overflow: auto; }
+.z-commands { min-width: 320px; max-width: min(460px, 100%); }
+.z-command-from { margin-left: auto; padding-left: 10px; font-size: 11.5px; color: var(--z-faint); white-space: nowrap; }
+.z-usage-ring .z-usage-track { stroke: var(--z-line-strong); }
+.z-usage-ring .z-usage-used { stroke: var(--z-accent); transition: stroke-dasharray var(--z-calm) var(--z-ease); }
+.z-usage-ring.z-usage-full .z-usage-used { stroke: var(--z-amber, var(--z-red)); }
+/* no figures (none yet, or the runtime never says): an empty, dashed ring, its title saying why */
+.z-usage-ring.z-usage-none .z-usage-track { stroke-dasharray: 2.2 2.2; }
+.z-usage-ring.z-usage-none .z-usage-used { display: none; }
+.z-model-chip-box { position: relative; display: inline-flex; margin-left: 4px; }
+.z-model-chip { max-width: 220px; }
+.z-model-menu { left: 0; bottom: calc(100% + 6px); min-width: 280px; max-height: 360px; overflow: auto; transform-origin: 0 100%; }
+.z-model-effort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 4px; margin-top: 4px; border-top: 1px solid var(--z-line); font-size: 12.5px; }
+.z-model-effort .z-chip.z-on { background: var(--z-accent-soft); border-color: transparent; }
+.z-composer-tools .z-icon-button.z-dictating { color: var(--z-red); }
+.z-dictating svg { animation: z-dictate 1.4s var(--z-ease) infinite; }
+@keyframes z-dictate { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .z-dictating svg { animation: none; } }
+.z-composer-tools .z-icon-button { color: var(--z-muted); }
+.z-composer-tools .z-icon-button:hover { color: var(--z-ink); }
+.z-send, .z-stop { display: grid; place-items: center; width: var(--z-control); height: var(--z-control); padding: 0; border-radius: 50%; flex: none; transition: transform var(--z-fast), opacity var(--z-fast), background var(--z-fast); }
+.z-send { margin-right: 4px; border: 0; background: var(--z-accent); color: var(--z-on-accent); }
+.z-send:hover { background: color-mix(in srgb, var(--z-accent) 86%, var(--z-ink)); }
+.z-send:active, .z-stop:active { transform: scale(0.9); }
+.z-send:disabled { opacity: 0.35; cursor: default; transform: none; background: var(--z-accent); }
+.z-send-busy { opacity: 0.6; }
+.z-stop { margin-right: 6px; border: 1px solid color-mix(in srgb, var(--z-red) 45%, var(--z-line)); background: var(--z-paper); color: var(--z-red); }
+.z-stop:hover { background: color-mix(in srgb, var(--z-red) 10%, var(--z-paper)); }
+.z-conversation-rows { display: flex; flex-direction: column; gap: 12px; padding: 6px 18px 16px; overflow-y: auto; min-height: 0; user-select: text; -webkit-user-select: text; }
+.z-said { display: flex; gap: 10px; align-items: flex-start; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-said .z-face-wrap { margin-top: -2px; }
+.z-said-words { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.z-said-mine { justify-content: flex-end; }
+.z-said-mine .z-said-words { padding: 8px 13px; border-radius: 14px 14px 4px 14px; background: var(--z-accent); color: var(--z-on-accent); max-width: 80%; }
+.z-said-mine .z-link { color: inherit; text-decoration: underline; }
+/* on the accent bubble the usual tint would not show: a light wash of the bubble's own text colour does */
+.z-said-mine .z-said-words::selection, .z-said-mine .z-said-words *::selection { background: color-mix(in srgb, var(--z-on-accent) 38%, transparent); color: var(--z-on-accent); }
+.z-said-failed { color: var(--z-red); font-size: 13px; padding-left: 36px; }
+/* a message from another agent or from the work (3.21): quieter than the agent's own words, saying whom it is from */
+.z-said-relayed .z-said-words { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: var(--z-raised); border: 1px solid var(--z-line); font-size: 13px; color: var(--z-muted); max-width: 88%; }
+.z-said-from { font-size: 12px; font-weight: 600; color: var(--z-ink); }
+.z-said-from-core { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--z-line); }
+/* a personal assistant's routing card (3.21, E.7) */
+.z-said-plan { align-items: flex-start; }
+.z-plan { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--z-line-strong); border-radius: 14px; background: var(--z-paper); overflow: hidden; }
+.z-plan-over { opacity: 0.6; }
+.z-plan-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--z-line); font-size: 13px; font-weight: 600; }
+.z-plan-learned { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--z-line); background: color-mix(in srgb, var(--z-accent) 6%, transparent); font-size: 13px; }
+.z-plan-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--z-line); font-size: 13px; transition: opacity var(--z-fast); }
+.z-plan-row:last-of-type { border-bottom: 0; }
+.z-plan-dropped { opacity: 0.45; }
+.z-plan-dropped .z-plan-title strong { text-decoration: line-through; }
+.z-plan-title { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.z-plan-title strong { font-weight: 600; }
+.z-plan-title .z-muted { font-size: 12px; }
+.z-plan-who, .z-plan-new { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.z-plan-select, .z-plan-new-name { min-width: 0; flex: 1; }
+.z-plan-how { display: flex; align-items: center; gap: 4px; justify-self: end; }
+.z-plan-chip { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--z-raised); color: var(--z-muted); }
+.z-plan-start, .z-plan-done { background: color-mix(in srgb, var(--z-green) 16%, transparent); color: var(--z-ink); }
+.z-plan-steer, .z-plan-sent { background: var(--z-accent-soft); color: var(--z-accent); }
+.z-plan-queue { background: color-mix(in srgb, var(--z-amber) 18%, transparent); color: var(--z-ink); }
+.z-plan-failed { background: color-mix(in srgb, var(--z-red) 14%, transparent); color: var(--z-red); }
+.z-plan-new-fields { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.z-plan-new-fields .z-muted { flex: 1 1 100%; font-size: 12px; }
+.z-plan-said { grid-column: 1 / -1; font-size: 12px; color: var(--z-muted); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; user-select: text; -webkit-user-select: text; }
+.z-plan-actions { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--z-line); }
+.z-plan-hint { font-size: 12px; color: var(--z-muted); }
+/* a message of the person's: its menu to rewind or fork sits before it, shown on hover or while open (3.22) */
+.z-said-tools { position: relative; align-self: center; opacity: 0; transition: opacity var(--z-fast); }
+.z-said:hover .z-said-tools, .z-said-tools:focus-within, .z-said-tools:has([aria-expanded="true"]) { opacity: 1; }
+.z-said-more { width: 28px; height: 28px; }
+/* drawn over the conversation, outside the rows that scroll, at its button (conversation.ts) */
+/* the glass of the model picker, a touch denser, since it lies over the thread's words rather than a panel */
+.z-said-menu { position: absolute; min-width: 260px; transform-origin: 100% 0; z-index: 6; background: color-mix(in srgb, var(--z-paper) 90%, transparent); }
+/* words marked in an app, under my message: a quote, cut to a few lines */
+.z-said-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin: 6px 0 0; padding-left: 9px; border-left: 2px solid color-mix(in srgb, currentColor 45%, transparent); font-size: 12.5px; opacity: 0.86; }
+.z-said-steered { display: block; margin-top: 4px; font-size: 11.5px; opacity: 0.8; }
+.z-said-found .z-said-words { box-shadow: 0 0 0 3px var(--z-accent-soft); border-radius: 12px; transition: box-shadow var(--z-calm) var(--z-ease); }
+.z-said-note { align-self: center; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--z-ink) 6%, transparent); color: var(--z-muted); font-size: 12.5px; }
+/* what an agent wrote, as the markdown it is (markdown.ts): the parts of a page at a chat's size */
+.z-md { display: flex; flex-direction: column; gap: 9px; min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.z-md :is(p, h3, h4, h5, h6, ul, ol, blockquote, pre, hr) { margin: 0; }
+.z-md :is(h3, h4, h5, h6) { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.z-md [data-level="1"] { font-size: 17px; }
+.z-md [data-level="2"] { font-size: 15.5px; }
+.z-md > * + :is(h3, h4, h5, h6) { margin-top: 5px; }
+.z-md :is(ul, ol) { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; }
+.z-md li > * + * { margin-top: 4px; }
+.z-md li::marker { color: var(--z-muted); font-variant-numeric: tabular-nums; }
+.z-md .z-md-task { position: relative; list-style: none; }
+.z-md .z-md-task > .z-icon { position: absolute; left: -20px; top: 0.26em; margin: 0; color: var(--z-muted); }
+.z-md .z-md-task > .z-icon + * { margin-top: 0; }
+.z-md blockquote { display: flex; flex-direction: column; gap: 6px; padding-left: 11px; border-left: 2px solid var(--z-line-strong); color: var(--z-muted); }
+.z-md hr { height: 0; border: 0; border-top: 1px solid var(--z-line); margin: 3px 0; }
+.z-md code { font-family: var(--z-mono); font-size: 0.88em; }
+.z-md :not(pre) > code { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--z-ink) 7%, transparent); }
+.z-md-code { position: relative; align-self: stretch; min-width: 0; border: 1px solid var(--z-line); border-radius: 10px; background: var(--z-raised); }
+.z-md-code pre { max-height: 360px; padding: 9px 12px; overflow: auto; overscroll-behavior: contain; white-space: pre; overflow-wrap: normal; font-size: 13.5px; line-height: 1.5; }
+.z-md-code code { padding: 0; border: 0; background: none; }
+.z-md-copy { position: absolute; right: 5px; top: 5px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: var(--z-raised); color: var(--z-muted); cursor: pointer; opacity: 0; transition: opacity var(--z-fast), color var(--z-fast); }
+.z-md-code:hover .z-md-copy, .z-md-copy:focus-visible { opacity: 1; }
+.z-md-copy:hover { color: var(--z-ink); }
+.z-md-table { align-self: stretch; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; }
+.z-md table { border-collapse: collapse; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.z-md :is(th, td) { min-width: 56px; max-width: 280px; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--z-line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.z-md th { font-weight: 600; white-space: nowrap; }
+.z-md-picture { align-self: flex-start; max-width: 100%; padding: 0; border: 1px solid var(--z-line); border-radius: 10px; overflow: hidden; background: none; cursor: pointer; }
+.z-md-picture img { display: block; max-width: 100%; max-height: 260px; }
+@media (hover: none) { .z-md-copy { opacity: 1; } }
+/* in the person's own bubble the same parts are washes of the bubble's text colour */
+.z-said-mine .z-md :not(pre) > code, .z-said-mine .z-md-code { background: color-mix(in srgb, currentColor 16%, transparent); border-color: transparent; }
+.z-said-mine .z-md-copy { background: var(--z-accent); color: inherit; }
+.z-said-mine .z-md-copy:hover { color: inherit; }
+.z-said-mine .z-md blockquote { color: inherit; border-left-color: color-mix(in srgb, currentColor 45%, transparent); }
+.z-said-mine .z-md :is(th, td), .z-said-mine .z-md hr { border-color: color-mix(in srgb, currentColor 30%, transparent); }
+.z-said-mine .z-md li::marker, .z-said-mine .z-md .z-md-task > .z-icon { color: inherit; }
+/* what the agent did, folded to a line each */
+.z-did-run { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-left: 36px; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-did { display: block; max-width: 100%; padding: 0; border: 1px solid var(--z-line); border-radius: 8px; background: var(--z-raised); color: var(--z-muted); font-size: 13px; text-align: left; transition: border-color var(--z-fast), background var(--z-fast); }
+.z-did:hover { border-color: var(--z-line-strong); color: var(--z-ink); }
+.z-did-line { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 8px 0 10px; }
+.z-did-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-did-result { color: var(--z-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.z-did-turn { color: var(--z-faint); transition: transform var(--z-quick) var(--z-ease); }
+.z-did-open .z-did-turn { transform: rotate(90deg); }
+.z-did-failed .z-did-result { color: var(--z-red); }
+.z-todo { width: min(100%, 460px); margin: 0; padding: 8px 10px; list-style: none; border: 1px solid var(--z-line); border-radius: 8px; background: var(--z-raised); display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.z-todo li { display: flex; align-items: center; gap: 8px; color: var(--z-muted); }
+.z-todo-done { text-decoration: line-through; color: var(--z-faint) !important; }
+.z-todo-done svg { color: var(--z-green); }
+.z-todo-active { color: var(--z-ink) !important; font-weight: 600; }
+.z-todo-active svg { color: var(--z-accent); }
+/* where the next word will come: at the end of the last line, inside the last part of it */
+.z-said-streaming .z-md:empty::after, .z-said-streaming .z-md > :is(p, h3, h4, h5, h6):last-child::after, .z-said-streaming .z-md > :is(ul, ol):last-child > li:last-child > p:last-child::after, .z-said-streaming .z-md > .z-md-code:last-child code::after { content: "▍"; margin-left: 2px; color: var(--z-accent); animation: z-fade 0.9s ease-in-out infinite alternate; }
+.z-helper { width: min(100%, 460px); }
+.z-helper-line { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.z-helper-running { border-color: color-mix(in srgb, var(--z-accent) 40%, var(--z-line)); color: var(--z-ink); }
+.z-helper-spinner { width: 13px; height: 13px; flex: none; }
+.z-helper-steps { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 8px; border-top: 1px solid var(--z-line); animation: z-fade var(--z-quick) both; }
+.z-helper-step { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--z-muted); }
+.z-helper-now { color: var(--z-accent); white-space: nowrap; }
+.z-helper-said { margin: 4px 0 0; min-width: 0; color: var(--z-ink); line-height: 1.45; overflow-wrap: anywhere; }
+.z-did pre { margin: 0; padding: 8px 10px; border-top: 1px solid var(--z-line); font: 12px/1.45 var(--z-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; animation: z-fade var(--z-quick) both; }
+/* what a turn made, as chips to follow */
+.z-made-row { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 36px; animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-made { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 9px 2px 7px; border: 1px solid var(--z-line); border-radius: 999px; background: var(--z-paper); box-shadow: 0 2px 6px rgb(0 0 0 / 0.07); font-size: 12px; font-weight: 500; transition: border-color var(--z-fast), transform var(--z-fast); }
+.z-made .z-icon { color: var(--z-accent); }
+.z-made:hover { border-color: var(--z-accent); }
+.z-made:active { transform: scale(0.97); }
+.z-ask { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--z-accent-soft); animation: z-rise var(--z-calm) var(--z-ease) both; }
+.z-ask-words { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; }
+.z-ask-words .z-icon { color: var(--z-accent); margin-top: 2px; }
+.z-ask-answer { font-size: 13px; padding-left: 24px; }
+.z-ask-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* what fills the context window (ContextPanel, 3.22), opened from the ring like the model menu */
+.z-usage-box { position: relative; display: inline-flex; }
+.z-context { position: absolute; bottom: calc(100% + 8px); right: -8px; width: 340px; max-height: min(520px, 70vh); display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow: hidden; z-index: 30; transform-origin: 100% 100%; }
+.z-context-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; }
+.z-context-head .z-muted { font-size: 12px; font-variant-numeric: tabular-nums; }
+.z-context-wait { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 12.5px; }
+.z-context-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--z-raised); box-shadow: inset 0 0 0 1px var(--z-line); }
+.z-context-slice { height: 100%; min-width: 1px; }
+.z-context-slice + .z-context-slice { box-shadow: -1px 0 0 var(--z-paper); }
+.z-context-reserve { background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--z-paper) 70%, transparent) 3px 5px) !important; }
+.z-context-rows { display: flex; flex-direction: column; overflow: auto; min-height: 0; margin: 0 -4px; }
+.z-context-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 38px 14px; gap: 8px; align-items: center; width: 100%; min-height: 30px; padding: 0 4px; border: 0; border-radius: 7px; background: none; color: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.z-context-row:disabled { cursor: default; }
+.z-context-row:not(:disabled):hover { background: color-mix(in srgb, var(--z-ink) 6%, transparent); }
+.z-context-swatch { width: 10px; height: 10px; border-radius: 3px; }
+.z-context-free { box-shadow: inset 0 0 0 1px var(--z-line-strong); }
+.z-context-reserve.z-context-swatch, .z-context-swatch.z-context-reserve { background-image: repeating-linear-gradient(135deg, transparent 0 2px, var(--z-paper) 2px 3px); }
+.z-context-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-context-tokens, .z-context-share { font-variant-numeric: tabular-nums; color: var(--z-muted); text-align: right; font-size: 12px; }
+.z-context-turn { color: var(--z-faint); transition: transform var(--z-fast) var(--z-ease); }
+.z-context-row[aria-expanded="true"] .z-context-turn { transform: rotate(90deg); }
+.z-context-items { display: flex; flex-direction: column; margin: 2px 0 6px 22px; padding-left: 8px; border-left: 1px solid var(--z-line); }
+.z-context-item { display: flex; justify-content: space-between; gap: 10px; min-height: 22px; align-items: center; font-size: 12px; }
+.z-context-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--z-ink); }
+.z-context-foot { display: flex; justify-content: flex-end; }
+.z-context-foot .z-button { gap: 6px; }
+
+/* ---- what the parts above lean on that the kit does not have: a fade, and a menu line of two rows */
+@keyframes z-fade { from { opacity: 0; } }
+.z-menu-words { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.z-menu-words span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-menu-item.z-on { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.z-model-chip .z-icon:first-child, .z-chip.z-about > .z-icon { color: var(--z-muted); }
+.z-model-chip .z-icon:last-child, .z-chip.z-to > .z-icon { color: var(--z-faint); }
+.z-model-menu .z-menu-item > .z-icon { color: var(--z-accent); margin-left: auto; }
+.z-plan-head .z-icon, .z-plan-new > .z-icon { color: var(--z-accent); flex: none; }
+
+/* ---- the composer's hosts: what waits over the field, and the menus that open above it */
+.z-composer-waiting, .z-composer-menus { display: contents; }
+.z-composer-field:disabled { cursor: default; }
+/* finding something to talk about: a field, and what the deck found under it */
+.z-find { width: min(340px, 100%); gap: 6px; }
+.z-find-field { width: 100%; }
+.z-find-list { display: flex; flex-direction: column; max-height: 240px; overflow-y: auto; }
+.z-find-none { margin: 0; padding: 8px 10px; font-size: 13px; }
+.z-find .z-menu-item > .z-icon { color: var(--z-muted); flex: none; }
+
+/* ---- the conversation: rows that scroll, and a message's menu over them */
+.z-conversation { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.z-conversation-rows { flex: 1; overscroll-behavior: contain; }
+.z-conversation-empty { margin: auto; padding: 24px; max-width: 280px; text-align: center; color: var(--z-muted); font-size: 13px; line-height: 1.5; }
+.z-said-menu-host { display: contents; }
+
+/* ---- an agent's face in its ring (3.6). The ring is the agent's own colour while it works, and
+   says the rest in colour and a mark: amber and a question, green and a tick, red, grey and a pause. */
+.z-agent-face { position: relative; display: inline-grid; place-items: center; flex: none; border-radius: 50%; }
+.z-agent-ring { position: absolute; inset: 0; overflow: visible; }
+.z-agent-ring-track { stroke: color-mix(in srgb, var(--z-ink) 11%, transparent); }
+.z-agent-ring-arc { stroke: var(--z-agent); transition: stroke-dasharray var(--z-calm) var(--z-ease), stroke var(--z-quick); }
+.z-agent-face[data-state="none"] .z-face { opacity: 0.82; transition: opacity var(--z-quick); }
+.z-agent-face:is([data-state="working"], [data-state="planning"]) .z-face { animation: z-breathe 2.4s ease-in-out infinite; }
+/* before its steps are known: a short arc that turns, and promises no number */
+.z-agent-face[data-state="planning"] .z-agent-ring { animation: z-spin 1.5s linear infinite; }
+.z-agent-face[data-state="asking"] { animation: z-agent-nod 0.6s var(--z-ease) 1; }
+.z-agent-face[data-state="asking"] .z-agent-ring-arc { stroke: var(--z-amber); }
+.z-agent-face[data-state="finished"] .z-agent-ring-arc { stroke: var(--z-green); }
+.z-agent-face[data-state="failed"] .z-agent-ring-arc { stroke: var(--z-red); }
+.z-agent-face[data-state="stopped"] .z-agent-ring-arc { stroke: var(--z-faint); }
+@keyframes z-agent-nod { 30% { transform: translateY(-4px) rotate(-6deg); } 65% { transform: translateY(1px) rotate(3deg); } }
+.z-agent-mark { position: absolute; right: -2px; top: -2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; background: var(--z-faint); box-shadow: 0 0 0 2px var(--z-paper); animation: z-pop var(--z-quick) var(--z-ease) both; }
+.z-agent-mark .z-icon { stroke-width: 3; }
+.z-agent-face[data-state="asking"] .z-agent-mark { background: var(--z-amber); }
+.z-agent-face[data-state="finished"] .z-agent-mark { background: var(--z-green); }
+.z-agent-face[data-state="failed"] .z-agent-mark { background: var(--z-red); }
+.z-agent-face[data-state="stopped"] .z-agent-mark { background: var(--z-muted); }
+
+/* ---- the steps of a task as a bar, one piece each */
+.z-steps-bar { display: flex; gap: 3px; }
+.z-steps-piece { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--z-ink) 11%, transparent); transition: background var(--z-calm); }
+.z-steps-piece[data-tone="held"] { background: var(--z-accent); }
+.z-steps-piece[data-tone="now"] { background: color-mix(in srgb, var(--z-accent) 45%, var(--z-line)); }
+.z-steps-piece[data-tone="failed"] { background: var(--z-red); }
+
+/* ---- the peek: what an agent is doing now, on its face when the pointer rests there */
+.z-peek { display: flex; flex-direction: column; gap: 8px; width: 304px; padding: 12px 14px; border-radius: 14px; font-size: 13px; line-height: 1.4; animation: z-pop var(--z-quick) var(--z-ease) both; }
+.z-peek-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.z-peek-head strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-peek-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: color-mix(in srgb, var(--z-ink) 7%, transparent); color: var(--z-muted); }
+.z-peek-chip:is([data-state="working"], [data-state="planning"]) { background: var(--z-accent-soft); color: var(--z-accent); }
+.z-peek-chip[data-state="asking"] { background: color-mix(in srgb, var(--z-amber) 20%, transparent); color: color-mix(in srgb, var(--z-amber) 62%, var(--z-ink)); }
+.z-peek-chip[data-state="finished"] { background: color-mix(in srgb, var(--z-green) 18%, transparent); color: color-mix(in srgb, var(--z-green) 62%, var(--z-ink)); }
+.z-peek-chip[data-state="failed"] { background: color-mix(in srgb, var(--z-red) 14%, transparent); color: var(--z-red); }
+.z-peek p { margin: 0; }
+.z-peek-cover { display: block; width: 100%; height: 132px; border-radius: 9px; border: 1px solid var(--z-line); background: var(--z-paper); object-fit: cover; object-position: top; }
+.z-peek-task, .z-peek-question { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+p.z-peek-task { font-weight: 400; font-size: 12.5px; }
+.z-peek-step { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-peek-now { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; background: color-mix(in srgb, var(--z-ink) 4%, transparent); font-size: 12.5px; }
+.z-peek-now .z-spinner { width: 12px; height: 12px; border-width: 1.5px; }
+.z-peek-now span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-peek-bad { color: var(--z-red); font-weight: 600; overflow-wrap: anywhere; }
+.z-peek-answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.z-peek-progress { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 0; border: 0; background: none; color: var(--z-accent); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.z-peek-progress:hover { text-decoration: underline; }
+.z-peek-hint { font-size: 11.5px; color: var(--z-faint); }
+
+/* ---- a task told as a story (3.7): what was asked, its steps, what it made */
+.z-story { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; user-select: text; -webkit-user-select: text; }
+.z-story-none { align-items: center; justify-content: center; gap: 6px; min-height: 100%; text-align: center; }
+.z-story-none p { margin: 0; max-width: 280px; font-size: 13px; line-height: 1.5; }
+.z-story-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.z-story-asked, .z-story-finding, .z-story-plan { margin: -4px 0 0; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.z-story-finding { font-size: 13px; }
+.z-story-plan { margin: 0; }
+.z-story-steps { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.z-story-step { display: flex; gap: 10px; padding: 7px 10px; margin: 0 -10px; border-radius: 10px; font-size: 13px; line-height: 1.4; }
+.z-story-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; color: var(--z-faint); }
+.z-story-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.z-story-words b { font-weight: 600; overflow-wrap: anywhere; }
+.z-story-says { font-size: 12.5px; color: var(--z-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.z-story-words { flex: 1; }
+.z-story-words .p-pic { margin-top: 6px; }
+.z-story .p-pic { --p-tall: 150px; }
+.z-story .p-things { --p-tall: 84px; }
+.z-story-step[data-tone="held"] .z-story-mark { color: var(--z-green); }
+.z-story-step[data-tone="failed"] .z-story-mark { color: var(--z-red); }
+.z-story-step[data-tone="todo"] .z-story-words b { font-weight: 400; color: var(--z-muted); }
+/* the step in hand: washed in the accent, its mark turning */
+.z-story-step[data-tone="now"] { background: var(--z-accent-soft); }
+.z-story-step[data-tone="now"] .z-story-mark { color: var(--z-accent); }
+.z-story-step[data-tone="now"] .z-story-mark .z-icon { animation: z-spin 1.6s linear infinite; }
+.z-story-step[data-tone="now"] .z-story-says { color: color-mix(in srgb, var(--z-accent) 70%, var(--z-ink)); }
+.z-story-label { margin: 4px 0 -2px; font-size: 12px; font-weight: 600; color: var(--z-muted); }
+.z-story-made { padding-left: 0; }
+
+/* ---- the chat with one agent: its name, two tabs, the line of what is happening now, the composer */
+.z-chat { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; font-size: 14px; }
+.z-chat-head { display: flex; align-items: center; gap: 2px; padding: 12px 10px 4px 16px; flex: none; }
+.z-chat-id { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.z-chat-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.z-chat-who strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-chat-who span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-chat-head .z-icon-button { width: 30px; height: 30px; color: var(--z-muted); }
+.z-chat-head .z-icon-button:hover { color: var(--z-ink); }
+.z-chat-head .a-menu-holder { position: relative; display: inline-flex; }
+.z-chat-head .z-menu { right: 0; top: calc(100% + 4px); white-space: nowrap; }
+.z-chat-tabs { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--z-line); flex: none; }
+.z-chat-tablist { display: flex; gap: 2px; }
+.z-chat-tab { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--z-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: color var(--z-fast), border-color var(--z-fast); }
+.z-chat-tab:hover { color: var(--z-ink); }
+.z-chat-tab[aria-selected="true"] { color: var(--z-ink); font-weight: 600; border-bottom-color: var(--z-accent); }
+.z-chat-count { padding: 1px 6px; border-radius: 999px; background: var(--z-accent-soft); color: var(--z-accent); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* shorter than the app's own small button, to clear the line under the tabs */
+:root .z-chat-progress { gap: 5px; min-height: 26px; padding: 0 9px; font-size: 12px; }
+.z-chat-progress .z-icon:last-child { color: var(--z-faint); }
+.z-chat-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.z-chat-story { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.z-chat[data-tab="chat"] .z-chat-story, .z-chat[data-tab="progress"] .z-conversation { display: none; }
+.z-chat .z-conversation-rows { padding: 14px 16px 12px; }
+/* what is happening now, in one line, with Stop on it: always there, whichever tab is shown */
+.z-chat-line { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 12px 4px 16px; border-top: 1px solid var(--z-line); background: color-mix(in srgb, var(--z-ink) 2.5%, transparent); font-size: 13px; flex: none; }
+.z-chat-line-spin { width: 13px; height: 13px; border-width: 1.5px; }
+.z-chat-line-icon { display: inline-grid; color: var(--z-muted); }
+.z-chat-line-ask { display: inline-grid; color: var(--z-accent); }
+.z-chat-line-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.z-chat-line .z-button-small { min-height: 26px; padding: 0 10px; gap: 5px; font-size: 12px; flex: none; }
+.z-chat-stop .z-icon { color: var(--z-red); fill: currentColor; }
+.z-chat .z-composer { margin: 10px 12px 0; border: 1px solid var(--z-line); border-radius: 14px; background: var(--z-paper); }
+.z-chat .z-composer:last-child, .z-chat .z-composer:has(+ .z-chat-hint[hidden]) { margin-bottom: 12px; }
+.z-chat-hint { margin: 0; padding: 6px 16px 10px; font-size: 11.5px; color: var(--z-faint); flex: none; }
+
+@media (pointer: coarse) {
+	.z-composer .z-composer-small { width: 36px; height: 36px; }
+	.z-chat-head .z-icon-button { width: 36px; height: 36px; }
+	.z-chat-tab { height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.z-agent-face, .z-agent-face *, .z-story-step .z-icon { animation: none !important; }
+}

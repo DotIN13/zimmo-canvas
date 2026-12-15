@@ -37,7 +37,6 @@ pub mod settings;
 pub mod share;
 pub mod signature;
 pub mod socket;
-pub mod sockets;
 pub mod sync;
 pub mod turn;
 pub mod urls;
@@ -79,7 +78,7 @@ pub struct Core {
 	pub deck: deck::Deck,
 	pub db: db::Db,
 	pub events: events::Events,
-	pub sockets: sockets::Sockets,
+	pub sockets: zimmo_logic::page::Sockets,
 	pub keys: keys::Keys,
 	pub canvases: canvas::canvases::Canvases,
 	pub cards: canvas::cards::Cards,
@@ -97,7 +96,7 @@ pub struct Core {
 	pub notifications: notifications::Notifications,
 	pub compile: compile::Compile,
 	pub sync: sync::Sync,
-	pub(crate) answers: socket::Answers,
+	pub(crate) answers: zimmo_logic::page::Answers,
 	pub(crate) http: reqwest::Client,
 	pub(crate) table: calls::Table,
 	port: AtomicU16,
@@ -168,6 +167,8 @@ impl Core {
 		core.db.thin(now());
 		agents::ensure_narrator(&core);
 		agents::conversations::index_once(&core);
+		agents::progress::tidy_once(&core);
+		agents::progress::illustrate_once(&core);
 		agents::turns::restore_queues(&core);
 		agents::assistants::restore(&core);
 		core.copy_skills();

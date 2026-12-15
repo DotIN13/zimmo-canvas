@@ -55,18 +55,6 @@ pub struct Shares {
 	data: PathBuf,
 	/// One change to the records at a time.
 	owner: parking_lot::Mutex<()>,
-	/// Who was let look at a share for named people, in a browser: a word that stands for
-	/// "this reader may look at this share", until a time. Held in memory: after a restart a
-	/// reader is asked again, which they do not see.
-	looks: parking_lot::Mutex<std::collections::HashMap<String, Look>>,
-}
-
-struct Look {
-	share: String,
-	until: u64,
-	/// True for the word that is carried from the accounts' address to the shares' address:
-	/// good for one use and a minute.
-	once: bool,
 }
 
 /// True for an id a share may have: letters and digits, as long as the rules say.
@@ -105,7 +93,7 @@ fn made_id() -> String {
 
 impl Shares {
 	pub fn new(data: PathBuf) -> Shares {
-		Shares { data, owner: parking_lot::Mutex::new(()), looks: parking_lot::Mutex::new(std::collections::HashMap::new()) }
+		Shares { data, owner: parking_lot::Mutex::new(()) }
 	}
 
 	fn folder(&self, id: &str) -> PathBuf {
@@ -160,7 +148,7 @@ impl Shares {
 			}
 			_ => return Err(Refused::Bad("who is \"link\", for anyone who has it, or a list of people's addresses".into())),
 		}
-		for key in ["fork", "live"] {
+		for key in ["fork", "live", "edit"] {
 			if let Some(value) = set.get(key).and_then(Value::as_bool) {
 				record[key] = json!(value);
 			}
@@ -176,6 +164,10 @@ impl Shares {
 		if let Some(canvas) = set.get("canvas").and_then(Value::as_str) {
 			record["canvas"] = json!(canvas.chars().take(200).collect::<String>());
 		}
+		// a canvas edited together is the canvas itself, not a copy: for people named, never for a link
+		if record["edit"] == true && (record["who"] == "link" || record["canvas"].as_str().is_none_or(str::is_empty)) {
+			return Err(Refused::Bad("Editing together is for people you name, on one canvas of your deck".into()));
+		}
 		Ok(())
 	}
 
@@ -187,7 +179,7 @@ impl Shares {
 		}
 		let id = made_id();
 		let mut record = json!({
-			"id": id, "account": account, "owner": owner, "title": "", "canvas": null, "who": "link", "fork": true, "live": false,
+			"id": id, "account": account, "owner": owner, "title": "", "canvas": null, "who": "link", "fork": true, "live": false, "edit": false,
 			"follows": "published", "licence": null, "version": 0, "versions": [], "made": now, "updated": now, "seen": { "count": 0, "days": {} }, "reports": 0,
 		});
 		Self::settings(&mut record, set)?;
@@ -306,6 +298,12 @@ impl Shares {
 	}
 
 	/// Whether someone may look at a share: anyone for a link share, else the named people.
+	/// True when someone may edit the canvas a share names (spec C.9): the share is of the second
+	/// kind, Edit together, and they are its owner or one of the people it names.
+	pub fn may_edit(record: &Value, email: Option<&str>, account: Option<&str>) -> bool {
+		record["edit"] == true && record["who"] != "link" && Self::may_look(record, email, account)
+	}
+
 	pub fn may_look(record: &Value, email: Option<&str>, account: Option<&str>) -> bool {
 		if account.is_some_and(|account| record["account"] == account) || record["who"] == "link" {
 			return true;
@@ -353,26 +351,6 @@ impl Shares {
 			record["seen"] = json!({ "count": record["seen"]["count"].as_u64().unwrap_or(0) + 1, "days": days });
 			let _ = self.write_record(id, &record);
 		}
-	}
-
-	/// A word that lets its holder look at one share: to carry across once, or to keep.
-	pub fn let_look(&self, share: &str, once: bool, now: u64) -> String {
-		let mut looks = self.looks.lock();
-		looks.retain(|_, look| look.until > now);
-		let word = chance(24);
-		let lasts = if once { 60_000 } else { rule("/cloud/lookLasts") };
-		looks.insert(word.clone(), Look { share: share.to_string(), until: now + lasts, once });
-		word
-	}
-
-	/// Whether a word lets its holder look at a share. A word to carry across is used up.
-	pub fn may_look_with(&self, share: &str, word: &str, carried: bool, now: u64) -> bool {
-		let mut looks = self.looks.lock();
-		let good = looks.get(word).is_some_and(|look| look.share == share && look.until > now && look.once == carried);
-		if good && carried {
-			looks.remove(word);
-		}
-		good
 	}
 
 	/// True when whoever runs the cloud took a share down.
@@ -739,13 +717,6 @@ mod tests {
 		assert!(shares.is_down(&id) && shares.read(&id, None, "canvas.pen").is_none());
 		shares.take_down(&id, false).unwrap();
 		assert!(shares.read(&id, None, "canvas.pen").is_some());
-		// a word that lets someone look: for that share, for a while, and a carried one once
-		let carried = shares.let_look(&id, true, 100);
-		assert!(!shares.may_look_with("another", &carried, true, 101) && !shares.may_look_with(&id, &carried, false, 101));
-		assert!(shares.may_look_with(&id, &carried, true, 101) && !shares.may_look_with(&id, &carried, true, 102), "used up");
-		let kept = shares.let_look(&id, false, 100);
-		assert!(shares.may_look_with(&id, &kept, false, 101) && shares.may_look_with(&id, &kept, false, 102));
-		assert!(!shares.may_look_with(&id, &kept, false, 100 + rule("/cloud/lookLasts") + 1));
 		// what an account's shares hold
 		assert_eq!(
 			shares.bytes_of("a1"),

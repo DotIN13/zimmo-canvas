@@ -3,9 +3,8 @@
 // are real between runtimes (how the deck's tools and the skills are named, whether the agent has a
 // question tool of its own) given by the adapter.
 
-import { sandboxOptions, type Rules } from "./sandbox.ts";
-
-type Json = any;
+import type { Json } from "./contract.ts";
+import { type Rules, sandboxGuide } from "./sandbox.ts";
 
 /** The narrator and a personal assistant only read and route through the deck's tools (3.21). */
 export function isBare(options: Json): boolean {
@@ -44,7 +43,7 @@ export function guideFor(options: Json, how: GuideHow = {}): string {
 	const rules = options?.sandbox && typeof options.sandbox === "object" ? (options.sandbox as Rules) : null;
 	const prefix = how.toolPrefix;
 	if (options?.assistant && typeof options.assistant === "object") {
-		return [assistantGuide(options), ...(prefix ? [`The ZimmoCanvas tools are named ${prefix}<call>.`] : []), ...(rules ? [sandboxOptions(rules).guide] : [])].join("\n\n");
+		return [assistantGuide(options), ...(prefix ? [`The ZimmoCanvas tools are named ${prefix}<call>.`] : []), ...(rules ? [sandboxGuide(rules)] : [])].join("\n\n");
 	}
 	const narrator = !!options?.role?.narrates;
 	const skills = how.skills ?? { prefix: "" };
@@ -59,12 +58,12 @@ export function guideFor(options: Json, how: GuideHow = {}): string {
 		`${prefix ? `The zimmo tools (named ${prefix}<call>, such as ${prefix}canvas_read)` : "The zimmo tools"} are the deck. Things are named by URL: #canvas/<name>, #item/<canvas>/<id>, #card/<name>, #app/<name>, #asset/<project>/<path>, #agent/<id>. A value a card exposes is #card/<name>/state/<key>. The everyday calls are tools of their own; zimmo_call makes any other by name, and the api skill lists them.`,
 		"A card's code is the files in cards/<name>/ of your working folder (index.html, css, js, jsx, json). Edit them with your own tools and the card refreshes; its state is kept. Everything that is not a card's own part goes in assets/<project>/.",
 		narrator
-			? "You are the narrator. Each turn names new events of other agents: read them with agent_events (brief), read the task with progress_read, and write its report with progress_update. Before your first report, read how with skill_read { name: \"narrating\" }. Write nothing else and never ask."
+			? "You are the narrator. Each turn names new events of other agents: read them with agent_events (brief), read the task with progress_read, and write its report with progress_update. Progress lists only the tasks you add: add one for work with something to tell, and none for small talk or a short question. A report is looked at before it is read: few steps, few words, and pictures of the work, most of which the core finds by itself. Before your first report, read how with skill_read { name: \"narrating\" }. Write nothing else and never ask."
 			: how.asks === false
 				? "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item."
 				: "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item; ask questions through your own question tool, never with notify_send.",
 		...(narrator ? [] : [skillWords]),
-		...(rules ? [sandboxOptions(rules).guide] : []),
+		...(rules ? [sandboxGuide(rules)] : []),
 		...(how.extra ? [how.extra] : []),
 	].join("\n\n");
 }
@@ -95,6 +94,7 @@ export function wordsOf(message: string, context: Json): string {
 		Array.isArray(context?.attachments) && context.attachments.length ? `Attached: ${context.attachments.join(", ")}.` : "",
 		context?.exposed ? exposedWords(context.exposed) : "",
 		context?.events ? `Ranges of new events, by agent: ${JSON.stringify(context.events)}` : "",
+		context?.show && Object.keys(context.show).length ? `What there is to show of it, by agent, each ready to be a picture as it is: ${JSON.stringify(context.show)}` : "",
 	].filter(Boolean);
 	return about.length ? `${message}\n\n<context>\n${about.join("\n")}\n</context>` : message;
 }

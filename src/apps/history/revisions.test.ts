@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { changeDetail, changeTitle, kindWord, linesChanged, shown, subjectOf, turnOf, undoSaid, versionBefore, whatChanged } from "./revisions.ts";
+import { changeDetail, changeTitle, shown, subjectOf, turnOf, undoSaid, versionBefore, whatChanged } from "./revisions.ts";
 
 test("the subject is a canvas, a card or an app by its URL", () => {
 	expect(subjectOf("#canvas/launch-plan")).toEqual({ kind: "canvas", name: "launch-plan", url: "#canvas/launch-plan" });
@@ -17,16 +17,6 @@ test("what a change did is its summary, else its files or its keys", () => {
 	expect(whatChanged({ kind: "state" })).toBe("Changed its state");
 	expect(whatChanged({ kind: "canvas" })).toBe("Changed the canvas");
 	expect(whatChanged({ kind: "code" })).toBe("Changed its code");
-});
-
-test("lines added and removed are summed over the files", () => {
-	expect(linesChanged({ files: [{ path: "index.html", added: 12, removed: 3 }, { path: "style.css", added: 1 }] })).toBe("+13 −3");
-	expect(linesChanged({ files: [] })).toBe("");
-	expect(linesChanged({})).toBe("");
-});
-
-test("the kind of a change is a word", () => {
-	expect(["canvas", "state", "code", "created", "other"].map(kindWord)).toEqual(["Canvas", "State", "Code", "Made", "other"]);
 });
 
 test("only a change an agent made in a turn can be undone as a turn", () => {

@@ -147,8 +147,10 @@ function bridgeReference() {
 		out += `\n## ${file}\n\n${manifest.description}\n\n| Field | Value | What it does |\n|---|---|---|\n`;
 		for (const [field, f] of Object.entries(manifest.fields)) out += `| \`${field}\` | ${cell(f.type)} | ${cell(f.description)} |\n`;
 	}
-	out += `\n## zimmo/kit\n\n${bridge.kit.description}\n\n| Export | Value | What it does |\n|---|---|---|\n`;
-	for (const [name, e] of Object.entries(bridge.kit.exports)) out += `| \`${name}\` | ${cell(e.type)} | ${cell(e.description)} |\n`;
+	for (const [module, section] of [["zimmo/kit", bridge.kit], ["zimmo/agents", bridge.agents]]) {
+		out += `\n## ${module}\n\n${section.description}\n\n| Export | Value | What it does |\n|---|---|---|\n`;
+		for (const [name, e] of Object.entries(section.exports)) out += `| \`${name}\` | ${cell(e.type)} | ${cell(e.description)} |\n`;
+	}
 	return out;
 }
 
@@ -165,13 +167,15 @@ function bridgeDrift() {
 	for (const [file, manifest] of Object.entries(bridge.manifests)) {
 		for (const field of Object.keys(manifest.fields)) if (!readers[file].includes(`"${field}"`)) problems.push(`${file} field ${field} is never read by the core`);
 	}
-	// what zimmo/kit exports against src/kit/kit.ts
-	const kit = readFileSync(join(root, "src/kit/kit.ts"), "utf8");
-	const exported = new Set([...kit.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]));
-	for (const list of kit.matchAll(/^export \{([^}]*)\} from/gm)) for (const name of list[1].split(",")) exported.add(name.trim().split(/\s+as\s+/).pop());
-	const listed = new Set(Object.keys(bridge.kit.exports));
-	problems.push(...[...exported].filter((name) => name && !listed.has(name)).map((name) => `zimmo/kit export ${name} is in src/kit/kit.ts but not the schema`));
-	problems.push(...[...listed].filter((name) => !exported.has(name)).map((name) => `zimmo/kit export ${name} is in the schema but not src/kit/kit.ts`));
+	// what zimmo/kit and zimmo/agents export against the files that make them
+	for (const [module, file, section] of [["zimmo/kit", "src/kit/kit.ts", bridge.kit], ["zimmo/agents", "src/kit/agents/index.ts", bridge.agents]]) {
+		const code = readFileSync(join(root, file), "utf8");
+		const exported = new Set([...code.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]));
+		for (const list of code.matchAll(/^export \{([^}]*)\} from/gm)) for (const name of list[1].split(",")) exported.add(name.trim().split(/\s+as\s+/).pop());
+		const listed = new Set(Object.keys(section.exports));
+		problems.push(...[...exported].filter((name) => name && !listed.has(name)).map((name) => `${module} export ${name} is in ${file} but not the schema`));
+		problems.push(...[...listed].filter((name) => !exported.has(name)).map((name) => `${module} export ${name} is in the schema but not ${file}`));
+	}
 	return problems;
 }
 

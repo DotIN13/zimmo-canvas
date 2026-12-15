@@ -282,19 +282,6 @@ impl Document {
 		frac::between(last, None)
 	}
 
-	/// A key placing a child right before or after `sibling`.
-	pub fn pos_next_to(&self, sibling: Handle, after: bool) -> String {
-		let node = self.node(sibling).expect("sibling exists");
-		let list = self.child_list(node.parent);
-		let at = list.iter().position(|&h| h == sibling).expect("sibling is listed");
-		let key = |i: usize| self.node(list[i]).map(|n| n.pos.as_str());
-		if after {
-			frac::between(Some(&node.pos), if at + 1 < list.len() { key(at + 1) } else { None })
-		} else {
-			frac::between(if at > 0 { key(at - 1) } else { None }, Some(&node.pos))
-		}
-	}
-
 	/// Apply a batch: all of it or, at the first change that cannot apply, none of it.
 	pub fn apply(&mut self, changes: &[Change]) -> Result<Applied, DocError> {
 		self.apply_each(changes.len(), |_, i| Ok(changes[i].clone()))
@@ -564,14 +551,6 @@ impl History {
 			self.undo.push(applied.undo.clone());
 			self.redo.clear();
 		}
-	}
-
-	pub fn can_undo(&self) -> bool {
-		!self.undo.is_empty()
-	}
-
-	pub fn can_redo(&self) -> bool {
-		!self.redo.is_empty()
 	}
 
 	/// Undo this session's last batch that still applies: the changes applied, and what they did.

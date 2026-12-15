@@ -11,11 +11,12 @@
 	"scripts": {
 		"gen": "node tools/gen-api.mjs",
 		"wasm": "node tools/build-engine.mjs",
-		"build": "node tools/gen-api.mjs --check && tsc --noEmit && vite build && vite build --config vite.zimmo.config.ts",
+		"build": "node tools/gen-api.mjs --check && tsc --noEmit && npm run build:page",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"check": "node --test --test-concurrency=1 --test-timeout=60000 suite/",
-		"build:page": "vite build && vite build --config vite.zimmo.config.ts && vite build --config vite.kit.config.ts"
+		"build:page": "vite build && vite build --config vite.zimmo.config.ts && vite build --config vite.kit.config.ts && vite build --config vite.kit.config.ts --mode agents",
+		"build:viewer": "vite build --config vite.cloud.config.ts"
 	},
 	"dependencies": {
 		"@cantoo/pdf-lib": "2.11.1",
@@ -27,6 +28,7 @@
 		"@codemirror/state": "6.7.6",
 		"@codemirror/view": "6.44.3",
 		"@lezer/highlight": "1.2.5",
+		"@lezer/markdown": "1.8.3",
 		"@solidjs/web": "^2.0.4",
 		"katex": "0.16.22",
 		"loro-crdt": "1.20.0",

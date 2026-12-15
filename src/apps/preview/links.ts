@@ -43,7 +43,7 @@ export function readAnnotations(ctx: Ctx): Promise<void> {
 }
 /** Resolves once the annotations are read: what the form's fields and the PDF's own marks wait for. */
 export const annotationsRead = (ctx: Ctx): Promise<void> => reading.get(ctx) ?? Promise.resolve();
-export const annotationsOf = (ctx: Ctx, obj: number): Annot[] => annots.get(ctx)?.get(obj) ?? [];
+const annotationsOf = (ctx: Ctx, obj: number): Annot[] => annots.get(ctx)?.get(obj) ?? [];
 
 /** A box of the PDF (x1, y1, x2, y2, y upward) as a box of the page from its top left. */
 function boxOf(ctx: Ctx, obj: number, rect: number[]): Box {

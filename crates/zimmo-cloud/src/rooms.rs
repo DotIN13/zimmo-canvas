@@ -9,30 +9,64 @@
 //! Each machine has a queue of frames waiting to be sent. One that is full means a machine too
 //! slow to follow: it is let go, and catches up by number when it joins again.
 //!
+//! A page of the cloud's own is a listener too (spec C.9): the person's deck drawn and edited in a
+//! browser. A machine is sent every change of the deck. A page is sent the canvases it follows,
+//! as the frames of the page's socket, and is told by an event when any canvas changed.
+//!
+//! This file is the rooms and a machine's side of one; a page's side is `rooms/pages.rs`.
+//!
 //! A room's work reads and writes the disk, so the line calls it away from the threads that
 //! serve the sockets.
 
+mod pages;
+
 use crate::deck::{Deck, Refusal};
+use pages::CardTold;
 use parking_lot::Mutex;
-use serde_json::Value;
-use std::collections::HashMap;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::mpsc;
+use zimmo_logic::deck::canvas_of;
+use zimmo_logic::page::{self, Outgoing, Sockets};
 use zimmo_sync::message::Framed;
-use zimmo_sync::{Change, FromCell, Why, rules};
+use zimmo_sync::{Change, FromCell, Kind, Why, rules};
 
-/// One machine's place on a deck's line.
+/// How a listener is reached.
+enum Ear {
+	/// A machine: a queue of the line's frames.
+	Machine(mpsc::Sender<Vec<u8>>),
+	/// A page of the cloud's own, by its number among the pages, and the histories it follows.
+	/// `name` is the person signed in there. `only` is the one history a page may have when the
+	/// deck is not its person's own: a canvas its owner shared to be edited together (spec C.9).
+	Page { page: u64, follows: HashSet<String>, name: String, only: Option<String> },
+}
+
+/// One listener's place in a deck's room: a machine on its line, or a page.
 struct Listener {
+	/// The machine's id; empty for a page.
 	machine: String,
-	queue: mpsc::Sender<Vec<u8>>,
+	ear: Ear,
 }
 
 pub struct Room {
 	deck: Deck,
 	listeners: HashMap<u64, Listener>,
+	/// The cloud's pages, to queue what a page is sent.
+	pages: Arc<Sockets>,
+	/// The number of the last event said to this room's pages.
+	events: u64,
+	/// What the deck holds as its owner's page is told it, and the change it was worked out at.
+	told: Option<(u64, serde_json::Value)>,
+	/// Where the tile of each canvas trashed from a page stood on Home, to put it back there.
+	stood: HashMap<String, Value>,
+	/// Each card a page has read, as the pages were last told it: what changed since is said from this.
+	cards: HashMap<String, CardTold>,
+	/// Where each page's person is at work, by the page's line: the canvas, and what they said of it.
+	here: HashMap<u64, (String, Value)>,
 }
 
 /// An account and one of its decks.
@@ -42,12 +76,19 @@ pub struct Rooms {
 	data: PathBuf,
 	open: Mutex<HashMap<Key, Arc<Mutex<Room>>>>,
 	last_line: AtomicU64,
+	/// Every page connected to the cloud, whichever deck it shows.
+	pages: Arc<Sockets>,
 }
 
 impl Rooms {
 	/// The rooms of a cell that keeps its decks under `data`.
 	pub fn new(data: PathBuf) -> Rooms {
-		Rooms { data, open: Mutex::new(HashMap::new()), last_line: AtomicU64::new(0) }
+		Rooms { data, open: Mutex::new(HashMap::new()), last_line: AtomicU64::new(0), pages: Arc::default() }
+	}
+
+	/// The pages connected to the cloud: a queue for each (spec C.9).
+	pub fn pages(&self) -> &Arc<Sockets> {
+		&self.pages
 	}
 
 	/// A number for one line, to tell it from the account's others.
@@ -63,9 +104,34 @@ impl Rooms {
 			return Ok(room.clone());
 		}
 		let folder = self.data.join("decks").join(account).join(deck);
-		let room = Arc::new(Mutex::new(Room { deck: Deck::open(&folder)?, listeners: HashMap::new() }));
+		let room = Arc::new(Mutex::new(Room {
+			deck: Deck::open(&folder)?,
+			listeners: HashMap::new(),
+			pages: self.pages.clone(),
+			events: 0,
+			told: None,
+			stood: HashMap::new(),
+			cards: HashMap::new(),
+			here: HashMap::new(),
+		}));
 		open.insert(key, room.clone());
 		Ok(room)
+	}
+
+	/// What an account's deck holds, for its owner's page: worked out once for each state of the
+	/// deck, and kept until its next change.
+	pub fn summary(&self, account: &str, deck: &str) -> Result<serde_json::Value, String> {
+		let room = self.room(account, deck).map_err(|e| e.to_string())?;
+		let mut room = room.lock();
+		let number = room.deck.number();
+		if let Some((at, told)) = &room.told
+			&& *at == number
+		{
+			return Ok(told.clone());
+		}
+		let told = room.deck.summary().map_err(|refusal| refusal.text)?;
+		room.told = Some((number, told.clone()));
+		Ok(told)
 	}
 
 	/// The decks an account keeps here, by their ids.
@@ -99,14 +165,14 @@ impl Rooms {
 	/// Lets go of every line of a machine, in every room: it was removed from its account.
 	pub fn drop_machine(&self, machine: &str) {
 		for room in self.open.lock().values() {
-			room.lock().listeners.retain(|_, listener| listener.machine != machine);
+			room.lock().listeners.retain(|_, listener| listener.machine != machine || listener.machine.is_empty());
 		}
 	}
 
 	/// How many decks are open and how many machines are on their lines.
 	pub fn counts(&self) -> (usize, usize) {
 		let open = self.open.lock();
-		(open.len(), open.values().map(|room| room.lock().listeners.len()).sum())
+		(open.len(), open.values().map(|room| room.lock().listeners.values().filter(|listener| matches!(listener.ear, Ear::Machine(_))).count()).sum())
 	}
 }
 
@@ -135,12 +201,17 @@ impl Room {
 		let mut out = vec![FromCell::Welcome { generation: self.deck.generation().to_string(), number: self.deck.number(), reset }];
 		out.extend(self.deck.after(after)?.into_iter().map(FromCell::Change));
 		out.push(FromCell::Caught { number: self.deck.number() });
-		self.listeners.insert(line, Listener { machine: machine.to_string(), queue });
+		self.listeners.insert(line, Listener { machine: machine.to_string(), ear: Ear::Machine(queue) });
 		Ok(out)
 	}
 
-	/// A machine's line ended.
+	/// A machine's line ended, or a page's socket.
 	pub fn leave(&mut self, line: u64) {
+		// whoever saw this page's person at work sees them go
+		if let Some((canvas, _)) = self.here.get(&line).cloned() {
+			self.say_here(line, &canvas, 0);
+			self.here.remove(&line);
+		}
 		self.listeners.remove(&line);
 	}
 
@@ -155,6 +226,10 @@ impl Room {
 			Ok(pushed) => {
 				if let Some(change) = pushed.change {
 					self.pass_on(line, &FromCell::Change(change));
+					// a card a page shows: the page is told what a machine changed of it
+					if let Some(card) = history.strip_prefix("card/") {
+						self.say_card(card);
+					}
 				}
 				FromCell::Pushed { id, history: history.to_string(), number: pushed.number, name: pushed.name, version: pushed.version }
 			}
@@ -221,21 +296,83 @@ impl Room {
 	/// already waiting there: a machine must never be told its change became number 12 before it
 	/// has been sent number 11.
 	pub fn answer(&mut self, line: u64, message: &FromCell) {
-		let sent = self.listeners.get(&line).is_some_and(|listener| listener.queue.try_send(message.frame()).is_ok());
+		let sent = self.listeners.get(&line).is_some_and(|listener| match &listener.ear {
+			Ear::Machine(queue) => queue.try_send(message.frame()).is_ok(),
+			// a page is answered over its own socket, never from here
+			Ear::Page { .. } => true,
+		});
 		if !sent {
 			self.listeners.remove(&line);
 		}
 	}
 
-	/// Puts a message in the queue of every machine but the one it came from. A machine whose
-	/// queue is full is let go.
-	fn pass_on(&mut self, from: u64, message: &FromCell) {
+	/// Puts a message in the queue of every machine but the one it came from, and gives every
+	/// other page what it follows of it. A listener whose queue is full is let go.
+	fn pass_on(&mut self, sender: u64, message: &FromCell) {
 		let frame = message.frame();
-		self.listeners.retain(|line, listener| *line == from || listener.queue.try_send(frame.clone()).is_ok());
+		let (pages, events) = (self.pages.clone(), &mut self.events);
+		self.listeners.retain(|line, listener| {
+			if *line == sender {
+				return true;
+			}
+			match &listener.ear {
+				Ear::Machine(queue) => queue.try_send(frame.clone()).is_ok(),
+				Ear::Page { page, follows, only, .. } => tell_page(&pages, *page, follows, only.as_deref(), message, events),
+			}
+		});
+	}
+
+	/// Tells one page, or every page when none is named, that a canvas changed.
+	fn say_changed(&mut self, only: Option<u64>, history: &str) {
+		let Some(canvas) = canvas_of(history) else { return };
+		for (line, listener) in &self.listeners {
+			if let Ear::Page { page, only: shared, .. } = &listener.ear
+				&& only.is_none_or(|only| only == *line)
+				&& shared.as_deref().is_none_or(|shared| shared == history)
+			{
+				self.events += 1;
+				self.pages.send(*page, Outgoing::Text(changed(self.events, canvas)));
+			}
+		}
 	}
 
 	pub fn deck(&mut self) -> &mut Deck {
 		&mut self.deck
+	}
+}
+
+/// The event that says a canvas changed, as a page is told it.
+fn changed(seq: u64, canvas: &str) -> String {
+	page::event(seq, "canvas.changed", &json!({ "canvas": canvas }), Some(&format!("#canvas/{canvas}")), crate::now())
+}
+
+/// Gives a page what it is to have of a change (spec C.9): the update itself when it follows
+/// that canvas, as a frame of the page's socket, and a word that the canvas, or the list of
+/// canvases, changed. False when the page could not be reached: it is let go, and catches up by
+/// version when it is back.
+fn tell_page(pages: &Sockets, page: u64, follows: &HashSet<String>, only: Option<&str>, message: &FromCell, events: &mut u64) -> bool {
+	let FromCell::Change(Change { history, kind, update, .. }) = message else { return true };
+	let Some(canvas) = canvas_of(history) else { return true };
+	// a page that has one canvas of this deck hears nothing of the rest
+	if only.is_some_and(|only| only != history) {
+		return true;
+	}
+	*events += 1;
+	match kind {
+		Kind::Update | Kind::Whole => {
+			if follows.contains(history) && !pages.send(page, Outgoing::Binary(page::frame(page::UPDATE, canvas, update))) {
+				return false;
+			}
+			pages.send(page, Outgoing::Text(changed(*events, canvas)))
+		}
+		// a canvas that went by another name, or was taken away: the list of canvases changed, and
+		// a page that shows it opens it again
+		Kind::Moved | Kind::Gone => {
+			if follows.contains(history) && !pages.send(page, Outgoing::Text(page::replaced(canvas))) {
+				return false;
+			}
+			pages.send(page, Outgoing::Text(page::event(*events, "deck.changed", &json!({ "what": "canvases" }), None, crate::now())))
+		}
 	}
 }
 

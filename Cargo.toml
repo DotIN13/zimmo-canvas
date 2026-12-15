@@ -4,6 +4,7 @@ resolver = "3"
 members = [
 	"crates/zimmo-history",
 	"crates/zimmo-sync",
+	"crates/zimmo-logic",
 	"crates/zimmo-cloud",
 	"crates/zimmo-engine/doc",
 	"crates/zimmo-engine/scene",

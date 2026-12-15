@@ -13,6 +13,7 @@ pub mod installs;
 pub mod narrator;
 pub mod presence;
 pub mod progress;
+mod shown;
 pub mod runtimes;
 pub mod signin;
 pub mod templates;
@@ -125,6 +126,7 @@ pub fn id_of(written: &str) -> String {
 /// An agent as the API answers it: its record, with what it is doing now.
 pub fn agent_json(core: &Core, id: &str) -> Option<Value> {
 	let mut agent = record(core, id)?;
+	agent["work"] = progress::work_of(core, id);
 	let live = core.agents.live.lock();
 	let (status, line) = live.get(id).map(|l| (l.status.as_str(), l.line.as_str())).unwrap_or(("idle", ""));
 	agent["status"] = json!(if status.is_empty() { "idle" } else { status });
@@ -145,7 +147,8 @@ pub fn agent_json(core: &Core, id: &str) -> Option<Value> {
 pub fn all(core: &Core) -> Vec<Value> {
 	let mut agents: Vec<Value> =
 		fs::read_dir(core.deck.agents()).into_iter().flatten().flatten().filter_map(|entry| agent_json(core, entry.file_name().to_str()?)).collect();
-	agents.sort_by_key(|agent| (agent["id"] == NARRATOR, agent["created"].as_u64().unwrap_or(0)));
+	// by when they were made; two made in the same moment keep one order, by id, however the folder lists them
+	agents.sort_by_key(|agent| (agent["id"] == NARRATOR, agent["created"].as_u64().unwrap_or(0), agent["id"].as_str().unwrap_or_default().to_string()));
 	agents
 }
 
@@ -221,8 +224,10 @@ pub fn bind(table: &mut Table) {
 			more: json!({}),
 			caller: caller.clone(),
 		};
-		// only the person steers a running turn; cards, apps and agents queue behind it
-		if caller.kind == crate::api::Who::Person {
+		// The person steers a running turn. So do words typed in a card's or an app's composer, which
+		// says `when: "now"` outright; whatever else a card, an app or an agent sends queues behind it.
+		let typed = matches!(caller.kind, crate::api::Who::Card | crate::api::Who::App) && args["when"] == "now";
+		if caller.kind == crate::api::Who::Person || typed {
 			let (turn, steered) = turns::send_now(&core, &agent, waiting, args["when"] == "after").await?;
 			return Ok(json!({ "turn": turn, "steered": steered }));
 		}
@@ -399,6 +404,7 @@ async fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 async fn reset(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	let id = existing(&core, text(&args, "agent"))?;
 	core.agents.runtimes.end(&core, &id).await;
+	progress::leave(&core, &id);
 	let conversations = folder(&core, &id).join("conversations");
 	if conversations.exists() {
 		core.deck.trash(&conversations)?;
@@ -409,7 +415,6 @@ async fn reset(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	core.db.forget_said(&id);
 	core.agents.live.lock().remove(&id);
 	changed(&core, &id);
-	core.emit("progress.changed", json!({ "task": { "agent": url(&id), "task": "", "status": "done", "steps": [] } }), Some(&url(&id)));
 	Ok(Value::Null)
 }
 
@@ -421,6 +426,7 @@ async fn remove(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	}
 	let agent = agent_json(&core, &id).unwrap_or_else(|| json!({ "id": id }));
 	core.agents.runtimes.end(&core, &id).await;
+	progress::leave(&core, &id);
 	core.deck.trash(&folder(&core, &id))?;
 	core.db.forget_said(&id);
 	core.agents.live.lock().remove(&id);

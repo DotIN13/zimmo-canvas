@@ -21,19 +21,6 @@ export function whatChanged(revision: Pick<Revision, "summary" | "files" | "keys
 	return revision.kind === "state" ? "Changed its state" : revision.kind === "canvas" ? "Changed the canvas" : "Changed its code";
 }
 
-/** The lines a change added and removed over all its files: "+12 −3", or "" when it names none. */
-export function linesChanged(revision: Pick<Revision, "files">): string {
-	if (!revision.files?.length) return "";
-	const added = revision.files.reduce((sum, file) => sum + (file.added ?? 0), 0);
-	const removed = revision.files.reduce((sum, file) => sum + (file.removed ?? 0), 0);
-	return `+${added} −${removed}`;
-}
-
-/** The kind of a change in a word a person reads. */
-export function kindWord(kind: string): string {
-	return kind === "canvas" ? "Canvas" : kind === "state" ? "State" : kind === "code" ? "Code" : kind === "created" ? "Made" : kind;
-}
-
 /** The agent's turn a change belongs to, when an agent made it in one: what "Undo this turn" takes back. */
 export function turnOf(revision: Pick<Revision, "caller" | "turn">): { agent: string; turn: string } | undefined {
 	const turn = revision.turn ?? revision.caller.turn;

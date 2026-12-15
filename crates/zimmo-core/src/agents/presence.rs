@@ -24,7 +24,7 @@ fn status_of(core: &Core, agent: &str) -> String {
 		.get(agent)
 		.map(|live| live.line.clone())
 		.filter(|line| !line.is_empty())
-		.or_else(|| progress::story(core, agent).and_then(|story| story["task"].as_str().map(str::to_string)))
+		.or_else(|| progress::at_hand(core, agent).and_then(|story| story["task"].as_str().map(str::to_string)))
 		.unwrap_or_default()
 }
 

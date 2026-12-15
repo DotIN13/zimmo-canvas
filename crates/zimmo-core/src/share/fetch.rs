@@ -76,26 +76,20 @@ pub async fn place(core: &Core, written: &str) -> ApiResult<Place> {
 	address = address.strip_suffix("/share.json").unwrap_or(address);
 	// …/v/<n> names one version of it
 	let mut version = None;
-	if let Some((before, n)) = address.rsplit_once("/v/") {
-		if let Ok(n) = n.parse::<u64>() {
-			version = Some(n);
-			address = before;
-		}
+	if let Some((before, n)) = address.rsplit_once("/v/")
+		&& let Ok(n) = n.parse::<u64>()
+	{
+		version = Some(n);
+		address = before;
 	}
-	Ok(Place { address: address.to_string(), folder: None, key: key_for(core, address).await, version })
+	Ok(Place { address: address.to_string(), folder: None, key: key_for(core, address), version })
 }
 
 /// This machine's key, when the address is a share of the cloud it is signed in to: the key
-/// goes nowhere else. A cloud may hand out shares at an address of their own, which it says.
-async fn key_for(core: &Core, address: &str) -> Option<String> {
+/// goes nowhere else.
+fn key_for(core: &Core, address: &str) -> Option<String> {
 	let (cloud, key) = crate::sync::signed_in(core).ok()?;
-	if address.starts_with(&format!("{cloud}/s/")) {
-		return Some(key);
-	}
-	let said = core.http.get(format!("{cloud}/health")).timeout(Duration::from_secs(5)).send().await.ok()?.text().await.ok()?;
-	let said: Value = serde_json::from_str(&said).ok()?;
-	let shares = said["shares"].as_str()?.trim_end_matches('/');
-	(!shares.is_empty() && address.starts_with(&format!("{shares}/s/"))).then_some(key)
+	address.starts_with(&format!("{cloud}/s/")).then_some(key)
 }
 
 /// One file from the web, no larger than said.

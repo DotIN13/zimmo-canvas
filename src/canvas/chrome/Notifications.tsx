@@ -14,8 +14,8 @@ import { Face } from "../agents/Face.tsx";
 import { openUrl } from "../core/actions.ts";
 import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, deck, setDeck, socket, titleOfCanvas } from "../core/deck.ts";
-import { Icon } from "../core/Icon.tsx";
-import { lingering } from "../core/motion.ts";
+import { Icon } from "../../look/Icon.tsx";
+import { lingering } from "../../look/motion.ts";
 import { typing } from "./typing.ts";
 
 /** The kinds that wait on the person, and count on the bell. */

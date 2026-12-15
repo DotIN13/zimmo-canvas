@@ -1,5 +1,8 @@
 use super::*;
 use crate::testing::{call, core};
+use engine_paint::look::Look;
+use engine_paint::outline_of::MOST_BOXES;
+use engine_scene::Rect;
 use serde_json::json;
 use std::sync::Arc;
 

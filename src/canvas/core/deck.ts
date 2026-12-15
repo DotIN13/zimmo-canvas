@@ -1,11 +1,11 @@
 // The deck as this page knows it: the one connection to the core, and a store of everything the
-// shell shows that the core keeps (canvases, cards, apps, agents, their stories, the workspace,
+// shell shows that the core keeps (canvases, cards, apps, agents, the workspace,
 // settings). The store is filled once and then kept current by the core's events, so no screen
 // asks for a list of its own.
 
 import { switchTheme } from "../../look/theme.ts";
 import { createStore, reconcile } from "solid-js";
-import type { Agent, Answer, App, Args, CallName, Canvas, Card, Notification, Story, Window } from "../../api/gen/api.ts";
+import type { Agent, Answer, App, Args, CallName, Canvas, Card, Notification, Window } from "../../api/gen/api.ts";
 import { BridgeError, retryWaitingState } from "../../bridge/bridge.ts";
 import { openSocket } from "../../bridge/socket.ts";
 import { accentFor } from "../../apps/shared/accent.ts";
@@ -42,10 +42,8 @@ export interface Workspace {
 	desktops: Record<string, { camera?: { x: number; y: number; zoom: number }; windows?: StoredWindow[]; focus?: string | null; /** edit or browse, as it was left (C.4) */ mode?: "edit" | "browse" }>;
 	everywhere: StoredWindow[];
 	home: { camera?: { x: number; y: number; zoom: number }; mode?: "edit" | "browse" };
-	/** The composer: folded or open, the agent it talks to, its status line (shown unless `line` is false), and whether the whole conversation is open above it (`thread`). */
-	composer: { open: boolean; agent: string | null; line?: boolean; thread?: boolean };
-	/** The bubbles: tucked to a count, pinned open (idle agents keep their name and line), and where the person dragged them, as the gaps from the right and top edges. */
-	agents: { tucked: boolean; pinned?: boolean; place?: { right: number; top: number } | null };
+	/** The chat (3.5, 3.6): whether one is open, and the agent it is with, which is also the agent spoken to last. The Agents app's layer shows it. */
+	composer: { open: boolean; agent: string | null };
 }
 
 export interface Settings {
@@ -62,6 +60,8 @@ export interface Settings {
 	accent?: string | null;
 	/** When no banner comes in, in the person's own time; null for never (3.20). */
 	quiet?: { from: string; to: string } | null;
+	/** Which apps' layers show (D.16), by app name, where the person has said; an app not named follows rules/layers.json. */
+	layers?: Record<string, boolean>;
 	deck: { folder: string; name: string };
 }
 
@@ -84,8 +84,6 @@ export interface Deck {
 	cards: Card[];
 	apps: App[];
 	agents: Agent[];
-	/** Each agent's task now, by the agent's URL: what its bubble and the composer tell (E.4). */
-	stories: Record<string, Story>;
 	/** The person's notifications, newest first (B.9). */
 	notifications: Notification[];
 	workspace: Workspace;
@@ -96,7 +94,7 @@ export interface Deck {
 	notices: { id: number; text: string; kind: "error" | "info"; leaving?: boolean; action?: { label: string; run(): void } }[];
 }
 
-const emptyWorkspace: Workspace = { desktop: "#canvas/home", desktops: {}, everywhere: [], home: {}, composer: { open: false, agent: null }, agents: { tucked: false } };
+const emptyWorkspace: Workspace = { desktop: "#canvas/home", desktops: {}, everywhere: [], home: {}, composer: { open: false, agent: null } };
 
 export const [deck, setDeck] = createStore<Deck>({
 	ready: false,
@@ -106,7 +104,6 @@ export const [deck, setDeck] = createStore<Deck>({
 	cards: [],
 	apps: [],
 	agents: [],
-	stories: {},
 	notifications: [],
 	workspace: emptyWorkspace,
 	settings: { theme: "system", language: "en", screenReader: false, shortcuts: {}, sync: { on: false, server: null }, agents: { sandbox: { on: false, folders: [] } }, firstRun: { done: true }, deck: { folder: "", name: "" } },
@@ -175,16 +172,12 @@ function applyAccent(color: string | null | undefined) {
 // ---- reading, and staying current
 
 async function readAll() {
-	const [canvases, cards, apps, agents, tasks, workspace, settings, notifications] = await Promise.all([call("canvas.list", {}), call("card.list", {}), call("app.list", {}), call("agent.list", {}), call("progress.read", {}), call("workspace.read", {}), call("settings.read", {}), call("notify.list", {}).catch(() => [] as Notification[])]);
+	const [canvases, cards, apps, agents, workspace, settings, notifications] = await Promise.all([call("canvas.list", {}), call("card.list", {}), call("app.list", {}), call("agent.list", {}), call("workspace.read", {}), call("settings.read", {}), call("notify.list", {}).catch(() => [] as Notification[])]);
 	setDeck((d) => {
 		d.canvases = canvases;
 		d.cards = cards;
 		d.apps = apps;
 		d.agents = agents;
-		// newest first: the first task naming an agent as its lead is the one it is on
-		const stories: Record<string, Story> = {};
-		for (const task of tasks) if (!stories[task.agent]) stories[task.agent] = task;
-		d.stories = stories;
 		d.notifications = notifications;
 		reconcile(workspace as unknown as Workspace, "id")(d.workspace);
 		d.settings = settings as unknown as Settings;
@@ -250,11 +243,6 @@ socket.on("agent.changed", (data) => {
 		else reconcile(agent, "id")(d.agents[at]!);
 	});
 });
-socket.on("progress.changed", (data) => {
-	const task = (data as { task?: Story }).task;
-	if (!task) return;
-	setDeck((d) => void (d.stories[task.agent] = task));
-});
 socket.on("notify.changed", (data) => {
 	const one = (data as { notification: Notification }).notification;
 	setDeck((d) => {
@@ -265,10 +253,20 @@ socket.on("notify.changed", (data) => {
 });
 socket.on("window.changed", () => readSoon("workspace"));
 socket.on("desktop.changed", () => readSoon("workspace"));
+/**
+ * Told when a chat was asked for from outside this page's own doing (an app's link to an agent,
+ * another screen), with the agent's URL. The Agents layer follows the workspace itself; where it
+ * is switched off, core/actions.ts opens the chat in the Agents app's window.
+ */
+export const chatAsked = new Set<(agent: string) => void>();
 socket.on("workspace.changed", (data) => {
 	const { workspace, page } = data as { workspace: Workspace; page?: number | null };
 	// this page made the change and already shows it
-	if (page !== socket.page()) setDeck((d) => void reconcile(workspace, "id")(d.workspace));
+	if (page === socket.page()) return;
+	const [was, now] = [deck.workspace.composer, workspace.composer];
+	const asked = deck.ready && now?.open && now.agent && !(was.open && was.agent === now.agent) ? now.agent : null;
+	setDeck((d) => void reconcile(workspace, "id")(d.workspace));
+	if (asked) for (const told of chatAsked) told(asked);
 });
 socket.on("settings.changed", (data) => {
 	const settings = (data as { settings: Settings }).settings;
@@ -323,13 +321,7 @@ export function windowsInFront(): (StoredWindow & { desktop: string })[] {
 export const agentById = (id: string) => deck.agents.find((agent) => agent.id === id);
 /** The agents a person talks to and watches: every one but the narrator, who only tells the others' stories. */
 export const peopleAgents = () => deck.agents.filter((agent) => agent.id !== "narrator");
-export const agentUrl = (id: string) => `#agent/${id}`;
 export const titleOfCanvas = (name: string) => (name === HOME ? "Home" : (deck.canvases.find((canvas) => canvas.name === name)?.title ?? name));
 
-/** How far an agent's story has got, from 0 to 1. */
-export function progressOf(story: Story | undefined): number {
-	if (!story || story.steps.length === 0) return story?.status === "done" ? 1 : 0;
-	return story.steps.filter((step) => step.status === "done").length / story.steps.length;
-}
 
-export type { Agent, App, Canvas, Card, Notification, Story, Window };
+export type { Agent, App, Canvas, Card, Notification, Window };

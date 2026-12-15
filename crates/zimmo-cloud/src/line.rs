@@ -25,7 +25,9 @@ pub async fn serve(cloud: Arc<Cloud>, mut socket: WebSocket, machine: Machine) {
 	};
 	let ToCell::Hello { deck, name, generation, after } = hello else { return };
 	if let Err(problem) = cloud.accounts.deck(&machine.account, &deck, &name, crate::now()) {
-		return close(socket, &FromCell::Refused { id: 0, why: Why::Hello, text: problem.text() }).await;
+		// a deck that is not the account's is said apart, so the machine asks which is and joins that
+		let why = if problem == crate::accounts::Problem::OtherDeck { Why::Deck } else { Why::Hello };
+		return close(socket, &FromCell::Refused { id: 0, why, text: problem.text() }).await;
 	}
 	let line = cloud.rooms.next_line();
 	let (sender, mut waiting) = queue();

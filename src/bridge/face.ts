@@ -1,4 +1,4 @@
-// The bridge: the one object every card and app gets from the page (spec, appendix D.1). Eleven
+// The bridge: the one object every card and app gets from the page (spec, appendix D.1). Fourteen
 // members, each doing one thing. `bridge.ts` beside this file makes it; this file is what a card's
 // module, an app's page and the shell agree on.
 
@@ -62,6 +62,42 @@ export interface Instance {
 	readonly state: State;
 }
 
+/** What is in front of the person on the page that shows it (D.16). */
+export interface Desk {
+	/** The canvas in front, by its name; "home" on Home. */
+	canvas: string;
+	/** The canvas point at the screen's top left corner and the zoom, so a canvas point p is on the screen at (p - camera) * zoom; null where no canvas is drawn (a tab of the app's own). */
+	camera: { x: number; y: number; zoom: number } | null;
+	/** The ids of the items selected on that canvas. */
+	selection: string[];
+	/** The window in front, as its URL; null while the canvas itself is in front. */
+	window: Url | null;
+}
+
+/** A box on the screen, in CSS pixels; `radius` rounds its corners. */
+export interface SolidBox {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	radius?: number;
+}
+
+/** What only an app's layer is given (D.16): the page in front of the canvas and its windows. */
+export interface Layer {
+	/**
+	 * Says where the layer is solid, as boxes in its own CSS pixels. It shows and takes the pointer
+	 * inside them only: everywhere else what is behind it shows and is pressed. Said again whenever
+	 * what it draws moves; said with no boxes, the layer shows nothing.
+	 */
+	solid(boxes: SolidBox[]): void;
+	/**
+	 * While on, the layer is in front of the page's own floating controls too, not only its windows:
+	 * for a sheet that fills a small screen, which those controls would otherwise lie across.
+	 */
+	cover(on: boolean): void;
+}
+
 /** What a card or app declares beyond its saved state. */
 export interface Exposed {
 	title?: string;
@@ -93,6 +129,15 @@ export interface Bridge {
 	on(event: "instance", fn: (keys: string[], caller: Caller) => void): () => void;
 	/** What it is opened on changed: written by a page, an agent or another program (D.10). Read it again. */
 	on(event: "open", fn: (version: string, caller: Caller) => void): () => void;
+	/** What is in front changed: the canvas, its camera, the selection or the window in front (D.16). At most once a frame. */
+	on(event: "desk", fn: (desk: Desk) => void): () => void;
+	/**
+	 * The core's events as they happen (the api skill lists them), instead of asking again and
+	 * again: `hear(["agent.changed"], (name, data) => …)`. With `about`, also what only those
+	 * watching that URL are told: an agent's conversation is `hear(["agent.event", "agent.delta"], fn, "#agent/ada")`.
+	 * The answer stops it; it stops by itself when the card or app is taken down.
+	 */
+	hear(names: string[], fn: (name: string, data: Json) => void, about?: Url): () => void;
 	/** A drawing loop that runs only while awake. The answer stops it. */
 	frame(draw: (time: number) => void): () => void;
 	/** A URL the page can load: one of its own files, an #asset/, or a file outside the deck. */
@@ -100,6 +145,10 @@ export interface Bridge {
 	readonly state: State;
 	/** What it is opened on, and that instance's own state. */
 	readonly instance: Instance;
+	/** What is in front of the person now; kept current. */
+	readonly desk: Desk;
+	/** An app's layer only (D.16): where it is solid. */
+	readonly layer?: Layer;
 }
 
 /** What the page gives every bridge it makes. The shell provides one of these. */
@@ -111,6 +160,10 @@ export interface BridgeDeps {
 	theme(): "light" | "dark";
 	/** The person's accent colour, or null (3.13). */
 	accent(): string | null;
+	/** Hears the core's events by name and, with `about`, what only watchers of that URL are told. A page that cannot leaves it out, and nothing is heard. */
+	hear?(names: string[], fn: (name: string, data: Json) => void, about?: Url): () => void;
+	/** What is in front on this page, and a way to be told when it changes; left out where there is no canvas. */
+	desk?: { now(): Desk; on(fn: (desk: Desk) => void): () => void };
 }
 
 /** The page's hold on a bridge it made: how it tells the card or app what changed. */

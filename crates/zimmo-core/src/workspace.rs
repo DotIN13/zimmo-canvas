@@ -1,5 +1,5 @@
 //! The person's workspace (spec C.4): the desktop in front, each canvas's camera and windows, the
-//! windows shown on every desktop, Home's camera, the composer, the agents' bubbles.
+//! windows shown on every desktop, Home's camera, and which agent's chat is open.
 //!
 //! One file per person, `.zc/people/<person>/workspace.json`, written half a second after a
 //! change. The last writer wins across devices: every page is told what the workspace now is.
@@ -36,7 +36,6 @@ fn first() -> Value {
 		"everywhere": [],
 		"home": {},
 		"composer": { "open": false, "agent": null },
-		"agents": { "tucked": false },
 	})
 }
 
@@ -175,9 +174,9 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		set.entry("desktops").or_insert_with(|| json!({}))[desktop.as_str()] = json!({ "camera": { "x": x, "y": y, "zoom": zoom } });
 	}
 	// windows are opened, moved and closed by their own calls, so each change is told as what it was
-	if let Some(key) = set.keys().find(|key| !matches!(key.as_str(), "desktops" | "home" | "composer" | "agents")) {
+	if let Some(key) = set.keys().find(|key| !matches!(key.as_str(), "desktops" | "home" | "composer")) {
 		return Err(ApiError::bad_args(format!(
-			"{key} is not set here: workspace.update changes cameras ({{ camera: {{ canvas, x, y, zoom }} }}, desktops, home), the composer and agents; desktop.show and the window calls change the rest"
+			"{key} is not set here: workspace.update changes cameras ({{ camera: {{ canvas, x, y, zoom }} }}, desktops, home) and which agent's chat is open (composer); desktop.show and the window calls change the rest"
 		)));
 	}
 	if set.get("desktops").and_then(Value::as_object).is_some_and(|desktops| desktops.values().any(|d| d.get("windows").is_some() || d.get("focus").is_some()))

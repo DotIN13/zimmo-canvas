@@ -18,7 +18,8 @@
 // not text is not opened, and says why; one that cannot be written opens read only; one taken away
 // while open says it is gone and offers to write it again where it was. One sidebar holds the files,
 // the outline and the versions, as three tabs (panel.ts); Command F finds and replaces in the page,
-// in a bar drawn in the app's own kit (find.ts).
+// in a bar drawn in the app's own kit (find.ts). There is no chat here: an agent is spoken to in its
+// own, which is about the window in front, and knows the document by what is exposed.
 //
 // A document is always Documents opened on its file (#app/documents?open=…, D.10); the app's own
 // window is the list. Picking a file in the list opens it where the list is, as Preview's library

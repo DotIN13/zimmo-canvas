@@ -292,7 +292,7 @@ export async function readState(call: (name: string, args: unknown) => Promise<u
 }
 
 /** True for the failure a call gives when the WebSocket is down. */
-export function isOffline(error: unknown): boolean {
+function isOffline(error: unknown): boolean {
 	return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "offline";
 }
 

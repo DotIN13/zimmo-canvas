@@ -8,9 +8,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Signs a core that already holds things in to the cloud, to join a deck there.
-async fn join(run: &crate::sync::tests::Running, scratch: &crate::testing::Scratch, name: &str, deck: &str) {
+async fn join(run: &crate::sync::tests::Running, scratch: &crate::testing::Scratch, name: &str) {
 	crate::sync::line::start(scratch.core.clone());
-	call(&scratch.core, "sync.set", json!({ "deck": deck })).await;
 	let status = call(&scratch.core, "sync.signin", json!({ "cloud": run.address, "name": name })).await;
 	let code = status["code"]["code"].as_str().expect("a code").to_string();
 	run.cloud.accounts.approve(&run.account, &code, crate::now()).map_err(|p| p.text()).expect("approved");
@@ -25,7 +24,7 @@ fn notifications(core: &crate::Core) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_persons_settings_follow_them_and_a_machines_own_stay() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
+	let mac = machine(&run, "Mac").await;
 	call(&mac.core, "settings.update", json!({ "set": { "theme": "dark", "quiet": { "from": "22:00", "to": "07:00" }, "shortcuts": { "search": "mod+k" } } }))
 		.await;
 	call(&mac.core, "filesystem.update", json!({ "url": "file:///Users/ada/Documents" })).await;
@@ -33,7 +32,7 @@ async fn the_persons_settings_follow_them_and_a_machines_own_stay() {
 	// the laptop had a theme of its own: joining the deck, the person's settings in the cloud stand
 	let laptop = crate::testing::core();
 	call(&laptop.core, "settings.update", json!({ "set": { "theme": "light", "language": "fr" } })).await;
-	join(&run, &laptop, "Laptop", &mac.core.deck.id).await;
+	join(&run, &laptop, "Laptop").await;
 	let core = laptop.core.clone();
 	until("the settings arrive", || crate::settings::read(&core)["theme"] == "dark").await;
 	let settings = crate::settings::read(&laptop.core);
@@ -64,8 +63,8 @@ async fn the_persons_settings_follow_them_and_a_machines_own_stay() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_workspace_is_where_the_person_left_it_on_the_other_machine() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	call(&mac.core, "canvas.create", json!({ "title": "Plan" })).await;
 	let core = laptop.core.clone();
 	until("the canvas arrives", || core.canvases.exists(&core, "plan")).await;
@@ -101,7 +100,7 @@ async fn the_workspace_is_where_the_person_left_it_on_the_other_machine() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_notification_is_in_the_center_of_every_machine_and_answered_once() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
+	let mac = machine(&run, "Mac").await;
 	// the laptop had something waiting before it joined: it is still there after, and reaches the Mac
 	let laptop = crate::testing::core();
 	let early = json!({ "kind": "info", "title": "Written on the laptop", "where": "#canvas/home" });
@@ -114,7 +113,7 @@ async fn a_notification_is_in_the_center_of_every_machine_and_answered_once() {
 	let id = sent["id"].as_str().expect("its id").to_string();
 	assert_eq!(crate::notifications::get(&mac.core, &id).expect("kept")["machine"], json!(mac.core.sync.machine_id()));
 
-	join(&run, &laptop, "Laptop", &mac.core.deck.id).await;
+	join(&run, &laptop, "Laptop").await;
 	let core = laptop.core.clone();
 	let there = id.clone();
 	until("the question is in the laptop's center", || crate::notifications::get(&core, &there).is_some()).await;
@@ -137,8 +136,8 @@ async fn a_notification_is_in_the_center_of_every_machine_and_answered_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_apps_state_goes_across_and_waits_for_an_app_that_is_not_there_yet() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	let manifest = json!({ "title": "Todo", "kind": "static", "root": "." }).to_string();
 	std::fs::create_dir_all(mac.root.join("apps/todo")).expect("the app's folder");
 	std::fs::write(mac.root.join("apps/todo/app.json"), &manifest).expect("its manifest");
@@ -178,8 +177,8 @@ async fn an_apps_state_goes_across_and_waits_for_an_app_that_is_not_there_yet() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cards_code_changed_on_two_machines_apart_asks_the_person_to_look() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	call(&mac.core, "card.create", json!({ "title": "Pricing" })).await;
 	let core = laptop.core.clone();
 	until("the card arrives", || core.cards.exists(&core, "pricing")).await;
@@ -234,8 +233,8 @@ done
 async fn an_agents_question_answered_on_another_machine_answers_the_agent_where_it_runs() {
 	let run = cloud().await;
 	let mac = crate::testing::core_with(Some(vec!["sh".into(), "-c".into(), ASKS.into(), "stand-in".into()]));
-	join(&run, &mac, "Mac", &mac.core.deck.id.clone()).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	join(&run, &mac, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	let ada = call(&mac.core, "agent.create", json!({ "name": "Ada", "brief": "x" })).await["id"].as_str().expect("its id").to_string();
 	call(&mac.core, "agent.send", json!({ "agent": ada, "message": "pick a colour" })).await;
 
@@ -261,7 +260,7 @@ async fn an_agents_question_answered_on_another_machine_answers_the_agent_where_
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_machine_holds_is_compared_with_the_cloud_and_a_copy_that_differs_is_replaced() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
+	let mac = machine(&run, "Mac").await;
 	// one of every kind of history: a canvas, a card with state, settings, a notification, a file
 	call(&mac.core, "canvas.create", json!({ "title": "Launch plan" })).await;
 	call(
@@ -280,7 +279,7 @@ async fn what_a_machine_holds_is_compared_with_the_cloud_and_a_copy_that_differs
 	std::fs::create_dir_all(mac.root.join("assets/launch")).unwrap();
 	std::fs::write(mac.root.join("assets/launch/hero.txt"), b"a file").unwrap();
 	mac.core.sync.files.touched("launch");
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let laptop = machine(&run, "Laptop").await;
 	let core = laptop.core.clone();
 	until("the laptop has the canvas and the card", || core.canvases.exists(&core, "launch-plan") && core.cards.exists(&core, "pricing")).await;
 	let (mac_core, laptop_core) = (mac.core.clone(), laptop.core.clone());

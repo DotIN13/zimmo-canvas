@@ -141,19 +141,6 @@ impl Db {
 		statement.query_map(params![href, format!("{}/%", like(href))], row_of).map(|rows| rows.flatten().collect()).unwrap_or_default()
 	}
 
-	/// The links that leave an item.
-	pub fn links_from(&self, source: &str) -> Vec<LinkRow> {
-		self.rows("SELECT source, href, label, show, title FROM links WHERE source = ?1", source)
-	}
-
-	/// Every distinct URL any link points at.
-	pub fn link_targets(&self) -> Vec<String> {
-		let connection = self.connection.lock();
-		let Ok(mut statement) = connection.prepare("SELECT DISTINCT href FROM links") else { return vec![] };
-
-		statement.query_map([], |row| row.get::<_, String>(0)).map(|rows| rows.flatten().collect()).unwrap_or_default()
-	}
-
 	fn rows(&self, query: &str, key: &str) -> Vec<LinkRow> {
 		let connection = self.connection.lock();
 		let Ok(mut statement) = connection.prepare(query) else { return vec![] };
@@ -276,7 +263,6 @@ mod tests {
 		db.set_links("research", &[link("#item/research/a", "#item/plan/card")]).unwrap();
 		assert_eq!(db.links_to("#item/plan/card").len(), 2);
 		assert_eq!(db.links_under("#card/pricing").len(), 1);
-		assert_eq!(db.links_from("#item/plan/note").len(), 2);
 		// a canvas's links are replaced whole
 		db.set_links("plan", &[]).unwrap();
 		assert_eq!(db.links_to("#item/plan/card").len(), 1);

@@ -1,5 +1,5 @@
 // One card, alone, filling the page: what the core's headless browser opens to take a card's
-// picture (spec C.3). `?url=#card/<name>&theme=light|dark`. The card runs as it does on a canvas,
+// picture (spec C.3). `?url=#card/<name>&theme=light|dark&width=<px>&height=<px>`. The card runs as it does on a canvas,
 // at rest: awake, not active, so its picture is its resting look.
 
 import "../look/tokens.css";
@@ -16,6 +16,11 @@ document.body.style.background = "var(--z-paper)";
 const socket = openSocket(`ws://${location.host}/ws`);
 await socket.up;
 const element = document.getElementById("card")!;
+// the card at its own size, whatever the window's: a browser's window is never narrower than
+// about 500 pixels, and a narrower card laid out to fill it would be pictured cut off
+const side = (name: string) => { const given = Number(asked.get(name)); return Number.isFinite(given) && given >= 40 ? `${given}px` : ""; };
+if (side("width")) element.style.width = side("width");
+if (side("height")) element.style.height = side("height");
 const mounted = mountCard(element, url, {
 	call: (name, args, caller) => socket.call(name, args, caller),
 	fileUrl: fileAddress,

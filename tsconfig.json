@@ -20,5 +20,5 @@
 		"types": ["vite/client", "node"]
 	},
 	"include": ["src", "suite"],
-	"exclude": ["src/canvas/stage/pkg", "src/canvas/stage/pkg-gl"]
+	"exclude": ["src/stage/pkg", "src/stage/pkg-gl"]
 }

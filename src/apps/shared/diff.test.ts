@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { diffView, fold, lineDiff, readUnified, tally } from "./diff.ts";
+import { diffView, fold, lineDiff, readUnified } from "./diff.ts";
 
 const marks = (before: string, after: string) => lineDiff(before, after).map((line) => `${line.kind === "add" ? "+" : line.kind === "remove" ? "-" : " "}${line.text}`);
 
@@ -13,7 +13,7 @@ test("lines added and removed at the ends", () => {
 });
 
 test("the same text has nothing added or removed, and an empty text has no lines", () => {
-	expect(tally(lineDiff("a\nb", "a\nb"))).toEqual({ added: 0, removed: 0 });
+	expect(marks("a\nb", "a\nb")).toEqual([" a", " b"]);
 	expect(lineDiff("", "")).toEqual([]);
 	expect(marks("", "a\nb")).toEqual(["+a", "+b"]);
 	expect(marks("a\nb", "")).toEqual(["-a", "-b"]);

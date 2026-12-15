@@ -44,7 +44,7 @@ export interface AppParts {
 }
 
 export function mountAppWith(parts: AppParts): MountApp {
-	return (element, url, deps) => {
+	return (element, url, deps, how = {}) => {
 		// an app opened on something (D.10): the app is `self`, the window's URL is the instance's
 		const self = instanceSelf(url);
 		const open = instanceOpen(url);
@@ -52,13 +52,14 @@ export function mountAppWith(parts: AppParts): MountApp {
 		const caller = { kind: "app" as const, url: self };
 		// The app's folder: where its index.html is served, without the file's name; an instance says what it is opened on.
 		const folder = new URL(deps.fileUrl(self, "index.html"), document.baseURI).href.replace(/index\.html$/, "");
-		const address = open ? `${folder}?open=${encodeURIComponent(open)}` : folder;
+		const address = how.page ? `${folder}${how.page}` : open ? `${folder}?open=${encodeURIComponent(open)}` : folder;
 
 		const frame = document.createElement("div");
 		frame.className = "zimmo-app";
 		frame.style.cssText = "position:relative;width:100%;height:100%";
 		const iframe = parts.makeFrame();
-		iframe.style.cssText = "display:block;width:100%;height:100%;border:0;visibility:hidden";
+		// a layer's page is see-through: what it leaves undrawn shows the canvas under it
+		iframe.style.cssText = `display:block;width:100%;height:100%;border:0;visibility:hidden${how.layer ? ";background:transparent" : ""}`;
 		iframe.title = name;
 		frame.append(iframe);
 		element.append(frame);
@@ -96,7 +97,7 @@ export function mountAppWith(parts: AppParts): MountApp {
 			current?.control.dispose();
 			if (!view.width) view.width = frame.clientWidth;
 			if (!view.height) view.height = frame.clientHeight;
-			const made = parts.makeBridge(self, { width: view.width, height: view.height, exposureChanged: () => reporter.changed() }, deps, kept, open ? { url, state: keptInstance } : undefined);
+			const made = parts.makeBridge(self, { width: view.width, height: view.height, exposureChanged: () => reporter.changed(), ...(how.layer ? { layer: how.layer } : {}) }, deps, kept, open ? { url, state: keptInstance } : undefined);
 			made.control.setView({ theme: view.theme, active: view.active, awake: view.awake });
 			current = { ...made, document: page.document };
 			page.window.zimmo = made.bridge;

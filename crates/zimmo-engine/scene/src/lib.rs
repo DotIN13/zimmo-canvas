@@ -570,11 +570,6 @@ impl Scene {
 		None
 	}
 
-	/// Every visible item under a point, topmost first, as `(root index, item index)`.
-	pub fn pick_all(&self, x: f64, y: f64, slop: f64) -> Vec<(u32, u32)> {
-		self.pick_all_reaching(x, y, slop, slop)
-	}
-
 	/// Every visible item under a point, topmost first, an arrow within `line` of its line.
 	pub fn pick_all_reaching(&self, x: f64, y: f64, slop: f64, line: f64) -> Vec<(u32, u32)> {
 		let reach = slop.max(line);

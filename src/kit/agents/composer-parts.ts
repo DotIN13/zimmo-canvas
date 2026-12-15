@@ -1,0 +1,212 @@
+// The composer's parts for working with an agent while it works (spec 3.22): the queue of messages
+// waiting for its turn to end, the menu of slash commands, what the core said back for one of its
+// own, the ring of how full its conversation is, the chip for its model and thinking level, and
+// dictation. Each shows only for what the agent's runtime said it can do (E.8); what needs no
+// runtime (the queue, ZimmoCanvas's own commands) shows for every agent. Every one is drawn from
+// what the composer holds, so drawing again changes only what differs.
+
+import { Check, ChevronDown, Mic, Pencil, SendHorizontal, Sparkles, Trash2, X } from "lucide";
+import type { Agent, Command, ModelChoice, Queued } from "../../api/gen/api.ts";
+import { DEFAULT, effortWord, tokensWords } from "../../api/words.ts";
+import { h, icon, type Child } from "../../apps/shared/dom.ts";
+import { contextPanel, noContextWords, type ContextHeld } from "./context.ts";
+import { canSteer } from "./talk.ts";
+
+// ---- the queue
+
+/** Messages waiting for the agent's turn to end: each one edited, removed or sent now; a queue Stop held is let go from here. */
+export function queueCard(agent: Agent, does: { act(action: "remove" | "now" | "release", turn?: string): void; edit(one: Queued): void }): Child {
+	const queue = agent.queue ?? [];
+	if (!queue.length) return null;
+	const nowTitle = canSteer(agent) && agent.status === "working" ? "Add it to the turn now" : "Send it next";
+	const small = (drawing: typeof Pencil, title: string, press: () => void) => h("button", { class: "z-icon-button z-composer-small", type: "button", title, "aria-label": title, onclick: press }, icon(drawing, 14));
+	return h(
+		"div",
+		{ class: "z-composer-queue", role: "list", "aria-label": "Waiting messages" },
+		agent.held && h("div", { class: "z-composer-queue-held" }, h("span", null, "Held after Stop"), h("button", { class: "z-button z-button-small z-button-primary", type: "button", onclick: () => does.act("release") }, queue.length === 1 ? "Let it go" : "Let them go")),
+		queue.map((one) =>
+			h(
+				"div",
+				{ class: "z-composer-queued", role: "listitem" },
+				h("span", { class: "z-composer-queued-words", title: one.message }, one.message),
+				small(Pencil, "Edit: back into the field", () => does.edit(one)),
+				small(SendHorizontal, nowTitle, () => does.act("now", one.turn)),
+				small(Trash2, "Remove", () => does.act("remove", one.turn)),
+			),
+		),
+	);
+}
+
+// ---- slash commands
+
+/** The command being typed: a slash at the start of the field and no space after it yet. */
+export function typedCommand(text: string): string | null {
+	const found = /^\/([\w:-]*)$/.exec(text);
+	return found ? found[1]!.toLowerCase() : null;
+}
+
+/** The commands that start with what was typed, at most eight. */
+export function matchingCommands(all: Command[], text: string): Command[] {
+	const typed = typedCommand(text);
+	return typed === null ? [] : all.filter((one) => one.name.toLowerCase().startsWith(typed)).slice(0, 8);
+}
+
+const FROM: Record<string, string> = { zimmo: "ZimmoCanvas", runtime: "Built in", skill: "Skill", user: "Yours" };
+
+export function commandMenu(commands: Command[], chosen: number, pick: (command: Command) => void): Child {
+	if (!commands.length) return null;
+	return h(
+		"div",
+		{ class: "z-glass z-menu z-pop z-mentions z-commands", role: "listbox", "aria-label": "Commands" },
+		commands.map((one, at) =>
+			h(
+				"button",
+				// the press must not take the keys from the field
+				{ class: `z-menu-item${at === chosen ? " z-on" : ""}`, type: "button", role: "option", "aria-selected": String(at === chosen), onpointerdown: (event: Event) => event.preventDefault(), onclick: () => pick(one) },
+				h("span", { class: "z-menu-words" }, h("span", null, h("b", null, `/${one.name}`), one.args ? h("span", { class: "z-muted" }, ` ${one.args}`) : null), h("span", { class: "z-muted" }, one.about)),
+				h("span", { class: "z-command-from" }, FROM[one.from] ?? one.from),
+			),
+		),
+	);
+}
+
+/** What the core said back for one of its own commands, over the field until it is put away. */
+export function commandAnswer(words: string | null, close: () => void): Child {
+	return words === null ? null : h("div", { class: "z-composer-answer", role: "status" }, h("span", { class: "z-composer-answer-words" }, words), h("button", { class: "z-icon-button z-composer-small", type: "button", title: "Put away", "aria-label": "Put away", onclick: close }, icon(X, 13)));
+}
+
+// ---- usage
+
+const SVG = "http://www.w3.org/2000/svg";
+function shape(tag: "svg" | "circle", attributes: Record<string, string | number>): SVGElement {
+	const made = document.createElementNS(SVG, tag);
+	for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, String(value));
+	return made;
+}
+
+/** How full the agent's conversation is, as a ring, always shown: empty, with the reason, when there are no figures. A press shows what fills it. */
+export function usageRing(agent: Agent, held: ContextHeld, does: { toggle(): void; changed(): void; usage(): void }): HTMLElement {
+	const context = agent.usage?.context;
+	const share = typeof context?.used === "number" && typeof context?.max === "number" && context.max > 0 ? Math.min(1, context.used / context.max) : null;
+	const title = noContextWords(agent) ?? `The conversation is ${Math.round((share ?? 0) * 100)}% full: ${tokensWords(context?.used ?? 0)} of ${tokensWords(context?.max ?? 0)} tokens. Show what fills it`;
+	const radius = 7;
+	const around = 2 * Math.PI * radius;
+	const drawn = shape("svg", { viewBox: "0 0 18 18", width: 18, height: 18, "aria-hidden": "true" });
+	drawn.append(
+		shape("circle", { cx: 9, cy: 9, r: radius, fill: "none", class: "z-usage-track", "stroke-width": 2.5 }),
+		shape("circle", { cx: 9, cy: 9, r: radius, fill: "none", class: "z-usage-used", "stroke-width": 2.5, "stroke-linecap": "round", "stroke-dasharray": `${around * (share ?? 0)} ${around}`, transform: "rotate(-90 9 9)" }),
+	);
+	return h(
+		"span",
+		{ class: "z-usage-box" },
+		h("button", { class: `z-icon-button z-usage-ring${(share ?? 0) >= 0.8 ? " z-usage-full" : ""}${share === null ? " z-usage-none" : ""}`, type: "button", title, "aria-label": title, "aria-expanded": String(held.open), onclick: does.toggle }, drawn),
+		held.open && contextPanel(agent, held, { changed: does.changed, close: does.toggle, usage: does.usage }),
+	);
+}
+
+// ---- model and thinking level
+
+/** What the model chip holds: the models its account lists, and whether its menu is open. */
+export interface ModelHeld {
+	open: boolean;
+	models: ModelChoice[];
+	/** What the list was last asked for: the agent, its account and its model. */
+	askedFor: string;
+}
+export const newModelHeld = (): ModelHeld => ({ open: false, models: [], askedFor: "" });
+
+/** The agent's model and thinking level in a few words: "Fable 5.2, high". */
+export function modelWords(agent: Pick<Agent, "model" | "effort">, models: ModelChoice[]): string {
+	const chosen = agent.model && agent.model !== "default" ? agent.model : null;
+	const listed = models.find((one) => one.id === (chosen ?? "default"));
+	const name = chosen ? (models.find((one) => one.id === chosen)?.title ?? chosen.replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2")) : DEFAULT;
+	const level = agent.effort ?? listed?.effortDefault ?? null;
+	return `${name}${level ? `, ${effortWord(level)}` : ""}`;
+}
+
+/** The agent's model and thinking level, changed from a menu of what its account can use. Nothing for a runtime that offers neither. */
+export function modelChip(agent: Agent, held: ModelHeld, does: { toggle(): void; set(fields: { model?: string; effort?: string }): void }): Child {
+	const listed = agent.can?.models === "listed";
+	const chosen = agent.model && agent.model !== "default" ? agent.model : null;
+	const now = held.models.find((one) => one.id === (chosen ?? "default"));
+	const runtime = (agent.can?.effort ?? []) as string[];
+	const levels = now?.effort?.length ? runtime.filter((level) => now.effort!.includes(level)) : runtime;
+	if (!listed && !levels.length) return null;
+	// the level it thinks at: its own, else the level its model runs at when none is asked for
+	const level = agent.effort ?? now?.effortDefault ?? null;
+	return h(
+		"span",
+		{ class: "z-model-chip-box" },
+		h("button", { class: "z-chip z-chip-press z-model-chip", type: "button", title: "Model and thinking level", "aria-expanded": String(held.open), onclick: does.toggle }, icon(Sparkles, 13), h("span", null, modelWords(agent, held.models)), icon(ChevronDown, 12)),
+		held.open &&
+			h(
+				"div",
+				{ class: "z-glass z-menu z-pop z-model-menu", role: "menu", onkeydown: (event: KeyboardEvent) => event.key === "Escape" && (event.stopPropagation(), does.toggle()) },
+				listed &&
+					held.models.map((one) => {
+						const on = one.id === (agent.model ?? "default");
+						// the runtime's own choice is Default, whatever the runtime calls it
+						return h("button", { class: "z-menu-item", type: "button", role: "menuitemradio", "aria-checked": String(on), onclick: () => does.set({ model: one.id }) }, h("span", { class: "z-menu-words" }, one.id === "default" ? DEFAULT : one.title, one.about && one.id !== "default" ? h("span", { class: "z-muted" }, one.about) : null), on && icon(Check, 14));
+					}),
+				levels.length > 0 &&
+					h("div", { class: "z-model-effort", role: "group", "aria-label": "Thinking level" }, h("span", { class: "z-muted" }, "Thinking"), levels.map((one) => h("button", { class: `z-chip z-chip-press${level === one ? " z-on" : ""}`, type: "button", "aria-pressed": String(level === one), onclick: () => does.set({ effort: one }) }, effortWord(one)))),
+			),
+	);
+}
+
+// ---- dictation
+
+interface Recognition {
+	continuous: boolean;
+	interimResults: boolean;
+	lang: string;
+	start(): void;
+	stop(): void;
+	onresult: ((event: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+	onend: (() => void) | null;
+	onerror: ((event: { error: string }) => void) | null;
+}
+
+/** The browser's speech recognition, when it has one. */
+const Speech = (globalThis as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ?? (globalThis as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition;
+
+export interface Dictation {
+	/** False in a browser that cannot listen: no button is shown. */
+	readonly available: boolean;
+	listening(): boolean;
+	toggle(): void;
+	stop(): void;
+}
+
+/** Dictation into the field: on and off with the button or Ctrl+M; what is heard is given to `add`, and `changed` says it started or stopped. */
+export function dictation(add: (words: string) => void, changed: () => void): Dictation {
+	let recognition: Recognition | null = null;
+	const ended = () => {
+		recognition = null;
+		changed();
+	};
+	const start = () => {
+		if (!Speech || recognition) return;
+		recognition = new Speech();
+		recognition.continuous = true;
+		recognition.interimResults = false;
+		recognition.lang = navigator.language || "en-US";
+		recognition.onresult = (event) => {
+			for (let at = event.resultIndex; at < event.results.length; at++) {
+				const result = event.results[at]!;
+				if (result.isFinal) add(result[0]!.transcript.trim());
+			}
+		};
+		recognition.onend = ended;
+		recognition.onerror = ended;
+		recognition.start();
+		changed();
+	};
+	const stop = () => recognition?.stop();
+	return { available: !!Speech, listening: () => recognition !== null, toggle: () => (recognition ? stop() : start()), stop };
+}
+
+export function dictationButton(listening: boolean, toggle: () => void): HTMLElement {
+	const title = listening ? "Stop dictating (Ctrl+M)" : "Dictate (Ctrl+M)";
+	return h("button", { class: `z-icon-button${listening ? " z-dictating" : ""}`, type: "button", title, "aria-label": title, "aria-pressed": String(listening), onclick: toggle }, icon(Mic, 16));
+}

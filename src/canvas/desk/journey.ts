@@ -13,7 +13,7 @@
 // Nothing here touches the page: the stages, the clock and the desktop in front are handed in, so
 // the rules can be tried without a browser (journey.test.ts). Journey.tsx is the part on the page.
 
-import type { Box, Camera } from "../stage/face.ts";
+import type { Box, Camera } from "../../stage/face.ts";
 
 /** Where a canvas's window lies on Home: its top-left corner in Home's units, and Home units per unit of the canvas. */
 export interface Place {
@@ -32,7 +32,7 @@ export const HOME = "home";
 /** The share of the view a tile covers when its canvas starts up unseen. */
 export const START = 0.5;
 /** Below this an approached canvas is let go again: lower than START, so one that hovers at the line does not flicker. */
-export const LET_GO = 0.35;
+const LET_GO = 0.35;
 /** The share at which the canvas takes over, once it has drawn the view whole. */
 export const ENTER = 0.8;
 /** Coming out: the canvas is left when its window, by its size alone, would cover less than this. */
@@ -44,7 +44,7 @@ export const FLIGHT = 450;
 /** How long a canvas that was left keeps its stage, ready to be gone into again at once. */
 export const KEPT_FOR = 30_000;
 /** How many canvases may have a stage beside Home: three stages in all. */
-export const MOST_CANVASES = 2;
+const MOST_CANVASES = 2;
 
 /** The camera in the canvas that shows what `home` shows on Home. */
 export function twinIn(home: Camera, place: Place, window: Box): Camera {

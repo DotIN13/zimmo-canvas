@@ -6,6 +6,11 @@
 //!   moved or taken away, and what a machine that was away is sent.
 //! - `rooms`: the decks open, each with the machines on its line and a queue for each.
 //! - `line`: one machine's WebSocket.
+//! - `page`: one page's WebSocket (spec C.9): the person's deck drawn and edited in a browser,
+//!   by the same socket a machine's core serves its shell; `view` is what such a page is served
+//!   over HTTP: the viewer's own files, and a deck's files by their path.
+//! - `kinds`: what a file is answered as, and the one rule in it: a page is never answered as a
+//!   page, and a script is a script only where its code may run.
 //! - `blobs`: the bytes of files, kept by fingerprint and checked against it.
 //! - `accounts`: who is let in: accounts, machines, sign-ins, and the codes that make a machine
 //!   a machine of an account.
@@ -24,9 +29,12 @@ pub mod blobs;
 pub mod changes;
 pub mod deck;
 pub mod keep;
+mod kinds;
 pub mod line;
+pub mod page;
 pub mod rooms;
 pub mod shares;
+pub mod view;
 pub mod web;
 mod web_shares;
 
@@ -42,11 +50,13 @@ pub struct Cloud {
 	pub rooms: rooms::Rooms,
 	pub blobs: blobs::Blobs,
 	pub shares: shares::Shares,
+	/// The answers to its pages' recent calls, so one sent again is not run twice.
+	pub answers: zimmo_logic::page::Answers,
+	/// The folder the viewer was built into (`--viewer`): the page that draws a deck. Without it
+	/// the cloud serves the deck as a list.
+	pub viewer: Option<std::path::PathBuf>,
 	/// The address people and machines reach it at, as they would type it: "https://cloud.example".
 	pub address: String,
-	/// The address shared canvases are read at, when it is one of its own: another host, so a
-	/// shared page is no part of the site accounts are kept on.
-	pub shared: Option<String>,
 	/// The folder everything is kept under.
 	pub data: std::path::PathBuf,
 	/// Where a backup is kept, when one is.
@@ -57,8 +67,9 @@ pub struct Cloud {
 #[derive(Default)]
 pub struct Opened {
 	pub address: String,
-	pub shared: Option<String>,
 	pub backup: Option<std::path::PathBuf>,
+	/// The folder the viewer was built into.
+	pub viewer: Option<std::path::PathBuf>,
 	/// The rounds a password is put through; the rules' own when left out.
 	pub rounds: Option<u32>,
 }
@@ -83,16 +94,12 @@ impl Cloud {
 			rooms: rooms::Rooms::new(data.to_path_buf()),
 			blobs: blobs::Blobs::new(data.to_path_buf()),
 			shares: shares::Shares::new(data.to_path_buf()),
+			answers: Default::default(),
+			viewer: opened.viewer.filter(|folder| folder.join("index.html").is_file()),
 			address: opened.address.trim_end_matches('/').to_string(),
-			shared: opened.shared.map(|shared| shared.trim_end_matches('/').to_string()).filter(|shared| !shared.is_empty()),
 			data: data.to_path_buf(),
 			backup: opened.backup,
 		}))
-	}
-
-	/// The address shared canvases are read at.
-	pub fn share_address(&self) -> &str {
-		self.shared.as_deref().unwrap_or(&self.address)
 	}
 
 	/// The cloud's own regular work: rooms nobody is in are closed and long change lists folded;

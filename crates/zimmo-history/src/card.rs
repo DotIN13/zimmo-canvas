@@ -71,6 +71,15 @@ impl CardHistory {
 		Ok(CardHistory { doc, saved })
 	}
 
+	/// A replica made from what another holder of the same card exported (`export_all`).
+	pub fn replica(update: &[u8]) -> Result<CardHistory, HistoryError> {
+		let doc = LoroDoc::new();
+		log::prepare(&doc);
+		doc.import(update).map_err(broken)?;
+		let saved = Saved::all_of(&doc);
+		Ok(CardHistory { doc, saved })
+	}
+
 	// ---- reading
 
 	/// Every part's text, by path.
@@ -121,7 +130,7 @@ impl CardHistory {
 	/// The version that stood at a time (milliseconds): the newest change made then or before; None
 	/// when the card had no change yet.
 	pub fn version_at(&self, time: u64) -> Option<String> {
-		log::revisions(&self.doc).into_iter().filter(|r| r.time <= time).last().map(|r| r.version)
+		log::revisions(&self.doc).into_iter().rfind(|r| r.time <= time).map(|r| r.version)
 	}
 
 	/// When a version was made, in milliseconds; None for a version not in this card's history.

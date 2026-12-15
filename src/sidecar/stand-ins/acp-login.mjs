@@ -1,4 +1,4 @@
-// A stand-in for Antigravity's sign-in, for the checks (acp.test.ts): it signs in the way the real one
+// A stand-in for Antigravity's sign-in, for the checks (acp/acp.test.ts): it signs in the way the real one
 // does, with no Google. Started as `acp` without `--login` it is Antigravity's ACP server, as far as
 // initialize: it names its auth methods, the terminal one among them only to a client that says it can
 // run one, as the real `agy acp` (1.5.29) does. With `--login` it is that terminal sign-in: it shows

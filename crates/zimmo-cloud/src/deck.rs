@@ -76,7 +76,7 @@ struct Tomb {
 	number: u64,
 	time: u64,
 	/// The name the history moved to; None when it was taken away.
-	to: Option<String>,
+	moved_to: Option<String>,
 	/// A history taken away, held to come back.
 	held: Option<Held>,
 }
@@ -94,6 +94,8 @@ pub struct Deck {
 	changes: Changes,
 	/// For each change in the list that carries an update, the file of the history it is for.
 	files: BTreeMap<u64, u64>,
+	/// When the last change was taken, epoch milliseconds; 0 for a deck nothing was ever pushed to.
+	changed: u64,
 }
 
 impl Deck {
@@ -117,12 +119,13 @@ impl Deck {
 			histories: histories.filter_map(|(name, value)| Some((name.clone(), held_of(value)?))).collect(),
 			gone: gone
 				.map(|(name, value)| {
-					let to = value.get("to").and_then(Value::as_str).map(str::to_string);
-					(name.clone(), Tomb { number: number_of(value, "number"), time: number_of(value, "time"), to, held: held_of(value) })
+					let moved_to = value.get("to").and_then(Value::as_str).map(str::to_string);
+					(name.clone(), Tomb { number: number_of(value, "number"), time: number_of(value, "time"), moved_to, held: held_of(value) })
 				})
 				.collect(),
 			changes: Changes::open(&folder.join("changes.log"))?,
 			files: BTreeMap::new(),
+			changed: number_of(&kept, "changed"),
 		};
 		if kept.is_null() {
 			deck.write_books()?;
@@ -195,7 +198,7 @@ impl Deck {
 		}
 
 		// taken away, and still held: a push to it brings it back, whole, for the machines that let it go
-		let comes_back = self.gone.get(&lands).is_some_and(|tomb| tomb.to.is_none() && tomb.held.is_some());
+		let comes_back = self.gone.get(&lands).is_some_and(|tomb| tomb.moved_to.is_none() && tomb.held.is_some());
 		if comes_back {
 			let mut replica = self.load_gone(&lands)?;
 			if !first || related(&replica.have(), &reach).unwrap_or(false) {
@@ -229,7 +232,7 @@ impl Deck {
 		}
 		if !self.histories.contains_key(history) {
 			return match self.gone.get(history) {
-				Some(tomb) if tomb.to.as_deref() == Some(name) => Ok((tomb.number, None)),
+				Some(tomb) if tomb.moved_to.as_deref() == Some(name) => Ok((tomb.number, None)),
 				_ => Err(Refusal::new(Why::Missing, format!("No history goes by {history}"))),
 			};
 		}
@@ -245,7 +248,7 @@ impl Deck {
 	pub fn gone(&mut self, history: &str, now: u64) -> Result<(u64, Option<Change>), Refusal> {
 		if !self.histories.contains_key(history) {
 			return match self.gone.get(history) {
-				Some(tomb) if tomb.to.is_none() => Ok((tomb.number, None)),
+				Some(tomb) if tomb.moved_to.is_none() => Ok((tomb.number, None)),
 				_ => Err(Refusal::new(Why::Missing, format!("No history goes by {history}"))),
 			};
 		}
@@ -264,8 +267,8 @@ impl Deck {
 		let mut out: Vec<(u64, u8, Change)> = vec![];
 		for (history, tomb) in &self.gone {
 			if tomb.number > number {
-				let kind = if tomb.to.is_some() { Kind::Moved } else { Kind::Gone };
-				out.push((tomb.number, 0, Change { number: tomb.number, history: history.clone(), kind, name: tomb.to.clone(), update: vec![] }));
+				let kind = if tomb.moved_to.is_some() { Kind::Moved } else { Kind::Gone };
+				out.push((tomb.number, 0, Change { number: tomb.number, history: history.clone(), kind, name: tomb.moved_to.clone(), update: vec![] }));
 			}
 		}
 		let changed: Vec<(String, u64)> =
@@ -315,6 +318,94 @@ impl Deck {
 		let value = replica.value();
 		self.put_replica(&lands, replica);
 		Ok(value)
+	}
+
+	/// True when a history goes by this name now.
+	pub fn holds(&self, history: &str) -> bool {
+		self.histories.contains_key(&self.lands(history))
+	}
+
+	/// Everything a holder that has `have` of a history lacks, as one update: what a page that
+	/// follows a canvas is sent first (spec C.9). None when no history goes by the name.
+	pub fn missing(&mut self, history: &str, have: Option<&[u8]>) -> Result<Option<Vec<u8>>, Refusal> {
+		let lands = self.lands(history);
+		if !self.histories.contains_key(&lands) {
+			return Ok(None);
+		}
+		let replica = self.take_replica(&lands)?;
+		let missing = replica.updates_since(have).map_err(|e| Refusal::new(Why::Broken, e.0));
+		self.put_replica(&lands, replica);
+		missing.map(Some)
+	}
+
+	/// A canvas as a pen tree, read from its history: what `canvas.read` answers a page. None when
+	/// no history goes by the name. Nothing is drawn.
+	pub fn pen(&mut self, history: &str) -> Result<Option<Value>, Refusal> {
+		let lands = self.lands(history);
+		if !self.histories.contains_key(&lands) {
+			return Ok(None);
+		}
+		let replica = self.take_replica(&lands)?;
+		let whole = replica.whole();
+		self.put_replica(&lands, replica);
+		let canvas = zimmo_history::CanvasHistory::replica(&whole).map_err(|e| Refusal::new(Why::Broken, e.0))?;
+		Ok(Some(canvas.pen().clone()))
+	}
+
+	/// Every canvas of the deck by its name, with its title and how many items it holds, in the
+	/// order of their titles. Home is not among them: it is the desktop they are tiles on.
+	pub fn canvases(&mut self) -> Result<Vec<Value>, Refusal> {
+		fn items(nodes: &Value) -> u64 {
+			nodes.as_array().map(|nodes| nodes.iter().map(|node| 1 + items(&node["children"])).sum()).unwrap_or(0)
+		}
+		let names: Vec<String> = self.histories.keys().filter(|history| name::kind_of(history) == "canvas").cloned().collect();
+		// the group each canvas's tile stands in on Home, where a machine has synced Home
+		let home = self.pen(zimmo_logic::deck::HOME)?;
+		let mut canvases = vec![];
+		for history in &names {
+			let held = self.value(history)?;
+			let called = name::rest_of(history);
+			let title = held["doc"]["name"].as_str().filter(|title| !title.trim().is_empty()).unwrap_or(called);
+			let mut canvas = json!({ "name": called, "title": title, "items": items(&held["tree"]) });
+			if let Some(home) = &home {
+				canvas["group"] = json!(zimmo_logic::home::group_of(home, called));
+			}
+			canvases.push(canvas);
+		}
+		canvases.sort_by_key(|canvas| (canvas["title"].as_str().unwrap_or_default().to_lowercase(), canvas["name"].as_str().unwrap_or_default().to_string()));
+		Ok(canvases)
+	}
+
+	/// What the deck holds, for its owner to read on the cloud's page (spec 3.24, B.7): each canvas
+	/// by its title with how many items are on it, how many cards there are, and the files with
+	/// their size. Read from the histories themselves; nothing is drawn.
+	pub fn summary(&mut self) -> Result<Value, Refusal> {
+		let canvases = self.canvases()?;
+		let names: Vec<String> = self.histories.keys().cloned().collect();
+		let (mut cards, mut files, mut bytes) = (0u64, 0u64, 0u64);
+		for history in &names {
+			match name::kind_of(history) {
+				"card" => cards += 1,
+				"files" => {
+					let held = self.value(history)?;
+					for entry in held["files"].as_object().into_iter().flatten().map(|(_, entry)| entry) {
+						let entry: Value = entry.as_str().and_then(|text| serde_json::from_str(text).ok()).unwrap_or(Value::Null);
+						files += 1;
+						bytes += entry["s"].as_u64().unwrap_or(0);
+					}
+				}
+				_ => {}
+			}
+		}
+		Ok(json!({ "number": self.number, "changed": self.changed, "canvases": canvases, "cards": cards, "files": { "count": files, "bytes": bytes } }))
+	}
+
+	/// The fingerprint and size of the file a project's list names at a path; None when it names
+	/// none there. What a page that shows a picture is answered from (spec C.9).
+	pub fn file(&mut self, project: &str, path: &str) -> Result<Option<(String, u64)>, Refusal> {
+		let held = self.value(&format!("files/{project}"))?;
+		let entry = held["files"].get(path).and_then(Value::as_str).and_then(|text| serde_json::from_str::<Value>(text).ok());
+		Ok(entry.and_then(|entry| Some((entry["f"].as_str()?.to_string(), entry["s"].as_u64().unwrap_or(0)))))
 	}
 
 	/// The fingerprint of every file this deck names: in the manifests of its projects, and in
@@ -425,7 +516,7 @@ impl Deck {
 			if self.histories.contains_key(&lands) {
 				break;
 			}
-			match self.gone.get(&lands).and_then(|tomb| tomb.to.clone()) {
+			match self.gone.get(&lands).and_then(|tomb| tomb.moved_to.clone()) {
 				Some(to) => lands = to,
 				None => break,
 			}
@@ -446,13 +537,14 @@ impl Deck {
 	/// touched it last. The same for a change just written and for one read when the deck opens.
 	fn note(&mut self, head: &Head) {
 		self.number = self.number.max(head.number);
+		self.changed = self.changed.max(head.time);
 		match head.kind {
 			Kind::Update | Kind::Whole => {
 				if !self.histories.contains_key(&head.history) {
 					// a whole history at a name where one was taken away is that one, back; anything
 					// else at a free name is a new history, and what was held there is let go
 					let back = match head.kind {
-						Kind::Whole => self.gone.get_mut(&head.history).filter(|tomb| tomb.to.is_none()).and_then(|tomb| tomb.held.take()),
+						Kind::Whole => self.gone.get_mut(&head.history).filter(|tomb| tomb.moved_to.is_none()).and_then(|tomb| tomb.held.take()),
 						_ => None,
 					};
 					self.gone.remove(&head.history);
@@ -472,12 +564,12 @@ impl Deck {
 				held.last = head.number;
 				self.gone.remove(&name);
 				self.histories.insert(name.clone(), held);
-				self.gone.insert(head.history.clone(), Tomb { number: head.number, time: head.time, to: Some(name), held: None });
+				self.gone.insert(head.history.clone(), Tomb { number: head.number, time: head.time, moved_to: Some(name), held: None });
 			}
 			Kind::Gone => {
 				let Some(mut held) = self.histories.remove(&head.history) else { return };
 				held.replica = None;
-				self.gone.insert(head.history.clone(), Tomb { number: head.number, time: head.time, to: None, held: Some(held) });
+				self.gone.insert(head.history.clone(), Tomb { number: head.number, time: head.time, moved_to: None, held: Some(held) });
 			}
 		}
 	}
@@ -519,6 +611,16 @@ impl Deck {
 		}
 	}
 
+	/// The whole of a history that was taken away and is still held to come back; None when
+	/// nothing by that name is held. Pushed again as a first push, it comes back.
+	pub fn held(&mut self, history: &str) -> Result<Option<Vec<u8>>, Refusal> {
+		let held = self.gone.get(history).is_some_and(|tomb| tomb.moved_to.is_none() && tomb.held.is_some());
+		if !held || self.histories.contains_key(history) {
+			return Ok(None);
+		}
+		Ok(Some(self.load_gone(history)?.whole()))
+	}
+
 	/// A history that was taken away, read from disk.
 	fn load_gone(&mut self, history: &str) -> Result<Replica, Refusal> {
 		let file = self.gone.get(history).and_then(|tomb| tomb.held.as_ref()).map(|held| held.file);
@@ -544,8 +646,8 @@ impl Deck {
 				let mut entry = Map::new();
 				entry.insert("number".into(), json!(tomb.number));
 				entry.insert("time".into(), json!(tomb.time));
-				if let Some(to) = &tomb.to {
-					entry.insert("to".into(), json!(to));
+				if let Some(name) = &tomb.moved_to {
+					entry.insert("to".into(), json!(name));
 				}
 				if let Some(Value::Object(fields)) = tomb.held.as_ref().map(held) {
 					entry.extend(fields);
@@ -553,7 +655,7 @@ impl Deck {
 				(history.clone(), Value::Object(entry))
 			})
 			.collect();
-		let books = json!({ "generation": self.generation, "folded": self.folded, "nextFile": self.next_file, "histories": histories, "gone": gone });
+		let books = json!({ "generation": self.generation, "folded": self.folded, "nextFile": self.next_file, "changed": self.changed, "histories": histories, "gone": gone });
 		put(&self.folder.join("deck.json"), books.to_string().as_bytes())
 	}
 }

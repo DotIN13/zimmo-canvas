@@ -6,7 +6,12 @@ import { createSignal } from "solid-js";
 import type { Url } from "../../api/gen/api.ts";
 import type { HostDeps } from "../../bridge/host-face.ts";
 import { fileAddress } from "../../bridge/addresses.ts";
-import { HOME, attempt, call, canvasName, canvasUrl, deck, desktopName, notice, said, setDeck, socket } from "./deck.ts";
+import { hearOn } from "../../bridge/socket.ts";
+import { desk } from "./desk.ts";
+import { layersShown } from "../../bridge/layers.ts";
+import { runLayer } from "./layers.ts";
+import { HOME, attempt, call, canvasName, canvasUrl, chatAsked, deck, desktopName, notice, said, setDeck, socket } from "./deck.ts";
+import type { LinkShow } from "../../stage/holder.ts";
 
 /** Something the shell should show next that is not the core's to keep: where to fly on a canvas, which overlay is open. */
 export interface Flight {
@@ -15,9 +20,7 @@ export interface Flight {
 }
 export const [flight, setFlight] = createSignal<Flight | null>(null);
 
-/** How a link is drawn: an arrow to an item on the same canvas, a chip, or nothing (the item itself follows it). */
-/** How a link shows: a chip, or nothing. An arrow is an item of its own (7.3). */
-export type LinkShow = "chip" | "none";
+export type { LinkShow };
 
 /**
  * The launcher, opened to open something or to choose something. With `pick` it answers what was
@@ -91,8 +94,8 @@ export async function openApp(name: string, subject?: Record<string, unknown>, p
 
 /**
  * Opens whatever a URL points at (spec 4): something on this canvas is flown to, a card or app
- * opens its window here or comes forward, another canvas becomes the desktop, an agent gets the
- * composer, and a web address opens in the browser.
+ * opens its window here or comes forward, another canvas becomes the desktop, an agent's chat
+ * opens beside its face, and a web address opens in the browser.
  */
 export async function openUrl(href: string, from?: Url) {
 	const url = href.trim();
@@ -111,14 +114,9 @@ export async function openUrl(href: string, from?: Url) {
 		return;
 	}
 	if (url.startsWith("#agent/")) {
-		// "#agent/<id>?at=<n>": a message found in its conversation, shown in the whole thread (3.22)
+		// "#agent/<id>?at=<n>": a message found in its conversation, shown where it was said (3.22)
 		const [, agent = "", at] = /^#agent\/([^?]+)(?:\?at=(\d+))?/.exec(url) ?? [];
-		talkTo(decodeURIComponent(agent));
-		if (at) {
-			setComposerThread(true);
-			setFoundMessage(Number(at));
-		}
-		return;
+		return talkTo(decodeURIComponent(agent), at ? { at: Number(at) } : {});
 	}
 	// a task's report, in the Progress app (E.4, 3.7)
 	if (url.startsWith("#task/")) return void openApp("progress", { task: decodeURIComponent(url.slice("#task/".length)), agent: null });
@@ -134,36 +132,30 @@ export async function openUrl(href: string, from?: Url) {
 	notice(`${url} does not point at anything this deck can open`);
 }
 
-/** A message to show in the whole thread, found by search: its number in the conversation, until it is shown. */
-export const [foundMessage, setFoundMessage] = createSignal<number | null>(null);
-
-/** Points the composer at an agent and opens it. */
-export function talkTo(agent: string) {
-	setDeck((d) => {
-		d.workspace.composer.agent = `#agent/${agent}`;
-		d.workspace.composer.open = true;
-	});
-	void attempt(call("workspace.update", { set: { composer: { agent: `#agent/${agent}`, open: true } } }));
+/**
+ * Opens an agent's chat (3.6): beside its face, in the Agents app's layer. With no agent named it
+ * is the one spoken to last; `toggle` closes the chat when it is open (the key that opens it), and
+ * `at` shows a message found by search. Where the layer is switched off the same chat opens in
+ * the Agents app's window instead.
+ */
+export function talkTo(agent?: string, how: { at?: number; toggle?: boolean } = {}) {
+	void (async () => {
+		const taken = await runLayer("agents", "talk", { ...(agent ? { agent } : {}), ...how });
+		if (taken === true || taken === null) return;
+		// no layer to open it in, or no agent yet to talk to: the Agents app, on that agent or on a new one
+		const known = agent ?? deck.workspace.composer.agent?.replace(/^#agent\//, "") ?? deck.agents.find((one) => one.id !== "narrator")?.id;
+		await openApp("agents", known && taken === undefined ? { agent: `#agent/${known}`, view: "chat" } : { view: "new" });
+	})();
 }
 
-export function setComposerOpen(open: boolean) {
-	setDeck((d) => void (d.workspace.composer.open = open));
-	void attempt(call("workspace.update", { set: { composer: { open } } }));
-}
-
-/** Shows or hides the status line on the open composer (3.5): kept in the workspace, so hidden stays hidden. */
-export function setComposerLine(shown: boolean) {
-	// hiding the line puts the whole conversation away with it
-	const change = shown ? { line: true } : { line: false, thread: false };
-	setDeck((d) => void Object.assign(d.workspace.composer, change));
-	void attempt(call("workspace.update", { set: { composer: change } }));
-}
-
-/** Opens the whole conversation above the composer, or takes it back to the status line (3.5): kept in the workspace, so an app can open it too. */
-export function setComposerThread(open: boolean) {
-	setDeck((d) => void (d.workspace.composer.thread = open));
-	void attempt(call("workspace.update", { set: { composer: { thread: open } } }));
-}
+// A chat asked for from an app or another screen is the Agents layer's to open. With that layer
+// switched off it opens in the Agents app's window, so a link to an agent always leads somewhere.
+chatAsked.add((agent) => {
+	if (layersShown(deck.apps, deck.settings.layers).some((app) => app.name === "agents")) return;
+	void openApp("agents", { agent, view: "chat" });
+	// no chat is open over the canvas, so the workspace does not say one is: asking again is a change again
+	void call("workspace.update", { set: { composer: { agent, open: false } } }).catch(() => undefined);
+});
 
 /** The canvas whose title is being typed over in its top row: Rename starts it, and so does a canvas just made. Only that canvas's row shows the field. */
 export const [renaming, setRenaming] = createSignal<string | null>(null);
@@ -223,6 +215,8 @@ export const hostDeps: HostDeps = {
 	fileUrl: fileAddress,
 	theme: () => deck.theme,
 	accent: () => deck.settings.accent ?? null,
+	hear: hearOn(socket),
+	desk,
 	async card(url) {
 		const read = await call("card.read", { url });
 		return { manifest: read.manifest as never, state: (read.state ?? {}) as never, version: (read as { codeVersion?: string }).codeVersion ?? read.version ?? "" };

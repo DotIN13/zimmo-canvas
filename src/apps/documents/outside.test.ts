@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { applyEdits, narrow, outsideEdits } from "./outside.ts";
+import { narrow, outsideEdits, type OutsideEdit } from "./outside.ts";
+
+/** The text that edits placed in `before` make. */
+function applyEdits(before: string, edits: OutsideEdit[]): string {
+	let text = before;
+	for (const edit of [...edits].sort((a, b) => b.from - a.from)) text = text.slice(0, edit.from) + edit.added + text.slice(edit.from + edit.removed.length);
+	return text;
+}
 
 describe("a write from outside, as edits to review", () => {
 	it("narrows an edit to the words that changed", () => {

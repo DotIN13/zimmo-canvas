@@ -1,58 +1,23 @@
 //! One page's end of the WebSocket (spec A.4): calls answered by id, events, watches, and canvas
 //! changes as binary Loro updates.
 //!
-//! ```text
-//! → { "type": "hello", "version": 1, "session": "…", "lastSeq": 4120 }
-//! ← { "type": "welcome", "seq": 4120, "apiVersion": 1, "page": 7, "resumed": true }
-//! → { "type": "call", "id": "c17", "name": "canvas.insert", "args": { … } }
-//! ← { "type": "answer", "id": "c17", "ok": true, "value": { … } }
-//! → { "type": "watch", "id": "w3", "url": "#canvas/launch-plan", "version": "<base64 version vector>" }
-//! ← { "type": "event", "seq": 4121, "name": "agent.event", "data": { … } }
-//! ⇄ binary: [1 byte kind][2 bytes length][canvas name][Loro update bytes]
-//! ```
+//! The socket's shapes (its frames, the words each way, an answer kept by its id) are
+//! `zimmo_logic::page`, the same code Zimmo Cloud serves its own pages with (C.9). Here is what
+//! is the core's own: who a page is, what a call does, which events it hears, and where a
+//! canvas's changes go.
 
 use crate::api::{self, ApiError, Audience, Caller, Who};
 use crate::events::Event;
-use crate::sockets::{Outgoing, UPDATE, frame, unframe};
 use crate::urls::Url;
 use crate::{Core, now};
 use axum::extract::ws::{Message, WebSocket};
-use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
-use tokio::sync::watch;
-
-/// How long a call's answer is kept, so a call sent again after a reconnect does not run twice.
-const ANSWERS_KEPT: u64 = 60_000;
-
-/// A ping this often keeps the connection open through anything between page and core.
-const PING: Duration = Duration::from_secs(15);
-
-/// The answers to recent calls, by the caller's session and the call's id.
-#[derive(Default)]
-pub struct Answers {
-	/// Each with when it was asked. The channel holds the answer once there is one.
-	kept: Mutex<HashMap<String, (u64, watch::Receiver<Option<String>>)>>,
-}
-
-impl Answers {
-	/// The answer being worked out or already known for a call, or a place to put it.
-	fn claim(&self, key: &str) -> Result<watch::Receiver<Option<String>>, watch::Sender<Option<String>>> {
-		let mut kept = self.kept.lock();
-		kept.retain(|_, (asked, answer)| now().saturating_sub(*asked) < ANSWERS_KEPT || answer.borrow().is_none());
-		if let Some((_, known)) = kept.get(key) {
-			return Ok(known.clone());
-		}
-		let (sender, receiver) = watch::channel(None);
-		kept.insert(key.to_string(), (now(), receiver));
-		Err(sender)
-	}
-}
+use zimmo_logic::page::{self, Answers, Claim, Outgoing, PING, Problem, Said, UPDATE, frame, unframe};
 
 /// True when an event is for this page: everyone's, the person's, or about something it watches.
 fn hears(event: &Event, watches: &HashSet<String>) -> bool {
@@ -64,7 +29,13 @@ fn hears(event: &Event, watches: &HashSet<String>) -> bool {
 }
 
 fn event_text(event: &Event) -> String {
-	json!({ "type": "event", "seq": event.seq, "name": event.name, "data": event.data, "about": event.about, "time": event.time }).to_string()
+	page::event(event.seq, event.name, &event.data, event.about.as_deref(), event.time)
+}
+
+impl From<ApiError> for Problem {
+	fn from(error: ApiError) -> Problem {
+		Problem::new(error.code, error.message)
+	}
 }
 
 /// Serves one connection until it closes. `key` is what the connection showed to say who it is (a
@@ -114,45 +85,41 @@ pub async fn serve(core: Arc<Core>, socket: WebSocket, key: Option<String>) {
 	let mut session = format!("page-{page}");
 	while let Some(Ok(message)) = stream.next().await {
 		match message {
-			Message::Text(text) => {
-				let Ok(said) = serde_json::from_str::<Value>(text.as_str()) else { continue };
-				match said["type"].as_str().unwrap_or_default() {
-					"hello" => {
-						if let Some(named) = said["session"].as_str().filter(|s| !s.is_empty()) {
-							session = named.to_string();
-						}
-						// what it missed while away, when the core still remembers that far back
-						let missed = said["lastSeq"].as_u64().map(|seq| core.events.since(seq));
-						let resumed = !matches!(missed, Some(None));
-						core.sockets.send(page, Outgoing::Text(json!({ "type": "welcome", "seq": core.events.seq(), "apiVersion": api::VERSION, "page": page, "resumed": resumed, "person": core.options.person }).to_string()));
-						for event in missed.flatten().into_iter().flatten().filter(|event| hears(event, &watches.lock())) {
-							core.sockets.send(page, Outgoing::Text(event_text(&event)));
-						}
+			Message::Text(text) => match Said::read(text.as_str()) {
+				Some(Said::Hello { session: named, last_seq }) => {
+					if let Some(named) = named {
+						session = named;
 					}
-					"call" => call(&core, page, &session, &who, said),
-					"watch" => {
-						let answer = watch_url(&core, page, &watches, &said);
-						core.sockets.send(page, Outgoing::Text(answer_text(&said["id"], answer)));
+					// what it missed while away, when the core still remembers that far back
+					let missed = last_seq.map(|seq| core.events.since(seq));
+					let resumed = !matches!(missed, Some(None));
+					core.sockets.send(
+						page,
+						Outgoing::Text(page::welcome(core.events.seq(), api::VERSION as u64, page, resumed, json!({ "person": core.options.person }))),
+					);
+					for event in missed.flatten().into_iter().flatten().filter(|event| hears(event, &watches.lock())) {
+						core.sockets.send(page, Outgoing::Text(event_text(&event)));
 					}
-					"unwatch" => {
-						let url = said["url"].as_str().unwrap_or_default();
-						watches.lock().remove(url);
-						if let Url::Canvas(name) = Url::parse(url) {
-							core.canvases.unwatch(page, Some(&name));
-						}
-					}
-					_ => {}
 				}
-			}
+				Some(Said::Call { id, name, args, caller }) => call(&core, page, &session, &who, id, name, args, caller),
+				Some(Said::Watch { id, url, version }) => {
+					let answer = watch_url(&core, page, &watches, &url, version.as_deref());
+					core.sockets.send(page, Outgoing::Text(page::answer(&id, answer.map_err(Problem::from))));
+				}
+				Some(Said::Unwatch { url }) => {
+					watches.lock().remove(&url);
+					if let Url::Canvas(name) = Url::parse(&url) {
+						core.canvases.unwatch(page, Some(&name));
+					}
+				}
+				None => {}
+			},
 			// the page's own changes to a canvas, as its engine made them
 			Message::Binary(bytes) => {
 				if let Some((UPDATE, canvas, update)) = unframe(&bytes)
 					&& let Err(error) = core.canvases.import(&core, canvas, update, Some(page))
 				{
-					core.sockets.send(
-						page,
-						Outgoing::Text(json!({ "type": "refused", "canvas": canvas, "error": { "code": error.code, "message": error.message } }).to_string()),
-					);
+					core.sockets.send(page, Outgoing::Text(page::refused(canvas, &error.into())));
 				}
 			}
 			Message::Close(_) => break,
@@ -166,23 +133,15 @@ pub async fn serve(core: Arc<Core>, socket: WebSocket, key: Option<String>) {
 	let _ = writer.await;
 }
 
-fn answer_text(id: &Value, answer: Result<Value, ApiError>) -> String {
-	match answer {
-		Ok(value) => json!({ "type": "answer", "id": id, "ok": true, "value": value }),
-		Err(error) => json!({ "type": "answer", "id": id, "ok": false, "error": { "code": error.code, "message": error.message } }),
-	}
-	.to_string()
-}
-
 /// Runs a call and answers it by id. A call whose id this session already sent is not run again:
 /// it gets the answer the first one got, or will get.
-fn call(core: &Arc<Core>, page: u64, session: &str, who: &Caller, said: Value) {
-	let id = said["id"].clone();
-	let key = format!("{session}:{id}");
+#[allow(clippy::too_many_arguments)]
+fn call(core: &Arc<Core>, page: u64, session: &str, who: &Caller, id: Value, name: String, args: Value, speaks_for: Option<(String, String)>) {
+	let key = Answers::key(session, &id);
 	// a card's or an app's call says so through its bridge (A.3); otherwise it is the connection's own
-	let mut caller = match (said["caller"]["kind"].as_str(), said["caller"]["url"].as_str()) {
-		(Some("card"), Some(url)) if who.kind == Who::Person => Caller::card(url, who.id.clone()),
-		(Some("app"), Some(url)) if who.kind == Who::Person => Caller::app(url, who.id.clone()),
+	let mut caller = match speaks_for {
+		Some((kind, url)) if who.kind == Who::Person && kind == "card" => Caller::card(url, who.id.clone()),
+		Some((kind, url)) if who.kind == Who::Person && kind == "app" => Caller::app(url, who.id.clone()),
 		_ => who.clone(),
 	};
 	if caller.kind == Who::Agent {
@@ -191,15 +150,10 @@ fn call(core: &Arc<Core>, page: u64, session: &str, who: &Caller, said: Value) {
 	caller.page = Some(page);
 	let core = core.clone();
 	tokio::spawn(async move {
-		let text = match core.answers.claim(&key) {
-			Ok(mut known) => {
-				let waited = known.wait_for(Option::is_some).await.ok().and_then(|answer| answer.clone());
-				waited.unwrap_or_else(|| answer_text(&id, Err(ApiError::failed("the call was lost"))))
-			}
-			Err(place) => {
-				let name = said["name"].as_str().unwrap_or_default().to_string();
-				let args = said.get("args").cloned().filter(|args| !args.is_null()).unwrap_or_else(|| json!({}));
-				let text = answer_text(&id, core.call(&name, args, caller).await);
+		let text = match core.answers.claim(&key, now()) {
+			Claim::Known(known) => page::known(known, &id).await,
+			Claim::New(place) => {
+				let text = page::answer(&id, core.call(&name, args, caller).await.map_err(Problem::from));
 				let _ = place.send(Some(text.clone()));
 				text
 			}
@@ -210,19 +164,14 @@ fn call(core: &Arc<Core>, page: u64, session: &str, who: &Caller, said: Value) {
 
 /// Starts following a URL. For a canvas the page says which changes it already has, and gets the
 /// rest as one binary frame before this is answered.
-fn watch_url(core: &Arc<Core>, page: u64, watches: &Mutex<HashSet<String>>, said: &Value) -> Result<Value, ApiError> {
-	let url = said["url"].as_str().unwrap_or_default();
+fn watch_url(core: &Arc<Core>, page: u64, watches: &Mutex<HashSet<String>>, url: &str, version: Option<&str>) -> Result<Value, ApiError> {
 	let parsed = Url::parse(url);
 	if matches!(parsed, Url::Relative(_) | Url::Outside(_)) {
 		return Err(ApiError::bad_args(format!("{url} is not something to watch: a deck URL is")));
 	}
 	watches.lock().insert(url.to_string());
 	if let Url::Canvas(name) = parsed {
-		let has = said["version"]
-			.as_str()
-			.filter(|v| !v.is_empty())
-			.map(|v| base64::engine::general_purpose::STANDARD.decode(v).map_err(|_| ApiError::bad_args("version is the base64 of the page's version vector")));
-		let has = has.transpose()?;
+		let has = page::held(version).map_err(|problem| ApiError::bad_args(problem.message))?;
 		let missing = core.canvases.watch(core, &name, page, has.as_deref())?;
 		core.sockets.send(page, Outgoing::Binary(frame(UPDATE, &name, &missing)));
 	}

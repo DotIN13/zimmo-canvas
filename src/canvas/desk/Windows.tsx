@@ -19,16 +19,16 @@ import { needOf } from "../../bridge/refresh.ts";
 import rules from "../../../rules/devices.json";
 import { hostDeps, openApp, setOverlay, showDesktop } from "../core/actions.ts";
 import { AppIcon, appOf } from "../core/AppIcon.tsx";
+import { frontWindow, setFrontWindow } from "../core/desk.ts";
 import { attempt, call, canvasName, deck, said, setDeck, socket, windowsInFront, type StoredWindow } from "../core/deck.ts";
-import { Icon } from "../core/Icon.tsx";
-import { glideFrom, placeOf, shrinkInto } from "../core/motion.ts";
-import { phone } from "../device/device.ts";
+import { Icon } from "../../look/Icon.tsx";
+import { glideFrom, placeOf, shrinkInto } from "../../look/motion.ts";
+import { phone } from "../../look/device.ts";
 import { withinReach } from "./reach.ts";
 
 type Placed = StoredWindow & { desktop: string };
 
-/** The window pressed last: what the composer is about (spec 3.11). */
-export const [frontWindow, setFrontWindow] = createSignal<string | null>(null);
+export { frontWindow, setFrontWindow };
 
 function titleOf(url: string): string {
 	// an app opened on a file is that file's window (D.10): its name, beside the app's icon

@@ -8,7 +8,7 @@
 // welcome: its id is its idempotency key, so the core runs it once. A canvas's own changes made
 // while the socket is down wait and go when it is back: Loro updates may arrive late or twice.
 
-import { API_VERSION, type Url } from "../api/gen/api.ts";
+import { API_VERSION, type Json, type Url } from "../api/gen/api.ts";
 import { BridgeError } from "./bridge.ts";
 
 export interface Socket {
@@ -123,6 +123,12 @@ export function openSocket(address: string, connect: (address: string) => Socket
 			if (message.type === "welcome") welcome(mine, message);
 			else if (message.type === "answer") answer(message);
 			else if (message.type === "event") hear(message);
+			// another history took the name of a canvas this page follows (a machine joined its account's
+			// deck, B.7): the copy held here is of the one that left. Said to whoever listens for
+			// "canvas.replaced", as an event of the socket's own
+			else if (message.type === "replaced" || (message.type === "refused" && (message.error as { code?: string } | undefined)?.code === "replaced")) {
+				for (const listener of [...(listeners.get("canvas.replaced") ?? [])]) listener({ canvas: message.canvas });
+			}
 		};
 		mine.onclose = () => {
 			if (socket !== mine) return;
@@ -255,6 +261,21 @@ export function openSocket(address: string, connect: (address: string) => Socket
 			for (const sent of unanswered.values()) sent.reject(new BridgeError("offline", "The page closed its connection to the core."));
 			unanswered.clear();
 		},
+	};
+}
+
+/**
+ * What a bridge's `hear` is made of (face.ts): the events named, each given to `fn` with its name,
+ * and with `about` a watch of that URL, so what only its watchers are told arrives too. The answer
+ * stops all of it.
+ */
+export function hearOn(socket: Pick<Socket, "on" | "watch">): (names: string[], fn: (name: string, data: Json) => void, about?: Url) => () => void {
+	return (names, fn, about) => {
+		const stops = [...new Set(names)].map((name) => socket.on(name, (data) => fn(name, data as Json)));
+		if (about) stops.push(socket.watch(about));
+		return () => {
+			for (const stop of stops.splice(0)) stop();
+		};
 	};
 }
 

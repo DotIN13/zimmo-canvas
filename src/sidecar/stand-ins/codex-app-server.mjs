@@ -343,6 +343,9 @@ function handle(message) {
 			return answer({});
 		case "account/read":
 			return answer(process.env.CODEX_STANDIN_SIGNED_OUT ? { account: null, userId: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "stand@in.example", planType: "plus" }, userId: "u1", requiresOpenaiAuth: true });
+		// an organisation's account (CODEX_STANDIN_MANAGED): no full access, and no going on without asking
+		case "configRequirements/read":
+			return answer({ requirements: process.env.CODEX_STANDIN_MANAGED ? { allowedSandboxModes: ["read-only", "workspace-write"], allowedApprovalPolicies: ["on-request", "untrusted"], network: { enabled: true } } : null });
 		case "config/read":
 			return answer({ config: { mcp_servers: { personal: { command: "/bin/true" } } }, origins: {}, layers: null });
 		case "model/list":
@@ -387,6 +390,9 @@ function handle(message) {
 			return answer({ thread: { id: params.threadId, turns: [] } });
 		case "turn/start": {
 			if (current.has(params.threadId)) return send({ id, error: { code: -32600, message: "a turn is already running on this thread" } });
+			if (process.env.CODEX_STANDIN_MANAGED && (params.sandboxPolicy?.type === "dangerFullAccess" || !["on-request", "untrusted"].includes(params.approvalPolicy))) {
+				return send({ id, error: { code: -32600, message: "invalid thread settings override: not in the allowed set (set by enterprise-managed requirements)" } });
+			}
 			const text = (params.input ?? []).filter((one) => one.type === "text").map((one) => one.text).join("\n").split("\n\n<context>")[0];
 			if (/^reject\b/i.test(text.trim())) return void setTimeout(() => send({ id, error: { code: -32600, message: "turn refused" } }), 50);
 			const turnId = `turn${++turns}`;

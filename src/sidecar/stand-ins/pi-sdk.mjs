@@ -1,5 +1,5 @@
 // A stand-in for pi's SDK (@earendil-works/pi-coding-agent), for the Pi runtime's checks: the part
-// of its surface pi.ts uses, with the event shapes real pi sends (message_end, tool_execution_start,
+// of its surface pi/ uses, with the event shapes real pi sends (message_end, tool_execution_start,
 // tool_execution_end), and no model behind it. Loaded through ZIMMO_PI_SDK. What a prompt does
 // depends on its words:
 //

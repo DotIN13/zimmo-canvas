@@ -26,8 +26,9 @@ src/bridge/
   app-host.ts         mountApp: an app in a same-origin iframe
   chrome.ts, .css     what a host shows over a card or app: a failure, a starting word, the refresh mark
   styles.ts           one stylesheet shared by many shadow roots
+  still.ts, .css      mountStill: a shared card that runs nothing, its picture and its cleaned page (B.10)
   testing.ts          a core, an outbox and a frame clock for the tests
-src/canvas/stage/
+src/stage/
   world.ts            the cards and apps of one canvas, placed as the engine says (C.2)
 public/lib/           libraries cards import by name
 ```
@@ -201,8 +202,9 @@ Not covered, and so different from Decks:
 
 ## Apps
 
-`mountApp(element, url, deps)` puts an iframe on the app's address (`deps.fileUrl(url,
-"index.html")` without the file's name, so `/app/<name>/`).
+`mountApp(element, url, deps, how?)` puts an iframe on the app's address (`deps.fileUrl(url,
+"index.html")` without the file's name, so `/app/<name>/`). `how.page` names another of the app's
+pages to show; `how.layer` makes it a layer (below).
 
 - `deps.app(url)` says what it is. A static app loads at once. A server app that is not running
   shows "Starting <title>", is woken by one request to its address, and the core is asked again
@@ -239,7 +241,7 @@ calls left unanswered again after a reconnect, by the same id, unless they are o
 
 ## The world (C.2)
 
-`createWorld(layer, deps)` in `src/canvas/stage/world.ts`. The engine decides which hosts are
+`createWorld(layer, deps)` in `src/stage/world.ts`. The engine decides which hosts are
 mounted, awake and active; the world carries it out.
 
 ```
@@ -278,6 +280,8 @@ world.destroy()
 | `call(name, args, caller)` | Makes the call over the WebSocket with the caller given. While the socket is down it must reject with `{ code: "offline" }` and not queue the call itself |
 | `fileUrl(self, name)` | Where the core serves a name. `fileAddress` in `src/bridge/addresses.ts` does this and can be used as it is |
 | `theme()` | The theme now |
+| `hear(names, fn, about?)` | Passes the core's events on by name as they come, and with `about` what only watchers of that URL are told. `hearOn(socket)` in `src/bridge/socket.ts` does this. Left out, a card or app hears nothing |
+| `desk` | `{ now(), on(fn) }`: what is in front of the person (the canvas, its camera, the selection, the window in front), and a way to be told when it changes, at most once a frame. Left out where there is no canvas |
 | `card(url)` | `{ manifest, state, version }`, read fresh each time: it is asked at every start |
 | `app(url)` | The app as the core lists it, read fresh each time |
 | `open(href, from)` | Opens a deck URL, a card or a web address |
@@ -349,7 +353,33 @@ three, gsap and chart.js are not vendored: Decks has no single file of them.
 - The IndexedDB outbox is tested against a small stand-in, not a real IndexedDB, in the unit
   tests; it was seen working in Chrome.
 
-## Layers
+## An app's layer (D.16)
+
+An app whose app.json names a `layer` page may draw over the canvas and the windows. The shell
+mounts it with `mountApp(host, url, deps, { page, layer: { solid, cover } })`
+(`src/canvas/desk/Layers.tsx`): an iframe as large as the screen with a see-through background,
+whose bridge has `zimmo.layer`.
+
+- `layer.solid(boxes)` reaches the shell as `how.layer.solid`. The shell keeps only real boxes
+  (`solidBoxes` in `src/bridge/layers.ts`) and cuts the iframe's holder to them with a CSS
+  `clip-path` (`clipOf`). A clip path limits what is pressed as well as what is drawn, so outside
+  the boxes the pointer reaches the canvas and the windows. With no boxes the holder is cut to
+  nothing.
+- `layer.cover(on)` sets `data-cover` on the holder, which the shell's style lifts over its own
+  floating controls.
+- Which layers are mounted is `layersShown(apps, settings.layers)`: the person's switches, else
+  ZimmoCanvas's own apps only, at most four. The page keeps what is mounted in
+  `src/canvas/core/layers.ts`, and `runLayer(app, control, args)` runs a control a layer exposes,
+  as the person. What a layer exposes is not reported to the core: `exposed` is a no-op for it, so
+  the core goes on hearing of the app's window alone.
+- Keys: on each load of the layer's page the shell listens for `keydown` in it and hands on, as
+  an event on its own window, the few keys that work from anywhere, when the layer took none of
+  them (`reachesPage` in Layers.tsx).
+- `state.changed` for the app goes to the layer as to a window, and `app.changed` loads it again.
+- An app in a layer finds its solid boxes with `keepSolid` (`src/apps/shared/solid.ts`, exported
+  from zimmo/kit): every `[data-solid]` element, measured again as the page changes.
+
+## Layers of the stage
 
 Bottom to top, as C.2 has them: the engine's drawing canvas, the cards' and apps' layer, the engine's
 overlays canvas (outlines, handles, guides, agents at work), and the field a text is typed in. The

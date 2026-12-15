@@ -70,3 +70,33 @@ fn a_yes_given_before_builds_still_holds_and_a_build_command_asks_again() {
 	assert_ne!(commands_hash(&built), commands_hash(&old));
 	assert_eq!(commands(&built), vec!["npm install", "npm run build", "node server.js"]);
 }
+
+#[tokio::test]
+async fn an_app_that_names_a_layer_is_listed_with_it_and_only_a_page_of_its_own_folder_counts() {
+	let scratch = core();
+	let core = &scratch.core;
+	write(core, "apps/buddy/app.json", &json!({ "title": "Buddy", "kind": "static", "layer": "layer.html" }).to_string()).await;
+	write(core, "apps/plain/index.html", "<p>hi</p>").await;
+	let listed = |core: &Arc<Core>, name: &str| all(core).into_iter().find(|a| a["name"] == name).expect("listed");
+	assert_eq!(listed(core, "buddy")["layer"], "layer.html");
+	assert!(listed(core, "plain").get("layer").is_none(), "an app that names none has none");
+	for (named, kept) in [("./over/layer.html", Some("over/layer.html")), ("../other/layer.html", None), ("/etc/passwd.html", None), ("layer.js", None), ("", None)] {
+		assert_eq!(layer(&json!({ "layer": named })).as_deref(), kept, "{named}");
+	}
+}
+
+#[tokio::test]
+async fn which_apps_show_a_layer_is_the_persons_to_say() {
+	let scratch = core();
+	let core = &scratch.core;
+	assert_eq!(call(core, "settings.read", json!({})).await["layers"], json!({}), "nothing is said until the person says it");
+	let set = call(core, "settings.update", json!({ "set": { "layers": { "buddy": true, "agents": false } } })).await;
+	assert_eq!(set["layers"], json!({ "buddy": true, "agents": false }));
+	// one switch at a time: the others stay as they were
+	assert_eq!(call(core, "settings.update", json!({ "set": { "layers": { "buddy": false } } })).await["layers"], json!({ "buddy": false, "agents": false }));
+	let refused = core.call("settings.update", json!({ "set": { "layers": { "buddy": true } } }), crate::api::Caller::agent("ada", None)).await.expect_err("an agent");
+	assert_eq!(refused.code, "refused");
+	let wrong = core.call("settings.update", json!({ "set": { "layers": { "buddy": "yes" } } }), core.person()).await.expect_err("not a switch");
+	assert_eq!(wrong.code, "bad-arguments");
+	assert_eq!(call(core, "settings.read", json!({})).await["layers"], json!({ "buddy": false, "agents": false }), "a refused change leaves them as they were");
+}

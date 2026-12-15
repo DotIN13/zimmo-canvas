@@ -15,8 +15,8 @@ import { Face } from "../agents/Face.tsx";
 import { newCanvas, newCard, openApp, openUrl, openWindow, recentUrls, setOverlay, toggleTheme, type LauncherRequest, type LinkShow } from "../core/actions.ts";
 import { AppIcon, KIND_ICONS, appOf } from "../core/AppIcon.tsx";
 import { HOME, agentById, call, deck, desktopName } from "../core/deck.ts";
-import { Icon } from "../core/Icon.tsx";
-import { Kbd } from "../core/Kbd.tsx";
+import { Icon } from "../../look/Icon.tsx";
+import { Kbd } from "../../look/Kbd.tsx";
 
 /** The groups, in the order they are listed, with the kinds each holds. */
 const GROUPS: [string, string[]][] = [["Recent", ["recent"]], ["Canvases", ["canvas"]], ["Cards and items", ["card", "item"]], ["Agents and apps", ["agent", "app"]], ["Conversations", ["conversation"]], ["Values", ["state"]], ["Files", ["asset"]], ["Commands", ["command"]]];

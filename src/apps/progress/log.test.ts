@@ -12,6 +12,27 @@ test("what an agent did and what came of it are one line", () => {
 	]);
 });
 
+test("a call given as data is told by what it was for, else by its tool, and its links are still found", () => {
+	const lines = logLines([
+		event("tool.call", 'Bash {"command":"cat > build.sh <<EOF","description":"Write the build script"}'),
+		event("tool.call", 'mcp__zimmo__canvas_insert {"canvas":"plan","item":{"url":"#card/seats"}}'),
+		event("tool.call", 'Bash {"command":"mkdir -p assets/ti…'),
+	]);
+	expect(lines.map((line) => [line.verb, line.words])).toEqual([[undefined, "Write the build script"], ["Used", "canvas insert"], ["Ran", "a command"]]);
+	expect(lines[1]!.links).toEqual(["#card/seats"]);
+});
+
+test("a program's output is not told, but the picture it names is shown; the same thing over and over is one line", () => {
+	const ran = (line: string, came: string) => [event("tool.call", line), event("tool.result", came)];
+	const lines = logLines([...ran('Bash {"command":"ls"}', "| `file` | (name) ⇒ string |"), ...ran('Bash {"command":"pwd"}', "/tmp"), ...ran('mcp__zimmo__picture_get {"width":800}', "#asset/film/one.png"), ...ran('mcp__zimmo__picture_get {"width":800}', "#asset/film/two.png")]);
+	expect(lines.map((line) => [line.verb, line.words, line.times, line.result, line.running])).toEqual([
+		["Ran", "a command", 2, undefined, false],
+		["Used", "picture get", undefined, undefined, false],
+		["Used", "picture get", undefined, undefined, false],
+	]);
+	expect(lines[2]!.pictures).toEqual(["#asset/film/two.png"]);
+});
+
 test("something still running says so, and a result with nothing before it is left out", () => {
 	const lines = logLines([event("tool.result", "stray"), event("tool.call", "render the chart")]);
 	expect(lines).toHaveLength(1);

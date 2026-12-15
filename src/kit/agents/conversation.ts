@@ -1,0 +1,310 @@
+// The conversation with one agent, drawn (spec 3.5): what was said, the agent's tool calls folded
+// to one line each with what came of them, its to-do list, its helpers, links to what a turn made,
+// a personal assistant's plan, and its questions, answerable in place. A message of the person's
+// has a menu to go back to before it, or to start a second agent from it, when the agent's runtime
+// can (3.22); words added to a running turn are marked as such.
+//
+// Each row is one element kept by its place in the conversation and drawn again only when what it
+// shows changed, so a reply written word by word redraws its own row and nothing else. It opens at
+// its newest line and stays there as lines arrive, unless the person scrolled up to read.
+
+import { ArrowUpRight, Bot, Check, ChevronRight, Circle, CircleDot, CircleHelp, Ellipsis, GitFork, Undo2 } from "lucide";
+import type { Bridge } from "../../bridge/face.ts";
+import { h, icon, morph, morphElement, type Child } from "../../apps/shared/dom.ts";
+import { face } from "../../apps/shared/face.ts";
+import { notice } from "../../apps/shared/panels.ts";
+import type { Agents } from "./live.ts";
+import { markdown } from "./markdown.ts";
+import { newPlanHeld, planCard, type PlanHeld } from "./plan-card.ts";
+import type { Talk } from "./talk.ts";
+import { helperWords, toolIcon, type AskRow, type Did, type HelperRow, type Row, type TodoItem } from "./thread.ts";
+import { tried } from "./tried.ts";
+import { firstLine, quoteUnder } from "./words.ts";
+
+export interface ConversationOptions {
+	/** Follows a URL pressed in the conversation. */
+	open(url: string): void;
+	/** A rewind gave a message's words back: they go to the field. */
+	rewound?(words: string): void;
+}
+
+export interface Conversation {
+	readonly element: HTMLElement;
+	/** Brings a message into view by its place in the conversation and marks it for a moment (a message found by search). */
+	reveal(seq: number): void;
+	dispose(): void;
+}
+
+/** How near its foot the conversation must be to follow new lines, and how tall the message menu may be. */
+const NEAR_FOOT = 200;
+const MENU_HEIGHT = 168;
+
+export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options: ConversationOptions): Conversation {
+	const scroller = h("div", { class: "z-conversation-rows", role: "log", "aria-label": "Conversation" });
+	const menuHost = h("div", { class: "z-said-menu-host" });
+	const element = h("div", { class: "z-conversation" }, scroller, menuHost);
+	/** What is drawn for each row, by its place in the conversation: the element, and what it was drawn from. */
+	const shown = new Map<number, { drawnFrom: string; element: Element }>();
+	const plans = new Map<string, PlanHeld>();
+	/** The tool call or helper opened to its detail. */
+	let opened: number | null = null;
+	/** The message whose menu is open, and its turn. */
+	let menu: { seq: number; turn: string } | null = null;
+	let wanted: number | null = null;
+	let atNewest = false;
+	let disposed = false;
+
+	const agent = () => talk.who();
+	const can = () => (agent()?.can ?? {}) as { rewind?: boolean; rewindFiles?: boolean; fork?: boolean | string };
+	/** Whether Fork from here is offered on a message: any, or the newest alone for a runtime that copies its whole conversation (E.8 fork "latest"). */
+	const forksFrom = (turn: string, rows: Row[]) => can().fork === true || (can().fork === "latest" && rows.findLast((row) => row.kind === "mine")?.turn === turn);
+
+	const closeMenu = () => {
+		if (!menu) return;
+		menu = null;
+		draw();
+	};
+	const rewind = async (turn: string, undo: boolean) => {
+		closeMenu();
+		const back = await tried(talk.rewind(turn, undo));
+		if (back !== undefined) options.rewound?.(back);
+	};
+	const fork = async (turn: string) => {
+		closeMenu();
+		const name = await tried(talk.fork(turn));
+		if (name) notice(`${name} created from this message`);
+	};
+	const answer = (ask: string, value: string) => void tried(talk.answer(ask, value));
+	/** What was said, drawn as the markdown it is. */
+	const written = (text: string) => markdown(text, { open: options.open, file: (url) => zimmo.file(url) });
+
+	// ---- the rows, each one element
+	const didLine = (did: Did): Child => [
+		icon(toolIcon(did.name), 14),
+		h("span", { class: "z-did-title" }, did.title),
+		did.result !== undefined && did.result !== "" && h("span", { class: "z-did-result" }, did.failed ? "failed" : firstLine(did.result)),
+	];
+	const todoRow = (items: TodoItem[]) =>
+		h(
+			"div",
+			{ class: "z-did-run" },
+			h(
+				"ul",
+				{ class: "z-todo", "aria-label": "To-do list" },
+				items.map((item) => h("li", { class: `z-todo-${item.state}` }, icon(item.state === "done" ? Check : item.state === "active" ? CircleDot : Circle, 13), h("span", null, item.text))),
+			),
+		);
+	const helperRow = (row: HelperRow) => {
+		const open = opened === row.seq;
+		const ended = { running: "", done: "Done", failed: "Could not finish", stopped: "Stopped" }[row.state];
+		return h(
+			"div",
+			{ class: "z-did-run" },
+			h(
+				"div",
+				{ class: `z-did z-helper${open ? " z-did-open" : ""}${row.state === "failed" ? " z-did-failed" : ""}${row.state === "running" ? " z-helper-running" : ""}` },
+				h(
+					"button",
+					{ class: "z-did-line z-helper-line", type: "button", "aria-expanded": String(open), onclick: () => toggle(row.seq) },
+					row.state === "running" ? h("span", { class: "z-spinner z-helper-spinner", "aria-hidden": "true" }) : icon(Bot, 14),
+					h("span", { class: "z-did-title" }, row.state === "running" ? helperWords(row) : row.title),
+					ended && h("span", { class: "z-did-result" }, `${ended}${row.calls.length ? `, ${row.calls.length} step${row.calls.length === 1 ? "" : "s"}` : ""}`),
+					h("span", { class: "z-did-turn" }, icon(ChevronRight, 14)),
+				),
+				open &&
+					h(
+						"div",
+						{ class: "z-helper-steps" },
+						row.calls.map((did) => h("div", { class: "z-helper-step" }, icon(toolIcon(did.name), 13), h("span", { class: "z-did-title" }, did.title), did.result !== undefined ? h("span", { class: "z-did-result" }, did.failed ? "failed" : firstLine(did.result)) : h("span", { class: "z-helper-now" }, "working"))),
+						(row.summary ?? row.said) && h("div", { class: "z-helper-said z-md" }, written(row.summary ?? row.said ?? "")),
+					),
+			),
+		);
+	};
+	const askRow = (row: AskRow, waiting: boolean) =>
+		h(
+			"div",
+			{ class: "z-ask" },
+			h("div", { class: "z-ask-words" }, icon(CircleHelp, 16), h("span", null, `${agent()?.name ?? "The agent"} asks: ${row.question}`)),
+			waiting
+				? h("div", { class: "z-ask-choices" }, row.choices.map((choice, at) => h("button", { class: `z-button z-button-small${at === 0 ? " z-button-primary" : ""}`, type: "button", onclick: () => answer(row.ask, choice) }, choice)))
+				: h("div", { class: "z-ask-answer z-muted" }, row.answer !== undefined ? `You answered ${row.answer}` : "Not answered"),
+		);
+	const drawRow = (row: Row, rows: Row[], waiting: AskRow | undefined): Element => {
+		const who = agent();
+		switch (row.kind) {
+			case "mine":
+			case "said": {
+				const mine = row.kind === "mine";
+				const tools = mine && row.turn && (can().rewind || forksFrom(row.turn, rows));
+				// words marked in an app went under the message as a quote: shown as one, a few lines of it
+				const under = mine ? quoteUnder(row.text) : { said: row.text, quote: "" };
+				return h(
+					"div",
+					{ class: `z-said${mine ? " z-said-mine" : ""}${row.streaming ? " z-said-streaming" : ""}`, "data-seq": row.seq },
+					!mine && face(who, 26),
+					tools &&
+						h(
+							"div",
+							{ class: "z-said-tools" },
+							h("button", { class: "z-icon-button z-said-more", type: "button", title: "Rewind or fork from this message", "aria-haspopup": "menu", "aria-expanded": String(menu?.seq === row.seq), disabled: talk.busy(), onclick: () => ((menu = menu?.seq === row.seq ? null : { seq: row.seq, turn: row.turn! }), draw()) }, icon(Ellipsis, 15)),
+						),
+					h(
+						"div",
+						{ class: "z-said-words" },
+						h("div", { class: "z-md" }, written(under.said)),
+						under.quote && h("blockquote", { class: "z-said-quote" }, under.quote),
+						mine && row.steered && h("span", { class: "z-said-steered" }, "Added to the turn"),
+						// said in another app's composer: one agent has one conversation, wherever the words were typed
+						mine && row.via && row.via !== zimmo.self && h("span", { class: "z-said-steered z-said-via" }, `From ${agents.title(row.via)}`),
+					),
+				);
+			}
+			case "note":
+				return h("div", { class: "z-said-note" }, row.text);
+			case "failed":
+				return h("div", { class: "z-said z-said-failed" }, row.text);
+			case "relayed":
+				return h(
+					"div",
+					{ class: "z-said z-said-relayed", "data-seq": row.seq },
+					row.from ? face(agents.get(row.from), 22) : h("span", { class: "z-said-from-core", "aria-hidden": "true" }),
+					h("div", { class: "z-said-words" }, h("span", { class: "z-said-from" }, row.from ? `From ${agents.get(row.from)?.name ?? "an agent"}` : "News of the work"), h("div", { class: "z-md" }, written(row.text))),
+				);
+			case "plan": {
+				let held = plans.get(row.plan.id);
+				if (!held) plans.set(row.plan.id, (held = newPlanHeld()));
+				return h("div", { class: "z-said z-said-plan", "data-seq": row.seq }, face(who, 26), planCard(zimmo, agents, row.plan, held, draw));
+			}
+			case "did":
+				return h(
+					"div",
+					{ class: "z-did-run" },
+					row.calls.map((did) => {
+						const open = opened === did.seq;
+						return h(
+							"button",
+							{ class: `z-did${open ? " z-did-open" : ""}${did.failed ? " z-did-failed" : ""}`, type: "button", "aria-expanded": String(open), onclick: () => toggle(did.seq) },
+							h("span", { class: "z-did-line" }, didLine(did), h("span", { class: "z-did-turn" }, icon(ChevronRight, 14))),
+							open && h("pre", null, `${JSON.stringify(did.input, null, 1)}${did.result ? `\n\n${did.result}` : ""}`),
+						);
+					}),
+				);
+			case "todo":
+				return todoRow(row.items);
+			case "helper":
+				return helperRow(row);
+			case "made":
+				return h("div", { class: "z-made-row" }, row.urls.map((url) => h("button", { class: "z-made", type: "button", title: url, onclick: () => options.open(url) }, icon(ArrowUpRight, 12), agents.title(url, talk.story()?.made))));
+			case "ask":
+				return askRow(row, row === waiting);
+		}
+	};
+	const toggle = (seq: number) => {
+		opened = opened === seq ? null : seq;
+		draw();
+	};
+
+	/** What else a row is drawn from, beside itself: what is open, who the agent is, and whether it can still be answered. */
+	const drawnFrom = (row: Row, waiting: AskRow | undefined, shared: string): string => {
+		const own = row.kind === "did" ? row.calls.some((did) => did.seq === opened) : row.kind === "helper" ? opened === row.seq : row.kind === "ask" ? row === waiting : row.kind === "mine" ? menu?.seq === row.seq : row.kind === "plan" ? JSON.stringify(plans.get(row.plan.id) ?? null) : "";
+		return `${JSON.stringify(row)}|${String(own)}|${shared}`;
+	};
+
+	function draw(): void {
+		if (disposed) return;
+		const rows = talk.rows();
+		const waiting = talk.asking();
+		const who = agent();
+		// what every row may show of the agent: its face and name, what its runtime can do, whether it is at work
+		const shared = JSON.stringify([who?.name, who?.face, who?.can?.rewind, can().fork, talk.busy(), rows.findLast((row) => row.kind === "mine")?.turn]);
+		const follows = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_FOOT;
+		const seen = new Set<number>();
+		let place: Element | null = scroller.firstElementChild;
+		if (place?.classList.contains("z-conversation-empty")) {
+			place.remove();
+			place = scroller.firstElementChild;
+		}
+		for (const row of rows) {
+			seen.add(row.seq);
+			const from = drawnFrom(row, waiting, shared);
+			let kept = shown.get(row.seq);
+			if (!kept) {
+				kept = { drawnFrom: from, element: drawRow(row, rows, waiting) };
+				shown.set(row.seq, kept);
+			} else if (kept.drawnFrom !== from) {
+				kept.element = morphElement(kept.element, drawRow(row, rows, waiting));
+				kept.drawnFrom = from;
+			}
+			if (kept.element !== place) scroller.insertBefore(kept.element, place);
+			else place = place.nextElementSibling;
+		}
+		for (const [seq, kept] of shown) {
+			if (seen.has(seq)) continue;
+			kept.element.remove();
+			shown.delete(seq);
+		}
+		if (rows.length === 0 && talk.read()) scroller.append(h("p", { class: "z-conversation-empty" }, `Nothing said yet. Tell ${who?.name ?? "the agent"} what you need.`));
+		drawMenu(rows);
+		if (rows.length === 0) return void (atNewest = false);
+		// it opens at its newest line, and stays there as lines arrive unless the person scrolled up to read
+		if (!atNewest) {
+			atNewest = true;
+			scroller.scrollTop = scroller.scrollHeight;
+		} else if (follows) scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+		if (wanted !== null) reveal(wanted);
+	}
+
+	/** The open message's menu, drawn over the conversation at its button: below it, or above when there is no room below, and kept inside. */
+	function drawMenu(rows: Row[]): void {
+		const button = menu ? shown.get(menu.seq)?.element.querySelector<HTMLElement>(".z-said-more") : null;
+		if (!menu || !button) return void morph(menuHost);
+		const turn = menu.turn;
+		const [box, frame] = [button.getBoundingClientRect(), element.getBoundingClientRect()];
+		// its message scrolled out of view: the menu has nothing to stand by
+		if (box.bottom < frame.top || box.top > frame.bottom) return void ((menu = null), morph(menuHost));
+		const below = frame.bottom - box.bottom > MENU_HEIGHT + 12;
+		const place = `right:${Math.max(8, frame.right - box.right)}px;${below ? `top:${box.bottom - frame.top + 4}px` : `bottom:${frame.bottom - box.top + 4}px;transform-origin:100% 100%`}`;
+		morph(
+			menuHost,
+			h(
+				"div",
+				{ class: "z-glass z-menu z-pop z-said-menu", role: "menu", style: place, onkeydown: (event: KeyboardEvent) => event.key === "Escape" && closeMenu() },
+				can().rewind && [
+					h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void rewind(turn, false) }, icon(Undo2, 15), h("span", { class: "z-menu-words" }, "Rewind to here", h("span", { class: "z-muted" }, "Restore until this message"))),
+					h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void rewind(turn, true) }, icon(Undo2, 15), h("span", { class: "z-menu-words" }, "Rewind and undo changes", h("span", { class: "z-muted" }, can().rewindFiles ? "Also revert canvas changes and files" : "Also revert canvas changes"))),
+				],
+				forksFrom(turn, rows) && h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void fork(turn) }, icon(GitFork, 15), h("span", { class: "z-menu-words" }, "Fork from here", h("span", { class: "z-muted" }, "Create a new agent from this point"))),
+			),
+		);
+	}
+
+	function reveal(seq: number): void {
+		wanted = seq;
+		const row = scroller.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+		if (!row) return;
+		wanted = null;
+		row.scrollIntoView({ block: "center", behavior: "smooth" });
+		row.classList.add("z-said-found");
+		setTimeout(() => row.classList.remove("z-said-found"), 2400);
+	}
+
+	// a press anywhere but the menu and its button puts it away; the menu follows its button as the conversation scrolls
+	const away = (event: Event) => {
+		if (menu && !(event.target as Element | null)?.closest?.(".z-said-tools, .z-said-menu")) closeMenu();
+	};
+	document.addEventListener("pointerdown", away, true);
+	scroller.addEventListener("scroll", () => menu && drawMenu(talk.rows()), { passive: true });
+	const stop = talk.on(draw);
+	draw();
+
+	return {
+		element,
+		reveal,
+		dispose() {
+			disposed = true;
+			stop();
+			document.removeEventListener("pointerdown", away, true);
+		},
+	};
+}

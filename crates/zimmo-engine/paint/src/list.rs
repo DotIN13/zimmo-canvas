@@ -16,10 +16,6 @@ impl Color {
 		let a = (rgba[3] * opacity).clamp(0.0, 1.0);
 		Color([rgba[0] * a, rgba[1] * a, rgba[2] * a, a])
 	}
-
-	pub fn is_clear(&self) -> bool {
-		self.0[3] <= 0.0
-	}
 }
 
 /// A 2-D affine map: `(x, y)` → `(a·x + c·y + e, b·x + d·y + f)`.

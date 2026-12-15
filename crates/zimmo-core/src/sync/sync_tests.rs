@@ -10,6 +10,17 @@ pub(crate) struct Running {
 	pub cloud: Arc<Cloud>,
 	pub address: String,
 	pub account: String,
+	/// Deleted once nothing running uses it.
+	pub folder: Arc<Folder>,
+}
+
+/// The cloud's data, for as long as the test runs.
+pub(crate) struct Folder(std::path::PathBuf);
+
+impl Drop for Folder {
+	fn drop(&mut self) {
+		let _ = std::fs::remove_dir_all(&self.0);
+	}
 }
 
 /// A cloud on a port of this machine, with one account in it.
@@ -20,7 +31,7 @@ pub(crate) async fn cloud() -> Running {
 	let cloud = Cloud::open_with(&folder, &address, 1_000).expect("a cloud");
 	let account = cloud.accounts.create("ada@example.org", "correct horse battery", "Ada", now()).map_err(|p| p.text()).expect("an account").id;
 	tokio::spawn(zimmo_cloud::serve(cloud.clone(), listener, std::future::pending()));
-	Running { cloud, address, account }
+	Running { cloud, address, account, folder: Arc::new(Folder(folder)) }
 }
 
 /// Waits until something is so, looking every 50 ms for up to ten seconds.
@@ -35,13 +46,11 @@ pub(crate) async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 }
 
 /// A core whose line is running, signed in to the cloud the way a person does it: the machine
-/// shows a code, and the person, signed in at the cloud, says it is theirs.
-pub(crate) async fn machine(run: &Running, name: &str, deck: Option<&str>) -> Scratch {
+/// shows a code, and the person, signed in at the cloud, says it is theirs. The account has one
+/// deck: the first machine's becomes it, and every machine after joins that one.
+pub(crate) async fn machine(run: &Running, name: &str) -> Scratch {
 	let scratch = core();
 	line::start(scratch.core.clone());
-	if let Some(deck) = deck {
-		call(&scratch.core, "sync.set", json!({ "deck": deck })).await;
-	}
 	let status = call(&scratch.core, "sync.signin", json!({ "cloud": run.address, "name": name })).await;
 	assert_eq!(status["state"], "waiting");
 	let code = status["code"]["code"].as_str().expect("a code").to_string();
@@ -58,7 +67,7 @@ async fn state_of(core: &Arc<Core>) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_canvas_made_on_one_machine_is_on_the_other_and_both_change_it() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
+	let mac = machine(&run, "Mac").await;
 	let status = call(&mac.core, "sync.status", json!({})).await;
 	assert_eq!((status["account"]["email"].as_str(), status["machine"]["name"].as_str()), (Some("ada@example.org"), Some("Mac")));
 	call(&mac.core, "canvas.create", json!({ "title": "Launch plan" })).await;
@@ -69,8 +78,8 @@ async fn a_canvas_made_on_one_machine_is_on_the_other_and_both_change_it() {
 	)
 	.await;
 
-	// the laptop joins the Mac's deck: it gets the canvas, and its tile on Home
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	// the laptop signs in to the same account, so it joins the Mac's deck: it gets the canvas, and its tile on Home
+	let laptop = machine(&run, "Laptop").await;
 	let core = laptop.core.clone();
 	until("the canvas arrives", || core.canvases.exists(&core, "launch-plan")).await;
 	let read = call(&laptop.core, "canvas.read", json!({ "canvas": "launch-plan" })).await;
@@ -104,8 +113,8 @@ async fn a_canvas_made_on_one_machine_is_on_the_other_and_both_change_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_goes_across_with_its_code_and_its_state() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	let made = call(&mac.core, "card.create", json!({ "title": "Pricing" })).await;
 	let url = made["url"].as_str().expect("the card's url").to_string();
 	call(&mac.core, "state.set", json!({ "url": url, "key": "plan", "value": "team" })).await;
@@ -137,8 +146,8 @@ async fn a_card_goes_across_with_its_code_and_its_state() {
 #[tokio::test(flavor = "multi_thread")]
 async fn work_done_off_line_goes_up_when_the_line_is_back() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	call(&mac.core, "canvas.create", json!({ "title": "Notes" })).await;
 	let core = laptop.core.clone();
 	until("the canvas arrives", || core.canvases.exists(&core, "notes")).await;
@@ -163,8 +172,8 @@ async fn work_done_off_line_goes_up_when_the_line_is_back() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_canvas_trashed_on_one_machine_leaves_the_other() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
-	let laptop = machine(&run, "Laptop", Some(&mac.core.deck.id)).await;
+	let mac = machine(&run, "Mac").await;
+	let laptop = machine(&run, "Laptop").await;
 	call(&mac.core, "canvas.create", json!({ "title": "Old plan" })).await;
 	let core = laptop.core.clone();
 	until("the canvas arrives", || core.canvases.exists(&core, "old-plan")).await;
@@ -181,10 +190,10 @@ async fn a_canvas_trashed_on_one_machine_leaves_the_other() {
 #[tokio::test(flavor = "multi_thread")]
 async fn signing_out_ends_the_line_and_the_cloud_forgets_the_machine() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
+	let mac = machine(&run, "Mac").await;
 	let listed = call(&mac.core, "sync.machines", json!({})).await;
 	assert_eq!((listed["machines"][0]["name"].as_str(), listed["machines"][0]["here"].as_bool()), (Some("Mac"), Some(true)));
-	assert_eq!(listed["decks"][0]["id"].as_str(), Some(mac.core.deck.id.as_str()));
+	assert_eq!((listed["deck"]["id"].as_str(), listed["deck"]["name"].as_str()), (Some(mac.core.deck.id.as_str()), Some(mac.core.deck.name.as_str())));
 	let key = std::fs::read_to_string(mac.root.join(".zc/sync/key")).expect("its key");
 	#[cfg(unix)]
 	{
@@ -209,7 +218,7 @@ async fn signing_out_ends_the_line_and_the_cloud_forgets_the_machine() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_the_machine_knows_of_the_line_is_there_after_a_restart() {
 	let run = cloud().await;
-	let mac = machine(&run, "Mac", None).await;
+	let mac = machine(&run, "Mac").await;
 	call(&mac.core, "canvas.create", json!({ "title": "Kept" })).await;
 	let core = mac.core.clone();
 	until("it is sent", || core.sync.status(&core)["state"] == "in-sync" && core.sync.ledger.lock().knows("canvas/kept")).await;

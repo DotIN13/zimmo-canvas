@@ -20,13 +20,6 @@ pub struct Limits {
 impl Limits {
 	/// What WebGPU's defaults promise: 8192 texels, four samples.
 	pub const WEBGPU: Limits = Limits { max_texture: 8192, max_samples: 4, table_width: TABLE_WIDTH };
-	/// What every WebGL 2 context promises: 2048 texels, four samples.
-	pub const WEBGL2: Limits = Limits { max_texture: 2048, max_samples: 4, table_width: TABLE_WIDTH };
-
-	/// How many 64-byte records (paints and clips together) the table can hold on this device.
-	pub fn table_records(&self) -> usize {
-		(self.table_width / crate::table::RECORD_TEXELS) as usize * self.max_texture as usize
-	}
 }
 
 /// Samples a pixel the canvas draws with (D3): four, unless the device can do fewer than four (WebGL

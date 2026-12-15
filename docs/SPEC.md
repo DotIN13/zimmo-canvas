@@ -1,6 +1,6 @@
 # ZimmoCanvas: the spec
 
-Version 0.58, 2026-12-14. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
+Version 0.62, 2026-12-14. The program is built and runs from a repository of its own, github.com/DotIN13/zimmo-canvas; section 13 says, design by design, what is built and what is not. This document is the design; change it when a decision changes, and log the decision at the end (section 16).
 
 ## 1. What it is
 
@@ -37,9 +37,8 @@ Always there, on every screen:
 - **Browse or edit**: which mode the canvas is in, and the control that switches it (3.2).
 - **Open anything** (3.4) and its key (⌘K).
 - **Light and dark**, and **the person's menu** (accounts, settings, sign out).
-- **Floating agents** (3.6).
-- **The composer** (3.5), folded or open.
-- **What draws over what**, bottom to top: the canvas (with the bars on its selection), apps (the windows), the composer, the agents' indicators (3.6), then the floating controls (the canvas's name, browse or edit, the tools, open anything, light and dark, the person's button, zoom and new canvas) and the menus they open. The launcher, find, an item's menu and notices come above them all. A window filling the screen (full screen, or any window but a sheet on a phone) hides the floating controls and the indicators while it is open, as full screen on a Mac hides the menu bar, so its own top row is never under them.
+- **The agents** (3.6): a face for each, floating over the canvas, and the chat that opens beside one (3.5). The bottom edge holds no composer: it is the canvas's.
+- **What draws over what**, bottom to top: the canvas (with the bars on its selection), apps (the windows), apps' layers (D.16: the agents' faces, their peek and their chat), then the floating controls (the canvas's name, browse or edit, the tools, open anything, light and dark, the person's button, zoom and new canvas) and the menus they open. The launcher, find, an item's menu and notices come above them all. A layer takes a press only where it is solid, so the canvas and the windows under the rest of it are worked on as if it were not there. A window filling the screen (full screen, or any window but a sheet on a phone) hides the floating controls and the layers while it is open, as full screen on a Mac hides the menu bar, so its own top row is never under them. A layer showing a sheet on a small screen is in front of the floating controls for as long as the sheet is open.
 - The frame's words and controls are interface, never text to select, and a pinch over them zooms nothing: the browser's page itself never zooms, only the canvas does.
 
 ### 3.2 The desktop: a canvas in the background
@@ -80,32 +79,45 @@ Always there, on every screen:
 - Enter opens it: a canvas becomes the desktop, a card or app opens in a window, an item on this canvas is flown to.
 - Also used to choose a link's target (3.9) and the composer's agent (3.5).
 
-### 3.5 Composer and conversation
+### 3.5 The chat: conversation and composer
 
-- **Folded**: one control that opens it, with the current agent's face. At rest it reads a placeholder: ask this agent about this canvas, or this window. While the agent works or asks, it reads the agent's status in the placeholder's place, in the same words as the status line, and goes back to the placeholder when the work ends. The control keeps its size, so only the words change.
-- **Open**: who it talks to (any agent, changed in place or with `@name`); what it is about (the window in front, or the canvas and the selection, and for a card or app "state and controls"), each removable; the message field; attachments (files, pictures, items dragged in); send and stop.
-- **The status line**: one line on the open composer's top edge, like a tab it carries, says what is happening now: the tool running, the newest line of the reply, the agent's question with its answers, what was made; before anything was said, that the agent is ready. It spins for as long as the agent works. It is always there while the composer is open, unless the person hides it with the v at its end. Hidden stays hidden through new messages, other agents and a reload (C.4), until the person presses the chat button in the composer that shows it again; that button carries a small ring while the agent works and a dot when it asks. The line never covers the canvas.
-- **The conversation**: pressing the status line opens the whole thread above the composer: messages, replies, tool calls folded to one line each with what they changed, links to what it made, earlier turns; one press takes it back to the line, and a new message from the composer always does. Whether the thread is open is kept in the workspace (C.4), so an app can open it: the Progress app's Conversation does (3.7), showing the line again if it was hidden.
-- **Asks**: when an agent's runtime asks a question or wants a choice, it appears on the status line, in the conversation and on the agent's bubble, answerable from each; the folded composer reads the question.
+- **One chat, of one agent.** It opens beside that agent's face (3.6) on a press on the face, on ⌘J or "/" (the agent spoken to last), on a link to an agent anywhere (`#agent/<id>`), and on a message found by open anything, which it scrolls to. The same face, its close button or Escape puts it away; another face swaps it for that agent's. It is never a bar along the bottom, folded or open. Where there is no room beside the face (a phone), it is a sheet from the bottom edge.
+- **Its head**: the agent's face, name and model, a menu (Open in Progress, Agent settings) and Close.
+- **Two tabs.** *Chat* is the conversation. *Progress* is the agent's task now, told by the narrator: its title, its finding and the picture that shows it, its last steps with their pictures and the one at work, and what it made; the tab counts the steps done while it works. Where the narrator has told nothing of what was asked, it says so, with the words asked. Beside the tabs, **Open in Progress** opens the Progress app on that task (3.7).
+- **The conversation**: messages, replies, tool calls folded to one line each with what they changed, a helper as one live row, a personal assistant's plan as a card (3.21), links to what was made, questions answerable in place, and earlier turns. My own message carries the way to rewind or fork from it (3.22).
+- **The status line**, between the conversation and the composer, says what is happening now: the tool running, the newest line of the reply, the agent's question, that it was stopped; before anything was said, that the agent is ready. It spins for as long as the agent works and carries **Stop**; after a stop it carries **Go on**.
+- **The composer**: what the message is about (the window in front, or the canvas and the selection, and for a card or app "state and controls"), each removable, with a plus that finds anything in the deck by name; the message field; attachments, dictation, the model and thinking level, how full the conversation is, and send. What it does while the agent works is 3.22.
+- **Which chat is open is in the workspace** (C.4), not in the page: so a link pressed in any app opens it, and the person's other screens show the same.
+- **What is said is drawn as markdown**, the agent's words and the person's: headings, lists and tasks, tables, quotes, code with a button to copy it, emphasis, and links to the deck and the web. A line break stays one. HTML in a message is shown as the words it is and never runs; a picture shows when it is the deck's own and is a link when it is on the web, so that reading a message tells no other server. The status line says the newest line without the signs.
+- **One agent, one conversation, many composers.** The apps ZimmoCanvas brings hold no chat: an agent is spoken to in its own, and works with whatever app is in front through what that app shares, its state, its worked out values and its controls (D.6). An app of the person's own may still be a composer, made of the same parts (D.17); words said there are in the agent's one conversation, and its chat marks them with where they were said ("From Notes").
+- **Asks**: when an agent's runtime asks a question or wants a choice, it shows on the status line, in the conversation, in the agent's peek (3.6) and in the notification center (3.20), answerable from each.
+- **With the agents' layer switched off** (3.13) there are no faces: the same chat opens in the Agents app's window instead, from the same keys and links.
 
 ### 3.6 Floating agents
 
-- One bubble per agent at work, stacked along an edge: face, name, a ring showing progress, and one line of what it is doing now (from the narrator). While it works its bubble keeps one width, so only the words change.
-- An idle agent shrinks to its face; a stopped or failed one says so.
-- Drag to move, pin, tuck all away; a count when tucked.
-- Press a bubble: the **Progress** app (3.7) opens on that agent's story, in a window beside the bubble.
-- A new agent: from the launcher or the person's menu (3.10).
+- **One face per agent**, floating over the canvas, in a row down the right edge under a small bar. An agent with a task is drawn larger, in a ring; one with none is its face alone, smaller.
+- **The ring says how the task stands**: planning (a short arc), working (as much of the ring as steps are done), asking, stopped, failed, and finished, which stays as a check mark until the agent's chat is opened and what it did is read.
+- **Resting the pointer on a face, or reaching it with the keys, opens a peek** beside it and opens nothing else: the agent's name and state with how long the task has taken, the task's title with the latest picture of the work, its steps as a bar with the one at work, and what the agent does now. An agent that asks shows its question there with its answers, answered in place. It has the way into the Progress app on that task, and it leaves a moment after the pointer does.
+- **A press opens the agent's chat** (3.5) beside the face. The right button opens its menu: Chat, Its task step by step, Open in Progress, Agent settings.
+- **Dragged, a face stays where it is let go**, on every canvas and every screen of the person's (kept from the right and top edges, so it holds its place when the screen changes size); Put back in the row, in its menu, lets it go again. Faces never lie on one another: one dropped on another pushes it aside.
+- **At work on the canvas in front**, an agent's face glides beside the item it is changing and follows it as the canvas moves, then floats home when the work there is over (E.5). Its open chat keeps it home. The agent's cursor on the canvas stays as it was.
+- **The bar** over the row: Progress, with the count of agents at work, opens the Progress app on every task; the plus makes a new agent (3.10), and held, tucks the faces away; the last button tucks them away, leaving a chip with a few faces and their count that brings them back.
+- **Many agents** (made for a hundred): the row has eight seats, fewer on a short screen. While there is a seat for everyone, everyone has a face. Past that, seats go first to an agent that needs the person (it asks, or failed), then to those kept on screen and the one spoken to last, then to those at work, then to those with something finished to read; an agent at rest has none. Among equals, one already there keeps its seat, so the row does not shuffle as others come and go. An agent at work on the canvas in front still shows beside its item without a seat, eight of them at most.
+- **The rest are behind one button** at the row's end ("+92"). A count on it says how many out of sight need the person (amber), or have something finished to read (green); so does the chip of the tucked row. It opens **the list of every agent**: a field that finds one by name, by what it is for or by its task; the groups Needs you, Working, Finished and At rest with their counts, each pressed to show it alone; and a row for each with its face and ring, what it asks, does, found or did last, and how far or how long ago. Enter or a press opens its chat in the list's place, the arrows move, Escape takes back what was typed and then closes. **Keep on screen**, the pin on a row and in a face's menu, gives an agent a seat whatever it does.
+- **By the keys**: Tab reaches the faces, the arrows move from one to the next in the order they stand and on to the button at the end, Enter opens the chat, Escape closes it and gives the keys back to the face.
+- The faces, the peek and the chat are the Agents app's layer (D.16), made of the agent kit's parts (D.17); the person switches it off in Settings (3.13).
 
 ### 3.7 Progress
 
-Progress follows tasks, not agents. A task is what the person asked for; it can pass from one agent to another, and its report says what the work found, with pictures.
+Progress follows tasks, not agents. A task is what the person asked for; it can pass from one agent to another, and its report shows the work, with few words. **Only the narrator adds tasks**: it decides which of what the person says is work with something to tell, and small talk, a thank you or a short question never shows here.
 
-- The **Progress** app (3.17) lists every task, grouped: **Needs you** (a task whose agent asks something, or that is stuck), **Working**, and **Done** (finished or dropped). Each row is the task's title (what was asked until the narrator names it), a line of where it stands, and the faces of the agents on it. Opened from an agent's bubble (3.6), it shows that agent's task now; opened from a finished task's notification (3.20), that task.
-- **A task's report**: its title, which names what the task is for (its goal or subject in at most six words and 40 characters, never where it stands), with its finding under it (one short sentence, with its number when there is one) and what was asked; title and finding, and every step's title, goal, method, expectation and result and the words in its picture, and the question it waits on, are short and in plain words that someone who knows little of the task understands (a step title is at most six words, each detail one short sentence). The technical details that matter for the person's choices are named, each explained in a few words: the library, tool or service a step chose, a fallback taken because something was missing, the files made and settings changed, and limits or risks ahead, so the person can keep a choice, look for another, or plan ahead ("pptxgenjs, a JavaScript library that writes PowerPoint files, since python-pptx was not installed"); names that change nothing for the person, and terms left unexplained, are left out; who worked on it ("Ada, then Bo"), where it stands, its steps and how long it took; who told the report and how fresh it is; the question it waits on, answered in place; the one picture that shows the finding; the steps, each with its own small picture under it and its goal, method and result one press away; what it made.
-- The narrator makes each picture from what the step did (E.4), as free HTML in the kit's look, often begun from a template: large numbers, a before and after, a screenshot with its caption, what was checked, a small diagram; or as data the page draws (checks as squares, a diff, a chart, sources, a canvas item as it is now, a long run as a ring). Words say only what a picture cannot.
-- Actions: place the lead agent's progress card on the canvas in front, talk (points the composer at the agent on the task now), open the whole conversation, stop it, or drop the task.
+- The **Progress** app (3.17) lists every task, grouped: **Needs you** (a task whose agent asks something, or that is stuck), **Working**, and **Done** (finished or dropped). Each row is the task's title (what was asked until the narrator names it), a line of where it stands, and the faces of the agents on it. Opened from the agents' bar (3.6) it lists them all; from an agent's peek, chat or menu, it shows that agent's task now; opened from a finished task's notification (3.20), that task.
+- **A task's report is looked at before it is read.** At its head: the title, which names what the task is for (its goal or subject in at most six words and 40 characters, never where it stands), the finding under it (one short sentence, with its number when there is one), and one large picture that shows it: what was made, or the number that answers. Then what the work made, as a strip of pictures that open the things themselves. Then the steps as a storyboard: tiles in order, each a picture with the step's title and at most one line of result; goal, method and expectation are one press away, for the few steps that have them. Of a long report the last steps show, and the earlier ones are one press away. Beside these: what was asked, who worked on it ("Ada, then Bo"), where it stands and how long it took, who told the report and how fresh it is, and the question it waits on, answered in place.
+- **The pictures are of the work itself**, and the core finds them (E.4): an item or a card as it looked when the step was done, a before and after where it changed, several things as a gallery, a screenshot the agent looked at, a video or a sound to play, else the files changed or the pages read. The narrator sets another where it says more: a chart, large numbers, what was checked, a small diagram. A step with nothing to show is its words on a plain tile.
+- **Few words, held to by the core**: a step title is at most 60 characters, each detail 160, the words in an HTML picture 90, a report twelve steps. They are plain words that someone who knows little of the task understands; a technical name that matters for the person's choices is explained in a few words ("pptxgenjs, which writes PowerPoint files"), and the rest are left out.
+- Actions: place the lead agent's progress card on the canvas in front, chat (opens the chat with the agent on the task now, 3.5), stop it, or drop the task.
 - The app and the card are updated in place as the report changes, so nothing in them blinks while an agent works.
-- **Progress card** (placed from the app): the agent's task now, kept on a canvas and updated live while the work runs; the steps on one side, the log on the other, each log line with what it was for, how far it got, and its pictures or links.
+- **Progress card** (placed from the app): the agent's task now, kept on a canvas and updated live while the work runs; the latest pictures of the work across its top, under them the last steps on one side and the log on the other, each log line with what it was for, how far it got, and its pictures or links, never a command as it was run; a narrow card leaves the log out.
 
 ### 3.8 Inspector (state and controls)
 
@@ -128,16 +140,16 @@ Progress follows tasks, not agents. A task is what the person asked for; it can 
 ### 3.10 Agents and accounts
 
 - **New agent**: name, face (picture or drawn), which runtime and model, which account pays, a short brief of what it is for.
-- **An agent's page** (from its bubble or the launcher): its conversations, its current work, its settings (model, account, brief), reset, delete.
-- **Accounts**: the person's Claude and other accounts, which agents use which, sign in and out; keys for apps. Grouped by runtime under its name (Claude, Codex, Antigravity…), so one runtime's sign-ins never sit among another's; each row says its way in the runtime's own words ("ChatGPT subscription", "OpenAI API key") and carries a one-word tag for how it pays, as Decks's model picker does: its plan ("Max", "Plus"), "Subscription" when the plan is not known, or "API". Each runtime's own login on the server is a row of its group (Claude's always; another's once signed in from here), counting that runtime's agents with no account of their own; an agent's account choice starts with "Server's <runtime> login".
-- **Add account** is a modal wizard, as in Decks. First the kind, two words each: "<provider> subscription" for each sign-in a runtime's Descriptor lists (`auth.login`, E.2), and "<provider> API" for its key, the provider named by the key's title (`auth.keyTitle`, "OpenAI API key" is OpenAI), runtime by runtime with Claude's first: Claude subscription, Claude API, ChatGPT subscription, OpenAI API, Google AI subscription, Gemini API, OpenCode Zen API, Any provider API (Pi). An API choice asks for a name and the key; a sign-in billed by use (`api: true`, Claude's Anthropic Console) is offered inside it as "No key? Sign in with Anthropic Console" rather than as a choice of its own. A login's folder is always the core's to make and keep: the person never names one. A sign-in runs the runtime's own CLI (the sidecar's `login <runtime> <method> <folder>` mode) into a new folder of its own, `.zc/logins/<id>/`, after installing the runtime if ZimmoCanvas has not yet. Two shapes: a page to open and a code it shows at the end to paste back (Claude: `claude auth login`; Antigravity: its own ACP terminal sign-in, asked for at initialize (`terminal-login`, which names `--login` after the agent's own arguments); each ends on a page of the provider's own that shows the code, so the browser can be on a phone; the wizard has the link to copy and a code field), or a device code (Codex: `codex login --device-auth`): the wizard shows the code large with Copy, and the page to open on any device, and waits, since nothing comes back to paste (`account.signin`: start, code, status, cancel; start answers `{ url, code?, paste }`). A sign-in finished in the browser alone is noticed, since the folder is new. The sign-in folders and the API keys are never reachable by an agent's commands while the sandbox is on, though the deck is open: every account's folder but the one paying for that agent is blocked (3.23). It ends with who signed in and their plan ("Claude Max"), or the runtime's own words and Try again; closing it mid-way stops the sign-in and leaves no folder. Signing in again as the same person the same way takes the old account's place, so the agents it pays for stay with it. ZimmoCanvas keeps no tokens: the runtime writes its credentials into the folder (Codex is told to keep them in a file there, never the keychain), and an agent paid by the account runs with the runtime's folder variables (`auth.folderEnv`) pointing at it. Codex then reads that folder's settings, not the server's own `~/.codex`. Antigravity is the exception: Google's Antigravity terms (section 6) allow wrapping the unmodified harness through its supported interfaces such as ACP, and suspend Antigravity access for using its credentials in other software, modifying or bypassing it, or sharing one person's entitlement. So ZimmoCanvas never moves or reads its sign-in and sets none of its internal switches: its Google sign-in (`auth.login` `shared`) signs in the server's one Antigravity login, which Antigravity keeps itself and the person's own `agy` shares; no folder is kept, only a note of who signed in (`server-<runtime>`), listed under Antigravity; agents with no account of their own use it.
-- Opens as a window, the Agents app (3.17); never a permanent panel.
+- **An agent's page** (from its face's menu, its chat's menu or the launcher): its conversations, its current work, its settings (model, account, brief), reset, delete. Beside Paid by, "Manage accounts" opens Settings on its Accounts page; the app's top row has the same way there.
+- **Accounts** are a page of Settings (3.13), not of the Agents app: who pays is the person's own matter, set once, and an agent only chooses among what is there. The page lists the person's Claude and other accounts, which agents use which, sign in and out; keys for apps. A row whose runtime has told its plan's limits (3.22) shows the one used most as a bar with its percent; the whole of it is on Settings' Usage page. Grouped by runtime under its name (Claude, Codex, Antigravity…), so one runtime's sign-ins never sit among another's; each row says its way in the runtime's own words ("ChatGPT subscription", "OpenAI API key") and carries a one-word tag for how it pays, as Decks's model picker does: its plan ("Max", "Plus"), "Subscription" when the plan is not known, or "API". Each runtime's own login on the server is a row of its group (Claude's always; another's once signed in from here), counting that runtime's agents with no account of their own; an agent's account choice starts with "Server's <runtime> login".
+- **Add account**, on Settings' Accounts page, is a modal wizard, as in Decks. First the kind, two words each: "<provider> subscription" for each sign-in a runtime's Descriptor lists (`auth.login`, E.2), and "<provider> API" for its key, the provider named by the key's title (`auth.keyTitle`, "OpenAI API key" is OpenAI), runtime by runtime with Claude's first: Claude subscription, Claude API, ChatGPT subscription, OpenAI API, Google AI subscription, Gemini API, OpenCode Zen API, Any provider API (Pi). An API choice asks for a name and the key; a sign-in billed by use (`api: true`, Claude's Anthropic Console) is offered inside it as "No key? Sign in with Anthropic Console" rather than as a choice of its own. A login's folder is always the core's to make and keep: the person never names one. A sign-in runs the runtime's own CLI (the sidecar's `login <runtime> <method> <folder>` mode) into a new folder of its own, `.zc/logins/<id>/`, after installing the runtime if ZimmoCanvas has not yet. Two shapes: a page to open and a code it shows at the end to paste back (Claude: `claude auth login`; Antigravity: its own ACP terminal sign-in, asked for at initialize (`terminal-login`, which names `--login` after the agent's own arguments); each ends on a page of the provider's own that shows the code, so the browser can be on a phone; the wizard has the link to copy and a code field), or a device code (Codex: `codex login --device-auth`): the wizard shows the code large with Copy, and the page to open on any device, and waits, since nothing comes back to paste (`account.signin`: start, code, status, cancel; start answers `{ url, code?, paste }`). A sign-in finished in the browser alone is noticed, since the folder is new. The sign-in folders and the API keys are never reachable by an agent's commands while the sandbox is on, though the deck is open: every account's folder but the one paying for that agent is blocked (3.23). It ends with who signed in and their plan ("Claude Max"), or the runtime's own words and Try again; closing it mid-way stops the sign-in and leaves no folder. Signing in again as the same person the same way takes the old account's place, so the agents it pays for stay with it. ZimmoCanvas keeps no tokens: the runtime writes its credentials into the folder (Codex is told to keep them in a file there, never the keychain), and an agent paid by the account runs with the runtime's folder variables (`auth.folderEnv`) pointing at it. Codex then reads that folder's settings, not the server's own `~/.codex`. Antigravity is the exception: Google's Antigravity terms (section 6) allow wrapping the unmodified harness through its supported interfaces such as ACP, and suspend Antigravity access for using its credentials in other software, modifying or bypassing it, or sharing one person's entitlement. So ZimmoCanvas never moves or reads its sign-in and sets none of its internal switches: its Google sign-in (`auth.login` `shared`) signs in the server's one Antigravity login, which Antigravity keeps itself and the person's own `agy` shares; no folder is kept, only a note of who signed in (`server-<runtime>`), listed under Antigravity; agents with no account of their own use it.
+- Opens as a window, the Agents app (3.17); never a permanent panel. Its state `view` "new" opens the New agent form; "chat" opens the chat with the agent its state `agent` names, in the window (where the agents' layer is switched off, 3.5); "accounts", which named its Accounts page before 0.62, opens Settings there instead. Talk, on an agent's page, opens its chat: beside its face, or in the window where there are no faces.
 
 ### 3.11 Arranging windows
 
 - Drag a window to a screen edge to fill that half or quarter; windows keep their places on their desktop.
 - A window is always within reach. One left where this screen does not reach, because it was placed on a wider screen or the browser's window has been made smaller, is drawn within the screen; the place it was left at is kept until the person moves it (C.5).
-- The composer's subject follows the window last pressed, or the canvas when the person presses it.
+- What a chat's message is about (3.5) follows the window last pressed, or the canvas when the person presses it.
 
 ### 3.12 History
 
@@ -147,10 +159,11 @@ Progress follows tasks, not agents. A task is what the person asked for; it can 
 
 ### 3.13 Settings
 
-- Theme (light, dark, follow the system), the accent colour, quiet hours (when no banner comes in, 3.20), language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, the filesystem (folders on the server that apps may open files from), and the agents' sandbox with its folder list (3.23).
+- Theme (light, dark, follow the system), the accent colour, quiet hours (when no banner comes in, 3.20), language, the deck's folder, sync, keyboard shortcuts, screen reader support, which app opens each kind of file, the filesystem (folders on the server that apps may open files from), the agents' sandbox with its folder list (3.23), the accounts agents are paid by (3.10), what agents used with their plans' limits (3.22), and which apps may draw on the canvas. The window opens on the page its state `view` names ("accounts", "usage", "agents"…).
 - **Accent colour**: the colour every app uses for what is chosen or primary (the chosen row, the primary button, a bar that fills), chosen from a row of swatches beside the theme: each app's own (the default), eight colours, or any colour picked. Chosen, it replaces each app's own colour in every app at once, and the page's own accent (the shell's chosen controls) follows it. A card's accent is its own: the colour its card.json names to suit its content (`"accent": "#rrggbb"`), the chosen colour when it says `"accent": "app"`, and the theme's own blue, with ink as the second colour, when it says nothing (D.3). Every card is also told the chosen colour in its view (`view.accent`, D.1); set back to each app's own, every app has its own colour again. Each app's icon keeps its own colour, so apps can still be told apart. Shades are worked out from the one colour so that words on it and in it read in light and in dark. Kept as `accent` in the settings, "#rrggbb" or null; anything else is refused. The canvas's selection outline, drawn by the engine, keeps its own blue for now.
 - **Filesystem**: folders on the server that Documents and Preview can open, listed beside the deck's own files (`filesystem` in the settings, changed by `filesystem.update`; the section was Places and the key `places` before 0.54, converted when the core starts), added with the folder chooser (3.23), where a path can also be typed the server's way (/Users/me/Notes, or C:\Notes on Windows), and taken out with a press. A file there is opened where it is and written back there. It gives agents no access: that is the agents' sandbox (3.23).
 - **Lists change one entry at a time.** The agents' folders and the places are changed by commands that add, change or take out one entry (`sandbox.update` for a folder in the agents' sandbox, `filesystem.update` for a folder apps may open files from), applied by the core to the list as it is then; a page never sends a whole list it read earlier. Every change answers the settings with their `version`, a number that goes up with each change, and the page draws only an answer newer than what it shows (principle 9). Two quick presses, two Settings windows and an agent at once all keep their change.
+- **On the canvas**: the apps that have a layer (D.16), each with a switch. An app of ZimmoCanvas's own starts on (the Agents app's faces, 3.6); any other app starts off, and draws over the canvas only once the person switches it on here. Switched off, the layer leaves the page at once and the app's window works as before. Kept as `layers` in the settings, a switch by the app's name.
 - **Experimental**: features still being tried, each off until the person switches it on (`experimental` in the settings). For now one: zoom into and out of canvases (C.7).
 - An app like any other, opening as a window (3.17).
 
@@ -161,7 +174,7 @@ Progress follows tasks, not agents. A task is what the person asked for; it can 
 
 ### 3.15 Phone and tablet
 
-- The same screens on touch: desktops as a switcher, one window at a time filling the screen, tools in reach of the thumb, the composer at the bottom, agents tucked to a count by default, the Inspector and Progress apps as sheets from the bottom. On a canvas a tap selects, a drag on the selection moves it, a long press picks up what is under the finger, and any other drag pans; every handle reaches twice as far for a finger.
+- The same screens on touch: desktops as a switcher, one window at a time filling the screen, tools in reach of the thumb, agents tucked to a count by default and a chat as a sheet from the bottom, the Inspector and Progress apps as sheets from the bottom. On a canvas a tap selects, a drag on the selection moves it, a long press picks up what is under the finger, and any other drag pans; every handle reaches twice as far for a finger.
 
 ### 3.16 Home: every canvas, by zoom level
 
@@ -182,14 +195,14 @@ The first screen, and the place zooming out always leads back to. Home is itself
 
 ### 3.17 Built-in apps
 
-ZimmoCanvas's own tools are apps, built on the same bridge as anyone's, so they can be changed or replaced like any other. They open as windows, and live in apps/ beside the person's own.
+ZimmoCanvas's own tools are apps, built on the same bridge as anyone's, so they can be changed or replaced like any other. They open as windows, and live in apps/ beside the person's own. An app may also draw over the canvas, as a layer (D.16): the Agents app does.
 
 - **Progress**: every agent's story, kept by the narrator (3.7).
 - **Shadowheart**: the voice companion, talking aloud with the person about the deck and its agents' work.
 - **Documents**: opens markdown files, from the deck or anywhere on the server, each in a window of its own, written as they will read, with agents' edits shown to accept or reject (3.18).
 - **Preview**: opens PDFs, from the deck or anywhere on the server, each in a window of its own, to read, mark up, fill in and rearrange (3.19).
 - **Inspector**: a card's or app's state and controls (3.8), opened on the one it shows.
-- **Agents**: agents' pages and accounts (3.10).
+- **Agents**: the agents' faces over the canvas, with their peek and their chat (3.5, 3.6), as its layer; agents' pages (3.10) as its window. Their accounts are in Settings.
 - **History** (3.12) and **Settings** (3.13).
 
 ### 3.18 Documents
@@ -206,7 +219,7 @@ A built-in app for writing. It opens real files where they are: a markdown file 
 - **The file is the truth, and there is no save**: what is typed goes into the document's text, which the core shares with every window and item of that document as one Loro history (D.11); it reaches the core within a moment, and the core writes the file from it. Two windows typing at once merge, each seeing the other's words come in. The app never rewrites markdown the person did not touch, so the file stays as its writers wrote it.
 - **Agents' edits**: an agent edits the file with its own tools (or document.write), and its edit lands at once, in every window open on the document. The words it put in are tinted in its colour, the words it took out stay, struck through, and a mark in the margin shows whose edit it is; a chip on the edit under the pointer or caret says its name, with accept and reject. A bar over the page counts the edits waiting and from whom, steps through them, and takes or refuses them all. Accepting keeps the words and clears the marks; rejecting puts the old words back; typing inside an edit accepts it. The agent is told what was accepted and what was refused.
 - **Other writers**: a change to the file by another program (an editor, git) arrives the same way, as an edit to review, said to be from another program.
-- **Talking about it**: with a document's window in front, the composer's message is about it, and its agent is given what Documents exposes (D.6): the file's title and path, its outline, the words selected, the edits waiting, whether it is read only and how many words it has. The agent can go to a heading or find in it, and changes the file itself.
+- **Talking about it**: with a document's window in front, a chat's message is about it and says so ("plan.md in Documents"), and its agent is given what Documents exposes (D.6): the file's title and path, its outline, the words selected, the edits waiting, whether it is read only and how many words it has. The agent can go to a heading or find in it, and changes the file itself. Documents holds no chat of its own, and neither does any other app ZimmoCanvas brings (3.5).
 - **Versions** in the sidebar: one kept when typing pauses for a second and on both sides of every write from outside, each with who and why; any can be looked at and put back.
 - **Find and replace** on ⌘F, in this document, in a bar at the top of the page drawn in the app's own kit: the words to find with how many matches and which one is selected (the first from the caret on is selected as they are typed), the way through them (Enter, Shift Enter), match case, a pattern and whole words as three small switches, and a second row opened on demand to replace one or all. Escape closes it.
 - **On a canvas**: a markdown file dropped or inserted on a canvas becomes Documents opened on it there (`#app/documents?open=…`), live, at the size given, scrolling inside its box, its sidebar folded. Documents placed from edit mode is the list, and a file picked there turns that item into Documents opened on it. Renaming the open file moves the window or item to the new name; trashing it goes back to the list.
@@ -224,7 +237,7 @@ A built-in app for PDFs, carried from ZimmoOS's Preview: a reader, and the place
 - **Basic edits**: fill in a form's fields; write words anywhere on a page; sign, with a signature drawn once and kept; turn pages; remove them; move them by dragging their small pictures; add a blank page; add the pages of another PDF; take pages out as a PDF of their own.
 - **The file is the truth**: there is no save. Every mark is written into the file as a real PDF annotation, so any other reader shows it, and the PDF itself is kept as it came: a signature it carries stays valid. Changing its pages is the one thing that rewrites it; Preview asks first when the PDF is signed.
 - **A side panel**, on demand: the pages as small pictures, the outline, and every mark with who made it and its comment; pressing one goes to it. The PDF's versions are there too, and any can be put back. Its button starts the top row, before the PDF's name, as Documents' sidebar button does, drawn in ink while the panel is open.
-- **Agents**: an agent reads a PDF's words, finds in it and lists its marks, and can mark a passage by quoting it, leave a note, write on a page, fill a field and change pages. Its marks carry its name and colour, and one press removes all of one agent's. Only the person signs.
+- **Agents**: an agent reads a PDF's words, the page being read and the words selected on it, finds in it and lists its marks, and can mark a passage by quoting it, leave a note, write on a page, fill a field and change pages. Its marks carry its name and colour, and one press removes all of one agent's. Only the person signs.
 - **Find** on ⌘F, across the whole PDF.
 - **On a canvas**: a PDF dropped or inserted on a canvas becomes Preview opened on it there (`#app/preview?open=…`), live, a page tall, as an item to move and resize; its window is one press away (Open in a window).
 - States: a PDF that asks for a password (asked once, then remembered on the server), a file that is gone, a file that cannot be written (read only: marks are kept beside it and said to be), a PDF that cannot be read (says why), a very large PDF (pages are drawn as they come near).
@@ -265,7 +278,7 @@ An agent of the person's own that looks after the rest, without running their wo
 
 What the person can do with an agent while it works, the same for every runtime that can do it (E.8). A control shows only when the agent's runtime can do what it asks; the rest is done by the core for all of them.
 
-- **Steering**: Enter while an agent works adds the words to its running turn, taken at its next step; the message is marked "added to the turn". With a runtime that cannot be steered, Enter queues and says so.
+- **Steering**: Enter while an agent works adds the words to its running turn, taken at its next step; the message is marked "added to the turn". With a runtime that cannot be steered, Enter queues and says so. Steering is for words the person typed: in the chat, and in any app's composer of the agent kit (D.17), which says so with the message (`when: "now"`). What a card, an app or an agent sends by itself queues behind the turn.
 - **The queue**: Cmd+Enter queues a message for when the turn ends. Queued messages show above the field, up to 8, each one editable, removable, movable and sendable now. Stop holds the queue rather than dropping it, with a button to let it go on.
 - **Slash commands**: typing / opens a menu of the runtime's own commands (for Claude, Claude Code's built-ins, skills and commands) and ZimmoCanvas's (/status, /usage, /model, /rewind, /context where the runtime can say it, /help), each marked by where it comes from. /compact with notes shortens a long conversation; a line marks where it was cut. Switching to an agent starts its runtime with no turn (agent.wake: nothing is sent to the model), so its own commands, /compact among them, and how full its conversation is show before the first message; a runtime that can say what fills its window is asked once; for one that says it only during a turn (Codex), the window each model was last seen with is kept, so an agent with an empty conversation starts its ring at 0 of that window.
 - **Usage**: a ring on the composer shows how full the conversation is; a press on it shows what fills the window, part by part: the system prompt, built-in tools, ZimmoCanvas and MCP tools, skills, memory files, helper agents, the conversation, what is kept for compacting and what is free, each with its tokens and share in one bar, and for the larger parts what is inside (ZimmoCanvas's tools by their calls, agent.create, canvas.insert…); tools loaded only when used are listed apart. /context says the same in words. A Usage panel in Settings shows each account's plan limits and when they reset, and the cost by agent and by day. Near a limit a notification warns; at a limit it offers each other account, or waiting for the reset (3.20). Switching keeps the conversation.
@@ -294,12 +307,15 @@ Off by default: an agent reaches anything on the server, as the person can (prin
 
 ### 3.24 Sync, sharing and trust
 
-- **Settings, Deck and sync**: one line saying where sync stands ("Everything is synced", "Syncing 3 changes", "Offline. 12 changes will be sent when the cloud can be reached", or what needs the person, in its own words). Signed out, a field for the cloud's address and Sign in, which shows the code to type and the address to open. Signed in: the account with Sign out, this machine's name, the cloud, a switch for this deck, the size from which a file waits until asked for, the last comparison with the cloud with Check now, what needs a look, the files that wait with Fetch, the account's machines with a Remove each, and the canvases it shares with each one's link to copy. To build: the same state in the person's menu.
+- **Settings, Deck and sync**: one line saying where sync stands ("Everything is synced", "Syncing 3 changes", "Offline. 12 changes will be sent when the cloud can be reached", or what needs the person, in its own words). Signed out, a field for the cloud's address and Sign in, which shows the code to type and the address to open. Before signing in the pane says what signing in does: this machine's deck joins the account's one deck, and what it holds is merged into it (B.7). Signed in: the account with Sign out, this machine's name, the cloud, the account's deck by its name with how many canvases it holds, a switch that pauses sync on this machine (sync is on from the moment the machine is signed in), the size from which a file waits until asked for, the last comparison with the cloud with Check now, what needs a look, the files that wait with Fetch, the account's machines with a Remove each, and the canvases it shares with each one's link to copy. To build: the same state in the person's menu.
+- **Joining, as the person sees it**: while a machine joins, the state line reads "Joining your deck"; when it has caught up, one notification says what the join did, in counts and names. Its title names the machine ("Studio iMac joined your deck"), its text says what was added and what was kept twice ("3 canvases it held were added. Launch plan was already in your deck, so the one it held is kept as Launch plan (from Studio iMac). 1 more was kept the same way."), and it opens the first canvas kept under a new name, or Home. A canvas is named before a card. Notifications are the person's, so it is in the center of every machine, which is why it names the machine. A join that changed nothing on either side says nothing: the account's first machine, a machine that held nothing, and an empty canvas put in the trash. Two machines already in the deck that each made a canvas or a card of one name while apart are told the same way when their changes meet: "Ideas was made on two machines. Both are kept. The one made on Laptop is now Ideas (from Laptop)."
+- **Zimmo Cloud in a browser** is the person's deck on the same stage as on a machine (C.9). Signed in, the page opens on Home, drawn by the engine; going into a tile opens that canvas, and it is edited there as on a machine: the tools, the bar by the selection, arrows, undo, find. What is changed there reaches every machine, and what a machine or an agent changes shows in the page as it happens. The bar across the top holds the way Home and the canvas's title, the mode and the tools, zoom, and the account's menu: the machines with a Remove each, a machine's code to approve, the shared canvases, Sign out. There are no agents, no composer and no windows in a browser: a card runs live, and an app with a server is a tile that says it runs on a machine. Before any machine has synced: "Nothing here yet. Your deck appears when a machine has synced it." A browser that cannot draw is given the deck as a list, each canvas by its title with how many items it holds.
 - **A file not here yet** shows on a canvas as its name and size, with Bring it here (B.7).
 - **The share sheet**, from the person's menu and from open anything ("Share this canvas"): what is sent, in a line, with what was left out and how many of each; who may look (anyone with the link, or people named by their addresses); whether it may be forked; whether the cards' code goes along; whether the share keeps itself up to date; a licence line; then Share and copy the link. Once shared the sheet shows the link, how it stands (its version, how often it was looked at, whether it was reported or taken down), Send the canvas as it is now and Stop sharing, and each switch changes the share the moment it is pressed. Without the cloud the same copy is written to a folder. On a canvas that was forked, the sheet opens with where it came from: Check for a newer version, Take version N, and Trust this canvas, which asks once more in plain words before it does, or Take back trust. To build: sharing one frame from its bar, the copy drawn as a preview, the list of every file that would leave, and the mark a shared canvas wears by its name and on its Home tile (B.10).
+- **Edit together** is switched on in the cloud's viewer, from a canvas's menu beside its title: a sheet takes the email addresses of the people who may edit it, says in plain words that they can change the canvas and are sent its whole history (what was deleted, its earlier versions, who made what) and nothing else of the deck, and gives the link to send them. Opened again it shows who is named, to change, and Stop sharing. To build: the same from the share sheet on a machine.
 - **Open a shared canvas**, from the person's menu and from open anything: the share's link or an exported folder's path, what to call it, and a switch to trust it at once; Fork makes it a canvas of this deck and goes there. Its cards are pictures, each with a chip, Look inside, that opens its still page.
-- **Someone else's canvas** (to build), opened from a link with open anything, is a desktop to look at: its cards and apps are pictures, a press goes into a still page, and its bar offers Run live, Trust this canvas and Fork. The canvas wears its rung by its name: looking only, running fenced, trusted since a date.
-- **The trust sheet** says in plain words what trusting allows, lists each card's scripts and data files and each app's repository, commit and commands, and has one button. Only the person can press it.
+- **A shared canvas in a browser** opens in that same viewer, from its link: with no account for a link share, signed in for a share with named people. It opens not trusted: it is panned, zoomed and searched, its words are selected, its cards and apps are pictures, and a press goes into a card's still page. Its bar says who shared it and offers Fork, which gives the link and says how to make it a canvas of the person's deck on one of their machines (to build: forking in the browser), and, where its owner sent the cards' code along, Trust this canvas; trusted, its cards run live in the page. The canvas wears its state by its name: "Runs no code", or "Trusted, its cards run", which takes the trust back when pressed. There are two states and nothing between them (B.10). A canvas shared to edit together opens from its link for the people named, signed in: the canvas itself with the editing tools, whose it is, "Edited together", and the faces of who else is there; when its owner stops sharing, the page says so and changes nothing more.
+- **The trust sheet** says in plain words what trusting allows, lists each card's scripts and data files and each app's repository, commit and commands, and has one button. Only the person can press it. In a browser it adds that the code will run in the signed-in page and can do there what the person can.
 - **An app's versions** are its commits, listed in History like a card's versions; an app that is not on GitHub says so, with one press to put it there (D.15).
 
 ## 4. Desktops and windows
@@ -316,17 +332,21 @@ Detailed designs: A.1 URLs, C.4 Workspace state, C.5 Windows (appendix).
 
 ```
  the page (one document)
-   ├─ the shell: desktops and windows, composer, tools, floating agents, launcher      (Solid, small)
+   ├─ the shell: desktops and windows, tools, apps' layers, launcher                 (Solid, small)
    ├─ the engine (Rust → wasm): document, layout, text, pick, editor, overlays, tiles on WebGPU
    ├─ cards: HTML in shadow roots, laid over the engine's drawing where the engine places them
    └─ apps: same-origin iframes, placed the same way
  the core (Rust, native): deck folder, histories (Loro), one API schema, sync,
    agents' sidecars, and the same engine for work no page is part of
+
+ Zimmo Cloud's page (one document): the same engine and the same stage, with the cloud holding the canvas
+ Zimmo Cloud (Rust, native): accounts, each deck's histories merged and numbered, bytes, shares; no engine
 ```
 
 - **The API schema.** One list of every call and event, with arguments and who may use it. The shell, the CLI, the SDK, the agents' MCP tools and the card and app API are generated from it.
 - **The core** keeps the deck folder on disk, each canvas's history, and runs each agent runtime (Claude, Codex and others) as its own process: turns in, events out.
 - **One WebSocket** (`/ws`) between page and core, carrying calls by id and events, with a limit on what may queue.
+- **One stage, handed a holder.** The stage is the engine in a page: its frames, gestures, text on demand, the editing bars and the hosts for cards. It knows one thing outside itself, its holder: whoever keeps the canvas. A machine's core is a holder and Zimmo Cloud is one, over the same socket, so the cloud's page draws and edits with the very engine and stage the shell uses (C.9).
 - **A core of its own.** ZimmoCanvas stands in its own repository and builds alone. Its core follows the design of ZimmoOS's (one API schema, windows, agent runtimes as sidecars), written again here with canvases, cards, links, pictures and Home; what was carried in from Decks and ZimmoOS is listed in 5.3.
 
 ### 5.1 Languages
@@ -389,15 +409,21 @@ zimmo-canvas/                 one Cargo workspace, one npm package
     zimmo-core/               the core, as a library: a file per group of calls, canvas/, agents/
     zimmod/                   the program that starts the core
     zimmo-sync/               the line between a machine and the cloud: its messages, and what both must do alike (B.7)
-    zimmo-cloud/              Zimmo Cloud: cells, change lists, accounts, bytes; a program of its own (B.7)
+    zimmo-logic/              what a machine's core and the cloud must do alike for a page: the page's socket,
+                              and the deck's rules over histories (C.9). No disk, no network, no accounts
+    zimmo-cloud/              Zimmo Cloud: cells, change lists, accounts, bytes, and its pages' place in a deck's
+                              room; a program of its own (B.7, C.9)
   src/
-    canvas/                   the shell, in Solid: core, stage, desk, chrome, talk, agents, device
+    stage/                    the stage: the engine in a page, its bars, and the holder it is handed (C.9)
+    canvas/                   the shell, in Solid: core, desk, chrome, agents
+    cloud/                    Zimmo Cloud's viewer: the cloud's holder and the page round the stage (C.9)
     bridge/                   makeBridge and /zimmo.js, for cards and apps
     apps/<name>/              built-in apps, in plain TypeScript, each with its app.json
     sidecar/                  one agent runtime per process
   plugin/skills/              what agents are taught: three written by hand, three made from api/
-  rules/                      what differs by device and browser (devices.json), and how editing
-                              behaves (editing.json); tests read them
+  rules/                      what differs by device and browser (devices.json), how editing behaves
+                              (editing.json), and what each place a canvas opens in may do (places.json);
+                              tests read them
   suite/                      checks against the running program, per call and per screen
   tools/                      gen-api, build-engine, demo-deck
   docs/                       this spec, DECISIONS.md and a document per layer
@@ -406,13 +432,13 @@ zimmo-canvas/                 one Cargo workspace, one npm package
 A repository of its own, github.com/DotIN13/zimmo-canvas, standing apart from Decks and ZimmoOS.
 
 - **Where the engine runs**: every gesture and every frame is handled by the page's own engine, never by asking the core. The core's engine does three jobs: pictures for Home when no page shows that canvas, measuring what an agent inserts, and taking in a file edited by hand.
-- **What may use what**: pages reach the core only by API calls over the WebSocket, and the engine only through its wasm face; the core uses the engine as a Rust library; a lower layer never knows a higher one.
+- **What may use what**: pages reach their host only by API calls over the WebSocket and a few addresses for bytes, and the engine only through its wasm face; the core uses the engine as a Rust library; a lower layer never knows a higher one. `src/stage` imports nothing from `src/canvas` or `src/cloud`, and `src/bridge` nothing from any of the three. `zimmo-core` and `zimmo-cloud` use the shared crates and never each other (the core's tests start a real cloud, for tests only); the cloud uses none of the engine's crates. One test reads every Cargo.toml and one the imports under `src/`, and each fails on a use this list does not allow.
 - **A file is one subject**: named for it, up to 1,000 lines, opening with a sentence, the main thing first. Split where the subject divides, never by a line count.
 - **Call groups match file names**: `link.resolve` is in links.rs, `card.restore` in cards.rs, so the API schema is the map of the core.
 - **Tests sit beside the code**: windows.rs with windows_tests.rs, bridge.ts with bridge.test.ts; the checks against the running program are in suite/.
 - **Generated code is kept, never edited**: it lives in gen/ folders so a change to the API shows as a diff, and a check fails when it is stale.
 - **A rule comes first**: new behaviour is a row in rules/, then a test from that row, then code. Old code is never the reference.
-- **Each program builds alone**: `cargo build -p zimmod`, so one program's features never leak into another.
+- **Each program builds alone**: `cargo build -p zimmod`, so one program's features never leak into another. The engine's wasm is built once, and the shell's build and the viewer's bundle the same files.
 
 | Came from | Is now |
 |---|---|
@@ -497,7 +523,7 @@ Detailed designs: A.2 The API schema, A.3 Who is calling, A.4 The WebSocket (app
 - **Runs in two places**: in every page, one engine per open canvas, for every frame and gesture; and inside the core, natively, only for pictures when no page shows a canvas, measuring what an agent inserts, and taking in a hand-edited file.
 - Where it came from: Decks's stage engine, which drew pen, measured text and picked, and ZimmoOS's zimmo-pen, the editor in Rust. Joined and reworked, they are zimmo-engine: nine crates, about 27,000 lines of Rust (5.3).
 
-Detailed designs: C.1 The engine boundary, C.2 Placing cards and apps, C.3 Pictures, C.6 Text on demand, C.7 Going into a canvas, C.8 Editing on the canvas (appendix).
+Detailed designs: C.1 The engine boundary, C.2 Placing cards and apps, C.3 Pictures, C.6 Text on demand, C.7 Going into a canvas, C.8 Editing on the canvas, C.9 One stage, and the cloud's viewer (appendix).
 
 ## 7. The document: pen, with two additions
 
@@ -602,21 +628,21 @@ Detailed designs: D.6 zimmo.expose, D.7 The controls descriptor (appendix).
 
 What the person sees of an agent at work is in 3.6 and 3.7. Behind it:
 
-- A bubble's one line and its ring come from the report of the task that agent is on now (11.2, E.4).
-- When an agent works on the canvas in front, a small cursor in its colour shows the item it is changing (E.5), and every change it makes moves into place rather than appearing, so the person can follow its work without reading its log (E.6).
+- A face's ring, and the task and step its peek names, come from the report of the task that agent is on now (11.2, E.4); what it does this moment is the agent's own line.
+- When an agent works on the canvas in front, its face goes beside the item it is changing (3.6), a small cursor in its colour shows that item (E.5), and every change it makes moves into place rather than appearing, so the person can follow its work without reading its log (E.6).
 
 ### 11.2 The narrator: one agent for the deck
 
 - One narrator for the whole deck: an ordinary Claude agent, run by the same runtime adapter as any other, on Claude Haiku 5.5, with auto permission, so it never stops to ask.
-- The core wakes it with a turn whenever any agent has new events, naming whose and which. It reads them, and anything else it wants (the files changed, the canvas, a card's state), through its tools, and keeps one **report** per task with the progress.update API call: what was asked, a finding once there is one, steps written as goal, method and result with one picture each, the current step, and links to what the work made (E.4).
+- The core wakes it with a turn whenever any agent has new events, naming whose and which. It reads them, and anything else it wants (the files changed, the canvas, a card's state), through its tools, and keeps one **report** per task with the progress.update API call: what was asked, a finding once there is one, a few steps with a line of result each, the current step, and a picture wherever one says more than what the core found to show (E.4). It decides what is a task: nothing is in Progress until it has written on it.
 - Because it sees every agent, it can say how their work connects: one agent waiting on another, two changing the same canvas.
-- It writes only the stories, and only it does: an agent at work is neither told to plan nor given progress.plan or progress.update; the narrator writes its plan and steps from its events. Each story shows in its agent's bubble and in the Progress app (3.7), which can place one on a canvas as a progress card.
+- It writes only the stories, and only it does: an agent at work is neither told to plan nor given progress.plan or progress.update; the narrator writes its plan and steps from its events. Each story shows in its agent's peek, in its chat's Progress tab and in the Progress app (3.7), which can place one on a canvas as a progress card.
 - It starts a fresh conversation each day, or when its context fills, carrying the open stories over, so it stays cheap.
 - If it is unsure what a step means, it says what ran.
 
 ### 11.3 Talking to agents
 
-- The composer and the conversation are in 3.5: one agent at a time, chosen in place or by typing `@name`, with the agent's status on the composer's one line, and on the folded composer while it works, and its replies in the thread the line opens.
+- The chat is in 3.5: one agent's at a time, opened from its face, with the agent's status on one line over the composer and its replies in the conversation above. An app's own composer may let the person change agent in place or by typing `@name` (Documents' does).
 - What is sent along: the subject (the window in front, or the canvas), the selection on it, and, for a card or app, an index of what it exposes: its URL and title, its short values as they are (each up to 120 characters, 600 in all), its longer ones by name and size, and its controls by name. The agent reads the rest with state.read when it needs it; nothing large goes into a message.
 - Agents act through the API: on canvases (insert, update, link), on cards and apps (their controls), and through their own tools (shell, files, web), all of Claude Code's own tools included: anywhere on the server, unless the person switched on the sandbox (3.23).
 - **Skills, in one place**: what an agent knows of working here is ZimmoCanvas's own skills, in `plugin/skills/`: drawing, card-authoring and app-authoring, written by hand, and the references canvas-items, bridge and api, generated from the schemas. A Claude agent loads each when its job comes up, and gets no others; the core copies them into every deck at `.zc/skills/` for any runtime to read.
@@ -639,7 +665,7 @@ Detailed designs: B.4 Canvas history, B.5 Changes from outside, B.6 The deck on 
 
 ## 13. What is built
 
-The program runs from its own repository, and answers 159 API calls and 31 events as the API schema lists them. Each of the 45 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08, on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished, and on 2026-12-14, when B.7, B.10 and D.15 were built as far as their rows say: 28 are built, 16 partly, 1 not (E.6). What was built on 2026-12-14 is in the repository and passes its tests, and is not yet the program that runs on port 4747, which was started before it. All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
+The program runs from its own repository, and answers 159 API calls and 32 events as the API schema lists them. Each of the 49 appendix designs is marked here as built, partly built or not built, as checked on 2026-12-08, on 2026-12-12, when B.8, C.8 and D.10 to D.13 were designed and built, and B.3 finished, and on 2026-12-14, when B.7, B.10, C.9 and D.15 were built as far as their rows say and D.16 and D.17 were designed and built: 31 are built, 17 partly, 1 not (E.6). What was built on 2026-12-14 is in the repository and passes its tests, and is not yet the program that runs on port 4747, which was started before it. All of it, to version 0.39, is committed on the repository's dev and main branches (59a3b47), and runs on the program on port 4747. Where this spec was silent, what the build chose is in the repository's docs/DECISIONS.md.
 
 | | Design | State | What is missing |
 |---|---|---|---|
@@ -653,9 +679,9 @@ The program runs from its own repository, and answers 159 API calls and 31 event
 | B.4 | Canvas history | Partly | Folding history older than 90 days: histories only grow |
 | B.5 | Changes from outside | Built | Since 0.54: the base, the file's own edits on top, and the check before a save |
 | B.6 | The deck on disk | Partly | The upgrade from a Decks deck; emptying the trash after 30 days |
-| B.7 | Sync | Partly | Built 2026-12-14: the cloud as one program (crates/zimmo-cloud), accounts and machines by a code, the line, catching up by number, files by fingerprint, the person's own histories, the apps' pin, the comparison each hour, limits, backup with its check and putting back, the sweep, and Sync in Settings. Missing: a gateway with cells and object storage (one program keeps every deck on its own disk); passkeys and a checked email address; a key per account at rest; agents' records, tasks and reports, and a document's text history (a document goes as its file); presence; the state in the person's menu, and a waiting file drawn on its canvas (Settings lists them). No cloud is run for anyone yet: Settings asks for an address |
+| B.7 | Sync | Partly | Built 2026-12-14: the cloud as one program (crates/zimmo-cloud), accounts and machines by a code, the line, catching up by number, files by fingerprint, the person's own histories, the apps' pin, the comparison each hour, limits, backup with its check and putting back, the sweep, Sync in Settings, one deck for an account with a joining machine's deck merged into it (the same name made apart kept twice, at the join and after it), items that came to share an id told apart, and the deck listed on the cloud's page. Missing: a card's own code and links in text following a rename made by a join; a gateway with cells and object storage (one program keeps every deck on its own disk); passkeys and a checked email address; a key per account at rest; agents' records, tasks and reports, and a document's text history (a document goes as its file); presence; the state in the person's menu, and a waiting file drawn on its canvas (Settings lists them). No cloud is run for anyone yet: Settings asks for an address |
 | B.8 | Arrows | Built |  |
-| B.10 | Sharing, forking and trust | Partly | Built 2026-12-14: the copy with its preview and export, shares kept by the cloud for a link or for named people, versions, a share that follows its canvas, the cloud's own check of every file, reports and taking down, the fork, taking a newer version, trust and taking it back, the Share sheet and Open a shared canvas. Missing: the viewer (a link opens a plain page of the canvas's picture, its cards' pictures and their still pages); rung 3, live and fenced; looking at someone's canvas in ZimmoCanvas without forking it; the trust sheet's list of each card's files; still pages written from the card as drawn (they are its own page with every script taken out); apps on a shared canvas beyond their picture; the mark a shared canvas wears; a fork's origin on the forker's other machines |
+| B.10 | Sharing, forking and trust | Partly | Built 2026-12-14: the copy with its preview and export, shares kept by the cloud for a link or for named people, versions, a share that follows its canvas, the cloud's own check of every file, reports and taking down, the fork, taking a newer version, trust and taking it back, the Share sheet and Open a shared canvas; a shared canvas in the cloud's viewer at the cloud's one address, in its two states (not trusted: pictures and still pages, no code asked for; trusted: its cards run in the page, with no frame), and Edit together for named people, with who is here. Missing: forking in the browser (the Fork sheet says how to do it on a machine); Edit together switched on from a machine's share sheet (it is switched on in the viewer); looking at someone's canvas in ZimmoCanvas without forking it; the trust sheet's list of each card's files (in a browser it says how many cards carry code); a trusted card's `#asset/` files and `.jsx` parts in a browser; still pages written from the card as drawn (they are its own page with every script taken out); apps on a shared canvas beyond their picture; the mark a shared canvas wears; a fork's origin on the forker's other machines |
 | B.9 | Notifications | Built | Built 2026-12-13: the counts and lists are worked out in memory from the history, not in core.sqlite; `notify.dismiss` added for the person |
 | C.1 | The engine boundary | Built | Nothing. The build added calls the design does not list yet (tool, command, resize, theme), noted in DECISIONS.md |
 | C.2 | Placing cards and apps | Built |  |
@@ -665,6 +691,7 @@ The program runs from its own repository, and answers 159 API calls and 31 event
 | C.6 | Text on demand | Built | |
 | C.7 | Going into a canvas | Partly | The rule for a device where two engines cannot draw together. A replaced image file, or an app's changed colour, reaches its boxes only at the canvas's next change |
 | C.8 | Editing on the canvas | Built |  |
+| C.9 | One stage, and the cloud's viewer | Partly | Built 2026-12-14, all five steps: the stage alone under `src/stage` with a holder, the core's holder and the cloud's; the person's canvases opened and edited in a browser; the deck's rules in `zimmo-logic`, Home on the cloud, making, renaming, trashing and bringing back a canvas there; the deck's own cards running live in the page with their state; shared canvases in the same viewer; Edit together. Missing: a card part that needs building (`.jsx`, `.ts`, `.tsx`) is not served by the cloud, so such a card does not start in a browser; putting a file in from a browser, and a picture named by a path beside its canvas; cards' pictures on the cloud (a guest editing together sees a card as a titled box); an app's tile opening anything; the one set of holder checks run against both a core and a cloud (each has its own); the engine's fingerprint on the health page |
 | D.1 | The bridge | Built |  |
 | D.2 | The bridge in an app | Built | |
 | D.3 | A card's folder | Partly | The upgrade of Decks cards; saying which outside file is missing |
@@ -680,6 +707,8 @@ The program runs from its own repository, and answers 159 API calls and 31 event
 | D.13 | Preview | Built | |
 | D.14 | Building an app | Built | Built 2026-12-13: compile.rs, the served kit (/zimmo/kit.js 607 KB with every lucide icon), build and serve in app.json, app.build; Disk cleaner and Draft review use it |
 | D.15 | Apps in git | Partly | Built 2026-12-14: a repository an app, a commit for each agent's turn and for the person's edits, the pin and following it, publishing to a repository's address, adding and updating someone else's app, versions and restore, the check for keys before anything is pushed, and a clash kept as a branch with a review. Missing: signing in to GitHub and making the repository there (the machine's own git and its sign-in are used); undoing a turn as a commit that reverts it; an app's versions in History; the sheet shown before someone else's app is added (its commands wait for the person's leave) |
+| D.16 | Layers | Built | Built 2026-12-14: the layer page, solid boxes, cover, the desk, the keys handed on, the switch in Settings. A switch is all the asking there is: another app's layer starts off |
+| D.17 | The agent kit | Built | Built 2026-12-14: served as zimmo/agents; the Agents app and its layer are made of it |
 | E.1 | Agent records | Built | |
 | E.2 | The runtime contract | Built | Claude, Codex, OpenCode 2, Pi and Antigravity (ACP), each installed by ZimmoCanvas itself and kept up to date, and echo for debugging alone. To build: the conformance checks as one suite run against every adapter (each has its own tests and stand-in today); a full ChatGPT and Google sign-in run through by a person (each has been checked as far as its real code or link) |
 | E.3 | The narrator | Built | |
@@ -692,6 +721,7 @@ The program runs from its own repository, and answers 159 API calls and 31 event
 
 Beyond the designs:
 
+- **The chat and the faces** (3.5, 3.6), drawn on the canvas and not built: dropping a canvas item on a face to attach it to a message, and putting a task's story on the canvas from the chat (the Progress app places its card).
 - **Shadowheart** (3.17) lives in a repository of its own and is not carried in.
 - **Documents** (3.18): Word and Google Docs are not designed yet; markdown is (D.11).
 - **Comments**: a canvas folder may hold comments.json, but no call and no screen reads it.
@@ -702,7 +732,10 @@ Beyond the designs:
 
 - No sidebar or permanent panels.
 - No sandbox, no permission prompts of its own.
-- No iframes for cards. The one exception is someone else's card: its still page, and its scripts when run fenced, are shown in a frame the browser confines (B.10).
+- No iframes for cards, and no exception for someone else's: a canvas that is not trusted runs no code at all, and a trusted one runs in the page (B.10).
+- No rung between looking and trusting, and no second web address for shares: no fenced frame, no "Run live" (B.10).
+- No core in the cloud: Zimmo Cloud runs no agents, no apps and nobody's commands. It holds canvases for its pages (C.9).
+- No second viewer: the cloud's page and a shared canvas are drawn by the shell's own stage (C.9).
 - No sealing of decks on the cloud: a deck is kept private by who is let in, by a key per account at rest and by what never leaves a machine (B.7).
 - No second, smaller sync server: whoever wants their own cloud runs the same program.
 - Nothing shared with ZimmoOS: Zimmo Cloud here has accounts, code and servers of its own.
@@ -867,6 +900,19 @@ Each is the person's to decide. A question its design has since answered is no l
 - 2026-12-13: Someone looking at another's canvas may trust it and switch everything on, before forking or after; in between, its cards may run fenced. Trust is the person's own act, for one version, asked again when a script changes, carried into a fork and taken back in one press; scripts leave the owner's machine only where the owner switched live cards on for that share. Principle 2 and "No iframes for cards" (section 14) say the exception. (The person: "and also allow them to totally trust a canvas and enable everything"; "trust can happen both before forking and after forking".)
 - 2026-12-13: Chosen by the agent that wrote the design and taken with the rest, each open to change: the cell numbers changes one list a deck; 8 MB parts and 50 MB as the size over which a file waits; one private repository an app, made and pushed without asking after the first; a clash in an app kept as a branch with a review; a share follows what is published, by link first; the fenced rung between the still page and trust; the order of building under B.7, B.10 and D.15. (The person: "great, consolidate design into one card, and update spec, then start implementation".)
 - 2026-12-14: Sync, sharing and apps in git built as far as section 13 says (0.58), and the spec brought up to them. Chosen while building, where the design was silent: the cloud is one program for now, with no gateway, cells or object storage; a copy is checked a second time by the cloud, file by file, so a machine that was tampered with cannot share a script; what arrives in a fork passes the same allowlist the copy was made from; a share's page is answered under a policy that runs nothing, and can be served from an address apart from the accounts'; looks are counted by day and never by person; a share can be reported and taken down; trust is given to one version, and code already trusted keeps running when a newer version is taken until that one is trusted too; the hourly comparison replaces this machine's copy with the cloud's and tells the person, since a history both sides hold the same changes of can differ only by damage; a file is swept only when every deck of its account could be read; the copy holds one picture of the whole canvas only when it shows the canvas as it is now. A fault in how a canvas merges was found by the test of five machines editing at random and mended: an item one machine took off while another moved it could stay on the canvas and no longer be changed (B.4). (The person: "great, consolidate design into one card, and update spec, then start implementation"; "and build until finish".)
+- 2026-12-14: One deck for an account (0.59). An account keeps exactly one deck, every machine signed in holds it, and sync is on from signing in; `sync.set` takes no deck and the cloud's figure for decks is gone. A machine that joins with a deck of its own has it merged into the account's: what only it held is added, what both held under one name and made apart is kept twice (the newcomer's under the next free name, titled with its machine's name, its canvases' references following), an empty canvas of a taken name goes to the trash untold, and the account's Home stands with a tile for each canvas brought. The cloud's account page lists the deck and its canvases once a machine has synced it. Chosen here: keeping both rather than laying one canvas's items over another's, since two canvases made apart share no item and would only pile up; the cloud deciding which deck is the account's, asked before the line is joined, so two first machines cannot make two decks. (The person: "each user should only have one deck, synced across all devices, and shown on their cloud after it gets synced"; "new zimmo canvases added should be able to get their canvases merged to existing ones"; "please write the specs to ensure the merging syncing and displays work".)
+- 2026-12-14: One engine and one stage, and the cloud draws and edits canvases by holding them (0.60, C.9). The stage is cut loose from the shell and handed a holder, whoever keeps the canvas: a machine's core is one and Zimmo Cloud is one, over the same socket, so the cloud's page is the person's deck drawn and edited by the engine, and a shared canvas opens in that same viewer. What both sides must do alike for a page moves out of the core into one shared crate, `zimmo-logic`; the cloud's crate keeps its name; neither core uses the other, and the cloud runs no agents, no apps and no engine. Trust has two states and nothing between: trusted runs live in the page with no frame, not trusted runs no code. The fenced rung, "Run live" and the shares' second address are taken out, and a still page is mounted by the viewer instead of being answered as a page of its own. A second kind of share, Edit together, lets named people edit the live canvas. Ruled out: a core in the cloud for each account, which would run a person's code there, and a second viewer written beside the shell's stage, which would drift from it. (The person: "cloud should run the same engine, and allow user to view/edit own canvases and shared ones"; "I want no second addresses and frames, if I trust it, it runs without frames, if I don't trust it, run it without code, that's it"; "call it zimmo-logic"; "keep zimmo-cloud instead of zimmo-host"; "a share should use the same cloud viewer, and trust/non-trust states apply".) Chosen by the agent and open to change: the account's page becomes Home drawn by the engine, with the list kept for a browser that cannot draw.
+- 2026-12-14: One stage and the cloud's viewer built, all five steps (0.61, C.9, B.10); what is missing is in their rows of section 13. Chosen in the building and open to change: Edit together is switched on in the viewer, from the canvas's menu, since that is where it is used; a guest's page is refused at its next word after the share stops, rather than cut off at once; trust in a browser is kept in that browser, for one share and one version; who is here is passed between pages only; the account's page moved to `/account`. The details are in docs/DECISIONS.md.
+- 2026-12-14: Agents float on the canvas, each a face in a ring, and the chat opens beside the face (0.62, 3.5, 3.6). The composer along the bottom edge and the bubbles with their one line are gone: resting the pointer on a face shows what the agent does, a press opens its chat, and the chat has a tab that tells its task step by step, with the way into the Progress app from the bar, the peek, the chat and the face's menu. (The person: "I want agents to float on canvas, each avatar and circle shows its working progress, hover to inspect current working status, click to enter the chat composer for that agent, with a tab to see its task progress narrated"; "it should have an easy way to open progress app".)
+- 2026-12-14: Accounts are a page of Settings, and the agents and their composer are a built-in app of their own, the Agents app, not part of the shell (0.62, 3.10, 3.13, 3.17). To float over the canvas an app has a layer (D.16): a see-through page cut to the boxes the app calls solid, open to any app behind the person's switch. (The person: "accounts should go to app settings, then agents and composer should be its own built in app".)
+- 2026-12-14: One agent kit, `zimmo/agents`, for the Agents app and for any other app's composer (0.62, D.17): what is known of agents kept live, what is done to them, and the parts the chat is made of. Documents has the first composer of another app. (The person: "so the agents built in app and other composer apps can use the same agent kit to use the agents".)
+- 2026-12-14: The person's words keep their weight when the composer is an app's (0.62, 3.22, D.17). Steering a running turn was the person's alone, with cards, apps and agents queueing behind it; now a composer says `when: "now"` for words the person typed and they steer, while what an app sends by itself still queues. A plan's card is sent or dropped, and an agent forked, from an app as from the page. Found in the building: with the chat moved into the Agents app, those three were refused and steering was lost.
+- 2026-12-14: Chosen in the building of 0.62, and open to change: faces stand at places on the screen and drift beside the item their agent changes, rather than living on the canvas; which chat is open is the workspace's, where the faces stand is the Agents app's state; the agent's cursor on the canvas stays beside the drifting face; another app's layer starts switched off, with no prompt of its own; Usage stays its own page of Settings; with the layer off the chat is in the Agents app's window; the Progress app has one Chat button where it had Talk and Conversation.
+- 2026-12-15: The floating agents made for a hundred (3.6). The row has eight seats, given to those that need the person, are kept on screen, work, or finished something; the rest are behind one button that opens the list of every agent, found by name and grouped by how they are. It replaces the chip that gathered the idle ones past eight, which still let every busy agent have a face. What is said in a chat is drawn as markdown (3.5), built as elements from the parser Documents uses, so nothing in a message runs. (The person: "the floating agents should consider I can have 100 agents, revise the ui presentation", "also add markdown rendering support for chat history".)
+- 2026-12-15: Only the narrator adds tasks (3.7, E.4). The core used to keep a plain, inferred one for every message, so most of Progress was "yes" and "thanks". It now keeps a note of what each agent was asked, which its face, peek and chat use and Progress never lists; the narrator's first report makes it a task. The narrator is told which agents have no task yet, and leaves small talk out. (The person: "fix the default inferred tasks in progress, only narrator add tasks".)
+- 2026-12-15: Reports show the work instead of telling it (3.7, E.4). In 999 turns the narrator had never looked at a picture, and most steps were four lines of words, while the agents' own events held hundreds of kept pictures. The core now finds what was made and looked at in each step and shows it (an item as it was then, a before and after, a gallery, a screenshot, a video, the files, the pages); the narrator is handed the same, and is held to few words and twelve steps. The page is a storyboard, and the chat's Progress tab, the peek and the progress card carry the pictures too. Reports from before get theirs once. (The person: "the narrated tasks only had steps, it should be a lot richer modality, not text heavy".)
+- 2026-12-15: Codex on an organisation's account follows its rules (E.2). An agent on Auto asked for full access with no approvals, which such an account refuses, so every turn failed before it began ("invalid thread settings override"). The adapter now reads the rules first and takes the nearest stricter setting they allow. (The person: "fix the invalid thread settings override I got from codex using my enterprise account".)
+- 2026-12-15: No chat in Documents, or in any other app ZimmoCanvas brings (3.5, 3.18). The panel of 2026-12-14 is gone: an agent's own chat is already about the window in front, and the agent reads and works the app through its state and controls (D.6). Preview shares the words selected too, as Documents does. The agent kit stays, for the Agents app and for apps of the person's own. (The person: "I don't want chat integrated into documents app or other built in apps, any agents should already be able to interact with any apps through states".)
 
 ## Appendix: detailed APIs and data
 
@@ -896,6 +942,7 @@ Every API, protocol and data structure, grouped by layer. The sections above say
 | C.6 | Text on demand | Protocol | 6 |
 | C.7 | Going into a canvas | Protocol | 6 |
 | C.8 | Editing on the canvas | Protocol | 6 |
+| C.9 | One stage, and the cloud's viewer | Protocol | 5, 12 |
 | D.1 | The bridge | API | 8 |
 | D.2 | The bridge in an app | Protocol | 9 |
 | D.3 | A card's folder | Data | 8 |
@@ -1046,6 +1093,7 @@ WebSocket /ws
 - The core keeps the last 2 minutes of events; resume past that, and watches refetch from their version.
 - More than 8 MB unread on a socket: the core closes it and the page reconnects.
 - Ping every 15 s.
+- Zimmo Cloud speaks the same socket to its own pages, with the same envelope and frames (C.9). What both must do alike for a page (the frames, the words, an answer kept by its id) is one code, `crates/zimmo-logic`.
 
 ### B. Documents and data
 
@@ -1224,30 +1272,79 @@ machine -> cell   pull    { after: number }               -> the changes after t
 cell -> machine   reset   { generation }                  the deck was put back from a backup: begin again
 
 // what a machine keeps about the line, .zc/sync/
-state.json        { cloud, account, machine, deck, generation, number }   number: the last change it holds
+state.json        { on, cloud, account, machine, deck, name, joining?, large }   deck, name: the account's deck as the cloud said; joining: what a join under way has done
+                  // joining: what this machine held when it began to join, kept until the join is settled
 confirmed/…       per history, the version vector the cell last confirmed
 key               this machine's key, readable by the person only
 
 // the calls
-call sync.status   {}                        → { on, state, cloud?, account?, machine?, deck?, number, waiting, problems,
+call sync.status   {}                        → { on, state, cloud?, account?, machine?, deck?, name?, number, waiting, problems,
                                                  code?, large, files, checked }
                                                  // state: off | signed-out | waiting | joining | in-sync | sending | offline | problem
 call sync.signin   { cloud?, name? }         → the status, with code: { code, address, until }   // the person finishes in a browser
 call sync.signout  {}
-call sync.set      { on?, deck?, large? }                                  // large: bytes from which a file waits
-call sync.machines {}                        → { account, machines: [{ id, name, made, seen, here }], decks }
+call sync.set      { on?, large? }                                         // on: false pauses sync here; large: bytes from which a file waits
+call sync.machines {}                        → { account, machines: [{ id, name, made, seen, here }], deck }
+                                                 // deck: null, or { id, name, made, changed, canvases: [{ name, title, items }], cards, files: { count, bytes } }
 call sync.remove   { machine }                                              // its key stops working
 call sync.fetch    { url }                                                  // bring a waiting file here
 call sync.check    {}                                                       // compare with the cloud now, not at the hour
 event sync.changed the status
 
-// the cloud, one program: zimmo-cloud --data <folder> [--port] [--listen] [--address] [--shares <address>] [--backup <folder>]
+// which deck: asked by a machine with its key before it joins the line
+POST /api/deck     { id, name }              → { id, name, first }   // the account's deck; the one offered only when it had none
+GET  /api/me                                 → { account, machines, deck }   // deck as sync.machines answers it
+
+// the cloud, one program: zimmo-cloud --data <folder> [--port] [--listen] [--address] [--viewer <folder>] [--backup <folder>]
 zimmo-cloud check --data <backup>      opens a backup and reads every deck, file and share in it; says what is wrong
 zimmo-cloud restored --data <folder>   run once on data put back from a backup: every deck takes a new generation
 zimmo-cloud reports | takedown <share> | putback <share>, each with --data <folder>   // B.10
 ```
 
-- **Off until the person turns it on, and everything works without it.** A machine keeps the whole deck and never waits for the cloud to do anything the person asked. A deck syncs with one cloud; the person's devices and their agents' machines are its machines.
+- **Off until the person signs in, and everything works without it.** A machine keeps the whole deck and never waits for the cloud to do anything the person asked. A deck syncs with one cloud; the person's devices and their agents' machines are its machines.
+- **One deck for an account.** An account keeps exactly one deck, and every machine signed in to the account holds that deck. There is no deck to choose and no second deck to make: signing a machine in is joining the account's deck, and sync is on from that moment. (The person: "each user should only have one deck, synced across all devices".)
+  - The first machine to sync gives the account its deck: the cloud takes that machine's deck, by its id and its name, and from then on that is the account's deck.
+  - Before a machine joins the line it asks the cloud which deck is the account's, offering its own (`POST /api/deck`). The cloud answers the account's deck, which is the one offered only when the account had none. Two machines asking at once get the same answer: one offer makes the deck and the other machine is given it.
+  - The line refuses a Hello that names any deck but the account's. A machine so refused asks which deck is the account's and joins that one, at once; it does not wait for the person. A machine also asks whenever it is signed in, since the account may be another one. When the answer is not the deck its ledger was kept for, the ledger starts empty and the machine joins as a newcomer, merging what it holds.
+  - The switch in Settings pauses sync on this machine and starts it again. Nothing else about which deck is a choice, and `sync.set` takes no deck.
+  - Signing out leaves the deck on the machine whole and working. Signing in to another account later joins that account's deck the same way.
+- **A machine that joins brings its deck with it.** A machine may hold canvases, cards and files made before it signed in. Joining merges the two decks. Nothing made on either side is lost, nothing is asked of the person first, and every machine of the account ends holding the same deck. (The person: "new zimmo canvases added should be able to get their canvases merged to existing ones".)
+
+  ```
+  this machine holds                        the account's deck holds     after the join, on every machine
+  a canvas, a card, a project, an app's     nothing by that name         it is there, under its name
+    state
+  nothing by a name                         one                          it arrives here
+  a canvas made apart, the same name        one                          both. The account's keeps the name. This machine's is kept under
+                                                                         the next free name (launch-plan-2), its title ending
+                                                                         "(from <this machine's name>)", its history whole
+  a card made apart, the same name          one                          both. This machine's is kept under the next free name, and the
+                                                                         canvases this machine brought show it under that name still
+  a canvas with no item on it, the same     one                          the account's. The empty one goes to the trash, and nobody is told
+    name
+  Home                                      one                          the account's Home. Each canvas this machine brought gets a tile on
+                                                                         it, in a group named as the group it stood in here (made when
+                                                                         there is none), after the tiles already there
+  a project's files                         the project                  one list. A path both hold with different bytes keeps the
+                                                                         account's bytes; this machine's file is kept beside it as
+                                                                         "<name> (from <machine>).<ext>"
+  an app's state made apart                 one                          the account's; this machine's goes to the trash, told when it held
+                                                                         anything
+  settings and workspace                    them                         the account's, laid over this machine's
+  notifications                             them                         both sets
+  ```
+
+  - **Made apart** means the two histories share no beginning: neither grew from the other. It is asked once for each history, the first time the cloud's copy of that name reaches the machine, and never of a history the cloud has already confirmed from this machine. Two machines that both started from the same history (a deck copied by hand) merge change by change like any others.
+  - **What this machine brought** is never listed: it is every canvas and card the cloud has confirmed nothing of, which the ledger already says. Changes arrive in the deck's order and the ledger learns of each as it is taken, so at any moment of the join what is still unknown to it is this machine's own. Only those canvases have their references changed when a card or canvas of theirs is kept under a new name; a canvas that arrived from the account is never rewritten.
+  - **The next free name** is the name with `-2`, then `-3`: free of this machine's folders, of every name the cloud has confirmed, and, for a canvas, of every tile on the account's Home. A name taken there that the machine has not heard of yet is found when it arrives, and what was kept under it is kept again under the next, still one notification and one "(from <machine>)" in its title. A card keeps its title; its new name is what tells the two apart.
+  - **What the join has done** is written into `state.json` as `joining` at each step: whether the account's deck held anything, what was kept under which new name, and the group each canvas's tile stood in on this machine's Home when that Home gave way. A join cut short by a restart or a lost line goes on from it and ends the same way.
+  - **A reference follows the rename**: in the canvases this machine brought, an item that names the renamed card or canvas (the URL itself, or one under it such as `#card/<name>/state/<key>` or `#item/<canvas>/<id>`) in its `url`, its `href` or one of its `links` is set to the new name, as one change by the core named "Kept beside the account's". Links written in text, and references inside a card's own code, are not changed.
+  - **The join is settled** when the machine has caught up. Tiles are placed then and not before: Home arrives change by change, and a tile placed for a name while the account's own tile of that name was still on its way would stand twice. Every canvas this machine brought that has no tile on the account's Home gets one, the notification of 3.24 is sent, and `joining` is dropped. From there it is a machine like any other.
+  - **Made apart after the join.** Two machines already in the deck that each make a canvas or a card of one name while apart are settled by the same rule when their changes meet: the one the cloud took first keeps the name, the other machine's is kept beside it, and that machine is the one that finds out and does it. Each had put a tile on the deck's Home; one tile follows the canvas to its new name and the other stays, so each canvas has one.
+  - **Two items under one id.** Two machines that each add an item under the same id while apart (the two tiles above, two notes named the same) leave two items sharing an id once their changes meet, and an edit by that id could mean either. When changes arrive from the line, every such item after the first, in the canvas's own order, is given the next free id (`first-2`), as one change by the core. The order is the history's, which every machine that holds both items agrees on, so two machines that mend the same canvas make the same change.
+  - **What the other machines see**: the brought canvases and cards arrive like any made elsewhere, with their tiles on Home. Nothing of theirs is renamed or put aside. The one notification is in their center too, naming the machine that joined.
+  - **A page showing a canvas that was replaced.** When a canvas of this machine gives way to one from the line (Home at the join, a canvas kept beside, one put aside), a page that had it open still holds a copy of the history that left, and would draw that and could write it into the canvas that arrived. So the core lets the canvas out before it changes it: every page following it is sent `{ "type": "replaced", "canvas": name }` on its socket and is no longer following it, and the core takes no update for a canvas from a page that is not following it (it answers `refused` with code `replaced`). The page starts again by itself on either word, shortly after, and then holds the canvas that is there now. What the page had sent before is in the history that was kept beside or put aside; an edit made in the moment between the word and the page starting again is not taken.
+  - **Checked by**, each a test that fails when its rule is broken. In `crates/zimmo-cloud` (`accounts`, `web_tests`): one deck for an account, the first offer making it, a second offer given it, a Hello for another deck refused, and `/api/me` listing the deck with its canvases, or null before a machine has signed in. In `crates/zimmo-core/src/sync/join_tests.rs`, with real cores and a real cloud in one process: a second machine with canvases of its own joining, both machines and the cloud ending with every canvas and each tile in its group, told once; the account's first machine bringing its deck and told nothing; a canvas and a card of taken names kept beside with title, history, state and every kind of reference following, on both machines; an empty canvas of a taken name going to the trash untold; a join cut by a restart finishing with the tile where it stood; the same name made on two machines while apart keeping both with one tile each; a machine naming another deck being refused and rejoining by itself; a page that showed a replaced canvas being told, and its update for it refused and not written; what a join has done written to `state.json` and read back whole. In `src/bridge/socket.test.ts`: both words from the core reaching the page as `canvas.replaced`. In `crates/zimmo-history` (`canvas_tests`): two items added apart under one id told apart the same way by every holder. In `suite/sharing.test.mjs`, in a browser: the cloud's page saying nothing is there before a sync and showing the deck without a reload after one, Settings naming the deck, and a second machine joining with the page listing every canvas by title and item count, its own open page starting again by itself and showing the account's Home.
 - **The cloud is ZimmoCanvas's own**, with accounts, code and servers of its own: nothing is shared with ZimmoOS or any other product. There is one program. Whoever would rather keep their own runs the same program and gives its address in Settings; there is no second, smaller server to keep in step with the first.
 - **The history is its own outbox.** A machine keeps no list of changes to send. For each history it keeps the version the cell last confirmed, and what it must send is whatever its history holds past that, asked of Loro when the line is up. A push sent twice merges to nothing the second time, so a lost answer costs only a resend. Histories are pushed 300 ms after their last change, one push a history at a time.
 - **The cell answers only after it has written.** It merges the update into its own copy with the same zimmo-history the machine uses, appends it to the deck's change list on disk and syncs the file, and only then answers `pushed` and passes the change on. The change list numbers every change of the deck from 1 in the order the cell took them; a machine that has been away asks for the changes after the last number it holds and is given them in order. A list grown long is folded: each history's whole state, then the tail.
@@ -1256,12 +1353,13 @@ zimmo-cloud reports | takedown <share> | putback <share>, each with --data <fold
 - **Presence** (where each machine's person and agents are, their selection) is passed on live and never stored or numbered.
 - **What never leaves a machine**: an agent's conversation with its runtime, and the accounts and keys the runtime uses; the core's own database of sessions, the pictures it keeps, sign-ins, the browser's data; anything a build makes. An agent's record, its tasks and their reports are part of the deck and do sync, so another machine shows what was done and by whom, and says of the conversation that it is on the machine that ran it. (The person: "keeps them on the machine that ran them and syncs only reports sounds good".)
 - **The cloud can read a deck**, and says so. Nothing is sealed against it: it merges histories, so it must read them, and a deck opened from a browser on a new device is served by it. What keeps a deck private is who is let in, a key per account under everything at rest, and what never leaves a machine. An agent in the cloud is not part of this design.
-- **Accounts and machines.** The person makes an account on the cloud with an email address and a passkey or a password. `sync.signin` gives a short code and an address; the person opens the address on any device, signs in and types the code, and the machine is then a machine of the account with a key of its own, kept in `.zc/sync/key`. A machine removed in Settings stops being let in at once. A deck belongs to one account; other people see only what is shared (B.10).
+- **Accounts and machines.** The person makes an account on the cloud with an email address and a passkey or a password. `sync.signin` gives a short code and an address; the person opens the address on any device, signs in and types the code, and the machine is then a machine of the account with a key of its own, kept in `.zc/sync/key`. A machine removed in Settings stops being let in at once. An account has one deck, and the deck belongs to that account alone; other people see only what is shared (B.10).
 - **Put back.** The cloud backs up each cell's change lists as they are written and the object storage's own listing; a deck put back from a backup takes a new generation, and every machine told `reset` sends what it holds that the cell lacks, so nothing made off line is lost by the cloud going back. As built: every 15 minutes the program writes a backup to the folder `--backup` names, the accounts as one consistent copy, each deck copied while nothing is written to it, each file's bytes once, and the shares; `check` opens such a folder and reads everything in it, which is the test that it can be put back; `restored` gives every deck its new generation.
 - **Kept honest.** Each hour, and when the person presses Check now, a machine sends the cell, for every history both hold the same changes of, a short name of its state: its content written one way (keys in order, empty parts left out) and summed. The cell answers the ones it holds differently and logs them as an alarm. A copy that differs is damaged on one side: the machine puts its own in the trash, asks for the cell's whole, and tells the person with a notification to review. The first comparison is an hour after joining; `sync.status` says when the last was, how many histories it compared and which differed. A queue between the cell and a slow machine is bounded: past the bound the machine is dropped and catches up by number.
-- **Limits**, per account, answered as plain errors: bytes kept (20 GB, files and shares together), the size of one push (16 MB), pushes a minute (600 a line), machines (20), decks (50). The figures are in `rules/sync.json`, which the machine, the cell and their tests all read.
-- **Swept.** Each hour the cloud drops the files no manifest of any of the account's decks has named for 30 days. A deck that cannot be read stops the sweep for its whole account: a file is never dropped on a guess.
-- **Where each part is in the code**: the messages and what both sides must do alike, `crates/zimmo-sync`; the cell, the change list, accounts and bytes, `crates/zimmo-cloud`; the machine's side, `crates/zimmo-core/src/sync/`.
+- **Limits**, per account, answered as plain errors: bytes kept (20 GB, files and shares together), the size of one push (16 MB), pushes a minute (600 a line), machines (20). An account has one deck, so there is no figure for decks. The figures are in `rules/sync.json`, which the machine, the cell and their tests all read.
+- **Swept.** Each hour the cloud drops the files no manifest of the account's deck has named for 30 days. A deck that cannot be read stops the sweep for its account: a file is never dropped on a guess.
+- **The deck in a browser.** The cloud holds every history of a deck, so its page is handed the canvases themselves: Home and each canvas are drawn and edited there by the engine, in the page (3.24, C.9). The cloud's server still draws nothing and has no engine. For a browser that cannot draw, the cloud reads the deck it keeps into a list (the names of its histories give the counts, each canvas's history its title and how many items it holds), worked out when asked and kept until the deck's next change.
+- **Where each part is in the code**: the messages and what both sides must do alike on the line, `crates/zimmo-sync`; what both must do alike for a page, `crates/zimmo-logic`; the cell, the change list, accounts and bytes, `crates/zimmo-cloud`; the machine's side, `crates/zimmo-core/src/sync/`.
 
 Built in this order, each with its tests: 1 the messages, a cell with a numbered change list, and several copies kept the same through it in one process; 2 accounts, the line and the `sync.*` calls; 3 files by fingerprint; 4 the person's own histories (notifications, workspace, settings) and the review of a card merged from two machines; 5 the cloud in production (cells behind a gateway, backup, the hourly check, limits).
 
@@ -1357,11 +1455,10 @@ event notify.answered { id, key, answer }        // to its sender
 <share>/still/<card>/         a card as a still page: index.html and the pictures it shows, no script
 <share>/live/<card>/          only when live is on: the card's own files, as they are
 
-// the four rungs, for someone looking at a canvas that is not theirs
-1 picture        every card and app is its picture. Nothing of theirs runs. How every shared canvas opens.
-2 still page     on going in: the card's HTML and styles as they stood, scripts taken out, in a frame that runs none
-3 live, fenced   "Run live": the card's scripts in a frame with no deck, no account, no network, no storage
-4 trusted        "Trust this canvas": everything runs as if the person had made it
+// the two states, for someone looking at a canvas that is not theirs
+not trusted      no code runs. Every card and app is its picture; on going in, a card is its still page: its HTML and
+                 styles as they stood, every script taken out. How every shared canvas opens.
+trusted          "Trust this canvas": everything runs live in the page, with no frame round it, as if the person had made it
 
 // the calls
 call share.preview { canvas, frame?, live? }                → { title, folder, items, cards, files, bytes, left }   // agents may make this one
@@ -1381,33 +1478,36 @@ call canvas.trust  { canvas }                               → { version, cards
 call canvas.untrust { canvas }                              → { cards }
 
 // what the cloud answers for a share
-GET  /s/<id>                  a page that runs nothing: the title, who shared it, the canvas's picture, each card's picture
-GET  /s/<id>/<path>           a file of the version shown;  /s/<id>/v/<n>/<path>  of a version still kept (the last 5)
-GET  /look/<id>               for a share with named people: checks who asks, then sends them on to it
+GET  /s/<id>                  the cloud's viewer, opened on that share (C.9); a plain page of pictures where it cannot draw
+GET  /s/<id>/<path>           a file of the version shown, never as a page: a still page's HTML is answered as plain text;
+                              a script only from live/; canvas.update, the canvas as the one update an engine takes in;
+                              /s/<id>/v/<n>/<path>  of a version still kept (the last 5)
+                              for a share with named people, to those people signed in: "Sign in to look" for anyone else
 GET  /report/<id>             a form to say what is wrong with it
 ```
 
 - **The owner's machine writes the copy**, and the copy is all that leaves: the cloud is handed finished files, and the viewer never touches the deck. What goes in is an allowlist, not what is left after removing: the items as they are now with the fields the engine draws; the bytes they show; a card's and an app's picture. Left out because never put in: the history and every earlier version, deleted items, who made what and when, comments and prompts, agents and their work, paths on the machine, a picture's EXIF, state, and every script.
 - **A link to something not shared** (another canvas, an asset outside the copy, an app) stays as a chip that says "not shared"; it never opens anything. A link to another canvas that is shared as well opens that share.
 - **The preview is the copy.** Before anything is sent the share sheet draws the very files that will go, with a count of what was left out and why. An agent may ask for a preview and may not share: sharing is the person's own act.
-- **A card or an app goes as both a picture and a still page.** On the canvas it is its picture, drawn at the sizes a zoom needs. Pressed, the viewer goes in: the still page is the card's document as it stood when shared, its HTML and computed styles written out, every script, handler and outward link taken out, shown in a frame the browser itself forbids to run scripts or reach the network. One still page is open at a time. A document or a PDF goes as its picture and its file. (The person: "card go as no js html"; "or both, as pictures shown by default, and user can choose to go in and look at html without code".)
-- **The viewer** is the engine itself in a mode that only looks, with the pan and zoom of the real thing, served from an address apart from the app's so nothing shared can reach a signed-in page. It needs no account for a link share. Shares are kept apart from the cells that sync decks, as plain files behind a CDN; a share can be opened while its owner's machine is off.
+- **A card or an app goes as both a picture and a still page.** On the canvas it is its picture, drawn at the sizes a zoom needs. Pressed, the viewer goes in: the still page is the card's document as it stood when shared, its HTML and computed styles written out, every script, handler and outward link taken out, mounted by the viewer as any card is, with nothing in it to run. One still page is open at a time. A document or a PDF goes as its picture and its file. (The person: "card go as no js html"; "or both, as pictures shown by default, and user can choose to go in and look at html without code".)
+- **The viewer** is the stage itself (C.9), in the one viewer the cloud has: a shared canvas opens where the person's own deck opens, at the cloud's one address, and what differs is its state of trust and what may be done there (`rules/places.json`). It needs no account for a link share. Shares are kept apart from the cells that sync decks, as plain files behind a CDN; a share can be opened while its owner's machine is off. (The person: "a share should use the same cloud viewer, and trust/non-trust states apply".)
 - **Who may look**: anyone with the link (unlisted, long enough not to be guessed), or named accounts. **How it follows**: as published, where the owner sends each new version by hand (the default), or current, where the owner's machine sends the copy afresh a moment after the canvas rests. Revoking removes the files. The last few versions are kept so a fork can ask what changed.
-- **Exported**, the same copy is a folder that opens from any web server or from disk: the pen file, the files, the still pages and the viewer.
+- **Exported**, the same copy is a folder: the pen file, the files and the still pages. ZimmoCanvas opens it by its path, and the cloud's viewer opens it to look at.
 - **A fork** is a new canvas in the forker's own deck, made from the copy: theirs to change, with no tie but a note of where it came from (the share and the version). When the original has a newer version the canvas's bar says so, and `canvas.take` brings the changes in as a change from outside is taken (B.5): by item id, from the version forked, and where both changed one thing the forker's stays. The owner may switch forking off; the licence line travels with the copy.
-- **Rungs 3 and 4 need the scripts**, so they exist only where the owner switched live cards on for that share, with every file that would leave listed first. Off, the canvas stops at rung 2 for everyone.
-- **Live, fenced** (rung 3): the card's own files run in a frame the browser confines: an origin of its own, scripts allowed, nothing else; no deck, no account, no cookies, no storage, no network (a content policy that names no source but the card's own files). It is handed a small bridge: its size, the theme, its own state for as long as the page is open. It is a choice per canvas, made by a press, and undone by leaving.
-- **Trusted** (rung 4): everything on the canvas runs as if the person had made it. In a browser, the fence comes off: scripts may reach the network and keep state. In ZimmoCanvas before forking, the shared link opens as a desktop of the owner's that is read only, its cards run by the core with their whole reach, kept in `.zc/shared/` apart from the deck. In a fork, the cards are written into `cards/` as cards of the deck, and the apps are added from their repositories (D.15), which asks as adding any app does. (The person: "and also allow them to totally trust a canvas and enable everything"; "trust can happen both before forking and after forking".)
-- **Trust is the person's alone.** No agent, card or app can give it; the call answers only the person's page. It is given to one version: the sheet lists every card's scripts and data files and every app's repository, commit and commands, and when a later version changes any of them the canvas falls back to looking only and asks again, showing what changed. Trust given before forking carries into the fork. It is taken back in one press, which stops what runs and, in a fork, leaves the cards in place and switched off.
-- **Where each part is in the code**: writing the copy and the still pages, `crates/zimmo-core/src/share/`; the viewer, the shell built in its looking mode; keeping and handing out shares, `crates/zimmo-cloud`.
+- **Trust needs the scripts**, so it can be given only where the owner switched live cards on for that share, with every file that would leave listed first. Off, the canvas stays not trusted for everyone.
+- **No frames, one address.** Code is kept from running by three rules, none of them a frame or a second site. The cloud never answers a deck's or a share's HTML as a page: it goes as plain text, which a browser shows as words and only the viewer mounts. A still page has no script in it: the owner's machine takes them out and the cloud checks again. And the viewer's own page runs script files only, never words written into a page: a script inside HTML and a handler on an element do not run there at all, and a trusted card's scripts are loaded as files, which the cloud hands out only for a canvas whose owner sent its code. (The person: "I want no second addresses and frames, if I trust it, it runs without frames, if I don't trust it, run it without code, that's it".)
+- **Trusted**: everything on the canvas runs as if the person had made it. In a browser the cards' scripts run in the signed-in page with no frame, and can do there what the person can: read and change their deck. That is what trusting is, on a machine too, and the sheet says it in those words. In ZimmoCanvas before forking, the shared link opens as a desktop of the owner's that is read only, its cards run by the core with their whole reach, kept in `.zc/shared/` apart from the deck. In a fork, the cards are written into `cards/` as cards of the deck, and the apps are added from their repositories (D.15), which asks as adding any app does. (The person: "and also allow them to totally trust a canvas and enable everything"; "trust can happen both before forking and after forking".)
+- **Trust is the person's alone.** No agent, card or app can give it; the call answers only the person's page. It is given to one version: the sheet lists every card's scripts and data files and every app's repository, commit and commands, and when a later version changes any of them the canvas falls back to not trusted and asks again, showing what changed. Trust given before forking carries into the fork. It is taken back in one press, which stops what runs and, in a fork, leaves the cards in place and switched off.
+- **Edit together** is a second kind of share, for people named: they open the live canvas in the viewer and edit it with its owner, each seeing who else is there. It is not a copy: an editor's page is sent the canvas's whole history, so what was deleted, the earlier versions and who made what go too, and the sheet says so before it is switched on. A share to look stays a copy. The share's record says `edit: true`, names its canvas and its people (never "anyone with the link"), and holds no files; how the page is served is C.9. (Chosen by the person, 14 December.)
+- **Where each part is in the code**: writing the copy and the still pages, `crates/zimmo-core/src/share/`; the viewer, `src/cloud` on `src/stage`; keeping and handing out shares, `crates/zimmo-cloud`.
 
-- **The cloud checks every file again** before a version is shown, whoever made the copy: only pictures that are pictures by their first bytes, and pages that hold no script, no frame, no form, no handler, no address that runs or reaches out; `live/` files only for a share whose owner switched them on. A copy over what the account may keep is refused. Everything under `/s/` is answered with a policy that lets a browser run nothing and ask for nothing but the copy's own pictures, and may be served from an address apart from the accounts' (`--shares`), where a share for named people is reached through a one use word carried from the accounts' address.
+- **The cloud checks every file again** before a version is shown, whoever made the copy: only pictures that are pictures by their first bytes, and pages that hold no script, no frame, no form, no handler, no address that runs or reaches out; `live/` files only for a share whose owner switched them on. A copy over what the account may keep is refused. A file under `/s/` is answered as bytes of its kind and never as a page: HTML is plain text, and a file opened in a tab of its own runs nothing.
 - **Looked at, reported, taken down.** The cloud counts how often a share's page was opened, by day, and keeps nothing of who. Its page links to a form where anyone can say what is wrong with it; whoever runs the cloud reads the reports and can take a share down, after which nobody is shown it and its owner's sheet says so.
 - **What arrives is checked as what leaves was made.** A fork is built from the copy by the same allowlist: item types and fields the engine draws, links only to the web or to the copy's own items, pictures that are pictures, still pages cleaned once more. A card arrives as a picture with a chip to its still page; its code, when it came along, waits in `.zc/shared/` and runs nowhere until the canvas is trusted.
 
-Built in this order: 1 the copy, its preview and the export as a folder; 2 the viewer and the link; 3 opening in ZimmoCanvas, the fork and taking changes; 4 live cards, the fence and trust.
+Built in this order: 1 the copy, its preview and the export as a folder; 2 the viewer and the link; 3 opening in ZimmoCanvas, the fork and taking changes; 4 live cards and trust; 5 edit together.
 
-As built on 2026-12-14: step 1; of step 2 the link, the cloud's keeping and handing out of shares and the plain page, not the viewer; step 3 but for looking without forking; of step 4, live cards sent along and trust in a fork, not the fence (rung 3). So a canvas opens for a stranger at rungs 1 and 2 and, in a fork, at rung 4. Trust is given to the version a fork holds, at the fork ("Trust it at once") or later; a newer version taken afterwards keeps running the code that was trusted until the person trusts that version too. Trust and a fork's origin are kept on the machine that forked (`.zc/shared/`), so taking a newer version and trusting work there and not yet on the forker's other machines. A still page is the card's own page with every script, handler and outward link taken out, so what a script would have drawn is missing from it; the card's picture shows it as drawn. An item the owner moved into another frame is not moved by `canvas.take`. Apps on a shared canvas go as their pictures only.
+As built on 2026-12-14: all five steps, each but for what is said here. A share's link opens the cloud's viewer at the cloud's one address, for a link share with no account. Not trusted, each card is its picture with Look inside, which shows its still page cleaned once more by the page and mounted in a shadow root; nothing under `live/` is asked for. Trust is offered only where the copy holds cards' code, is asked for in a sheet that says the code runs in the page with no fence and can do what the person can, is kept in that browser for that share and that version, and is taken back from the top row. There is no frame, no second address and no `sandbox` in any policy; a share for named people is reached with the account's own sign-in. Where the viewer is not installed, or a browser has no script, the link is a plain page of the canvas's picture and its cards' pictures. Fork in the browser is a sheet that gives the link and says how to fork on a machine. Edit together is switched on in the viewer, not yet from a machine's share sheet. Looking at someone's canvas in ZimmoCanvas without forking it is not built. Trust in a fork is given to the version the fork holds, at the fork ("Trust it at once") or later; a newer version taken afterwards keeps running the code that was trusted until the person trusts that version too. Trust and a fork's origin are kept on the machine that forked (`.zc/shared/`), so taking a newer version and trusting work there and not yet on the forker's other machines. A still page is the card's own page with every script, handler and outward link taken out, so what a script would have drawn is missing from it; the card's picture shows it as drawn. A trusted card in a browser gets its own files and its state kept in the page; files it names by `#asset/` and parts that need building do not come. An item the owner moved into another frame is not moved by `canvas.take`. Apps on a shared canvas go as their pictures only. Checked in a browser by `suite/cloud-share.test.mjs` and `suite/cloud-together.test.mjs`.
 
 ### C. Engine and screen
 
@@ -1512,17 +1612,14 @@ cache  .zc/pictures/<hash>.webp, size buckets 128, 256, 512, 1024, 2048 px
   "everywhere": [ { "id": "w9", "url": "#app/shadowheart", "x": 24, "y": 600,
                     "width": 320, "height": 240, "z": 9, "mode": "open" } ],
   "home": { "camera": { "x": 0, "y": 0, "zoom": 0.1 } },
-  "composer": { "open": false, "agent": "#agent/7f3c…",
-                "line": true, "thread": false },                // both: 3.5
-  "agents": { "tucked": false } }
+  "composer": { "open": false, "agent": "#agent/7f3c…" } }      // the chat: 3.5
 ```
 
 - One file per person, written 500 ms after a change; the last writer wins across devices.
 - Windows belong to the desktop they were opened on; those in everywhere show on every desktop.
 - A window whose URL no longer resolves stays, marked broken, until closed; a moved one follows .zc/moves.json.
 - A canvas opened for the first time has no windows, its camera fits its contents, and it is in edit mode; mode keeps the one it was left in (3.2).
-- composer.line false hides the status line of the open composer (3.5) until the person shows it again; left out, it is shown.
-- composer.thread true opens the whole conversation above the composer; a card or an app may set it, as the Progress app's Conversation does.
+- composer says which agent's chat is open (3.5). The Agents layer writes it when a face is pressed and follows it when anything else changes it, so `workspace.update { set: { composer: { agent, open: true } } }` from a card, an app or an agent opens that chat; it is what a link to an agent does. Where the layer is switched off, the page opens the chat in the Agents app's window and sets `open` back to false, so asking again is a change again. The keys `line` and `thread`, and `agents` (the faces tucked away, their place), were the shell's before 0.62: a workspace that still holds them is read, they mean nothing, and `agents` is no longer taken by workspace.update. Where the faces stand and whether they are tucked away is the Agents app's own state now (`places`, `tucked`, `read`).
 - workspace.update { set: { camera: { canvas, x, y, zoom } } } sets that desktop's camera; a page showing it follows a camera an agent, a card or an app sets, never one from the person's other screens.
 
 #### C.5 Windows
@@ -1584,7 +1681,7 @@ measured in headless Chromium: browser work per moved frame,
 ```
 
 - Nothing is made at rest, so panning and zooming cost what they cost with no text at all.
-- With a mouse the selecting is the page's own (src/canvas/stage/text.ts): the browser would start a selection only on lines already made, so a quick press on a text, or one beside it, selected nothing. A press on empty canvas lets a selection go.
+- With a mouse the selecting is the page's own (src/stage/text.ts): the browser would start a selection only on lines already made, so a quick press on a text, or one beside it, selected nothing. A press on empty canvas lets a selection go.
 - The elements live in the cards' layer and move by its one transform; nothing is written per frame.
 - Copy takes the words from the document, so a wrapped line is not a line break.
 - At most 400 lines are made at once; past that, and for Select all, the engine draws the highlight as plain boxes, as it does for find, and Copy still works.
@@ -1699,6 +1796,74 @@ a link chip           its outline     selects it      moves it         follows i
 - Browse mode has none of this and paints no overlay.
 - rules/editing.json holds every row and number here. Each row is a test of the edit crate and a check against the running program (5.4).
 
+#### C.9 One stage, and the cloud's viewer
+
+*Protocol, sections 5 and 12.* How one engine and one stage draw and edit a canvas on a machine and in Zimmo Cloud's page. The stage is handed a holder, whoever keeps the canvas: a machine's core is one and the cloud is one. The screens are 3.24, sync is B.7, trust is B.10.
+
+```
+// src/stage/holder.ts: all a stage knows outside itself
+interface Holder {
+  watch(canvas, take)       the canvas whole first, then each change, as Loro updates; the answer stops it
+  send(canvas, bytes)       the engine's own changes
+  on(what, hear)            "replaced" (another history took the canvas's name), "changed" (it changed, from anyone),
+                            "links" (what is broken may have changed), and what a card or app is told by its host
+  may(canvas)               what this place allows there, a row of rules/places.json:
+                            { edit, makeCanvases, cards: "live" | "still", share, fork }
+  who()                     the caller the engine writes into the history
+  theme, settings           light or dark; screen reader support, the accent: read each time, as signals
+  canvases()                each canvas's name, title and how many items it holds
+  broken(canvas, hrefs)     which of these targets are gone
+  files?(canvas)            where a picture named by a path beside the canvas is fetched; left out, the deck's addresses
+  open(href, from?)         a link was followed
+  hosts                     what cards and apps need of the page (HostDeps, D.1); null where none may run
+  mounts?                   how a card is put on the page where cards are not the deck's own: a shared canvas's card
+                            is its picture and still page, and its own code once trusted (B.10)
+  presence(canvas)          who else is at work there
+  call(name, args)          a call to the holder's own server, for what a host is asked to do
+  notice(text)              says a line to the person
+  page()                    this page's number at its holder, for a control addressed to it
+}
+
+// rules/places.json: what each place a canvas opens in may do
+place         edit   home and other canvases   make, rename, trash   cards                         apps       agents   share, fork
+machine       yes    yes                       yes                   live                          live       yes      share, fork
+cloud-own     yes    yes                       yes                   live                          a tile     no       share (later)
+cloud-look    no     only one shared too       no                    still; live once trusted      pictures   no       fork
+cloud-edit    yes    no                        no                    still                         pictures   no       no
+
+// the cloud's page and what it asks for
+GET  /                          the viewer on the signed-in account's deck; the sign-in page for anyone else
+GET  /account                   the account's own page: machines, a machine's code, shared canvases, signing out
+GET  /s/<id>                    the viewer on a share (B.10): a copy to look at, or a canvas edited together
+GET  /view/<file>               the viewer's own files: its script and styles, the engine's wasm, the fonts
+WS   /ws                        the page's socket, as A.4: hello and welcome, calls, watches, binary updates, refused
+WS   /ws?share=<id>             the same socket for someone named on a canvas edited together: that one canvas
+GET  /assets/<project>/<path>   a file of the account's deck by its path: the project's list names its fingerprint
+GET  /cards/<name>/<part>       a part of one of the deck's cards, from the card's history, at the path a machine
+                                serves it: HTML as plain text, a script as a script, index.html.m<n>.js the nth
+                                module written in its page
+GET  /api/who                   { name } of whoever is signed in, or null: asked by a share's page, for anyone
+```
+
+- **One engine, built once.** The cloud gets no engine of its own: its page loads the very wasm files the shell loads, from one build. The cloud's server never draws and uses none of the engine's crates. A release names the engine by the fingerprint of its wasm, shown in Settings and on the cloud's health page, so that two places run the same engine is something to check.
+- **The stage** is everything under `src/stage`: the engine's face in the page, frames, gestures, text on demand, the hosts' places, and the editing bars (tools, zoom, the bar by a selection, an arrow's bar, the item menu, find). It imports nothing from the shell or the viewer. Each bar hides what `may` does not allow; the holder's own server refuses it whatever a page says.
+- **Two holders.** The shell makes the core's holder (`src/canvas/core/holder.ts`) from the socket and the deck's store it already has; nothing a person sees on a machine changes. The viewer makes the cloud's (`src/cloud/holder.ts`) from a socket to the cloud. A test makes a third, in memory: the stage opens, edits and hands back changes with no core, no cloud and no socket.
+- **A page in a deck's room.** The cloud serves its page the socket of A.4. A page is one more listener in the deck's room (B.7), sent only what it watches: watching `#canvas/<name>` answers what the page lacks of that history by the version it says, as one binary frame, and from then on each change the room takes of it follows as a frame. A page's own update is checked (who asks, may this page write this canvas, is it a canvas's name, its size), then merged, written down, numbered and passed on exactly as a machine's push is: to every machine on the line as a change, and to every other page watching. The cloud writes nothing of its own: the page is the author, with the person as the caller. A page too slow to follow is let go and catches up by version when it is back; off line it keeps editing its copy and sends what the cell lacks when the socket returns.
+- **The calls the cloud answers** are the few its page needs, each marked `"cloud": true` in the API schema, with the same arguments and answers as on a machine, 14 of them: `canvas.list`, `canvas.read`, `canvas.create`, `canvas.rename`, `canvas.remove`, `canvas.untrash`, `link.resolve`, `card.read`, `card.started`, `exposure.report`, `state.read`, `state.set`, `state.delete` and `presence.set`. Any other call is refused with the code `machine-only` and the words "This needs one of your machines". The events it sends are `canvas.changed`, `deck.changed`, `card.changed`, `state.changed` and `person.presence`.
+- **The deck's rules are one code.** What a canvas may be named, making, renaming and trashing one, Home's tile for it and the name beside a taken one are functions over histories in `crates/zimmo-logic`, with no disk and no events. The core calls them and then writes its folder; the cloud calls them and then numbers the change. So a canvas made in a browser and one made on a machine are made alike.
+- **Home on the cloud** is the deck's own Home history, watched like any canvas. Its tiles are drawn by Home's engine from each canvas's outline (C.7), which the page works out from the canvases it is sent; nothing is drawn on the server.
+- **Files.** A picture on a canvas is asked for by the path the canvas names; the cloud finds its fingerprint in the project's list and answers the bytes. Every file of a deck or a share goes out as bytes of its kind and never as a page: HTML as plain text, with a header that forbids guessing a kind, so opening one in a tab runs nothing.
+- **Cards and apps.** In a place where cards are live (the person's own deck, and a shared canvas once trusted), the same card host (`src/bridge`) mounts a card in the page with the part of the bridge the cloud can serve: its size, the theme, its files, its own state. A card of the deck is read from its history in the deck's room; state it sets is written there as the card's own change and reaches every machine, and a machine's change to its state or its code reaches the page as `state.changed` and `card.changed`. A call only a machine can answer is refused in plain words. Where cards are still, the still page is mounted with nothing to run (`src/bridge/still.ts`). An app with a server is a tile with its icon and title that says it runs on a machine.
+- **Edit together** (B.10). The page of someone named on such a share is a guest in the owner's deck's room: its socket (`/ws?share=<id>`) is opened only for a person the share names, signed in, and is one listener limited to that canvas's history. It is sent that history and its changes and may send its own, exactly as the owner's page does; watching or changing anything else, and any call beyond reading that canvas, its links and saying where it is, is refused with `not-shared`. Deck changes are not told to it. A guest whose share was stopped, or who is named no longer, is refused at its next word and its socket closed; the page then says the canvas is no longer shared.
+- **Who is here.** Each page on a canvas says what it has selected and where its pointer is (`presence.set`, every few seconds and as they change), and the room passes that to the other pages on that canvas as `person.presence { person, name, color, canvas, items, position, expires }`; a mark lasts 30 seconds unless said again, and a page that leaves is said gone at once. The stage draws the others through the holder's `presence`, and the top row shows their faces. Machines are not told yet: someone at work on a machine is not shown in a browser, nor the other way.
+- **The viewer's page runs script files only**: its policy names its own address for scripts and nothing else, so words written into a page and handlers on elements never run there (B.10).
+- **Kept in step.** The engine is one build. The format's number travels in the canvas; an engine that meets a newer canvas opens it to look at and says why it cannot edit. One set of checks any holder must pass runs against a real core and a real cloud: the canvas whole first, changes in order, nothing of one's own sent back, a refusal that says why, a dropped socket that catches up. Each program builds alone; a cloud started without the viewer's folder (`--viewer`) serves the list.
+- **Checked by**: the stage's own tests with a holder made in the test; the holder checks against a core and a cloud; `zimmo-logic`'s tests, that making, renaming and trashing a canvas give the same histories whoever asks; a check in a browser, that an edit in the cloud's page reaches a machine, a machine's edit reaches the page, and two browsers on one canvas end the same; and the suite as it stands, which passes unchanged with the stage cut loose.
+
+Built in this order, each with its tests: 1 the stage stands alone, with the holder and the core's holder, and the bars beside it; 2 the person's canvases open and are edited on the cloud; 3 the deck's rules in `zimmo-logic`, Home on the cloud, and making, renaming and trashing a canvas there; 4 shared canvases in the same viewer, with the two states of trust; 5 edit together.
+
+As built on 2026-12-14: all five steps. The viewer is `src/cloud` (built by `npm run build:viewer` into `viewer/`, handed to the cloud with `--viewer`): a small entry that opens either the deck's view or a share's, by the address. A canvas of the deck is at `/#canvas/<name>`, a share at `/s/<id>`. Not there yet: a card part that needs building (`.jsx`, `.ts`, `.tsx`) is answered 404, so a card written that way does not start in a browser; nothing can be put in from a browser (a dropped picture is refused), and a picture named by a path beside its canvas is not found; the cloud keeps no pictures of cards, so a guest editing together, for whom cards are still, sees a card as a box with its title; each request for a card's part reads the card's history again; an app's tile opens nothing; a guest's name in the history is written by the guest's own page; presence does not cross between browsers and machines; the holder checks are each side's own tests (`src/stage`, `page_tests.rs`) and not yet one set run against both; the health page does not name the engine's fingerprint. Checked in a browser by `suite/cloud.test.mjs` (the deck, a card of it), `suite/cloud-share.test.mjs` (a share, its two states) and `suite/cloud-together.test.mjs` (Edit together).
+
 ### D. Cards and apps
 
 #### D.1 The bridge
@@ -1720,10 +1885,15 @@ interface Bridge {
   on(event: "state", fn: (keys: string[], caller: Caller) => void): () => void       // the app's
   on(event: "instance", fn: (keys: string[], caller: Caller) => void): () => void    // D.12
   on(event: "open", fn: (version: string, caller: Caller) => void): () => void  // what it is opened on changed
+  on(event: "desk", fn: (desk: Desk) => void): () => void       // what is in front changed (D.16)
+  hear(names: string[], fn: (name: string, data: Json) => void, about?: Url): () => void
+                                     // the core's events as they happen; with about, a watched URL's too
   frame(draw: (t: number) => void): () => void      // runs only while awake
   file(name: string): string         // a URL the page can load: its own file, an #asset/, or one outside the deck
   state: State                       // saved values that matter (section 8): exposed, told to an agent
   readonly instance: Instance        // what it is opened on, with state of its own for that (D.10)
+  readonly desk: Desk                // what is in front of the person now, kept current (D.16)
+  readonly layer?: Layer             // an app's layer only (D.16)
 }
 interface View { theme: "light" | "dark"; accent: string | null; scale: number; width: number; height: number; active: boolean; awake: boolean }
 interface Instance { url: Url; open: Url | null; state: State }
@@ -1732,9 +1902,10 @@ interface Instance { url: Url; open: Url | null; state: State }
 // an app's page:    window.zimmo, after await zimmo.ready (from /zimmo.js)
 ```
 
-- Eleven members, each doing one thing: who it is (self), what it is opened on (instance), how it is shown (view, on), when it ends (signal), its place in the page (root, cards only), and five things it can do (call, expose, frame, file, state). Anything else a card keeps is a file in its folder, written with call("file.write").
+- Fourteen members, each doing one thing: who it is (self), what it is opened on (instance), how it is shown (view, on), what is in front of the person (desk), when it ends (signal), its place in the page (root, cards only; layer, an app's layer only), and six things it can do (call, expose, hear, frame, file, state). Anything else a card keeps is a file in its folder, written with call("file.write").
 - call is the only way to act: opening a window is call("window.open", { url }); a web URL opens in the browser, never a method of its own. CallName, Args and Answer are generated from the API schema, so a wrong call fails to compile.
 - view holds everything that changes how it is shown; one "view" event says what changed. accent is the colour the person chose in Settings ("#rrggbb", 3.13), null while each app keeps its own; a built-in app takes it at once (shared/accent.ts), and an app of the deck may. scale is how large it is shown, in screen pixels per CSS pixel of its own beyond the screen's density: 1 in a window, the canvas's zoom on a canvas (worked out from the matrix that places it), told once the canvas is still and never during a pan or a zoom. A card or an app that draws pixels of its own (a canvas, a picture made to size) draws them at scale times devicePixelRatio to stay sharp; words and the rest of the page the browser keeps sharp by itself. on and frame give back a function that stops them, and both stop by themselves when signal aborts.
+- hear takes the core's events by name as they happen, so nothing is asked again and again: `hear(["agent.changed"], fn)`. With `about`, it also takes what only those watching that URL are told: an agent's conversation is `hear(["agent.event", "agent.delta"], fn, "#agent/ada")`. The answer stops it, and it stops by itself when the card or app is taken down. In a page with no socket of its own it hears nothing.
 - expose gives back the handle that says the state changed, so a card that exposes nothing never sees changed.
 - Decks cards run through a small adapter in the page that gives them the old card object (card.root, card.on("theme"), card.active) on top of this bridge; it is not part of the bridge.
 - Written down in api/bridge.schema.json with card.json and app.json; the bridge skill is generated from it, and the generator fails when its members differ from src/bridge/face.ts or a manifest field is one the core never reads.
@@ -1848,6 +2019,7 @@ cards/pricing/state.json    the current state, written out for people and git
   "install": "npm install",
   "idleMinutes": 10,
   "window": { "width": 420, "height": 560 },   // its window's first size
+  "layer": "layer.html",          // a page of its own drawn over the canvas (D.16)
   "opens": [{ "kind": "markdown", "extensions": ["md", "markdown"] }],   // files it opens
   "icon": "book-open",          // a lucide icon's name
   "color": "#0891b2" }           // its own accent, until the person chooses one for every app (3.13)
@@ -1858,6 +2030,7 @@ cards/pricing/state.json    the current state, written out for people and git
 - zc apps add <git url> clones into apps/ and runs install.
 - opens lists the kinds of file the app can be opened on, each with the file endings that mean it (D.10). Left out, the app opens no files.
 - A built-in app says what it is in its own app.json too; the core lists apps from what it finds, with no table of them.
+- layer names one of the app's pages to show over the canvas and its windows, when the person lets it (D.16). Left out, the app has no layer.
 - build and serve are D.14's: an app may be written in TypeScript and JSX with no build at all, import the kit by name, or name a build command whose output is served.
 
 #### D.6 zimmo.expose
@@ -2235,6 +2408,76 @@ Built in this order: 1 a repository per app and a commit per turn; 2 the pin and
 
 As built on 2026-12-14: steps 1, 2 and 4, and of step 3 the pushing. The machine's own git does the work, so whatever lets the person's git reach a repository lets the core reach it; signing in to GitHub from ZimmoCanvas and making the repository there are to build, and `app.publish` is given the address of a repository that exists. Also to build: undoing a turn as a commit that reverts it, an app's versions shown in History. Someone else's app is added by the person alone and runs no command until the person allows exactly the commands it names; the sheet that shows its repository, commit and commands before it is added is to build.
 
+#### D.16 Layers
+
+*API, section 9.* An app's see-through page in front of the canvas and its windows: what app.json says, what the page gives it, how it says where it is solid, what is in front, and the person's switch.
+
+```
+app.json   "layer": "layer.html"          // one of the app's own pages
+
+// the page mounts it at /app/<name>/layer.html, as large as the screen, see-through
+interface Layer {
+  solid(boxes: SolidBox[]): void         // where it shows and takes the pointer
+  cover(on: boolean): void               // in front of the page's floating controls too
+}
+interface SolidBox { x: number; y: number; width: number; height: number; radius?: number }
+interface Desk {
+  canvas: string                         // the canvas in front, by name; "home" on Home
+  camera: { x: number; y: number; zoom: number } | null   // null where no canvas is drawn
+  selection: string[]                    // ids selected on it
+  window: Url | null                     // the window in front; null while the canvas is
+}
+zimmo.layer?.solid([...])                // only an app's layer has zimmo.layer
+zimmo.desk                               // every card and app; kept current
+zimmo.on("desk", (desk) => ...)          // at most once a frame
+
+// zimmo/kit
+keepSolid(zimmo, root?) -> { again(), stop() }     // every [data-solid] element is a box
+
+settings   "layers": { "notes": true, "agents": false }     // the person's switches (3.13)
+```
+
+- **A second page of the app, not its window.** It shares the app's state and its bridge is the app's (`self` is `#app/<name>`), so the layer and the window tell each other things through state. What a layer exposes is the page's alone to run: the core goes on hearing of the app's window only.
+- **Solid boxes.** The layer is cut to the boxes it names (a CSS clip path, each box with its rounded corners): outside them nothing of it is drawn and no press is taken, so the canvas and the windows under it are worked on as if it were not there. With no boxes it shows nothing. At most 64 boxes; the page rounds them to a tenth of a pixel and drops what has no size.
+- **keepSolid** does the naming: every element under the root marked `data-solid` is a box, with its own corner radius, and `data-solid="16"` grows it by that many pixels for its shadow. It measures again when the page changes, scrolls, resizes or animates, and tells the page only when the boxes differ.
+- **cover** puts the layer in front of the page's own floating controls for as long as it is on: for a sheet that fills a small screen, which those controls would otherwise lie across.
+- **Where it draws**: over the canvas and the windows, under the floating controls and their menus (3.1). A window filling the screen hides every layer. A blur through the layer does not reach what is behind another page, so a layer's panels are drawn nearly opaque.
+- **The desk** is what is in front of the person: with it a layer stands things beside canvas items (a canvas point p is on the screen at (p - camera) * zoom) and an app knows what a message would be about. It is on every bridge; in a tab of the app's own, `camera` is null.
+- **Keys.** While the keys are in a layer, the few that work from anywhere still reach the page when the layer took none of them: open anything (⌘K), the chat (⌘J), Escape, and "/" outside a field.
+- **Who may.** A layer shows when the person's switch for the app says so (3.13); with no switch yet, an app of ZimmoCanvas's own shows and any other does not. At most four layers show at once, ZimmoCanvas's own first. The rules are in `rules/layers.json`; the core keeps only the switches.
+- **In a shared canvas** (B.10) and in the cloud's viewer (C.9) there are no apps, so there are no layers.
+
+#### D.17 The agent kit
+
+*API, sections 9 and 11.* `zimmo/agents`: everything an app needs to work with the deck's agents, served to every app as /zimmo/agents.js with its styles at /zimmo/agents.css, and named in every app page's import map beside zimmo/kit (D.14). ZimmoCanvas's own Agents app and its layer are made of it and of nothing else; no other app ZimmoCanvas brings holds a chat (3.5).
+
+```
+import { agentsOf, chat } from "zimmo/agents"
+
+// what it knows, kept live
+agentsOf(zimmo) -> Agents        all(), get(id), story(id), title(url), on(fn), ready
+talkWith(zimmo, id, agents) -> Talk    the conversation as rows, busy(), send(), stop(), answer(), the queue
+ringOf(agent, story, read?) -> Ring    none | planning | working | asking | stopped | failed | finished
+ringWords, progressOf, statusWord, waitingAsk, canSteer, idOf, urlOf
+
+// what it draws
+agentFace(agent, ring, size)     a face in its ring
+peek(agent, story, ring, ask, does)
+composer(zimmo, agents, options) what it is about, the field, attachments, model, usage, send
+aboutDesk(zimmo, agents)         what a message is about from what is in front (D.16)
+conversation(zimmo, agents, talk, options)
+taskStory, stepsBar, stepLine    a task told step by step
+chat(zimmo, agents, options)     the whole chat: head, Chat and Progress tabs, status line, composer
+```
+
+- **Three layers, each usable alone.** What it knows is kept live from the core's events (`zimmo.hear`, D.1), read again only as a safeguard; what it does is one call each (send with what the message is about, stop, answer, the queue); what it draws are the Agents app's own parts. An app may take the whole chat, or only a face, or only the facts and draw its own.
+- **One agent has one conversation.** A composer in any app writes to it; a message carries the app it came from, and the conversation says so under words said elsewhere.
+- **The person's hand.** What the person does in an app's composer counts as the person's own: words typed there steer a running turn (3.22), and the card of an assistant's plan is sent or dropped from there, and an agent forked (`assistant.send`, `assistant.drop` and `agent.fork` take an app; a card may not). A message an app sends with no person behind it leaves `when` out and queues.
+- **A composer's options** say what makes it this app's: what a message is about (`about`, `selection`), words the person marked (`marked`, which show as a chip and go under the message as a quote), whether the person may change agent in place (`choose`), and where attachments are kept (`project`).
+- **It looks like the app it is in**: its styles use the kit's tokens, so the person's accent, light and dark, and a narrow window all hold. It brings no framework: plain elements, as the built-in apps are.
+- **What it exports is listed** in api/bridge.schema.json with the version each came in, and the generator fails when the list and the module differ (as for zimmo/kit). An export that must change takes a new name, so an app written against an old one keeps working.
+- The figures the faces, the ring, the peek and the chat are drawn to are in `rules/agents.json`.
+
 ### E. Agents
 
 #### E.1 Agent records
@@ -2262,7 +2505,7 @@ agents/<id>/conversations/<conversation>.jsonl, one event per line
 
 *Protocol, section 11.* Everything a runtime (Claude, Codex, Gemini, OpenCode, the echo stand-in) must and may do to run ZimmoCanvas agents, so a new one is added by writing one adapter against this section and passing its checks, with no change to the core or the page. What the core does for every runtime, and what a runtime may add, is E.8.
 
-**Where an adapter lives.** All runtimes share one sidecar program, `src/sidecar/main.ts`, run by Node; each runtime is one module beside it (`claude.ts`, `echo.ts`, later `codex.ts`…) exporting two things, registered by name in `main.ts`:
+**Where an adapter lives.** All runtimes share one sidecar program, `src/sidecar/main.ts`, run by Node; each runtime is a module in a folder of its own beside it (`claude/`, `codex/`, `opencode/`, `pi/`, `acp/`; the stand-in is `echo.ts`), written against `contract.ts` and listed in `runtimes.ts`:
 
 ```
 export const <name>Module: RuntimeModule = {           // listed in src/sidecar/runtimes.ts
@@ -2374,11 +2617,11 @@ Unknown lines are ignored on both sides, so either side can be newer than the ot
 - A Claude agent's conversation compacts where the SDK tunes it (400k tokens by default); ZimmoCanvas sets no window of its own. It keeps all of Claude Code's own tools and is given ZimmoCanvas's skills, plugin/skills/ and no others.
 - The tools endpoint answers in compact JSON; an inserted or changed item comes back as its own fields and the ids inside it.
 - **The runtimes**, each a module in `src/sidecar/`:
-  - **Claude** (`claude.ts`, Anthropic's Agent SDK, installed by ZimmoCanvas into its runtimes folder like the others, with the Claude Code program it runs; installed as soon as the core starts when missing, since new agents start on it): everything in E.8. Its Auto permission is Claude Code's own Auto mode: a safety classifier approves or stops each step, a stopped step is told in words ("Auto's safety check stopped …"), and a step it cannot decide asks the person; an account without Auto mode runs every step unasked, as Auto did before, and the agent says so once. Its SDK has no server of many sessions: each session runs its own Claude Code program (about 250 MB), and a shared sidecar saves the Node process (about 98 MB) per agent after the first.
-  - **Codex** (`codex.ts`, `@openai/codex`, one `codex app-server` per shared process over JSON-RPC, each agent its own thread with its own tools key as a per-thread header): steer, commands (`/compact`, `/review`, its skills by name), compact, usage with limits and cost (from its own usage figures, which need a Codex account), rewind, fork, resume, models, effort and model changed inside a running turn (its experimental step switching), images, MCP, helpers, its plan as a to-do list, streamed words; approvals as asks, offering only the decisions Codex allows; the person's own Codex skills only when allowed; the folder list as a Codex permission profile on macOS and Linux. An API key is passed through a model provider of its own, since the app-server ignores the usual variable.
-  - **OpenCode** (`opencode.ts`, `@opencode/cli` 2.x, one `opencode serve` per shared process behind a random password, its HTTP API; each agent its own session, its own MCP entry `zimmo_<tag>` and session rules, which its helper sessions follow): steer, commands, compact, usage with cost (helpers' tokens included) and plan limits, what fills the window part by part, rewind (also putting files back, which OpenCode can do only in a git repository), fork, resume, models, effort, images, the person's skills and MCP servers, helpers, to-do lists, streamed words; permissions as asks; the sandbox by confining the whole server (Seatbelt on macOS, bubblewrap on Linux), started under a watchdog that ends it with its sidecar. Its database is its own, in ZimmoCanvas's runtime folder, so the person's own OpenCode is not migrated under them.
-  - **Pi** (`pi.ts`, `@earendil-works/pi-coding-agent`, its SDK in a shared sidecar): steer, commands (its templates, skills and extension commands), compact, usage, rewind and fork from its session tree, resume, models across providers, effort, images, the person's MCP servers through its MCP extension, streamed words; the deck's tools bridged in as pi tools; permissions by a gate in pi's tool pipeline; the sandbox by confining its commands (Seatbelt or bubblewrap, through its bash tool's spawn hook) and refusing its file tools outside the folders, with no extensions while sandboxed. An account's key goes only to its own provider.
-  - **Antigravity** (`acp*.ts`, one generic Agent Client Protocol v1 client; a row in `acp-agents.ts` adds another ACP agent): Antigravity from Google's signed builds in the ACP registry, launched as `agy acp --app-data-dir zimmocanvas --disable-telemetry`, signed in only through its own ACP terminal sign-in. Gemini CLI was removed on 2026-12-13: Google stopped serving it for personal accounts on 2026-06-18 and moved them to Antigravity. Commands, compact (when it lists /compact), usage, resume, fork from the newest message (`fork: "latest"`: ACP's fork copies the whole session), models, effort, images, MCP (the deck's tools bridged over stdio when the agent has no HTTP MCP), its plan as a to-do list, streamed words; permissions as asks; on macOS the whole agent runs under Seatbelt for the sandbox, with only its own data folder open.
+  - **Claude** (`claude/`, Anthropic's Agent SDK, installed by ZimmoCanvas into its runtimes folder like the others, with the Claude Code program it runs; installed as soon as the core starts when missing, since new agents start on it): everything in E.8. Its Auto permission is Claude Code's own Auto mode: a safety classifier approves or stops each step, a stopped step is told in words ("Auto's safety check stopped …"), and a step it cannot decide asks the person; an account without Auto mode runs every step unasked, as Auto did before, and the agent says so once. Its SDK has no server of many sessions: each session runs its own Claude Code program (about 250 MB), and a shared sidecar saves the Node process (about 98 MB) per agent after the first.
+  - **Codex** (`codex/`, `@openai/codex`, one `codex app-server` per shared process over JSON-RPC, each agent its own thread with its own tools key as a per-thread header): steer, commands (`/compact`, `/review`, its skills by name), compact, usage with limits and cost (from its own usage figures, which need a Codex account), rewind, fork, resume, models, effort and model changed inside a running turn (its experimental step switching), images, MCP, helpers, its plan as a to-do list, streamed words; approvals as asks, offering only the decisions Codex allows; the person's own Codex skills only when allowed; the folder list as a Codex permission profile on macOS and Linux. An organisation may hold its accounts to rules of its own (`configRequirements/read`: which sandboxes, whether Codex may go on without asking): the agent's permission is brought to the nearest stricter setting they allow (`codex-rules.ts`), so Auto there writes inside the deck and asks to go further, and the agent's first turn says so; the rules are never worked around, and what a narrator, an assistant or a sandboxed agent would then ask is refused. An API key is passed through a model provider of its own, since the app-server ignores the usual variable.
+  - **OpenCode** (`opencode/`, `@opencode/cli` 2.x, one `opencode serve` per shared process behind a random password, its HTTP API; each agent its own session, its own MCP entry `zimmo_<tag>` and session rules, which its helper sessions follow): steer, commands, compact, usage with cost (helpers' tokens included) and plan limits, what fills the window part by part, rewind (also putting files back, which OpenCode can do only in a git repository), fork, resume, models, effort, images, the person's skills and MCP servers, helpers, to-do lists, streamed words; permissions as asks; the sandbox by confining the whole server (Seatbelt on macOS, bubblewrap on Linux), started under a watchdog that ends it with its sidecar. Its database is its own, in ZimmoCanvas's runtime folder, so the person's own OpenCode is not migrated under them.
+  - **Pi** (`pi/`, `@earendil-works/pi-coding-agent`, its SDK in a shared sidecar): steer, commands (its templates, skills and extension commands), compact, usage, rewind and fork from its session tree, resume, models across providers, effort, images, the person's MCP servers through its MCP extension, streamed words; the deck's tools bridged in as pi tools; permissions by a gate in pi's tool pipeline; the sandbox by confining its commands (Seatbelt or bubblewrap, through its bash tool's spawn hook) and refusing its file tools outside the folders, with no extensions while sandboxed. An account's key goes only to its own provider.
+  - **Antigravity** (`acp/`, one generic Agent Client Protocol v1 client; a row in `acp/agents.ts` adds another ACP agent): Antigravity from Google's signed builds in the ACP registry, launched as `agy acp --app-data-dir zimmocanvas --disable-telemetry`, signed in only through its own ACP terminal sign-in. Gemini CLI was removed on 2026-12-13: Google stopped serving it for personal accounts on 2026-06-18 and moved them to Antigravity. Commands, compact (when it lists /compact), usage, resume, fork from the newest message (`fork: "latest"`: ACP's fork copies the whole session), models, effort, images, MCP (the deck's tools bridged over stdio when the agent has no HTTP MCP), its plan as a to-do list, streamed words; permissions as asks; on macOS the whole agent runs under Seatbelt for the sandbox, with only its own data folder open.
 
 #### E.3 The narrator
 
@@ -2391,24 +2634,26 @@ Unknown lines are ignored on both sides, so either side can be newer than the ot
   "role": { "narrates": "deck" },
   "brief": "Keep a progress story for every agent's task in this deck: read their events, write with progress.update, nothing else." }
 // the core wakes it with a turn, through the runtime adapter
-{ "type": "turn", "turn": "n41", "message": "new events: Ada 35 to 46, Bo 12 to 15",
-  "context": { "events": { "#agent/7f3c…": [35, 46], "#agent/a91e…": [12, 15] } } }
+{ "type": "turn", "turn": "n41", "message": "new events: Ada 35 to 46 (on the task t_k3m9q2), Bo 12 to 15 (no task yet)",
+  "context": { "events": { "#agent/7f3c…": [35, 46], "#agent/a91e…": [12, 15] },
+               "show": { "#agent/7f3c…": [ { "kind": "item", "url": "#card/pricing", "title": "Pricing card" } ] } } }   // ready to be pictures (E.4)
 // the API calls it uses most (it may use any)
-agent.events    { agent, range }   → the events in range [first, last], each cut to one line
-progress.read   { agent }          → that agent's story
+agent.events    { agent, range }   → the events in range [first, last], each cut to one line; the agent's own words to 600 characters
+progress.read   { agent }          → the tasks that agent was on
 progress.update { agent, changes: [ addStep | setStep | setCurrent | addMade | setQuestion | relate ] }
                 // relate: { agent: "#agent/…", relation: "waits on" | "same canvas" | … }
 ```
 
-- Made with the deck and never deleted; it shows in the launcher and the person's menu, not as a bubble of its own.
-- Woken after 10 new events from any agents, or 8 s after the last one, at most every 5 s; each turn names only what is new.
+- Made with the deck and never deleted; it shows in the launcher and the person's menu, not as a face of its own.
+- Woken after 10 new events from any agents, or 8 s after the last one, at most every 5 s; each turn names only what is new, and for each agent the task it is on, or that it has none yet.
+- Its first report on an agent with none adds the task; for small talk, a thank you or a short question it writes nothing. Work that goes on with an earlier task is written to that task by its id, set working again.
 - A fresh conversation each day, or when its context is three quarters full, starting from the open stories.
 - Auto permission: it never asks. It may read anything; by its brief it writes only the stories.
-- Budget: 0.05 US dollars per working agent per hour, pooled for the deck; over it, woken at most every 60 s. A failed turn keeps the last stories, and each bubble shows its agent's last tool.
+- Budget: 0.05 US dollars per working agent per hour, pooled for the deck; over it, woken at most every 60 s. A failed turn keeps the last stories, and each peek shows its agent's last tool.
 
 #### E.4 Tasks and their reports
 
-*Data, section 11.* A task: what was asked, the agents on it, the finding, steps with goal, method, expectation, result and one picture each, what was made, the open question. The narrator writes each report; the core keeps a plain one until it does.
+*Data, section 11.* A task: what was asked, the agents on it, the finding, a few steps with a picture each, what was made, the open question. A task is there once the narrator has written on it; the core adds none.
 
 ```
 // .zc/tasks/<id>.json, one file a task; an agent's runtime state names the task it is on now
@@ -2418,37 +2663,52 @@ progress.update { agent, changes: [ addStep | setStep | setCurrent | addMade | s
   "status": "working",                        // working | done | stuck | dropped
   "agent": "#agent/7f3c…", "agents": ["#agent/7f3c…", "#agent/b2a1…"],   // the lead now; everyone, in order
   "from": { "kind": "message" },               // message | agent | card | app
+  // the task's own picture; one the core found says "auto": true, and follows the work
   "hero": { "kind": "chart", "title": "Runs passed", "unit": "of 20", "labels": ["Before", "After"], "values": [17, 20] },
   "current": 3,
   "steps": [ { "id": 3, "title": "Rewrote the check", "goal": "…", "method": "…", "expect": "…",
                "result": null, "verdict": null, "status": "active", "agent": "#agent/7f3c…",
+               "since": 1765150100000, "at": null,   // when it was worked on: what was made then is its picture
                "picture": { "kind": "diff", "files": [{ "path": "suite/screens.test.mjs", "added": 9, "removed": 14 }] } } ],
-  "made": [ { "url": "#card/pricing", "title": "Pricing card" } ],
+  "made": [ { "url": "#card/pricing", "title": "Pricing card", "still": "/pictures/<hash>.webp" } ],
   "question": null,                          // { "text", "ask", "agent" }
-  "started": 1765150000000, "updated": 1765150312000 }
+  "started": 1765150000000, "updated": 1765150312000, "ended": null }
 
-// a picture: free HTML, or data the page draws; any may have a caption under it
-html { html, template? }      // up to 24 KB, often begun from a template (progress.templates)
+// a picture of the work itself: url opens it, still is how it looked then (a kept picture)
+item { url, still?, title? }   image { url | still }   video { url }   audio { url }
+compare { before, after }   gallery { items }          // of item, image or video; a gallery one to six
+// data the page draws
 checks { passed, runs }   diff { files: [{ path, added, removed }] }   chart { title, unit, labels, values }
-sources { items: [{ title, url }] }   item { url }   image { url }   progress { done, of, left }   quote { text }
+sources { items: [{ title, url }] }   progress { done, of, left }   quote { text }
+// free HTML, up to 24 KB and 90 words, often begun from a template (progress.templates)
+html { html, template? }
+// any may have a caption under it
 
 call progress.templates {}  → [{ name, use, html }]     // the templates to start a picture from
 ```
 
-- **A picture is free HTML, as a Decks card is.** The narrator writes whatever shows the work best: numbers side by side, a before and after, a screenshot with what to see in it marked, a small table, an SVG diagram. The page shows it in a box of its own (a shadow root) in the kit's colours and type, light or dark, so nothing in it reaches the report around it. What may not be in it is taken out before it is shown: scripts, handlers, frames, forms, and any address outside the deck. `#asset/…` addresses load the deck's files, a `<video>` or `<audio>` of one plays with its controls and never by itself, and an `<img>` of an `#item/…` or `#card/…` address is that item's picture as it is now (C.3); a link to a deck address opens it, as anywhere else.
+- **The core finds what there is to show.** An agent's events already say what it did: the items it put on a canvas or changed, the cards it wrote, the pictures it took of them (`picture.get` keeps each, C.3), the screenshots it read, the pictures, videos and sounds it wrote into the deck's assets, the files it edited, the pages it fetched. A step is matched with what was done between its `since` and `at`, and gets the best of it: what was made before what was only looked at, the newest picture of each thing; one thing seen in two states as a `compare`, several as a `gallery` of up to four, else the files changed as a `diff`, else the pages as `sources`. A piece of a drawing stands for the whole drawing, and a card placed on a canvas for the card. The task's own picture (`hero`) is the last thing made, as it ended up, and `made` lists what was made, each with its picture.
+- **A picture the core gave says `auto: true`** and goes on following the work; one the narrator set stays as it is. It is brought up to date with each report and at the end of each turn, within the task's own time (`started` to `ended`). Reports from before this get theirs once, when the core starts.
+- **How it looked then**: `still` is a kept picture, so a report shows the work as it was at that step and not as it is today. Once the kept picture has gone, the page shows the item as it is now; with neither, an empty tile.
+- **The core holds a report to few words** (3.7): longer ones are refused with the reason, which says to show it instead.
+- **The steps' times** are the core's: from where the step before ended to when the step was said to be done. Where several steps are told in one report, `events: [first, last]` on a step says which of the agent's events it was done in.
+- **A picture may be free HTML, as a Decks card is**, for what the work itself does not show: numbers side by side, a small table, an SVG diagram. The page shows it in a box of its own (a shadow root) in the kit's colours and type, light or dark, so nothing in it reaches the report around it. What may not be in it is taken out before it is shown: scripts, handlers, frames, forms, and any address outside the deck. `#asset/…` addresses load the deck's files, a `<video>` or `<audio>` of one plays with its controls and never by itself, and an `<img>` of an `#item/…` or `#card/…` address is that item's picture as it is now (C.3); a link to a deck address opens it, as anywhere else.
 - **Templates to start from.** `progress.templates` lists them, each with what it is for and its HTML: numbers (two to four large figures), compare (before and after), shot (a screenshot with its caption), checklist (what was checked, each held or not), timeline (steps with times), table, diagram (boxes and arrows in SVG), brief (the words asked, quoted). Their classes (`t-…`) are styled by the page, so a template stays short and every report reads as one family. The narrator fills one in or writes its own; it says which it began from in `template`.
-- **Data still works.** The eight data kinds are drawn by the page as before, for a small agent or a quick step; on a step a picture is small (about 200 px high at most), the task's own up to about 360 px, and anything taller is cut, with the report one press away.
+- **Sizes.** On a step a picture is small (about 200 px high at most), the task's own up to about 360 px, and anything taller is cut, with the report one press away.
 
-- A task starts with what was asked. A message from the person, a card or an app starts a new one, unless the agent's own task is still open (working or stuck), when the message goes on with it. A message from another agent brings the agent onto that agent's task, as its lead now.
-- The narrator writes reports with progress.update, change by change, so steps keep their ids: setTask, setTitle, setFinding, setStatus, addStep, setStep, setCurrent, setPicture (a step's, or the task's own with no step; an HTML picture or data), addMade, setQuestion, relate. It names the task by its id, or an agent for the task it is on now. An agent may say its own plan first with progress.plan.
-- Until either has spoken, the core keeps a plain report from what it sees (the message that started the turn, whether it ended), marked inferred, which ends with the turn. A turn ending does not close a task while another agent on it is still at its turn.
+- **The core adds no tasks.** It notes what an agent was asked, from whom, which agents were on it and whether that work is over, in `.zc/asked/<id>.json`: the fields of a task and the id it will have. `progress.read` never answers a note. The first report on it makes it the task of that id, with what was noted in it; a note never reported on goes when the agent is asked something else.
+- A message from the person, a card or an app starts a new note, unless the agent's own work is still open (working or stuck), when the message goes on with it. A message from another agent brings the agent onto that agent's work, as its lead now. What was only noted is over with its turn; a task is over when its report says so, or when the turn ends with every step done. A failed turn leaves either stuck.
+- A report that sets a finished task working again puts its agent back on it, and what the agent was asked since becomes part of it.
+- The agent's record says what it is on or did last, task or not (`work`: the id, what was asked, its status and times), so a face can say it works or finished, and a peek what it was asked, with no report. Only a task has a way into Progress, and only a task that ends is told in the notification center.
+- The narrator writes reports with progress.update, change by change, so steps keep their ids: setTask, setTitle, setFinding, setStatus, addStep, setStep, setCurrent, setPicture (a step's, or the task's own with no step; an HTML picture or data), addMade, setQuestion, relate. It names the task by its id, or an agent for the task it is on now; with `new: true` the agent's other work starts a task of its own. An agent may say its own plan first with progress.plan, which waits on the note until a report makes it a task.
+- A turn ending does not close a task while another agent on it is still at its turn.
 - A task that ends is put in the notification center (B.9), headed by its title with its finding under it, and its picture, and stays as its report says it.
-- The same fields as Decks's progress.json (task, steps with goal, method, expect), so one progress card shows both. An agent's story from before tasks becomes its task the first time it is read.
+- The same fields as Decks's progress.json (task, steps with goal, method, expect), so one progress card shows both. A deck from before is put in order once, when the core starts: an agent's story from before tasks becomes its task, and the tasks the core used to add by itself go to the trash (30 days), but for the ones agents are still on, which become notes.
 - Only the narrator writes reports: an agent at work is not given progress.update.
 
 #### E.5 Agent presence
 
-*Protocol, section 11.* What shows an agent at work on a canvas: its cursor, the items it is changing, the bubble's one line.
+*Protocol, section 11.* What shows an agent at work on a canvas: its cursor, the items it is changing, and where its face goes.
 
 ```
 event agent.presence {
@@ -2460,6 +2720,7 @@ call presence.set { canvas, items?, position?, status? }     // an agent may say
 
 - The core sends one whenever an agent's call changes items on a canvas: those items, the middle of the last one, and the narrator's current step title.
 - Marks last 5 s after the last touch.
+- The Agents layer hears the event (D.16) and stands the agent's face beside `position` on the canvas in front, 10 px off the item, kept on the screen; the face follows the camera frame by frame and goes home when the mark runs out (3.6).
 
 #### E.6 Agent work, animated
 
@@ -2471,7 +2732,7 @@ who made it     the core sends each canvas update with its maker (a frame of kin
                 it and compares each item it changed, before and after
 
 arrives         the cursor (an arrow in the agent's colour, its name beside it) comes in
-                from the screen's edge nearest the agent's bubble             400 ms
+                from the screen's edge nearest the agent's face               400 ms
 travels         to the middle of each change, on a gentle curve, never jumping;
                 quicker for a short way                                       250 to 600 ms
 works on        the items it is changing are outlined in its colour, breathing
@@ -2491,7 +2752,7 @@ off the screen  nothing moves where the person is not looking; a chip at the scr
                 edge, "Ada is working here", points the way, and a press flies there
 turn ends       what the turn changed glows softly and fades                  3 s
                 the cursor leaves                                             1.5 s later
-                the bubble says what changed ("Changed 4 things"); pressing it lights them again
+                the peek says what changed ("Changed 4 things"); pressing it lights them again
 ```
 
 - The person's camera never moves for an agent, and nothing is in the way: an agent's animation takes no pointer, and the person can press, select and drag through it.
@@ -2609,7 +2870,7 @@ agent record:  "effort", "skills": ["own"] | ["own", "user"], "mcp": { … }, "f
 - **The core does these for every runtime**, whatever it can: the queue (kept in the agent's runtime state, listed, edited, held on Stop), ZimmoCanvas's own commands (/status, /usage, /model, /rewind, /context where the runtime can, /help, answered without a turn), usage kept by agent and day from the turns' usage (a turn costs what it added to its session's running total; a smaller total than the last is a new session), the warning near a limit and the switch at one (a restart on the other account, resumed when the runtime can resume), search over conversations (a full-text index in core.sqlite) and export, undoing canvas and card changes with a rewind (B.5), notifications for questions and permissions, the sandbox's check on its own calls (E.9), personal assistants (E.7), progress stories (E.3, E.4), and voice (the page's own).
 - **Settings the runtime cannot change live** are applied at its next start, when the agent is between turns, with the conversation resumed.
 - **The Claude adapter** declares all of it: steering pushes into the SDK's open input stream, taken at the next step; commands from `supportedCommands()` and `commands_changed`; compacting with `/compact`; usage from each result, `getContextUsage()` and the SDK's rate-limit events; rewind and fork with `forkSession`; models from `supportedModels()`, or the models API for an API key; effort with the `effort` option and `applyFlagSettings`; pictures as image parts, up to 5 MB; the person's skills with `settingSources: ["user"]` and extra `mcpServers`; the context breakdown with `getContextUsage`; the sandbox with Claude Code's file-tool settings and its system sandbox (E.9).
-- **The echo stand-in** is for debugging and the checks alone: its Descriptor says `debug: true`, and runtime.list leaves it out unless the core runs with ZIMMO_DEBUG (the live suite sets it), so the page never offers it. It declares turns and a sandbox with nothing to confine (it reaches no file and runs no command), and, as a personal assistant, routes "route <task> to <agent>" through the deck's tools.
+- **The echo stand-in** is for debugging and the checks alone: its Descriptor says `debug: true`, and runtime.list leaves it out unless the core runs with ZIMMO_DEBUG (the live suite sets it), so the page never offers it. It declares turns and a sandbox with nothing to confine (it reaches no file and runs no command), and, as a personal assistant, routes "route <task> to <agent>" through the deck's tools. A message that starts with "draw", said about a canvas, puts a note on that canvas through the deck's tools, so the checks can watch an agent at work on a canvas (E.5).
 
 #### E.9 The agents' sandbox
 
@@ -2629,7 +2890,7 @@ file.places {} → { home, places: [{ name, path, url, kind }], drives: [..] }  
 ```
 
 - **The core's check**, before any call runs: for an agent's call with the sandbox on, every `file:///` URL in its arguments must lie in its folders, read for a call that changes nothing, read and write for one that changes the deck; a blocked path is refused either way, and a path is judged where its links lead too. Letter case is ignored on Windows and macOS.
-- **The Claude adapter** (sidecar/sandbox.ts): read-and-write folders and the temporary folders become `additionalDirectories`; `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories` are on, read-only folders are `blockReadsExemptPaths`, blocked paths `workingDirectoriesExclude`; the `sandbox` is enabled with `failIfUnavailable`, no `allowUnsandboxedCommands`, `filesystem.allowWrite` the writable folders, `denyRead` the home folder with `allowRead` every listed folder, blocked paths in `denyWrite` and as `credentials.files` denied. The words for the agent list its folders and blocked paths.
+- **The Claude adapter** (sidecar/claude/sandbox.ts): read-and-write folders and the temporary folders become `additionalDirectories`; `permissions.blockReadsOutsideWorkingDirectories` and `blockWritesOutsideWorkingDirectories` are on, read-only folders are `blockReadsExemptPaths`, blocked paths `workingDirectoriesExclude`; the `sandbox` is enabled with `failIfUnavailable`, no `allowUnsandboxedCommands`, `filesystem.allowWrite` the writable folders, `denyRead` the home folder with `allowRead` every listed folder, blocked paths in `denyWrite` and as `credentials.files` denied. The words for the agent list its folders and blocked paths.
 - **Checked on macOS** with a real agent: the Read tool and `head ~/.zshrc` refused by Claude Code, Python opening and writing in the home folder refused by the system ("Operation not permitted"), a write in /tmp let through.
 - **Apps**: `.zc/apps/allowed.json` keeps, by app, a hash of the install and start commands the person allowed; a server app whose commands are not allowed posts an `approval` notification (Allow, Don't allow) and does not start; Allow keeps the hash and starts it.
 - The design cards on the canvas show the layers, the folder list, the chooser and each system's limits.

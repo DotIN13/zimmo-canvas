@@ -1,6 +1,6 @@
 [package]
 name = "zimmo-cloud"
-description = "Zimmo Cloud for ZimmoCanvas (spec B.7): the program a person's machines sync a deck through. A cell keeps each deck's histories merged and its changes numbered, and passes them on. A program of its own: it shares nothing with the core but the line and the histories."
+description = "Zimmo Cloud for ZimmoCanvas (spec B.7): the program a person's machines sync a deck through. A cell keeps each deck's histories merged and its changes numbered, and passes them on. Its own pages draw and edit the canvases it keeps, by the page's socket (spec C.9). A program of its own: it shares nothing with the core but the line, the histories, and what both must do alike for a page."
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 zimmo-history = { path = "../zimmo-history" }
 zimmo-sync = { path = "../zimmo-sync" }
-serde.workspace = true
+zimmo-logic = { path = "../zimmo-logic" }
 serde_json.workspace = true
 # the same versions and features the core builds with, so one build of each serves both
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "net", "signal"] }
@@ -26,3 +26,4 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
+base64 = "0.22"

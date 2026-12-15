@@ -51,7 +51,7 @@ export async function startCore() {
 }
 
 /** Starts Zimmo Cloud (B.7, B.10) on a data folder of its own. `stop()` ends it and removes the folder. */
-export async function startCloud() {
+export async function startCloud({ viewer = false } = {}) {
 	if (!existsSync(CLOUD)) throw new Error("Build the cloud first: cargo build -p zimmo-cloud");
 	const data = realpathSync(mkdtempSync(join(tmpdir(), "zc-suite-cloud-")));
 	const port = await new Promise((found) => {
@@ -62,7 +62,9 @@ export async function startCloud() {
 		});
 	});
 	const address = `http://127.0.0.1:${port}`;
-	const child = spawn(CLOUD, ["--data", data, "--port", String(port), "--address", address], { stdio: ["ignore", "pipe", "pipe"] });
+	// with the viewer, a signed-in person's deck is drawn at the cloud's front door (C.9); without it, listed
+	if (viewer && !existsSync(join(INSTALL, "viewer", "index.html"))) throw new Error("Build the viewer first: npm run build:viewer");
+	const child = spawn(CLOUD, ["--data", data, "--port", String(port), "--address", address, ...(viewer ? ["--viewer", join(INSTALL, "viewer")] : [])], { stdio: ["ignore", "pipe", "pipe"] });
 	let said = "";
 	await new Promise((ready, reject) => {
 		const timer = setTimeout(() => reject(new Error(`The cloud did not start: ${said}`)), 20_000);
@@ -196,14 +198,49 @@ export function unframe(bytes) {
 }
 
 /** A page of this machine's Chrome on the core, with what its console said. Needs the page built (npm run build:page). */
-export async function openPage(address, { width = 1280, height = 800, dark = false } = {}) {
+export async function openPage(address, { width = 1280, height = 800, dark = false, cookie } = {}) {
 	if (!existsSync(join(INSTALL, "shell", "index.html"))) throw new Error("Build the page first: npm run build:page");
 	const { chromium } = await import("playwright");
 	const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--use-angle=metal"] });
-	const page = await browser.newPage({ viewport: { width, height }, colorScheme: dark ? "dark" : "light" });
+	const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? "dark" : "light" });
+	// a browser already signed in somewhere: the cookie its sign-in set, as "name=value"
+	// (for the whole site: a cookie given a longer address is kept for that path alone)
+	if (cookie) await context.addCookies([{ name: cookie.split("=")[0], value: cookie.slice(cookie.indexOf("=") + 1), url: new URL(address).origin }]);
+	const page = await context.newPage();
 	const errors = [];
 	page.on("pageerror", (error) => errors.push(String(error)));
 	page.on("console", (message) => { if (message.type() === "error" && !/favicon|404/.test(message.text())) errors.push(message.text()); });
 	await page.goto(address);
 	return { page, errors, close: () => browser.close() };
+}
+
+/** How many items a page's own engine finds for some words: its find bar is asked, and answers "1 of 3". */
+export async function foundIn(page, text) {
+	await page.keyboard.press("Meta+f");
+	const input = page.locator(".z-find input");
+	await input.waitFor();
+	await input.fill(text);
+	const count = page.locator(".z-find-count");
+	await count.waitFor();
+	const said = (await count.textContent()).trim();
+	await page.keyboard.press("Escape");
+	await page.locator(".z-find").waitFor({ state: "detached" });
+	return said;
+}
+
+/**
+ * One call over a socket of the page's own kind, as the person signed in there: the whole answer,
+ * `{ value }` or `{ error }`. With `share`, the socket of a guest on a canvas edited together;
+ * it rejects with "no socket" when the cloud opens none.
+ */
+export function askedFrom(page, name, args = {}, { share } = {}) {
+	return page.evaluate(async ([name, args, share]) => {
+		const socket = new WebSocket(`ws://${location.host}/ws${share ? `?share=${share}` : ""}`);
+		await new Promise((open, fail) => { socket.onopen = open; socket.onerror = () => fail(new Error("no socket")); });
+		const answer = new Promise((done) => (socket.onmessage = (message) => { if (typeof message.data !== "string") return; const said = JSON.parse(message.data); if (said.type === "answer") done(said); }));
+		socket.send(JSON.stringify({ type: "call", id: "r1", name, args }));
+		const said = await answer;
+		socket.close();
+		return said;
+	}, [name, args, share ?? null]);
 }

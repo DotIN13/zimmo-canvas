@@ -14,7 +14,7 @@ import { h } from "../shared/dom.ts";
 const MOST_COUNTED = 1000;
 
 /** How many matches the query has in the document, and which one is selected (0 when none is). */
-export function countMatches(view: EditorView, query: SearchQuery): { total: number; current: number } {
+function countMatches(view: EditorView, query: SearchQuery): { total: number; current: number } {
 	if (!query.valid || !query.search) return { total: 0, current: 0 };
 	const { from, to } = view.state.selection.main;
 	const cursor = query.getCursor(view.state) as Iterator<{ from: number; to: number }>;

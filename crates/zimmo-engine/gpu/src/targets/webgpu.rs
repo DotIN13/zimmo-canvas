@@ -40,9 +40,7 @@ pub async fn open_all(found: Found, targets: Vec<wgpu::SurfaceTarget<'static>>, 
 	for target in targets {
 		surfaces.push(instance.create_surface(target).map_err(|e| e.to_string())?);
 	}
-	// Compressed pictures (`Gpu::compressed_picture`) where the adapter has them: Apple's GPUs, most phones.
-	let required_features = adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_ASTC;
-	let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_features, ..Default::default() }).await.map_err(|e| e.to_string())?;
+	let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await.map_err(|e| e.to_string())?;
 	let mut gpu = Gpu::on(device, queue, Api::WebGpu, samples);
 	for (index, surface) in surfaces.into_iter().enumerate() {
 		if index == 0 {

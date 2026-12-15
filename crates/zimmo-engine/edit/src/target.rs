@@ -6,7 +6,7 @@
 //! edge; a link chip; the solid item or arrow a press takes; and last the ground, the canvas's or
 //! a region's.
 
-use crate::geometry::{Point, distance};
+use crate::geometry::Point;
 use crate::handles::{Grab, is_host};
 use crate::items::{Found, find, is_region};
 use crate::pick::pick;
@@ -281,11 +281,6 @@ pub(crate) fn painted_above(view: &View, a: &str, b: &str) -> bool {
 		(Some(a), Some(b)) => a > b,
 		_ => false,
 	}
-}
-
-#[allow(dead_code)]
-pub(crate) fn near(a: Point, b: Point, reach: f64) -> bool {
-	distance(a, b) <= reach
 }
 
 #[cfg(test)]

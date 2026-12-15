@@ -12,7 +12,7 @@ use crate::rules;
 use crate::{Edit, Editor, Modifiers, Outcome, View};
 use engine_scene::Rect;
 use engine_scene::arrows::{Route, Side};
-use engine_scene::connectors::{Joint, STROKE, Spec, route, side_name};
+use engine_scene::connectors::{Joint, STROKE, Spec, route};
 use serde_json::{Map, Value, json};
 
 /// How far a drawn arrow has to be dragged to be one, in screen pixels; a press alone with the
@@ -369,13 +369,4 @@ fn curved(points: &[[f64; 2]]) -> Vec<[f64; 2]> {
 	}
 	let (p, q) = (points[0], points[points.len() - 1]);
 	vec![p, [p[0] + (q[0] - p[0]) / 3.0, p[1] + (q[1] - p[1]) / 3.0], [p[0] + (q[0] - p[0]) * 2.0 / 3.0, p[1] + (q[1] - p[1]) * 2.0 / 3.0], q]
-}
-
-/// What an end is written as, for the tests and the overlay.
-#[allow(dead_code)]
-pub(crate) fn side_of(joint: &Joint) -> Option<&'static str> {
-	match joint {
-		Joint::Item { side: Some(side), .. } => Some(side_name(*side)),
-		_ => None,
-	}
 }

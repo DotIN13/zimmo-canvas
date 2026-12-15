@@ -1,0 +1,10 @@
+{
+	"about": "Agents on the canvas (spec 3.6): the face each agent floats as and the ring round it, when its peek opens and leaves, how large its chat and the list of every agent are, and how a face stands beside the item its agent is changing. The agent kit and the Agents app read these figures from here.",
+	"face": { "size": 48, "quiet": 36, "gap": 14, "edge": 16, "seats": 8 },
+	"ring": { "least": 0.04, "planning": 0.16 },
+	"peek": { "rest": 320, "leave": 180, "width": 304 },
+	"chat": { "width": 420, "height": 600, "gap": 12, "least": 320 },
+	"list": { "width": 392, "height": 600, "gap": 12, "least": 320 },
+	"drift": { "beside": 10, "most": 8 },
+	"reread": 20000
+}

@@ -14,7 +14,7 @@ import type { Ctx } from "./view.ts";
 const lib = () => import("@cantoo/pdf-lib");
 
 /** A turn's change: pages (counted as they stand) a quarter more, +90 clockwise. */
-export function turnChange(ctx: Ctx, positions: number[], by: number): Change {
+function turnChange(ctx: Ctx, positions: number[], by: number): Change {
 	const turns: Record<string, number | null> = {};
 	for (const n of positions) {
 		const info = ctx.pages[n - 1];

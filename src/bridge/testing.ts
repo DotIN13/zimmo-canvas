@@ -19,8 +19,15 @@ export interface SentCall {
 /** A core for tests. Calls are answered at once unless `hold` is set; while `down`, every call rejects as offline. */
 export function fakeCore(answers: Record<string, (args: never) => unknown> = {}) {
 	const calls: SentCall[] = [];
+	/** Who hears the core's events: the names asked for, the listener, and the URL watched with them. */
+	const hearing = new Set<{ names: string[]; fn: (name: string, data: Json) => void; about?: Url }>();
 	const core = {
 		calls,
+		hearing,
+		/** Sends an event to everything that hears its name. */
+		tell(name: string, data: Json = null) {
+			for (const one of [...hearing]) if (one.names.includes(name)) one.fn(name, data);
+		},
 		down: false,
 		hold: false,
 		named: (name: string) => calls.filter((call) => call.name === name),
@@ -36,6 +43,11 @@ export function fakeCore(answers: Record<string, (args: never) => unknown> = {})
 			fileUrl: (self, name) => `/${self.startsWith("#app/") ? "app" : "cards"}/${self.replace(/^#\w+\//, "")}/${name}`,
 			theme: () => "light",
 			accent: () => null,
+			hear(names, fn, about) {
+				const one = { names, fn, ...(about ? { about } : {}) };
+				hearing.add(one);
+				return () => void hearing.delete(one);
+			},
 		} satisfies BridgeDeps as BridgeDeps,
 	};
 	return core;

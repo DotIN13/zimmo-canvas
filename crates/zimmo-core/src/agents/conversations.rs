@@ -69,7 +69,9 @@ fn brief(event: &Value) -> Value {
 		_ => data.to_string(),
 	};
 	let line: String = said.split_whitespace().collect::<Vec<_>>().join(" ");
-	let cut = match line.char_indices().nth(200) {
+	// what was said is worth more of its words than what a tool was handed or answered
+	let most = if event["kind"] == "message" { 600 } else { 200 };
+	let cut = match line.char_indices().nth(most) {
 		Some((at, _)) => format!("{}…", &line[..at]),
 		None => line,
 	};

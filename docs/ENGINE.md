@@ -2,7 +2,7 @@
 
 The engine (spec 6) owns a canvas's document, lays it out, shapes its text, draws it, and tells
 the page where its cards and apps go. This file covers the drawing crates, the face in the page
-(`crates/zimmo-engine/web`, `src/canvas/stage`) and the face in the core (`shot`). The editor
+(`crates/zimmo-engine/web`, `src/stage`) and the face in the core (`shot`). The editor
 (`crates/zimmo-engine/edit`) has its own file, `docs/EDITOR.md`.
 
 ## The crates
@@ -89,7 +89,7 @@ painted at the exact scale, and the new level is shown in one frame once it cove
 ## The tile worker
 
 One wasm module runs twice: `Engine` on the page and `TilePainter` in a worker
-(`src/canvas/stage/tiles.worker.ts`), which holds the same document and paints it as 512-pixel
+(`src/stage/tiles.worker.ts`), which holds the same document and paints it as 512-pixel
 tiles on its own device, the same API as the page's. The page compiles the wasm once and hands the
 compiled module to the worker.
 
@@ -187,9 +187,9 @@ nothing of it. The other canvas is not drawn live inside the tile.
 ## Icons
 
 `icon` and `icon_font` items whose library is `lucide` (or `feather`) are drawn from
-`src/canvas/stage/icons/lucide.json`: every lucide icon as SVG path data in a 24 by 24 box, and
+`src/stage/icons/lucide.json`: every lucide icon as SVG path data in a 24 by 24 box, and
 lucide's older names for some (`home` is `house`). The file is made by
-`node src/canvas/stage/icons/vendor.mjs <path to a lucide package>` and kept in the repository
+`node src/stage/icons/vendor.mjs <path to a lucide package>` and kept in the repository
 with lucide's notice (`LUCIDE-LICENSE`, ISC). It is not in the wasm and not fetched until a canvas
 has an icon: the engine asks for an icon by its key (`library|name|weight`), the worker looks it up
 (`icons.ts`) and hands its paths to both halves. An icon is drawn as lines 2 wide with round ends,
@@ -217,7 +217,7 @@ to rest on a text item and `textGone` when it leaves. `find` draws its matches o
 canvas; `showMatch(i)` marks one and glides the camera to it when it is not well inside the view.
 The engine draws no text selection.
 
-The page's side is `src/canvas/stage/text.ts`: `createText(layer, engine)` answers one object the
+The page's side is `src/stage/text.ts`: `createText(layer, engine)` answers one object the
 stage calls (`pointerAt`, `pointerLeft`, `cameraMoved`, `copy`, `clear`, `destroy`). It keeps one
 element in the layer that moves by the camera's one transform, and in it, for the item the
 pointer has rested on for 60 ms, one see-through element a line, stretched to the engine's width.
@@ -234,7 +234,7 @@ throws when there is no such command or it could not be done. `docs/EDITOR.md` l
 
 ## What the engine carries out for the editor
 
-`docs/EDITOR.md` is the editor's side of this. The face (`web/src/canvas.rs`) does the following.
+`docs/EDITOR.md` is the editor's side of this. The face (`web/src/canvas.rs`, with what each frame draws in `web/src/canvas/drawing.rs`) does the following.
 
 - **Every input goes to `Editor::input`**, the wheel too. A wheel step the editor passes on is a
   card's that was gone into, and `Engine.input` answers false. Any other wheel step the engine pans
@@ -300,12 +300,12 @@ Notes, prompts and contexts are pen's own items and are kept, drawn as pen draws
 ## Building and testing
 
 ```
-npm run wasm                          both builds, into src/canvas/stage/pkg and pkg-gl
+npm run wasm                          both builds, into src/stage/pkg and pkg-gl
 node tools/build-engine.mjs pkg       one of them
 cargo test -p engine-doc              one crate's tests; also engine-scene, engine-text,
                                       engine-paint, engine-render, engine-gpu, engine-shot, engine-web
 npx tsc --noEmit                      the page's TypeScript
-npx vitest run src/canvas/stage       its tests (text.ts, icons.ts, addresses.ts)
+npx vitest run src/stage       its tests (text.ts, icons.ts, addresses.ts)
 ```
 
 - wasm-bindgen's CLI must be 0.2.129, the version `web/Cargo.toml` pins.

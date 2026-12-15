@@ -3,6 +3,7 @@
 	"kind": "static",
 	"icon": "users",
 	"color": "#2563eb",
+	"layer": "layer.html",
 	"window": {
 		"width": 860,
 		"height": 640

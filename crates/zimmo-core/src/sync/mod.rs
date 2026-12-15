@@ -3,11 +3,14 @@
 //! - this file: what the machine keeps about sync, the `sync.*` calls, and signing in with a code.
 //! - `line`: the one WebSocket to the deck's cell: joining, taking what other machines changed,
 //!   sending what this one did.
+//! - `join`: what a machine that joins the account's deck with a deck of its own does about it.
 //! - `histories`: the deck's histories by the names they go by on the line.
 //! - `files`: what is not a history: a project's files, by fingerprint.
 //!
 //! ```text
-//! .zc/sync/state.json    { on, cloud, account, machine, deck, large }     what the person chose
+//! .zc/sync/state.json    { on, cloud, account, machine, deck, name, joining?, large }
+//!                        what the person chose, which deck is the account's (its id and name,
+//!                        as the cloud said), and what a join under way has done so far
 //! .zc/sync/key           <machine id>.<key>                               readable by the person only
 //! .zc/sync/ledger.json   the deck's generation, the last change held, and what the cloud has
 //!                        confirmed of each history (zimmo-sync's Ledger)
@@ -22,6 +25,7 @@
 
 pub mod files;
 pub mod histories;
+pub mod join;
 pub mod line;
 pub mod own;
 
@@ -47,8 +51,11 @@ struct Kept {
 	cloud: Option<String>,
 	account: Option<Value>,
 	machine: Option<Value>,
-	/// The id the deck goes by in the cloud; the deck's own when None.
+	/// The id of the account's deck, as the cloud last said; None until it has been asked (this
+	/// deck's own id stands in, which is the account's when this machine was its first).
 	deck: Option<String>,
+	/// The name the account's deck goes by in the cloud.
+	deck_name: Option<String>,
 	/// Bytes over which a file waits to be asked for; the rules' figure when None.
 	large: Option<u64>,
 }
@@ -94,6 +101,11 @@ pub struct Sync {
 	pub(crate) check_now: AtomicBool,
 	/// The last comparison: when, how many histories were compared, which differed.
 	pub(crate) checked: Mutex<Option<(u64, usize, Vec<String>)>>,
+	/// Set when the cloud is to be asked which deck is the account's before the line next joins:
+	/// it never was, or the machine was signed in again, or the cloud refused the deck it named.
+	pub(crate) ask_deck: AtomicBool,
+	/// What a join under way has done so far (`join.rs`); None when this machine is not joining.
+	pub(crate) joining: Mutex<Option<join::Joining>>,
 	/// The projects' files, which sync by fingerprint.
 	pub files: files::Files,
 	/// The person's settings and workspace, which sync as histories kept beside their files.
@@ -113,8 +125,11 @@ impl Sync {
 			account: state.get("account").filter(|v| v.is_object()).cloned(),
 			machine: state.get("machine").filter(|v| v.is_object()).cloned(),
 			deck: text("deck"),
+			deck_name: text("name"),
 			large: state.get("large").and_then(Value::as_u64),
 		};
+		let ask_deck = kept.deck.is_none();
+		let joining = state.get("joining").and_then(join::Joining::from_json);
 		let ledger = read("ledger.json").map(|kept| Ledger::from_json(&kept)).unwrap_or_default();
 		Sync {
 			folder,
@@ -128,6 +143,8 @@ impl Sync {
 			wants: Mutex::new(vec![]),
 			check_now: AtomicBool::new(false),
 			checked: Mutex::new(None),
+			ask_deck: AtomicBool::new(ask_deck),
+			joining: Mutex::new(joining),
 			files: files::Files::default(),
 			own: own::Own::default(),
 		}
@@ -150,8 +167,9 @@ impl Sync {
 
 	// ---- what the line asks
 
-	/// The cloud's address, this machine's key and the deck's id there, when sync is on and
-	/// signed in: everything the line needs to join.
+	/// The cloud's address, this machine's key and the id of the account's deck, when sync is on
+	/// and signed in: everything the line needs to join. The id is the one last heard; when
+	/// `ask_deck` is set the cloud is asked for it first (`claim`).
 	pub(crate) fn ready(&self, core: &Core) -> Option<(String, String, String)> {
 		let kept = self.kept.lock();
 		if !kept.on {
@@ -269,6 +287,7 @@ impl Sync {
 			"account": kept.account,
 			"machine": kept.machine,
 			"deck": kept.deck.unwrap_or_else(|| core.deck.id.clone()),
+			"name": kept.deck_name,
 			"number": self.ledger.lock().number,
 			"waiting": waiting,
 			"problems": live.problems,
@@ -296,7 +315,11 @@ impl Sync {
 
 	fn write_kept(&self) -> ApiResult<()> {
 		let kept = self.kept.lock().clone();
-		let state = json!({ "on": kept.on, "cloud": kept.cloud, "account": kept.account, "machine": kept.machine, "deck": kept.deck, "large": kept.large });
+		let joining = self.joining.lock().as_ref().map(join::Joining::to_json);
+		let mut state = json!({ "on": kept.on, "cloud": kept.cloud, "account": kept.account, "machine": kept.machine, "deck": kept.deck, "name": kept.deck_name, "large": kept.large });
+		if let Some(joining) = joining {
+			state["joining"] = joining;
+		}
 		Ok(self.put("state.json", pretty(&state).as_bytes())?)
 	}
 
@@ -412,6 +435,8 @@ async fn signin(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 						kept.account = Some(done["account"].clone());
 						kept.machine = Some(done["machine"].clone());
 					}
+					// whichever account this is, its deck is the one to join: asked before the line comes up
+					core.sync.ask_deck.store(true, Ordering::SeqCst);
 					let written = core.sync.write_key(&key).and_then(|()| core.sync.write_kept());
 					break written.err().map(|e| e.to_string());
 				}
@@ -432,7 +457,8 @@ async fn signin(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	Ok(core.sync.status(&core))
 }
 
-/// Signing out: the account forgets this machine, and the key is thrown away. The deck stays.
+/// Signing out: the account forgets this machine, and the key is thrown away. The deck stays
+/// here, whole, and stays the account's on its other machines.
 async fn signout(core: Arc<Core>, _: Value, _: Caller) -> Answer {
 	let (cloud, machine) = {
 		let kept = core.sync.kept.lock();
@@ -457,23 +483,52 @@ async fn signout(core: Arc<Core>, _: Value, _: Caller) -> Answer {
 	Ok(core.sync.status(&core))
 }
 
+/// Why the cloud could not say which deck is the account's.
+pub(crate) enum NoDeck {
+	/// The cloud could not be reached, or could not answer now: asked again later.
+	Lost(String),
+	/// The cloud will not say: asking again alone would not help.
+	Refused(String),
+}
+
+/// Asks the cloud which deck is the account's (spec B.7, one deck for an account), offering this
+/// machine's own for when the account has none yet. The answer is the deck this machine joins.
+/// When it is not the one the ledger was kept for, nothing the ledger says holds: it starts
+/// empty, and joining merges this machine's deck into the account's (`join.rs`).
+pub(crate) async fn claim(core: &Core, cloud: &str, key: &str) -> Result<String, NoDeck> {
+	let offered = json!({ "id": core.deck.id, "name": core.deck.name });
+	let (status, answer) =
+		ask(core, reqwest::Method::POST, &format!("{cloud}/api/deck"), Some(key), Some(offered)).await.map_err(|e| NoDeck::Lost(e.to_string()))?;
+	let Some(id) = answer.get("id").and_then(Value::as_str).filter(|_| status == 200).map(str::to_string) else {
+		return Err(match status {
+			401 => NoDeck::Refused("The cloud does not know this machine any more. Sign in again".into()),
+			500.. => NoDeck::Lost(said(status, &answer).to_string()),
+			_ => NoDeck::Refused(said(status, &answer).to_string()),
+		});
+	};
+	let changed = {
+		let mut kept = core.sync.kept.lock();
+		let was = kept.deck.clone().unwrap_or_else(|| core.deck.id.clone());
+		kept.deck = Some(id.clone());
+		kept.deck_name = answer.get("name").and_then(Value::as_str).map(str::to_string);
+		was != id
+	};
+	if changed {
+		*core.sync.ledger.lock() = Ledger::default();
+		core.sync.unwritten.store(true, Ordering::SeqCst);
+		*core.sync.joining.lock() = None;
+	}
+	core.sync.write_kept().map_err(|e| NoDeck::Lost(e.to_string()))?;
+	core.sync.ask_deck.store(false, Ordering::SeqCst);
+	core.sync.tell(core);
+	Ok(id)
+}
+
 fn set(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	{
 		let mut kept = core.sync.kept.lock();
 		if let Some(on) = args.get("on").and_then(Value::as_bool) {
 			kept.on = on;
-		}
-		if let Some(deck) = maybe(args, "deck") {
-			if deck.len() > 64 || !deck.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-				return Err(ApiError::bad_args("that is not a deck's id"));
-			}
-			let deck = (deck != core.deck.id).then(|| deck.to_string());
-			if kept.deck != deck {
-				kept.deck = deck;
-				// another deck in the cloud: nothing this machine was told about the last one holds
-				*core.sync.ledger.lock() = Ledger::default();
-				core.sync.unwritten.store(true, Ordering::SeqCst);
-			}
 		}
 		if let Some(large) = args.get("large").and_then(Value::as_u64) {
 			kept.large = Some(large);

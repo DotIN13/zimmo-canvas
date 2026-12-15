@@ -26,7 +26,7 @@ async fn read(core: &Arc<Core>, canvas: &str) -> Value {
 /// Another person with an account on the same cloud, and a machine of theirs.
 async fn another(run: &Running, email: &str, name: &str) -> Scratch {
 	let account = run.cloud.accounts.create(email, "correct horse battery", name, now()).map_err(|p| p.text()).expect("an account").id;
-	machine(&Running { cloud: run.cloud.clone(), address: run.address.clone(), account }, &format!("{name}'s laptop"), None).await
+	machine(&Running { cloud: run.cloud.clone(), address: run.address.clone(), account, folder: run.folder.clone() }, &format!("{name}'s laptop")).await
 }
 
 async fn get(core: &Core, address: &str) -> (u16, String) {
@@ -37,7 +37,7 @@ async fn get(core: &Core, address: &str) -> (u16, String) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_canvas_is_shared_forked_by_someone_else_follows_its_owner_and_is_trusted() {
 	let run = cloud().await;
-	let ada = machine(&run, "Mac", None).await;
+	let ada = machine(&run, "Mac").await;
 	a_canvas(&ada).await;
 
 	// sharing is the person's own act
@@ -171,7 +171,7 @@ async fn a_canvas_is_shared_forked_by_someone_else_follows_its_owner_and_is_trus
 #[tokio::test(flavor = "multi_thread")]
 async fn a_share_for_named_people_is_forked_only_by_them_and_one_that_follows_its_canvas_is_sent_by_itself() {
 	let run = cloud().await;
-	let ada = machine(&run, "Mac", None).await;
+	let ada = machine(&run, "Mac").await;
 	a_canvas(&ada).await;
 	let shared = call(&ada.core, "share.create", json!({ "canvas": "launch-plan", "frame": "hero", "who": ["bo@example.org"], "follows": "current" })).await;
 	let address = shared["address"].as_str().unwrap().to_string();

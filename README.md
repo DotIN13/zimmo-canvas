@@ -50,7 +50,10 @@ shows, make an account there and type the code. A canvas is shared from your men
 canvas; someone else's is opened from Open a shared canvas.
 
 - Beyond one machine, put it behind TLS and give `--address` the https address people reach it at.
-- `--shares <address>` serves shared canvases from a second address, apart from the accounts'.
+- `--viewer <folder>` serves the viewer: your deck drawn and edited in a browser at the cloud's
+  address, and shared canvases opened there (spec C.9). Build it first with `npm run build:viewer`
+  and give it the `viewer` folder. Without it the cloud lists the deck and shows shares as plain
+  pages.
 - `--backup <folder>` writes a backup there every 15 minutes. `zimmo-cloud check --data <folder>`
   reads one through, and `zimmo-cloud restored --data <folder>` is run once on data put back
   from one.

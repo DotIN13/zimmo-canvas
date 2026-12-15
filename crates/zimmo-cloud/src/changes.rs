@@ -172,17 +172,17 @@ fn read(all: &[u8]) -> (Vec<Head>, u64) {
 	(heads, at as u64)
 }
 
-fn read_one(all: &[u8], at: usize) -> Option<Head> {
+fn read_one(all: &[u8], offset: usize) -> Option<Head> {
 	let u16_at = |i: usize| Some(u16::from_le_bytes(all.get(i..i + 2)?.try_into().ok()?) as usize);
 	let u32_at = |i: usize| Some(u32::from_le_bytes(all.get(i..i + 4)?.try_into().ok()?));
 	let u64_at = |i: usize| Some(u64::from_le_bytes(all.get(i..i + 8)?.try_into().ok()?));
-	let length = u32_at(at)? as usize;
-	let rest = all.get(at + 8..at + 4 + length)?;
-	if length < 4 || check(rest) != u32_at(at + 4)? {
+	let length = u32_at(offset)? as usize;
+	let rest = all.get(offset + 8..offset + 4 + length)?;
+	if length < 4 || check(rest) != u32_at(offset + 4)? {
 		return None;
 	}
-	let start = at + 8;
-	let end = at + 4 + length;
+	let start = offset + 8;
+	let end = offset + 4 + length;
 	let number = u64_at(start)?;
 	let time = u64_at(start + 8)?;
 	let kind = kind_of(*all.get(start + 16)?)?;

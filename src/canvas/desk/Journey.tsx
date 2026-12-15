@@ -9,10 +9,10 @@
 
 import { createEffect, createMemo, createSignal, For, onSettled } from "solid-js";
 import type { Outline } from "../../api/gen/api.ts";
-import { homeVisit, setComposerOpen, setHomeVisit, showDesktop } from "../core/actions.ts";
+import { homeVisit, setHomeVisit, showDesktop } from "../core/actions.ts";
 import { HOME, call, canvasName, canvasUrl, deck, desktopName, socket } from "../core/deck.ts";
-import { reducedMotion } from "../core/motion.ts";
-import type { StageHandle } from "../stage/Stage.tsx";
+import { reducedMotion } from "../../look/motion.ts";
+import type { StageHandle } from "../../stage/Stage.tsx";
 import { Desktop } from "./Desktop.tsx";
 import { createJourney, leastZoom, type JourneyStage, type Place } from "./journey.ts";
 
@@ -31,8 +31,7 @@ export function Journey() {
 
 	const journey = createJourney({
 		front: desktopName,
-		// going in or out is moving between places: the composer folds away, so the place arrived at is seen whole
-		show: (name) => { if (deck.workspace.composer.open) setComposerOpen(false); showDesktop(name); },
+		show: showDesktop,
 		stage: (name) => faces.get(name),
 		places: () => places,
 		window: (name) => outlines.get(name)?.window,

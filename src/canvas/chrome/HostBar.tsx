@@ -5,10 +5,10 @@
 
 import { createSignal, onSettled, Show } from "solid-js";
 import { Maximize2, SlidersHorizontal } from "lucide";
-import type { StageHandle } from "../stage/Stage.tsx";
+import type { StageHandle } from "../../stage/Stage.tsx";
 import { openApp, openWindow } from "../core/actions.ts";
-import { Icon } from "../core/Icon.tsx";
-import { lingering } from "../core/motion.ts";
+import { Icon } from "../../look/Icon.tsx";
+import { lingering } from "../../look/motion.ts";
 
 interface Over {
 	url: string;

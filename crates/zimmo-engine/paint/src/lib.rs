@@ -11,6 +11,7 @@ pub mod list;
 pub mod look;
 pub mod mesh;
 pub mod outline;
+pub mod outline_of;
 pub mod overlay;
 pub mod painter;
 pub mod tiles;

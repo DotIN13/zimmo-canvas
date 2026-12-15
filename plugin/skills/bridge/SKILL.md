@@ -49,11 +49,14 @@ An app is a page in its own frame. It loads /zimmo.js with a plain script tag be
 | `root` | ShadowRoot | A card only: its place in the page. Query its elements here, never on document. An app has a document of its own. |
 | `call` | (name, args) => Promise<answer> | Any call of the API (the api skill), made as this card or app. Rejects with { code, message }. |
 | `expose` | (what: Exposed) => Exposure | Says what it offers beyond its saved state: a title, values worked out from its state, controls the inspector and agents can run. |
-| `on` | ("view" \| "state" \| "instance" \| "open", listener) => stop | on("view", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on("state", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. on("instance", (keys, caller) => …) when the state of what it is opened on changed in another page showing it, or by an agent (D.12); opened on nothing, it hears what "state" hears. on("open", (version, caller) => …) when what it is opened on changed: a file written by another page, an agent or another program (D.10); read it again. The answer stops listening. |
+| `on` | ("view" \| "state" \| "instance" \| "open" \| "desk", listener) => stop | on("view", (view, changed) => …) when it is resized, rethemed, selected or put to sleep; on("state", (keys, caller) => …) when its state changed in another placement, on another device, or by an agent. A card that never listens for state is restarted instead. on("instance", (keys, caller) => …) when the state of what it is opened on changed in another page showing it, or by an agent (D.12); opened on nothing, it hears what "state" hears. on("open", (version, caller) => …) when what it is opened on changed: a file written by another page, an agent or another program (D.10); read it again. on("desk", (desk) => …) when what is in front of the person changed: the canvas, its camera, the selection or the window in front (D.16), at most once a frame. The answer stops listening. |
 | `frame` | (draw: (time) => void) => stop | A drawing loop that runs only while awake, paused when it is out of sight. Use it for every animation instead of requestAnimationFrame. |
 | `file` | (name) => string | An address the page can load: one of its own files ("data.json"), an #asset/<project>/<path>, or a file outside the deck its manifest lists. Needed for addresses set from a script; addresses written in its HTML and CSS are made whole for it. |
 | `state` | State | Saved values that matter (a form, a choice), shared by every placement, kept in its history, seen by agents. |
 | `instance` | Instance | What it is opened on (D.10): { url, open, state }. url is its own URL (#app/preview?open=%23asset/a.pdf), open the URL it is opened on or null, state that instance's own saved values (the page and zoom a PDF was left at); opened on nothing, state is the app's own. |
+| `hear` | (names, listener, about?) => stop | The core's events as they happen (the api skill lists them), instead of asking again and again: hear(["agent.changed", "progress.changed"], (name, data) => …). With about, also what only those watching that URL are told: an agent's conversation is hear(["agent.event", "agent.delta"], listener, "#agent/ada"). The answer stops it; it stops by itself when the card or app is taken down. |
+| `desk` | Desk | What is in front of the person now on the page that shows it (D.16): the canvas, where its camera is, what is selected, the window in front. Kept current; on("desk") tells of a change. |
+| `layer` | Layer | An app's layer only (D.16), the page its app.json names under layer: layer.solid(boxes) says where it is solid. Left out everywhere else. |
 
 ## View
 
@@ -132,6 +135,26 @@ What expose() answers.
 |---|---|
 | `changed(keys?)` | says a computed value moved, so the inspector and agents read it again |
 
+## Desk
+
+What is in front of the person on the page (D.16).
+
+| Field | What it is |
+|---|---|
+| `canvas` | string: the canvas in front, by its name; "home" on Home |
+| `camera` | { x, y, zoom } \| null: the canvas point at the screen's top left corner and the zoom, so a canvas point p is on the screen at (p - camera) * zoom; null where no canvas is drawn (a tab of the app's own) |
+| `selection` | string[]: the ids of the items selected on that canvas |
+| `window` | Url \| null: the window in front, as its URL; null while the canvas itself is in front |
+
+## Layer
+
+What only an app's layer is given (D.16): a see-through page as large as the screen, in front of the canvas and its windows and behind the page's own top row and menus.
+
+| Field | What it is |
+|---|---|
+| `solid` | (boxes: { x, y, width, height, radius? }[]) => void: says where the layer is solid, in its own CSS pixels. It shows and takes the pointer inside the boxes only; everywhere else what is behind it shows and is pressed. Say it again whenever what it draws moves; with no boxes it shows nothing |
+| `cover` | (on: boolean) => void: while on, the layer is in front of the page's own floating controls too, not only its windows; for a sheet that fills a small screen |
+
 ## card.json
 
 Beside a card's index.html in cards/<name>/. card.create writes it; edit it to change the size or list more files.
@@ -164,6 +187,7 @@ In an app's folder, apps/<name>/. With none, the app is a static page named afte
 | `color` | string | A hex colour for its icon. |
 | `window` | { width, height } | Its window's first size. |
 | `opens` | { kind, extensions }[] | The kinds of file it opens (D.10): a file's URL opens in the app Settings names for its kind, else the first that opens it, as #app/<name>?open=<URL>. |
+| `layer` | string | A page of the app's own folder ("layer.html") drawn in front of the canvas and its windows, as large as the screen and see-through (D.16). It is given the same bridge with a layer member, and says where it is solid. Shown only while the person has it switched on in Settings (Layers); an app of the deck starts switched off. |
 
 ## zimmo/kit
 
@@ -209,3 +233,30 @@ zimmo/kit (D.14): what the built-in apps share, served to every app as /zimmo/ki
 | `fileUrl` | (path) => string | A server path as a file:/// URL. |
 | `chooseOnServer` | (zimmo, options?) => Promise<Chosen \| null> | The folder chooser over the server's folders. |
 | `accentFor` | (color, theme) => { fill, on, soft, ink } | The readable shades of one colour for a theme. |
+| `keepSolid` | (zimmo, root?) => { again(), stop() } | For an app's layer (D.16): tells the page the box of every element marked data-solid, and keeps telling as they change, move or are resized. data-solid="16" adds 16 px round the element for its shadow. Everything a layer draws has to be inside a marked element. |
+
+## zimmo/agents
+
+zimmo/agents (D.17): the agent kit, what every app uses to work with the deck's agents, served as /zimmo/agents.js with its styles at /zimmo/agents.css. Every app page the core serves has an import map naming it: import { agentsOf, chat } from "zimmo/agents" works in any module, compiled or not. Link /zimmo/kit.css and then /zimmo/agents.css. What it knows is kept live, what it does is one call each, and what it draws are the parts ZimmoCanvas's own Agents app is made of. Each part is an element the app places where it likes, with a dispose() to call when it is taken away. An export that changes takes a new name.
+
+| Export | Value | What it does |
+|---|---|---|
+| `agentsOf` | (zimmo) => Agents | The deck's agents, kept live, one for a page: ready (a promise), all(), get(id), story(id) (the task an agent is on, as Progress tells it), title(url), on(fn) and read(). |
+| `idOf` | (url) => string | The id in an agent's URL. |
+| `urlOf` | (id) => Url | An agent's URL from its id. |
+| `talkWith` | (zimmo, agent) => Talk | One agent's conversation, kept live while it is held: rows(), status(), asking(), busy(), queue(), story(), on(fn); send(message, { about, selection, attachments, after }), stop(), answer(ask, value), queued(action, turn), rewind(turn, undo), fork(turn); close() when done with it. |
+| `canSteer` | (agent) => boolean | Whether a message sent while this agent works reaches it at once, not after its turn. |
+| `ringOf` | (agent, story?, read?) => Ring | What the circle round an agent's face shows: its state (none, working, planning, asking, finished, failed, stopped) and how far its task is. read is the id of the last finished task the person has seen. |
+| `ringWords` | (ring) => string | A ring in a few words, for a title or a screen reader. |
+| `progressOf` | (story) => { done, steps, share } | How far a task is: steps done, steps in all, and the share between 0 and 1. |
+| `statusWord` | (status) => string | An agent's status as the word the person reads. |
+| `agentFace` | (agent, ring, size?) => Element | An agent's face in its ring. |
+| `peek` | (agent, story, ring, asked, does, hints?) => Element | The small glass panel that says what an agent is doing now: its step, its question with the answers, or how its task ended, and a way into Progress. |
+| `composer` | (zimmo, agents, options) => Composer | The box a message is written in: what it is about, attachments, @ to find anything, / commands, dictation, the model, the queue. options.talk() answers the Talk it sends to; options.about() what the message is about; options.marked() the words the person marked in the app, which show as a chip and go under the message as a quote; options.choose lets the person pick the agent. |
+| `aboutDesk` | (zimmo, agents) => About[] | What is in front of the person, as what a message is about: the window pressed last, else the canvas in front and what is selected on it. Hand it to a composer or a chat as about: () => aboutDesk(zimmo, agents). Empty in a tab of the app's own. |
+| `conversation` | (zimmo, agents, talk, options) => Conversation | An agent's conversation: what was said, what it did, its plans and questions, with rewind and fork on the person's messages. |
+| `taskStory` | (agent, story, titleOf, open) => Element | The task an agent is on, narrated: its finding, its steps and what it made. |
+| `stepsBar` | (story) => Element | A task's steps as a bar of segments. |
+| `stepLine` | (story) => string | Where a task is, in a line: the step it is on of how many. |
+| `chat` | (zimmo, agents, options) => Chat | The whole chat with one agent: its face and ring, the Chat and Progress tabs, the line that says what it is doing with Stop, and the composer. options: agent, tab, about(), selection(), marked() (words marked in the app, sent under the message as a quote), choose(agent) (given, the person may change agent from the composer), project(), open(url), progress(), settings(), usage(), close(). |
+| `waitingAsk` | (rows) => Row \| undefined | The question an agent is waiting on, when it has one. |

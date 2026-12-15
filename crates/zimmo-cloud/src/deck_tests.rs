@@ -314,8 +314,7 @@ fn a_push_to_a_name_that_moved_lands_on_the_history_where_it_is_now() {
 	cy.sync(&mut cell);
 	assert_eq!(cy.canvases.keys().collect::<Vec<_>>(), vec!["canvas/plan"]);
 	// a new canvas may take the name that was left
-	let mut dee = Machine::default();
-	dee.ledger = cy.ledger.clone();
+	let mut dee = Machine { ledger: cy.ledger.clone(), ..Machine::default() };
 	dee.canvases.insert("canvas/launch".into(), canvas("Another launch"));
 	dee.push_all(&mut cell);
 	assert_eq!(dee.refused, vec![]);

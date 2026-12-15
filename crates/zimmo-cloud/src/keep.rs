@@ -33,18 +33,18 @@ pub struct Kept {
 }
 
 /// Copies a folder's files to another, taking the other's place when all are written.
-fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
-	let coming = to.with_extension("coming");
+fn copy_folder(source: &Path, folder: &Path) -> io::Result<()> {
+	let coming = folder.with_extension("coming");
 	let _ = fs::remove_dir_all(&coming);
-	copy_into(from, &coming)?;
-	let _ = fs::remove_dir_all(to);
-	fs::rename(coming, to)
+	copy_into(source, &coming)?;
+	let _ = fs::remove_dir_all(folder);
+	fs::rename(coming, folder)
 }
 
-fn copy_into(from: &Path, to: &Path) -> io::Result<()> {
-	fs::create_dir_all(to)?;
-	for entry in fs::read_dir(from)?.flatten() {
-		let target = to.join(entry.file_name());
+fn copy_into(source: &Path, folder: &Path) -> io::Result<()> {
+	fs::create_dir_all(folder)?;
+	for entry in fs::read_dir(source)?.flatten() {
+		let target = folder.join(entry.file_name());
 		if entry.path().is_dir() {
 			copy_into(&entry.path(), &target)?;
 		} else {
@@ -57,17 +57,17 @@ fn copy_into(from: &Path, to: &Path) -> io::Result<()> {
 /// Brings a backup folder level with what the cloud holds now. Accounts are written as they
 /// stand at one moment; each deck is copied while its room is held; a file's bytes, which never
 /// change under their fingerprint, are copied once and never removed from the backup.
-pub fn backup(cloud: &Cloud, to: &Path) -> io::Result<Kept> {
-	fs::create_dir_all(to)?;
+pub fn backup(cloud: &Cloud, out: &Path) -> io::Result<Kept> {
+	fs::create_dir_all(out)?;
 	let mut kept = Kept::default();
-	let beside = to.join("accounts.sqlite.coming");
+	let beside = out.join("accounts.sqlite.coming");
 	cloud.accounts.copy_to(&beside).map_err(|problem| io::Error::other(problem.text()))?;
-	fs::rename(beside, to.join("accounts.sqlite"))?;
+	fs::rename(beside, out.join("accounts.sqlite"))?;
 	for account in cloud.rooms.accounts() {
 		for deck in cloud.rooms.decks_of(&account) {
 			let room = cloud.rooms.room(&account, &deck)?;
 			let room = room.lock();
-			let target = to.join("decks").join(&account);
+			let target = out.join("decks").join(&account);
 			fs::create_dir_all(&target)?;
 			copy_folder(&cloud.data.join("decks").join(&account).join(&deck), &target.join(&deck))?;
 			drop(room);
@@ -77,7 +77,7 @@ pub fn backup(cloud: &Cloud, to: &Path) -> io::Result<Kept> {
 	for account in cloud.blobs.accounts() {
 		let from = cloud.data.join("blobs").join(&account);
 		for folder in fs::read_dir(&from).into_iter().flatten().flatten().filter(|entry| entry.path().is_dir()) {
-			let target = to.join("blobs").join(&account).join(folder.file_name());
+			let target = out.join("blobs").join(&account).join(folder.file_name());
 			fs::create_dir_all(&target)?;
 			for file in fs::read_dir(folder.path())?.flatten() {
 				let there = target.join(file.file_name());
@@ -93,7 +93,7 @@ pub fn backup(cloud: &Cloud, to: &Path) -> io::Result<Kept> {
 	}
 	// shares: the versions shown never change, so each is copied once; a share revoked goes from the backup too
 	let from = cloud.data.join("shares");
-	let target = to.join("shares");
+	let target = out.join("shares");
 	fs::create_dir_all(&target)?;
 	let here: HashSet<String> = fs::read_dir(&from)
 		.into_iter()
@@ -131,9 +131,9 @@ pub fn backup(cloud: &Cloud, to: &Path) -> io::Result<Kept> {
 		}
 	}
 	if from.parent().is_some_and(|data| data.join("reports.jsonl").is_file()) {
-		fs::copy(cloud.data.join("reports.jsonl"), to.join("reports.jsonl"))?;
+		fs::copy(cloud.data.join("reports.jsonl"), out.join("reports.jsonl"))?;
 	}
-	fs::write(to.join("backup.json"), json!({ "at": crate::now(), "decks": kept.decks, "files": kept.blobs, "shares": kept.shares }).to_string())?;
+	fs::write(out.join("backup.json"), json!({ "at": crate::now(), "decks": kept.decks, "files": kept.blobs, "shares": kept.shares }).to_string())?;
 	Ok(kept)
 }
 

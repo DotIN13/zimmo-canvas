@@ -184,7 +184,7 @@ async fn ws(State(core): Shared, headers: HeaderMap, Query(query): Query<HashMap
 		return (StatusCode::FORBIDDEN, "This deck answers only its own page").into_response();
 	}
 	let key = query.get("key").cloned().or_else(|| headers.get("x-zimmo-key").and_then(|k| k.to_str().ok()).map(str::to_string));
-	upgrade.max_message_size(64 * 1024 * 1024).on_upgrade(move |socket| socket::serve(core, socket, key))
+	upgrade.max_message_size(zimmo_logic::page::LARGEST_MESSAGE).on_upgrade(move |socket| socket::serve(core, socket, key))
 }
 
 // ---- cards
@@ -203,9 +203,9 @@ async fn card_part(
 	}
 	let folder = cards::folder(&core, &name);
 	// an inline module, by its place among the module scripts of the page it is in
-	let (path, module) = match path.rsplit_once(".m").and_then(|(page, rest)| Some((page, rest.strip_suffix(".js")?.parse::<usize>().ok()?))) {
-		Some((page, nth)) if page.ends_with(".html") => (page.to_string(), Some(nth)),
-		_ => (path, None),
+	let (path, module) = match zimmo_logic::cards::module_of(&path) {
+		Some((page, nth)) => (page.to_string(), Some(nth)),
+		None => (path, None),
 	};
 	// an old version comes from the history; a part it does not keep is read as it is now
 	let from_history = query.get("version").filter(|v| !v.is_empty()).and_then(|version| {
@@ -228,7 +228,7 @@ async fn card_part(
 		None => None,
 	};
 	match (text, module) {
-		(Some(html), Some(nth)) => match module_scripts(&html).into_iter().nth(nth) {
+		(Some(html), Some(nth)) => match zimmo_logic::cards::module_scripts(&html).into_iter().nth(nth) {
 			Some(script) => bytes(script.into_bytes(), "text/javascript; charset=utf-8", &headers),
 			None => not_found("That script"),
 		},
@@ -237,25 +237,6 @@ async fn card_part(
 		(Some(text), None) => bytes(text.into_bytes(), &content_type(&found), &headers),
 		(None, _) => file(&found, &headers).await,
 	}
-}
-
-/// The bodies of the inline `<script type="module">` elements of a piece of HTML, in order.
-pub fn module_scripts(html: &str) -> Vec<String> {
-	let lower = html.to_lowercase();
-	let mut scripts = vec![];
-	let mut at = 0;
-	while let Some(open) = lower[at..].find("<script").map(|i| i + at) {
-		let Some(tag_end) = lower[open..].find('>').map(|i| i + open) else { break };
-		let Some(close) = lower[tag_end..].find("</script").map(|i| i + tag_end) else { break };
-		let tag = &lower[open..tag_end];
-		let is_module = tag.contains("type=\"module\"") || tag.contains("type='module'") || tag.contains("type=module");
-		let has_source = tag.contains(" src=") || tag.contains("\tsrc=") || tag.contains("\nsrc=");
-		if is_module && !has_source {
-			scripts.push(html[tag_end + 1..close].to_string());
-		}
-		at = close + "</script".len();
-	}
-	scripts
 }
 
 async fn asset(State(core): Shared, Path(path): Path<String>, headers: HeaderMap) -> Response {
@@ -362,7 +343,7 @@ async fn app(State(core): Shared, Path(params): Path<Vec<String>>, request: Requ
 
 /// What every app page the core serves imports by bare name (D.14): the kit, and the names cards
 /// import, as the shell's own page maps them (src/index.html).
-const IMPORT_MAP: &str = r#"<script type="importmap">{"imports":{"zimmo/kit":"/zimmo/kit.js","zimmo/jsx":"/shell/lib/jsx.mjs","d3":"/shell/lib/d3.mjs","three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","gsap":"https://cdn.jsdelivr.net/npm/gsap@3.15.0/+esm","chart.js":"https://cdn.jsdelivr.net/npm/chart.js@4.5.1/+esm"}}</script>"#;
+const IMPORT_MAP: &str = r#"<script type="importmap">{"imports":{"zimmo/kit":"/zimmo/kit.js","zimmo/agents":"/zimmo/agents.js","zimmo/jsx":"/shell/lib/jsx.mjs","d3":"/shell/lib/d3.mjs","three":"https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/","gsap":"https://cdn.jsdelivr.net/npm/gsap@3.15.0/+esm","chart.js":"https://cdn.jsdelivr.net/npm/chart.js@4.5.1/+esm"}}</script>"#;
 
 /// An app page with the import map put first in its head, before any script can import.
 pub fn with_import_map(html: &str) -> String {
@@ -398,9 +379,10 @@ async fn app_file(core: &Arc<Core>, name: &str, found: &FilePath, wanted: &str, 
 	file(found, headers).await
 }
 
-/// The kit every app may use (D.14): /zimmo/kit.js and /zimmo/kit.css, built with the page.
+/// The kits every app may use, built with the page: /zimmo/kit.js and /zimmo/kit.css (D.14), and
+/// the agent kit, /zimmo/agents.js and /zimmo/agents.css (D.17).
 async fn kit(State(core): Shared, Path(name): Path<String>, headers: HeaderMap) -> Response {
-	if !matches!(name.as_str(), "kit.js" | "kit.css") {
+	if !matches!(name.as_str(), "kit.js" | "kit.css" | "agents.js" | "agents.css") {
 		return not_found("That part of the kit");
 	}
 	file(&core.options.install.join("shell").join("kit").join(&name), &headers).await
@@ -480,17 +462,12 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn inline_modules_are_counted_in_order() {
-		let html = "<div></div><script type=\"module\">one</script><script src=\"x.js\" type=\"module\"></script><script>plain</script><SCRIPT type='module'>two</SCRIPT>";
-		assert_eq!(module_scripts(html), vec!["one", "two"]);
-	}
-
-	#[test]
 	fn an_app_page_gets_the_import_map_first_in_its_head() {
 		let page = with_import_map("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><script src=\"/zimmo.js\"></script></head><body></body></html>");
 		let map = page.find("type=\"importmap\"").expect("a map");
 		assert!(map < page.find("/zimmo.js").unwrap() && map > page.find("<head>").unwrap(), "{page}");
 		assert!(page.contains("\"zimmo/kit\":\"/zimmo/kit.js\""));
+		assert!(page.contains("\"zimmo/agents\":\"/zimmo/agents.js\""));
 		// a page with no head still gets it before anything else, and a page mapping the kit itself is left alone
 		assert!(with_import_map("<script type=module src=main.ts></script>").starts_with("<script type=\"importmap\">"));
 		let own = "<head><script type=\"importmap\">{\"imports\":{\"zimmo/kit\":\"./kit.js\"}}</script></head>";

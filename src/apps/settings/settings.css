@@ -130,3 +130,61 @@
 .s-sync-address { font-size: 13px; overflow-wrap: anywhere; color: var(--z-accent); }
 .s-sync-digits { font-size: 32px; font-weight: 600; letter-spacing: 0.18em; font-variant-numeric: tabular-nums; user-select: all; }
 .s-sync-actions { display: flex; gap: 8px; }
+
+/* Accounts (3.10): what agents are paid by, grouped by runtime */
+.s-accounts { display: flex; flex-direction: column; gap: 18px; }
+.s-account-group { display: flex; flex-direction: column; }
+.s-account-runtime { margin: 0; padding: 0 0 2px; font-size: 12.5px; font-weight: 600; color: var(--z-muted); }
+.s-account { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; min-width: 0; }
+.s-account + .s-account { border-top: 1px solid var(--z-line); }
+.s-account-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.s-account-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* how it pays, in one word, as Decks's model picker shows it: the plan, or API */
+.a-item-words .s-account-tag { flex: none; padding: 1px 7px; border-radius: 5px; background: var(--z-raised); color: var(--z-muted); font-size: 12px; font-weight: 500; line-height: 1.4; }
+.a-item-words .s-account-tag[data-kind="api"] { background: color-mix(in srgb, var(--z-amber) 28%, transparent); color: var(--z-ink); }
+.s-key { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--z-raised); color: var(--z-muted); flex: none; }
+.s-users { display: flex; flex: none; }
+.s-users .z-face-wrap + .z-face-wrap { margin-left: -6px; }
+.s-users .z-face { box-shadow: 0 0 0 2px var(--z-paper); }
+/* the page: what it is for with Add account beside it, then the groups */
+.s-accounts-pane { display: flex; flex-direction: column; gap: 18px; }
+.s-accounts-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.s-accounts-head .a-hint { margin: 0; }
+.s-accounts-head .z-button { flex: none; }
+/* how much of its plan an account has used, when its runtime has said (3.22) */
+.s-account-limit { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; font-size: 12px; color: var(--z-muted); }
+.s-account-limit .s-meter { width: 120px; }
+@media (width < 600px) { .s-account-limit { display: none; } }
+/* Add account: a modal wizard (3.10), one step at a time */
+.s-wiz { width: min(440px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+.s-wiz-title { font-size: 16px; font-weight: 600; }
+.s-wiz-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.s-wiz-foot { display: flex; align-items: center; gap: 8px; }
+.s-wiz-lead { color: var(--z-muted); line-height: 1.45; }
+.s-wiz-options { display: flex; flex-direction: column; gap: 6px; }
+.s-wiz-option { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); text-align: left; color: inherit; cursor: pointer; transition: border-color var(--z-fast), background var(--z-fast); }
+.s-wiz-option:hover { border-color: var(--z-line-strong); }
+.s-wiz-option[aria-checked="true"] { border-color: var(--z-accent); background: color-mix(in srgb, var(--z-accent) 6%, var(--z-paper)); }
+.s-wiz-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--z-line-strong); transition: border-color var(--z-fast), border-width var(--z-fast); }
+.s-wiz-option[aria-checked="true"] .s-wiz-radio { border: 5px solid var(--z-accent); }
+.s-wiz-option-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.s-wiz-option-words b { font-size: 13px; font-weight: 600; }
+.s-wiz-option-words span { font-size: 12px; color: var(--z-muted); }
+.s-wiz-open { align-self: flex-start; text-decoration: none; gap: 6px; }
+.s-wiz-label { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--z-muted); }
+.s-wiz-link { display: flex; gap: 6px; }
+.s-wiz-url { flex: 1; min-width: 0; font-size: 12px; color: var(--z-muted); }
+.s-wiz-code { font-family: var(--z-mono); }
+.s-wiz-note { font-size: 12px; color: var(--z-muted); }
+.s-wiz-inline { padding: 0; border: 0; background: none; color: var(--z-accent); font: inherit; cursor: pointer; }
+.s-wiz-inline:hover { text-decoration: underline; }
+.s-wiz-options { max-height: min(360px, 52vh); overflow-y: auto; }
+.s-wiz-device { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); }
+.s-wiz-device-code { font-family: var(--z-mono); font-size: 22px; font-weight: 600; letter-spacing: 0.08em; user-select: all; }
+.s-wiz-wait, .s-wiz-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--z-muted); }
+.s-wiz-end { display: flex; align-items: flex-start; gap: 12px; }
+.s-wiz-end b { font-size: 14px; font-weight: 600; }
+.s-wiz-end p { margin-top: 4px; font-size: 13px; color: var(--z-muted); overflow-wrap: anywhere; }
+.s-wiz-end-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; }
+.s-wiz-ok { background: color-mix(in srgb, var(--z-green) 16%, transparent); color: var(--z-green); }
+.s-wiz-bad { background: color-mix(in srgb, var(--z-red) 14%, transparent); color: var(--z-red); }

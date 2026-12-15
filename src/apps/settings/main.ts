@@ -1,8 +1,8 @@
 // Settings (spec 3.13): the theme, the language, the deck's folder, sync, the keyboard shortcuts as
 // a list to read, screen reader support, whether agents work in a sandbox and the folders they may
-// use (3.23, folders.ts, chosen with the shared folder chooser), what agents used and
-// their accounts' plan limits (3.22, usage.ts), the filesystem: folders on the server apps may open files from
-// (Documents, Preview), and experimental features. Read with
+// use (3.23, folders.ts, chosen with the shared folder chooser), the accounts agents are paid by
+// (3.10, accounts.ts), what agents used and their accounts' plan limits (3.22, usage.ts), the filesystem: folders on the server apps may open files from
+// (Documents, Preview), the apps that draw on the canvas (D.16, layers.ts), and experimental features. Read with
 // settings.read and changed the moment it is set: one setting with settings.update, and one entry
 // of a list (the agents' sandbox, the filesystem) with sandbox.update and filesystem.update, which the
 // core makes on the list as it then is. Every change answers the settings with their version, and
@@ -16,11 +16,13 @@ import "../../look/kit.css";
 import "../shared/shared.css";
 import "./settings.css";
 
-import { Accessibility, Ban, Copy, FlaskConical, Folder, FolderPlus, FolderSync, Gauge, Keyboard, Settings2, Trash2, WandSparkles } from "lucide";
+import { Accessibility, Ban, Copy, FlaskConical, Folder, FolderPlus, FolderSync, Gauge, Keyboard, KeyRound, Layers, Settings2, Trash2, WandSparkles } from "lucide";
 import type { IconNode } from "lucide";
 import { useAccent } from "../shared/accent.ts";
 import { chooseOnServer } from "../shared/chooser.ts";
 import { pathOf } from "../shared/places.ts";
+import { accountsPane } from "./accounts.ts";
+import { layersPane } from "./layers.ts";
 import { runtimesPane } from "./runtimes.ts";
 import { enforcedWords, ordered, type Access, type Confines, type Folder as AgentFolder } from "./folders.ts";
 import { said, startApp, stateText } from "../shared/app.ts";
@@ -28,7 +30,7 @@ import { button, choice, fieldRow, ICON, iconButton, keys, toggle } from "../sha
 import { copy, fill, h, icon, type Child } from "../shared/dom.ts";
 import { attempt, notice } from "../shared/panels.ts";
 import { whileAwake } from "../shared/poll.ts";
-import { glideList } from "../shared/rows.ts";
+import { glideList, keptRows, type KeptRow } from "../shared/rows.ts";
 import { shortcutsWith } from "./shortcuts.ts";
 import { syncPane } from "./sync.ts";
 import { usagePane } from "./usage.ts";
@@ -42,6 +44,8 @@ interface Settings {
 	screenReader: boolean;
 	agents: { sandbox: { on: boolean; folders?: AgentFolder[] }; updates?: boolean };
 	experimental?: { zoomCrossing?: boolean };
+	/** Which apps' layers show on the canvas, by app name, where the person has said (D.16). */
+	layers?: Record<string, boolean>;
 	/** The accent colour every app uses ("#rrggbb"); null while each app keeps its own (3.13). */
 	accent?: string | null;
 	/** When no banner comes in, "HH:MM" to "HH:MM"; null for never (3.20). */
@@ -119,8 +123,6 @@ const sync = syncPane(zimmo);
 const reader = [0, 1].map(() => toggle("Screen reader support", false, (next) => void set({ screenReader: next })));
 const sandbox = toggle("Agents sandbox", false, (next) => void set({ agents: { sandbox: { on: next } } }));
 // ---- the folders a sandboxed agent may use (3.23): the deck and the temporary folders always, then the list
-/** The deck and the list as drawn, to draw them again only when they change. */
-let foldersShown = "";
 const enforced = h("p", { class: "s-enforced" });
 const folderList = h("div", { class: "a-fields s-folders" });
 const sandboxed = h(
@@ -144,11 +146,16 @@ async function blockPath(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "any", title: "Block a path for agents", lead: "Agents never read or write it, even inside a folder they may use", button: "Block" });
 	if (chosen) await setFolder(chosen.path, "block");
 }
-const fixedRow = (path: string, says: string) => h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: path }, path), h("span", { class: "s-folder-says" }, says), h("span"));
-function folderRow(folder: AgentFolder): HTMLElement {
+/** A folder that is always open, and what is said of it. */
+interface FixedFolder {
+	path: string;
+	says: string;
+}
+const fixedRow = ({ path, says }: FixedFolder) => h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: path }, path), h("span", { class: "s-folder-says" }, says), h("span"));
+function folderRow(folder: AgentFolder): KeptRow<AgentFolder> {
 	const remove = iconButton(Trash2, `Take ${folder.path} out of the list`, () => void setFolder(folder.path));
 	if (folder.access === "block") {
-		return h("div", { class: "s-folder s-folder-blocked" }, icon(Ban, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), h("span", { class: "s-folder-says" }, "Blocked"), remove);
+		return { element: h("div", { class: "s-folder s-folder-blocked" }, icon(Ban, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), h("span", { class: "s-folder-says" }, "Blocked"), remove) };
 	}
 	const access = choice<Access>(
 		[
@@ -159,16 +166,18 @@ function folderRow(folder: AgentFolder): HTMLElement {
 		(next) => void setFolder(folder.path, next),
 		`What agents may do in ${folder.path}`,
 	);
-	return h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), access.element, remove);
+	return { element: h("div", { class: "s-folder" }, icon(Folder, ICON.row), h("span", { class: "s-folder-path a-mono", title: folder.path }, folder.path), access.element, remove), show: (now) => access.set(now.access) };
 }
+const drawFolders = keptRows<AgentFolder | FixedFolder>(
+	folderList,
+	(one) => ("says" in one ? `always ${one.path}` : `${one.access === "block" ? "blocked" : "open"} ${one.path}`),
+	(one) => ("says" in one ? { element: fixedRow(one) } : folderRow(one)),
+);
 function showFolders(now: Settings): void {
 	const next = (now.agents.sandbox?.folders ?? []).filter((one) => one && typeof one.path === "string");
 	const on = now.agents.sandbox?.on === true;
 	sandboxed.hidden = !on;
-	const shown = JSON.stringify([now.deck.folder, next]);
-	if (shown === foldersShown && folderList.childElementCount) return;
-	foldersShown = shown;
-	fill(folderList, [fixedRow(now.deck.folder, "The deck, always read and write"), fixedRow("Temporary folders", "The system's, always read and write"), ordered(next).map(folderRow)]);
+	drawFolders([{ path: now.deck.folder, says: "The deck, always read and write" }, { path: "Temporary folders", says: "The system's, always read and write" }, ...ordered(next)]);
 }
 /** What this server's runtime says it can enforce, read once the section is shown. */
 async function readEnforced(): Promise<void> {
@@ -197,9 +206,11 @@ function setQuiet(turned?: boolean): Promise<void> {
 }
 const zoomCrossing = toggle("Zoom into and out of canvases", false, (next) => void set({ experimental: { zoomCrossing: next } }));
 const shortcuts = h("div", { class: "a-fields" });
-/** The filesystem's folders as drawn, to draw them again only when they change. */
-let placesShown = "";
 const placeList = h("div", { class: "a-fields s-places" });
+/** The filesystem's folders, or with none the words that say so, under the empty name. */
+const drawPlaces = keptRows<string>(placeList, (place) => place, (place) => ({
+	element: place ? fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the filesystem", () => void setPlace(place, true))) : h("p", { class: "a-hint" }, "No folders added"),
+}));
 /** Adds a folder to the filesystem, chosen in the folder chooser (3.13, 3.23). */
 async function addPlace(): Promise<void> {
 	const chosen = await chooseOnServer(zimmo, { pick: "folder", title: "Add a folder to the filesystem", lead: "Documents and Preview can open its files, shown beside the deck's" });
@@ -208,6 +219,8 @@ async function addPlace(): Promise<void> {
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
 const general = h("div", { class: "a-fields" });
 const usage = usagePane();
+const accounts = accountsPane(zimmo);
+const layers = layersPane(zimmo, set);
 
 const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 	{
@@ -252,11 +265,18 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 		icon: WandSparkles,
 		body: [h("p", { class: "a-hint" }, "When on, agents can only use the deck, temporary folders and the folders you add."), h("div", { class: "a-fields" }, fieldRow("Sandbox", sandbox.element)), sandboxed, runtimes.element],
 	},
+	{ id: "accounts", title: "Accounts", icon: KeyRound, body: [accounts.element] },
 	{
 		id: "usage",
 		title: "Usage",
 		icon: Gauge,
 		body: [h("p", { class: "a-hint" }, "Usage and plan limits, as last reported by each agent."), usage.element],
+	},
+	{
+		id: "layers",
+		title: "On the canvas",
+		icon: Layers,
+		body: [h("p", { class: "a-hint" }, "Apps that draw in front of the canvas and its windows, like the agents' faces. Each shows only what it draws, and the canvas round it works as always."), layers.element],
 	},
 	{
 		id: "filesystem",
@@ -304,8 +324,10 @@ function showSection(id: string): void {
 	);
 	for (const section of sections) section.dataset.on = String(section.dataset.id === chosen);
 	page.scrollTop = 0;
+	if (id === "accounts") void accounts.read();
 	if (id === "usage") void usage.read(zimmo);
 	if (id === "deck") void sync.read();
+	if (id === "layers") void layers.read();
 }
 showSection(chosen);
 zimmo.on("state", () => {
@@ -337,17 +359,10 @@ function apply(now: Settings): void {
 	showFolders(now);
 	runtimes.show(now.agents.updates !== false);
 	const nextPlaces = (now.filesystem ?? []).filter((place) => typeof place === "string");
-	if (nextPlaces.join("\n") !== placesShown || !placeList.childElementCount) {
-		placesShown = nextPlaces.join("\n");
-		fill(
-			placeList,
-			nextPlaces.length
-				? nextPlaces.map((place) => fieldRow(pathOf(place), iconButton(Trash2, "Take this folder out of the filesystem", () => void setPlace(place, true))))
-				: h("p", { class: "a-hint" }, "No folders added"),
-		);
-	}
+	drawPlaces(nextPlaces.length ? nextPlaces : [""]);
 	const crossing = now.experimental?.zoomCrossing === true;
 	zoomCrossing.set(crossing);
+	layers.show(now.layers);
 	const shown = JSON.stringify(now.shortcuts);
 	if (shortcuts.dataset.shown === shown) return;
 	shortcuts.dataset.shown = shown;
@@ -363,8 +378,10 @@ whileAwake(zimmo, 4000, async () => {
 	try {
 		apply((await zimmo.call("settings.read", {})) as unknown as Settings);
 		failed.hidden = true;
+		if (chosen === "accounts") await accounts.read();
 		if (chosen === "usage") await usage.read(zimmo);
 		if (chosen === "deck") await sync.read();
+		if (chosen === "layers") await layers.read();
 	} catch (error) {
 		failed.textContent = said(error);
 		failed.hidden = false;

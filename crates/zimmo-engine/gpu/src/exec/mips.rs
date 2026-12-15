@@ -1,7 +1,6 @@
 //! A picture's smaller sizes, made on the GPU: each level half the one before, drawn from it with a
 //! linear filter, so a card's picture is copied in once at one size and drawn at any zoom from the
-//! level nearest the size it shows at. And a picture shrunk to its next size down, GPU to GPU, when
-//! the pictures held outgrow their memory (`Gpu::shrink`).
+//! level nearest the size it shows at.
 
 const HALVE: &str = "
 @group(0) @binding(0) var bigger: texture_2d<f32>;

@@ -264,6 +264,8 @@ test("3.19 a PDF's window: pages in a column, the page being read in the top row
 	await until(async () => typeof (await me.call("state.read", { url: instance(CONTRACT) })).zoom === "number", 3000, "a zoom by wheel");
 	await selectWords("reading app");
 	assert.equal(await page.evaluate(() => document.getSelection().toString()), "reading app", "words select");
+	// an agent reads what is marked from the page's state, as it does in Documents
+	await until(async () => (await me.call("state.read", { url: instance(CONTRACT) })).selected === "reading app", 3000, "the words selected, shared");
 });
 
 test("3.19 links work and the PDF's own outline is one press away", async () => {

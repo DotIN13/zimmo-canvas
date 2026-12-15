@@ -310,3 +310,46 @@ fn a_drag_is_many_edits_and_one_change() {
 	let edits = page.undo(&by("you", None, 3_000)).unwrap();
 	assert_eq!(edits, vec![Edit::Set { id: "title".into(), key: "x".into(), value: Some(json!(0)) }], "one undo takes the whole drag back");
 }
+
+#[test]
+fn two_items_added_apart_under_one_id_are_told_apart_the_same_way_by_every_holder() {
+	// two machines hold one canvas, and each adds an item called "first" while apart
+	let mut here = canvas();
+	let mut there = CanvasHistory::replica(&here.updates_since(None).unwrap()).unwrap();
+	let fields = |content: &str| json!({ "type": "note", "content": content }).as_object().cloned().unwrap();
+	here.edit(&[Edit::Insert { id: "first".into(), parent: None, index: 0, fields: fields("made here") }], &by("you", None, 2_000)).unwrap();
+	there.edit(&[Edit::Insert { id: "first".into(), parent: None, index: 0, fields: fields("made there") }], &by("ada", Some("u1"), 2_000)).unwrap();
+	assert!(here.mend(&by("core", None, 2_500)).unwrap().is_empty(), "nothing to mend while each holds one");
+	let (mine, theirs) = (here.updates_since(None).unwrap(), there.updates_since(None).unwrap());
+	here.import(&theirs).unwrap();
+	there.import(&mine).unwrap();
+	assert_eq!(ids(here.pen()).iter().filter(|id| **id == "first").count(), 2, "both are on the canvas, under one id");
+
+	// each holder mends on its own, and both make the same change
+	let given = here.mend(&by("core", None, 3_000)).unwrap();
+	assert_eq!(given, [("first".to_string(), "first-2".to_string())]);
+	assert_eq!(there.mend(&by("core", None, 3_000)).unwrap(), given);
+	let (mine, theirs) = (here.updates_since(None).unwrap(), there.updates_since(None).unwrap());
+	here.import(&theirs).unwrap();
+	there.import(&mine).unwrap();
+	assert_eq!(here.pen(), there.pen());
+	let named: Vec<&str> = ids(here.pen()).into_iter().filter(|id| id.starts_with("first")).collect();
+	assert_eq!(named.len(), 2);
+	assert!(named.contains(&"first") && named.contains(&"first-2"), "{named:?}");
+	assert!(here.mend(&by("core", None, 4_000)).unwrap().is_empty(), "mended once");
+
+	// an edit by either id now means one item, on every holder
+	let before = here.have();
+	here.edit(
+		&[Edit::Set { id: "first-2".into(), key: "content".into(), value: Some(json!("changed")) }, Edit::Remove { id: "first".into() }],
+		&by("you", None, 5_000),
+	)
+	.unwrap();
+	there.import(&here.updates_since(Some(&before)).unwrap()).unwrap();
+	assert_eq!(here.pen(), there.pen());
+	let left: Vec<&Value> =
+		here.pen()["children"].as_array().unwrap().iter().filter(|item| item["id"].as_str().is_some_and(|id| id.starts_with("first"))).collect();
+	assert_eq!(left.len(), 1);
+	assert_eq!((left[0]["id"].as_str(), left[0]["content"].as_str()), (Some("first-2"), Some("changed")));
+	assert!(here.revisions(10).iter().any(|r| r.summary == "Told apart items that shared an id"));
+}

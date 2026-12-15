@@ -1,12 +1,13 @@
 // The pictures of a task's report (spec E.4): one for a step, one for the task's finding, in the
-// kit's colours, so they read in light and in dark. Most are free HTML the narrator wrote, often from
-// a template, shown by html-picture.ts; the rest are data drawn here: a checks row, a diff, a chart,
-// the sources read, a deck picture, a canvas item as it is now, a long run's ring, a quote. Any may
-// carry a caption.
+// kit's colours, so they read in light and in dark. Most show the work itself: an item or a card as
+// it was then, a before and after, a gallery, a screenshot, a video or a sound. Free HTML the narrator
+// wrote, often from a template, is shown by html-picture.ts; the rest are data drawn here: a checks
+// row, a diff, a chart, the sources read, a long run's ring, a quote. Any may carry a caption.
 
+import { File, Globe, ImageOff } from "lucide";
 import type { Picture } from "../../api/gen/api.ts";
-import type { Bridge } from "../shared/app.ts";
-import { h, KEY } from "../shared/dom.ts";
+import { openUrl, type Bridge } from "../shared/app.ts";
+import { h, icon, KEY } from "../shared/dom.ts";
 import { deckPicture, htmlPicture } from "./html-picture.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -113,6 +114,68 @@ function hash(words: string): string {
 	return (value >>> 0).toString(36);
 }
 
+type Shown = { kind?: string; url?: string; still?: string; title?: string };
+
+/** The last part of an address, as it reads: "plan.pdf". */
+function fileName(url: string): string {
+	const last = url.replace(/\/+$/, "").split("/").pop() ?? "";
+	try {
+		return decodeURIComponent(last);
+	} catch {
+		return last;
+	}
+}
+
+/** What a piece of the work is, by its address where it does not say. */
+function kindOf(one: Shown): "picture" | "video" | "audio" | "file" | "page" {
+	const url = str(one.url);
+	if (one.kind === "video" || /\.(mp4|webm|mov)$/i.test(url)) return "video";
+	if (one.kind === "audio" || /\.(mp3|wav|m4a|ogg)$/i.test(url)) return "audio";
+	if (one.still || one.kind === "image" || /^#(item|card|canvas)\/|\.(png|jpe?g|gif|webp|svg)$/i.test(url)) return "picture";
+	return webAddress(url) ? "page" : "file";
+}
+
+/** One piece of the work: how it looked then where that was kept, else as it is now; what has no look, by its name. Pressed, it opens. */
+export function thing(zimmo: Bridge, one: Shown, { name = true, tag = "", wide = false }: { name?: boolean; tag?: string; wide?: boolean } = {}): HTMLElement {
+	const url = str(one.url);
+	const kind = kindOf(one);
+	// a screenshot from outside the deck is named as its file was, which says nothing to a reader
+	const named = name && url ? str(one.title) || (kind === "picture" ? "" : fileName(url)) : "";
+	const image = h("img", { alt: str(one.title), loading: "lazy" }) as HTMLImageElement;
+	// what cannot be shown keeps its place, so the tiles beside it do not jump
+	const blank = () => image.replaceWith(h("span", { class: "p-thing-blank" }, icon(kind === "page" ? Globe : kind === "file" ? File : ImageOff, 18)));
+	// nothing kept, or what was kept is gone: the item as it is now, drawn by the core
+	const now = () => {
+		if (kind === "page" || kind === "file") return blank();
+		if (url.startsWith("#asset/")) {
+			image.addEventListener("error", blank, { once: true });
+			return void (image.src = zimmo.file(url));
+		}
+		if (!/^#(item|card|canvas)\//.test(url)) return blank();
+		void deckPicture(zimmo, url, wide ? 1024 : 512)
+			.then((address) => (address ? void (image.src = address) : blank()))
+			.catch(blank);
+	};
+	if (one.still) {
+		image.addEventListener("error", now, { once: true });
+		image.src = one.still;
+	} else queueMicrotask(now);
+	const inside = [image, tag && h("span", { class: "p-thing-tag" }, tag), named && h("span", { class: "p-thing-name" }, named)];
+	const className = `p-thing${tag === "After" ? " p-thing-after" : ""}`;
+	return (url.startsWith("#") && !url.startsWith("#asset/")) || kind === "page" ? h("button", { class: className, type: "button", title: `Open ${str(one.title) || url}`, onclick: () => void openUrl(zimmo, url) }, inside) : h("div", { class: className }, inside);
+}
+
+/** A video or a sound of the deck, with its controls; it plays only when pressed. */
+function media(zimmo: Bridge, one: Shown): HTMLElement {
+	return h(one.kind === "audio" ? "audio" : "video", { src: zimmo.file(str(one.url)), controls: true, preload: "metadata", "aria-label": str(one.title) });
+}
+
+/** One piece of the work, played where it plays and looked at where it does not. */
+export function piece(zimmo: Bridge, one: Shown, how?: Parameters<typeof thing>[2]): HTMLElement {
+	const kind = kindOf(one);
+	return kind === "video" || kind === "audio" ? h("div", { class: "p-thing" }, media(zimmo, { ...one, kind }), how?.name !== false && str(one.title) && h("span", { class: "p-thing-name" }, str(one.title))) : thing(zimmo, one, how);
+}
+
 /** A picture from its data; null for a kind this app does not know. `big` is the task's own. */
 export function drawPicture(zimmo: Bridge, picture: Picture | null | undefined, big = false): HTMLElement | null {
 	if (!picture || typeof picture !== "object") return null;
@@ -146,19 +209,20 @@ export function drawPicture(zimmo: Bridge, picture: Picture | null | undefined, 
 					return h("a", { class: "p-pic-source", href: webAddress(str(one.url)), target: "_blank", rel: "noopener", title: str(one.url) }, h("b", null, str(one.title) || host || "A source"), host && h("span", null, host));
 				})),
 			);
-		case "image": {
-			const url = str(data.url);
-			return url ? box(h("img", { class: "p-pic-image", src: zimmo.file(url), alt: "", loading: "lazy" })) : null;
+		case "item":
+		case "image":
+			return data.url || data.still ? box(thing(zimmo, data, { wide: big })) : null;
+		case "video":
+		case "audio":
+			return data.url ? box(media(zimmo, data)) : null;
+		case "compare": {
+			const [before, after] = [data.before, data.after] as Shown[];
+			if (!before || !after) return null;
+			return box(h("div", { class: "p-things" }, piece(zimmo, before, { tag: "Before", name: false, wide: big }), piece(zimmo, after, { tag: "After", name: false, wide: big })));
 		}
-		case "item": {
-			// a canvas item as it is now, drawn by the core; asked for once and shown when it comes
-			const url = str(data.url);
-			if (!url) return null;
-			const image = h("img", { class: "p-pic-image", alt: "", loading: "lazy" }) as HTMLImageElement;
-			void deckPicture(zimmo, url, big ? 720 : 360)
-				.then((address) => { if (address) image.src = address; })
-				.catch(() => image.remove());
-			return box(image);
+		case "gallery": {
+			const items = (list(data.items) as Shown[]).slice(0, 6);
+			return items.length ? box(h("div", { class: "p-things" }, items.map((one) => piece(zimmo, one, { wide: big })))) : null;
 		}
 		default:
 			return null;

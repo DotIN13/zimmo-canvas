@@ -114,6 +114,21 @@ impl Cards {
 		Ok(())
 	}
 
+	/// Keeps a card under the next free name, so another card of its name can arrive in its place
+	/// (a machine that joins, spec B.7): its folder moves, with its code, its state and its history
+	/// whole. Gives its new name and its title.
+	pub(crate) fn keep_beside(&self, core: &Core, name: &str, taken: &std::collections::HashSet<String>) -> ApiResult<(String, String)> {
+		if !self.exists(core, name) {
+			return Err(ApiError::not_found(holder_of(name)));
+		}
+		self.forget(&holder_of(name));
+		let now = deck::beside_name(&core.deck.cards(), name, taken);
+		fs::rename(folder(core, name), folder(core, &now))?;
+		let title = manifest(core, &now).get("title").and_then(Value::as_str).unwrap_or(&now).to_string();
+		core.emit("deck.changed", json!({ "what": "cards" }), None);
+		Ok((now, title))
+	}
+
 	/// Lets go of a card that was taken away on another machine.
 	pub(crate) fn let_go(&self, core: &Core, name: &str) -> ApiResult<()> {
 		if !self.exists(core, name) {

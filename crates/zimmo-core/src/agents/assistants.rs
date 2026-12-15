@@ -164,7 +164,8 @@ fn roster(core: &Arc<Core>, _: &Value, _: &Caller) -> Answer {
 					abilities::can_steer(&agent["can"]),
 				)
 			};
-			let current = progress::story(core, &id);
+			let current = progress::at_hand(core, &id);
+			let told = progress::current_task(core, &id);
 			let recent: Vec<Value> = tasks
 				.iter()
 				.filter(|task| task["agents"].as_array().is_some_and(|all| all.iter().any(|one| one == me.as_str())))
@@ -174,7 +175,7 @@ fn roster(core: &Arc<Core>, _: &Value, _: &Caller) -> Answer {
 			json!({
 				"agent": id, "name": agent["name"], "brief": agent["brief"], "runtime": agent["runtime"],
 				"model": agent["model"], "effort": agent["effort"], "status": agent["status"], "line": agent["line"],
-				"working": turn.map(|turn| json!({ "turn": turn, "task": current.as_ref().map(|task| task["id"].clone()), "title": current.as_ref().and_then(|task| task["title"].as_str().or(task["task"].as_str())) })),
+				"working": turn.map(|turn| json!({ "turn": turn, "task": told, "title": current.as_ref().and_then(|task| task["title"].as_str().or(task["task"].as_str())) })),
 				"waiting": queue.len(), "queue": queue, "steer": steer, "recent": recent, "cost": cost_of(&agent["model"]),
 			})
 		})
@@ -366,7 +367,8 @@ async fn send(core: Arc<Core>, args: Value, caller: Caller) -> Answer {
 	dispatch(&core, &assistant, &id, args.get("changes").unwrap_or(&Value::Null), &caller).await
 }
 
-/// The assistant a plan belongs to: the calling assistant's own, or any for the person.
+/// The assistant a plan belongs to: the calling assistant's own, or any for the person, who
+/// presses the card in the page or in an app that shows it.
 fn owner_of(core: &Core, plan: &str, caller: &Caller) -> ApiResult<String> {
 	match caller.kind {
 		Who::Agent => {
@@ -374,7 +376,7 @@ fn owner_of(core: &Core, plan: &str, caller: &Caller) -> ApiResult<String> {
 			plan_of(core, &assistant, plan)?;
 			Ok(assistant)
 		}
-		Who::Person => agents::all(core)
+		Who::Person | Who::App => agents::all(core)
 			.into_iter()
 			.filter(|agent| settings(agent).is_some())
 			.filter_map(|agent| agent["id"].as_str().map(str::to_string))
@@ -496,7 +498,7 @@ async fn dispatch(core: &Arc<Core>, assistant: &str, id: &str, changes: &Value, 
 	show(core, assistant, &written);
 	core.emit("assistant.sent", json!({ "agent": assistant, "plan": written, "tasks": sent }), Some(&agents::url(assistant)));
 	// the person's yes is news to the assistant: it is told what went where
-	if caller.kind == Who::Person && !sent.is_empty() {
+	if matches!(caller.kind, Who::Person | Who::App) && !sent.is_empty() {
 		let words = sent
 			.iter()
 			.map(|one| {
@@ -525,7 +527,7 @@ fn drop_plan(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		Ok(())
 	})?;
 	show(core, &assistant, &written);
-	if caller.kind == Who::Person {
+	if matches!(caller.kind, Who::Person | Who::App) {
 		tell_assistant(core, &assistant, "The person dropped your plan: nothing was sent. Ask them what they want instead, if it is not clear.");
 	}
 	Ok(written)

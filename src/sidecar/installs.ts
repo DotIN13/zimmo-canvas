@@ -17,6 +17,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Json } from "./contract.ts";
 
 /** What a runtime installs: npm packages, and the program among them it runs, if any. */
 export interface Install {
@@ -99,8 +100,6 @@ export async function load<T = unknown>(runtime: string, name: string): Promise<
 		}
 	}
 }
-
-type Json = Record<string, any>;
 
 /** npm, beside the Node running the sidecar, so ZimmoCanvas needs nothing else on the PATH. */
 function npm(): { command: string; args: string[] } {

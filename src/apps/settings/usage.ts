@@ -9,7 +9,7 @@ import { fieldRow } from "../shared/controls.ts";
 import { fill, h } from "../shared/dom.ts";
 
 interface Day { day: string; agent: string; turns: number; tokens: number; cost?: number | null }
-interface Limit { window: string; used?: number | null; resets?: number | null; status?: string }
+export interface Limit { window: string; used?: number | null; resets?: number | null; status?: string }
 interface Account { account: string; limits: Limit[]; at: number }
 
 /** A plan window in plain words. */
@@ -50,8 +50,13 @@ export function summarize(days: Day[]): { byDay: Omit<Day, "agent">[]; byAgent: 
 const money = (cost: number | null | undefined) => (typeof cost === "number" ? `$${cost.toFixed(cost < 10 ? 2 : 0)}` : "");
 const tokensCount = (tokens: number) => `${tokensWords(tokens)} tokens`;
 
+/** The plan window an account has used most of: the one that will stop it first; none when no use is known. */
+export function tightest(limits: Limit[]): Limit | undefined {
+	return limits.filter((limit) => typeof limit.used === "number").sort((a, b) => (b.used ?? 0) - (a.used ?? 0))[0];
+}
+
 /** A bar of how much of something is used, 0 to 1. */
-function meter(used: number, warn = false): HTMLElement {
+export function meter(used: number, warn = false): HTMLElement {
 	const bar = h("span", { class: `s-meter${warn ? " s-meter-warn" : ""}`, role: "meter", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(used * 100)) }, h("span", { class: "s-meter-fill" }));
 	(bar.firstChild as HTMLElement).style.width = `${Math.min(100, Math.max(0, used * 100))}%`;
 	return bar;

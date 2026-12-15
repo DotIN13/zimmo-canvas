@@ -3,7 +3,7 @@
 // by zooming out, with Home put at its twin so nothing moves.
 
 import { describe, expect, it } from "vitest";
-import type { Box, Camera } from "../stage/face.ts";
+import type { Box, Camera } from "../../stage/face.ts";
 import { ENTER, FADE, FLIGHT, HOME, KEPT_FOR, LEAVE, START, between, covered, createJourney, fitted, leastZoom, sized, twinIn, twinOut, type JourneyStage, type Place } from "./journey.ts";
 
 const VIEW = { width: 1440, height: 900 };

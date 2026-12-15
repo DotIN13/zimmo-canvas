@@ -4,6 +4,9 @@
 // the built-in tools, the MCP tools by server, memory files, skills, helper agents, and the
 // conversation itself, then the reserve kept for compacting and what is still free.
 
+import type { Json } from "./contract.ts";
+import { fileName } from "./words.ts";
+
 /** One part of the window. */
 export interface Part {
 	id: string;
@@ -41,8 +44,6 @@ const NAMES: Record<string, string> = {
 	free_space: "Free",
 };
 
-type Json = Record<string, any>;
-
 /** An MCP tool by the name a person knows it by: ZimmoCanvas's own as its call (agent.create), another server's as "server: tool". */
 export function toolName(server: string, tool: string): string {
 	const bare = tool.replace(/^mcp__.+?__/, "");
@@ -67,7 +68,7 @@ export function breakdownOf(said: Json): Breakdown {
 		mcp_tools: itemsOf((said.mcpTools ?? []).filter((one: Json) => one.isLoaded !== false).map((one: Json) => ({ name: toolName(String(one.serverName), String(one.name)), tokens: Number(one.tokens) || 0 }))),
 		mcp_tools_deferred: itemsOf((said.mcpTools ?? []).filter((one: Json) => one.isLoaded === false).map((one: Json) => ({ name: toolName(String(one.serverName), String(one.name)), tokens: Number(one.tokens) || 0 }))),
 		mcp_instructions: itemsOf((said.mcpInstructions ?? []).map((one: Json) => ({ name: String(one.serverName), tokens: Number(one.tokens) || 0 }))),
-		memory_files: itemsOf((said.memoryFiles ?? []).map((one: Json) => ({ name: String(one.path).split(/[\\/]/).slice(-2).join("/"), tokens: Number(one.tokens) || 0 }))),
+		memory_files: itemsOf((said.memoryFiles ?? []).map((one: Json) => ({ name: fileName(one.path), tokens: Number(one.tokens) || 0 }))),
 		custom_agents: itemsOf((said.agents ?? []).map((one: Json) => ({ name: String(one.agentType), tokens: Number(one.tokens) || 0 }))),
 		skills: itemsOf((said.skills?.skillFrontmatter ?? []).map((one: Json) => ({ name: String(one.name), tokens: Number(one.tokens) || 0 }))),
 	};

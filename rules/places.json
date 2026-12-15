@@ -1,0 +1,13 @@
+{
+	"about": "What each place a canvas opens in may do (spec C.9). The stage's bars read a row through the holder and hide what it does not allow; the holder's own server (the core, the cloud) refuses it whatever a page says. A test is written from each row.",
+	"places": {
+		"machine": { "edit": true, "home": true, "makeCanvases": true, "cards": "live", "apps": "live", "agents": true, "share": true, "fork": true },
+		"cloud-own": { "edit": true, "home": true, "makeCanvases": true, "cards": "live", "apps": "tile", "agents": false, "share": false, "fork": false },
+		"cloud-look": { "edit": false, "home": false, "makeCanvases": false, "cards": "still", "apps": "picture", "agents": false, "share": false, "fork": true },
+		"cloud-edit": { "edit": true, "home": false, "makeCanvases": false, "cards": "still", "apps": "picture", "agents": false, "share": false, "fork": false }
+	},
+	"trusted": {
+		"about": "What a canvas that is not the person's own gains once they trust it (B.10): two states, nothing between.",
+		"cards": "live"
+	}
+}

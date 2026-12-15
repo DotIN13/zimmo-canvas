@@ -120,7 +120,7 @@ const options = (value: unknown): Record<string, unknown> => (value && typeof va
 const refuse = (verb: string, why: string) => Promise.reject(new Error(`card.decks.${verb}: ${why}`));
 
 /** The old verbs for which the API has a call of the same meaning. Every other verb rejects, saying so. */
-export const OLD_VERBS: Record<string, OldVerb> = {
+const OLD_VERBS: Record<string, OldVerb> = {
 	"agent.list": (_args, call) => call("agent.list", {}),
 	"agent.get": async ([who], call) => findAgent(text(who), call),
 	// Decks: send(agent, { task, cards }) with cards as deck paths. Here: the words, and the cards as URLs sent along.
@@ -164,7 +164,7 @@ export const OLD_VERBS: Record<string, OldVerb> = {
 };
 
 /** `card.decks`: `decks.agent.send(…)` runs the old verb "agent.send". Awaiting `card.decks` or a group is not a call. */
-export function oldDecks(bridge: Bridge): OldDecks {
+function oldDecks(bridge: Bridge): OldDecks {
 	const call = bridge.call as unknown as Call;
 	const level = (path: readonly string[]): unknown =>
 		new Proxy(function () {}, {

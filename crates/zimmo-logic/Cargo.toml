@@ -1,0 +1,18 @@
+[package]
+name = "zimmo-logic"
+description = "What a machine's core and Zimmo Cloud must do alike for a page (spec C.9): the page's socket (its frames, its words, an answer kept by its id), what each place a canvas opens in may do, and the deck's rules over histories. Shared by the core and the cloud; it opens no file and no connection of its own."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+zimmo-history = { path = "../zimmo-history" }
+serde.workspace = true
+serde_json.workspace = true
+parking_lot = "0.12"
+base64 = "0.22"
+# only its channels: a queue for each page, and an answer others wait on. No runtime, no network
+tokio = { version = "1", features = ["sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["sync", "macros", "rt"] }

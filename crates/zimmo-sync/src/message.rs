@@ -15,7 +15,7 @@ use serde_json::Value;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ToCell {
-	/// The first thing said: which deck (its id, and its name for the account's list of decks),
+	/// The first thing said: which deck (the account's one deck, by its id, and its name),
 	/// and how far this machine has its changes.
 	Hello {
 		deck: String,
@@ -101,6 +101,8 @@ pub enum Why {
 	Hello,
 	/// The cell could not write it down; nothing was taken, and trying again later is right.
 	Trouble,
+	/// Hello named a deck that is not the account's: the machine asks which is, and joins that.
+	Deck,
 }
 
 /// One change of a deck, as its cell numbered it.

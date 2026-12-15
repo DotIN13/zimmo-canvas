@@ -44,6 +44,9 @@ pub fn read(core: &Core) -> Value {
 		// which app opens each kind of file, and the folders on the server apps may open files from (3.13, D.10)
 		"openWith": {},
 		"filesystem": [],
+		// which apps' layers show (D.16), by the app's name: true or false once the person has said;
+		// an app not named here shows its layer only when it is ZimmoCanvas's own (rules/layers.json)
+		"layers": {},
 		// one more with each change, so a page tells a newer answer from an older one (3.13)
 		"version": 0,
 	});
@@ -143,7 +146,7 @@ pub fn bind(table: &mut Table) {
 /// What agents may reach is the person's alone to say (3.23).
 fn persons_own(caller: &Caller) -> ApiResult<()> {
 	if matches!(caller.kind, crate::api::Who::Agent | crate::api::Who::Card) {
-		return Err(crate::api::ApiError::refused("what agents may reach, and the places apps list, are the person's to change"));
+		return Err(crate::api::ApiError::refused("what agents may reach, the places apps list, and which apps show a layer are the person's to change"));
 	}
 	Ok(())
 }
@@ -152,7 +155,8 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	// a caller still using the old names is understood
 	let mut wanted = args["set"].clone();
 	renamed(&mut wanted);
-	if wanted.get("agents").is_some() || wanted.get("filesystem").is_some() {
+	// what agents may reach, the places apps list, and which app may draw over the whole screen
+	if wanted.get("agents").is_some() || wanted.get("filesystem").is_some() || wanted.get("layers").is_some() {
 		persons_own(caller)?;
 	}
 	change(core, |settings| {
@@ -245,6 +249,9 @@ fn change(core: &Core, make: impl FnOnce(&mut Value) -> ApiResult<()>) -> Answer
 	}
 	if !settings["agents"]["sandbox"]["on"].is_boolean() {
 		return Err(crate::api::ApiError::bad_args("agents.sandbox.on is true or false"));
+	}
+	if !settings["layers"].as_object().is_some_and(|layers| layers.iter().all(|(app, on)| deck::is_name(app) && on.is_boolean())) {
+		return Err(crate::api::ApiError::bad_args("layers says which apps show their layer: { \"<app>\": true or false }"));
 	}
 	crate::sandbox::check_folders(&settings["agents"]["sandbox"]["folders"])?;
 	// where the deck is belongs to how the core was started, not to the file

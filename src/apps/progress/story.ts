@@ -5,13 +5,10 @@
 import type { Agent, Step, Story } from "../../api/gen/api.ts";
 import { ago } from "../shared/time.ts";
 
-/** Who told a story last, as the story itself says (`by`); a story from before it said so is read from `inferred`. */
-export function toldBy(story: Pick<Story, "inferred" | "by">): "core" | "agent" | "narrator" | "person" {
-	return story.by ?? (story.inferred === true ? "core" : "narrator");
-}
+/** Who told a story last, as the story itself says (`by`); one from before stories said so is the narrator's. */
+export const toldBy = (story: Pick<Story, "by">): "agent" | "narrator" | "person" => story.by ?? "narrator";
 
 export const TOLD_BY = {
-	core: "Inferred from its message",
 	agent: "The agent's own plan",
 	narrator: "Told by the narrator",
 	person: "Told by you",
@@ -106,12 +103,19 @@ export function took(task: Pick<Story, "started" | "updated">): string {
 	return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
-/** A question as a story holds it: its words and the id to answer it by. */
+/** How a task's work looks, for where one small picture stands for it: the task's own, else its newest step's, else the last thing made. */
+export function coverOf(story: Pick<Story, "hero" | "steps" | "made">): string {
+	type Kept = { still?: string; after?: Kept; items?: Kept[] } | null | undefined;
+	const still = (picture: Kept): string => picture?.still ?? picture?.after?.still ?? picture?.items?.findLast((one) => one?.still)?.still ?? "";
+	return still(story.hero as Kept) || [...story.steps].reverse().map((step) => still(step.picture as Kept)).find(Boolean) || (story.made?.findLast((one) => one.still)?.still ?? "");
+}
+
 /** A task's name: its title (what it is for), else its finding, else what was asked. */
 export function taskTitle(story: Pick<Story, "title" | "finding" | "task">): string {
 	return story.title?.trim() || story.finding?.trim() || story.task?.trim() || "No task named";
 }
 
+/** A question as a story holds it: its words and the id to answer it by. */
 export function questionOf(story: Pick<Story, "question">): { text: string; ask: string } | undefined {
 	// the narrator may write a question as plain words, with no ask behind it: answered as a message
 	if (typeof story.question === "string") return story.question.trim() ? { text: story.question.trim(), ask: "" } : undefined;

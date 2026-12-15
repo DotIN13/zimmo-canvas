@@ -82,11 +82,6 @@ export function fold(lines: DiffLine[], around = 3): DiffLine[] {
 	return folded;
 }
 
-/** How many lines a diff adds and removes. */
-export function tally(lines: DiffLine[]): { added: number; removed: number } {
-	return { added: lines.filter((line) => line.kind === "add").length, removed: lines.filter((line) => line.kind === "remove").length };
-}
-
 /** A unified diff as the core answers it, read into lines: "+" added, "-" removed, "@@" a gap, the file headers dropped. */
 export function readUnified(text: string): DiffLine[] {
 	const lines: DiffLine[] = [];

@@ -252,8 +252,10 @@ test("agent: a turn through its runtime, a question and its answer, its story, a
 	const events = await me.call("agent.events", { agent: ada.id });
 	assert.deepEqual(events.map((event) => event.kind), ["status", "message", "tool.call", "tool.result", "message", "usage"]);
 	assert.match(events[4].data.text, /You said: hello/);
-	const story = (await me.call("progress.read", { agent: ada.id }))[0];
-	assert.deepEqual([story.task, story.status, story.inferred], ["hello", "done", true]);
+	// a turn adds no task to Progress; the agent's record says what it was asked, and that it is over
+	await until(async () => (await me.call("agent.list")).find((agent) => agent.id === ada.id).work?.status === "done", 3000, "the work over");
+	assert.equal((await me.call("agent.list")).find((agent) => agent.id === ada.id).work.asked, "hello");
+	assert.deepEqual(await me.call("progress.read", { agent: ada.id }), []);
 	// a question waits for its answer
 	await me.call("agent.send", { agent: ada.id, message: "ask me first" });
 	const asked = await me.event("agent.event", (data) => data.agent === ada.id && data.event.kind === "ask");

@@ -1,6 +1,7 @@
 // Builds everything that runs in the page into shell/, which the core serves under /shell/:
 // the shell itself (src/index.html), the page that shows one card alone for its picture
-// (src/picture.html), and each built-in app (src/apps/<name>/index.html).
+// (src/picture.html), and each built-in app (src/apps/<name>/index.html, and its layer's page
+// when its app.json names one).
 // `/zimmo.js`, the bridge for an app's page, is a second small build: vite.zimmo.config.ts.
 
 import solid from "@solidjs/vite-plugin";
@@ -12,6 +13,13 @@ const root = resolve(import.meta.dirname, "src");
 const apps = readdirSync(resolve(root, "apps"), { withFileTypes: true })
 	.filter((entry) => entry.isDirectory() && existsSync(resolve(root, "apps", entry.name, "index.html")))
 	.map((entry) => entry.name);
+
+/** The page each app with a layer draws in front of the canvas (spec D.16), as its app.json names it: built beside its own page. */
+const layers = apps.flatMap((name): [string, string][] => {
+	const manifest = resolve(root, "apps", name, "app.json");
+	const page = existsSync(manifest) ? (JSON.parse(readFileSync(manifest, "utf8")) as { layer?: unknown }).layer : undefined;
+	return typeof page === "string" ? [[name, page]] : [];
+});
 
 /** Each built-in app's manifest goes into the build beside its page: the core reads an app's title, icon, colour and window size from its app.json, a built-in one's like anyone's (spec D.5). */
 const manifests = {
@@ -47,6 +55,7 @@ const pdfjsData = {
 export default defineConfig({
 	root,
 	base: "/shell/",
+	cacheDir: resolve(import.meta.dirname, "node_modules", ".vite"),
 	publicDir: resolve(import.meta.dirname, "public"),
 	plugins: [solid(), manifests, pdfjsData],
 	worker: { format: "es" },
@@ -55,8 +64,13 @@ export default defineConfig({
 		emptyOutDir: true,
 		target: "es2023",
 		rollupOptions: {
-			input: { index: resolve(root, "index.html"), picture: resolve(root, "picture.html"), ...Object.fromEntries(apps.map((name) => [`app-${name}`, resolve(root, "apps", name, "index.html")])) },
+			input: {
+				index: resolve(root, "index.html"),
+				picture: resolve(root, "picture.html"),
+				...Object.fromEntries(apps.map((name) => [`app-${name}`, resolve(root, "apps", name, "index.html")])),
+				...Object.fromEntries(layers.map(([name, page]) => [`app-${name}-layer`, resolve(root, "apps", name, page)])),
+			},
 		},
 	},
-	test: { environment: "happy-dom", include: ["**/*.test.ts"] },
+	test: { environment: "happy-dom", include: ["**/*.test.ts"], globalSetup: resolve(import.meta.dirname, "tools", "vitest-temp.mjs") },
 });

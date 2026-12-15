@@ -1,5 +1,5 @@
 // A stand-in for Anthropic's Claude Agent SDK (@anthropic-ai/claude-agent-sdk), for the Claude runtime's
-// checks: the part of its surface claude.ts uses, with the message shapes the real SDK sends, and no
+// checks: the part of its surface claude/ uses, with the message shapes the real SDK sends, and no
 // model behind it. Loaded through ZIMMO_SIDECAR_SDK. Sessions live in this process's memory, as the
 // real transcripts do on disk: a prompt keeps the uuid its sender gave it, forkSession copies up to and
 // with the message it names and gives every copy a new id, as the real one does.

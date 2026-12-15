@@ -161,7 +161,7 @@ async fn an_agents_question_waits_in_the_center_and_answering_it_there_answers_t
 	let ask = list(core).into_iter().find(|one| one["kind"] == "ask").unwrap();
 	assert_eq!((ask["title"].as_str(), ask["where"].as_str()), (Some("Warm or cool?"), Some(format!("#agent/{ada}").as_str())));
 	assert_eq!(ask["answers"].as_array().map(Vec::len), Some(2));
-	assert!(ask["task"].as_str().is_some_and(|task| task.starts_with("t_")), "it belongs to the agent's task");
+	assert!(ask["task"].is_null(), "no report has made a task of it");
 	let picked = ask["answers"][0]["id"].clone();
 	call(core, "notify.answer", json!({ "id": ask["id"], "answer": picked })).await;
 	// the runtime heard it and finished its turn
@@ -188,23 +188,32 @@ async fn a_failed_turn_says_the_agent_stopped_until_it_works_again() {
 	eventually(|| list(core).iter().all(|one| one["kind"] != "stopped" || one["state"] == "done"), "the stop behind it").await;
 }
 
+fn narrator() -> Caller {
+	Caller::agent("narrator", None)
+}
+
 #[tokio::test]
-async fn a_task_follows_what_was_asked_passes_between_agents_and_ends_in_the_center() {
+async fn a_task_is_the_narrators_to_add_passes_between_agents_and_ends_in_the_center() {
+	use crate::agents::progress;
 	let scratch = with_stand_in();
 	let core = &scratch.core;
 	let ada = call(core, "agent.create", json!({ "name": "Ada", "brief": "x" })).await["id"].as_str().unwrap().to_string();
 	let bo = call(core, "agent.create", json!({ "name": "Bo", "brief": "y" })).await["id"].as_str().unwrap().to_string();
 	call(core, "agent.send", json!({ "agent": ada, "message": "ask about the pricing page" })).await;
-	eventually(|| crate::agents::progress::story(core, &ada).is_some(), "a task").await;
-	let task = crate::agents::progress::story(core, &ada).unwrap();
-	assert_eq!(task["task"], "ask about the pricing page");
-	// Ada hands it to Bo: Bo is on the same task
+	eventually(|| progress::at_hand(core, &ada).is_some(), "what Ada was asked").await;
+	let asked = progress::at_hand(core, &ada).unwrap();
+	assert_eq!((&asked["task"], progress::all_tasks(core).len()), (&json!("ask about the pricing page"), 0), "kept, and no task");
+	// Ada hands it to Bo: Bo is on the same work
 	core.call("agent.send", json!({ "agent": bo, "message": "check the contrast" }), Caller::agent(ada.clone(), Some("u1".into()))).await.unwrap();
-	eventually(|| crate::agents::progress::current_task(core, &bo).as_deref() == task["id"].as_str(), "Bo on Ada's task").await;
-	let shared = crate::agents::progress::task(core, task["id"].as_str().unwrap()).unwrap();
-	assert_eq!(shared["agents"], json!([format!("#agent/{ada}"), format!("#agent/{bo}")]));
-	// the narrator writes the report, with a picture and a finding, and closes it
-	let id = task["id"].as_str().unwrap();
+	eventually(|| progress::at_hand(core, &bo).is_some_and(|work| work["id"] == asked["id"]), "Bo on Ada's work").await;
+	// the narrator's first report on either makes it a task: what was asked, and everyone who was on it
+	let told = as_caller(core, "progress.update", json!({ "agent": bo, "changes": [{ "setFinding": "Looking at the page" }] }), narrator()).await;
+	let id = told["id"].as_str().unwrap();
+	assert_eq!((&told["id"], &told["task"], &told["by"]), (&asked["id"], &json!("ask about the pricing page"), &json!("narrator")));
+	assert_eq!(told["agents"], json!([format!("#agent/{ada}"), format!("#agent/{bo}")]));
+	assert_eq!((progress::current_task(core, &ada).as_deref(), progress::current_task(core, &bo).as_deref()), (Some(id), Some(id)));
+	assert!(!core.deck.own().join("asked").join(format!("{id}.json")).exists(), "kept in one place");
+	// it writes the report, with a picture and a finding, and closes it
 	let bad = core
 		.call(
 			"progress.update",
@@ -247,22 +256,84 @@ async fn a_task_follows_what_was_asked_passes_between_agents_and_ends_in_the_cen
 			.as_array()
 			.is_some_and(|all| all.iter().any(|one| one["name"] == "compare" && one["html"].as_str().is_some_and(|html| html.contains("t-compare"))))
 	);
-	// the next message to Ada starts a new task
 	eventually(|| crate::agents::agent_json(core, &ada).is_some_and(|agent| agent["status"] != "working"), "Ada between turns").await;
 	let tasks = call(core, "progress.read", json!({ "agent": bo })).await;
 	assert_eq!(tasks.as_array().map(Vec::len), Some(1), "Bo's tasks: the one he joined");
 }
 
 #[tokio::test]
-async fn an_agents_story_from_before_tasks_becomes_its_task_when_tasks_are_listed() {
+async fn small_talk_never_shows_in_progress_and_the_narrator_may_put_it_on_the_task_before() {
+	use crate::agents::progress;
+	let scratch = with_stand_in();
+	let core = &scratch.core;
+	let ada = call(core, "agent.create", json!({ "name": "Ada", "runtime": "echo" })).await["id"].as_str().unwrap().to_string();
+	let say = async |words: &str| {
+		let before = progress::at_hand(core, &ada).map(|work| work["id"].clone());
+		call(core, "agent.send", json!({ "agent": ada, "message": words })).await;
+		eventually(|| progress::at_hand(core, &ada).is_some_and(|work| Some(&work["id"]) != before.as_ref() && work["status"] == "done"), "the turn over")
+			.await;
+	};
+	let kept = || std::fs::read_dir(core.deck.own().join("asked")).map_or(0, Iterator::count);
+	say("hello").await;
+	say("thanks").await;
+	assert_eq!((progress::all_tasks(core).len(), kept()), (0, 1), "no task, and only the last thing asked is kept");
+	assert!(list(core).is_empty(), "nothing finished that is worth a notice");
+	// reported once it is over: a finished task, told in the center
+	let first = as_caller(core, "progress.update", json!({ "agent": ada, "changes": [{ "setTitle": "A greeting" }] }), narrator()).await;
+	assert_eq!((&first["status"], kept()), (&json!("done"), 0));
+	assert_eq!(list(core).iter().filter(|one| one["kind"] == "done" && one["title"] == "A greeting").count(), 1);
+	// a late word on a finished task leaves what was asked since alone
+	say("and one more thing").await;
+	as_caller(core, "progress.update", json!({ "task": first["id"], "changes": [{ "setFinding": "Said hello" }] }), narrator()).await;
+	assert_eq!((progress::current_task(core, &ada), kept()), (None, 1));
+	// taken up again, the task is what the agent is on, and what it was asked is part of it
+	as_caller(
+		core,
+		"progress.update",
+		json!({ "task": first["id"], "changes": [{ "setStatus": "working" }, { "addStep": { "title": "One more thing" } }] }),
+		narrator(),
+	)
+	.await;
+	assert_eq!((progress::current_task(core, &ada).as_deref(), kept()), (first["id"].as_str(), 0));
+	assert_eq!(call(core, "progress.read", json!({})).await.as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn tasks_the_core_once_added_by_itself_are_put_away() {
+	use crate::agents::{conversations, progress};
 	let scratch = core();
 	let core = &scratch.core;
-	let ada = call(core, "agent.create", json!({ "name": "Ada", "brief": "x" })).await["id"].as_str().unwrap().to_string();
-	let old = json!({ "version": 1, "agent": format!("#agent/{ada}"), "task": "Redesign the pricing page", "status": "done", "steps": [], "updated": 5 });
-	std::fs::write(crate::agents::folder(core, &ada).join("progress.json"), old.to_string()).unwrap();
-	let tasks = call(core, "progress.read", json!({})).await;
-	assert_eq!(tasks.as_array().map(Vec::len), Some(1));
-	assert_eq!((tasks[0]["task"].as_str(), tasks[0]["agents"][0].as_str()), (Some("Redesign the pricing page"), Some(format!("#agent/{ada}").as_str())));
-	assert!(!crate::agents::folder(core, &ada).join("progress.json").exists(), "made into a task, once");
-	assert!(list(core).is_empty(), "a task over before it was a task is not news");
+	let make = async |name: &str| call(core, "agent.create", json!({ "name": name })).await["id"].as_str().unwrap().to_string();
+	let (ada, bo) = (make("Ada").await, make("Bo").await);
+	let tasks = core.deck.own().join("tasks");
+	std::fs::create_dir_all(&tasks).unwrap();
+	for (id, words, inferred) in [("t_old", "yes", true), ("t_now", "what is Difference", true), ("t_told", "Fix the check", false)] {
+		let task = json!({ "id": id, "task": words, "status": "done", "agent": format!("#agent/{ada}"), "agents": [format!("#agent/{ada}")], "steps": [], "inferred": inferred, "updated": 5 });
+		std::fs::write(tasks.join(format!("{id}.json")), task.to_string()).unwrap();
+	}
+	conversations::set_runtime_state(core, &ada, |state| state["task"] = json!("t_now"));
+	let notice = crate::notifications::Post {
+		kind: "done".into(),
+		from: json!({ "kind": "core" }),
+		key: Some("done/t_old".into()),
+		task: Some("t_old".into()),
+		title: "yes".into(),
+		place: "#task/t_old".into(),
+		..Default::default()
+	};
+	crate::notifications::post(core, notice).unwrap();
+	// a story from before there were tasks becomes its agent's task
+	let story = json!({ "version": 1, "agent": format!("#agent/{bo}"), "task": "Redesign the pricing page", "status": "done", "steps": [], "updated": 9 });
+	std::fs::write(crate::agents::folder(core, &bo).join("progress.json"), story.to_string()).unwrap();
+	progress::tidy(core);
+	let left: Vec<Value> = progress::all_tasks(core).iter().map(|task| task["task"].clone()).collect();
+	assert_eq!(left, vec![json!("Redesign the pricing page"), json!("Fix the check")]);
+	assert_eq!(progress::at_hand(core, &ada).unwrap()["task"], "what is Difference", "what an agent was asked last is kept as that");
+	assert_eq!(progress::story(core, &bo).unwrap()["task"], "Redesign the pricing page");
+	assert!(!crate::agents::folder(core, &bo).join("progress.json").exists());
+	let trash: Vec<String> =
+		std::fs::read_dir(core.deck.own().join("trash")).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+	assert!(trash.iter().any(|name| name.ends_with("-t_old.json")), "waits in the trash: {trash:?}");
+	let notices = list(core);
+	assert_eq!((notices.len(), &notices[0]["where"], &notices[0]["task"]), (1, &json!(format!("#agent/{ada}")), &Value::Null), "its notice leads to the agent");
 }

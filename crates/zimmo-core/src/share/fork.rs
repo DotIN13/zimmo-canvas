@@ -234,11 +234,11 @@ pub fn merge(base: &Value, theirs: &Value, ours: &Value, own: &HashSet<String>) 
 					Some(path) => at(&mut merged, &path),
 					None => Some(&mut merged),
 				};
-				if let Some(into) = into.and_then(Value::as_object_mut) {
-					if let Some(children) = into.entry("children").or_insert_with(|| json!([])).as_array_mut() {
-						children.push(Value::Object(item));
-						counts.added += 1;
-					}
+				if let Some(into) = into.and_then(Value::as_object_mut)
+					&& let Some(children) = into.entry("children").or_insert_with(|| json!([])).as_array_mut()
+				{
+					children.push(Value::Object(item));
+					counts.added += 1;
 				}
 			}
 			(Some(was), Some(mine)) => {

@@ -201,12 +201,92 @@ async fn two_machines_follow_one_deck_over_the_line() {
 	say(&mut mac, &ToCell::Gone { id: 3, history: "canvas/nowhere".into() }).await;
 	assert!(matches!(hear(&mut mac).await, Some(FromCell::Refused { id: 3, why: Why::Missing, .. })));
 
-	// the deck is under its account, and a machine that comes back is sent only what is new
+	// the deck is the account's one deck, and its owner's page is told what it holds
 	let (_, _, mine) = ask(run.port, "GET", "/api/me", &[("Cookie", &cookie)], None).await;
-	assert_eq!(mine["decks"], json!([{ "id": "deck1", "name": "Work" }]));
+	assert_eq!((mine["deck"]["id"].as_str(), mine["deck"]["name"].as_str(), mine["deck"]["number"].as_u64()), (Some("deck1"), Some("Work"), Some(2)));
+	assert_eq!(mine["deck"]["canvases"], json!([{ "name": "plan", "title": "plan", "items": 1 }]), "a canvas with no title of its own goes by its name");
+	assert!(mine["deck"]["changed"].as_u64().unwrap() > 0 && mine["decks"].is_null());
 	drop(phone);
 	tokio::time::sleep(Duration::from_millis(100)).await;
 	assert_eq!(run.cloud.rooms.counts(), (1, 1));
+}
+
+/// Spec B.7, one deck for an account, and 3.24, the deck on the cloud's page.
+#[tokio::test]
+async fn an_account_has_one_deck_and_its_page_lists_what_the_deck_holds() {
+	let run = running("onedeck").await;
+	let cookie = account(run.port, "ada@example.org").await;
+	// nothing is there until a machine has synced
+	let (_, _, mine) = ask(run.port, "GET", "/api/me", &[("Cookie", &cookie)], None).await;
+	assert!(mine["deck"].is_null(), "{mine}");
+	let (mac, laptop) = (machine(run.port, &cookie, "Mac").await, machine(run.port, &cookie, "Laptop").await);
+	let (mac_key, laptop_key) = (format!("Bearer {mac}"), format!("Bearer {laptop}"));
+
+	// a machine asks which deck is the account's, offering its own: the first offer is the deck
+	let offer = |id: &str, name: &str| Some(json!({ "id": id, "name": name }));
+	assert_eq!(ask(run.port, "POST", "/api/deck", &[("Cookie", &cookie)], offer("pagedeck0001", "x")).await.0, 401, "a page offers no deck");
+	assert_eq!(ask(run.port, "POST", "/api/deck", &[("Authorization", &mac_key)], offer("../../a1", "x")).await.0, 400);
+	let (status, _, first) = ask(run.port, "POST", "/api/deck", &[("Authorization", &mac_key)], offer("macdeck00001", "Mac's deck")).await;
+	assert_eq!((status, first["id"].as_str(), first["first"].as_bool()), (200, Some("macdeck00001"), Some(true)));
+	// every later machine is given that deck, whatever it offers
+	let (_, _, second) = ask(run.port, "POST", "/api/deck", &[("Authorization", &laptop_key)], offer("lapdeck00002", "Laptop's deck")).await;
+	assert_eq!((second["id"].as_str(), second["name"].as_str(), second["first"].as_bool()), (Some("macdeck00001"), Some("Mac's deck"), Some(false)));
+	let (_, _, again) = ask(run.port, "POST", "/api/deck", &[("Authorization", &mac_key)], offer("macdeck00001", "Renamed")).await;
+	assert_eq!((again["name"].as_str(), again["first"].as_bool()), (Some("Mac's deck"), Some(false)));
+
+	// the line is joined on that deck alone; another is refused in a way the machine acts on by itself
+	let mut wrong = join(run.port, &laptop).await;
+	say(&mut wrong, &ToCell::Hello { deck: "lapdeck00002".into(), name: "Laptop's deck".into(), generation: None, after: 0 }).await;
+	assert!(matches!(hear(&mut wrong).await, Some(FromCell::Refused { why: Why::Deck, .. })));
+	assert_eq!(hear(&mut wrong).await, None);
+	let mut line = join(run.port, &laptop).await;
+	say(&mut line, &ToCell::Hello { deck: "macdeck00001".into(), name: "Laptop's deck".into(), generation: None, after: 0 }).await;
+	assert!(matches!(hear(&mut line).await, Some(FromCell::Welcome { number: 0, .. })));
+	assert_eq!(hear(&mut line).await, Some(FromCell::Caught { number: 0 }));
+
+	// the deck is the account's and nothing has been pushed: the page is told it holds nothing yet
+	let (_, _, mine) = ask(run.port, "GET", "/api/me", &[("Cookie", &cookie)], None).await;
+	assert_eq!((mine["deck"]["id"].as_str(), mine["deck"]["number"].as_u64(), mine["deck"]["changed"].as_u64()), (Some("macdeck00001"), Some(0), Some(0)));
+	assert_eq!((mine["deck"]["canvases"].clone(), mine["deck"]["cards"].as_u64()), (json!([]), Some(0)));
+
+	// two canvases with titles, one of them holding a frame with two items in it; a card; a project with two files
+	let meta = || Meta { time: 1_000, kind: "canvas".into(), ..Meta::default() };
+	let plan = json!({ "version": "2.26", "name": "Launch plan", "children": [
+		{ "type": "text", "id": "title", "content": "Plan", "x": 0, "y": 0 },
+		{ "type": "frame", "id": "box", "x": 0, "y": 40, "width": 200, "height": 100, "children": [
+			{ "type": "text", "id": "one", "content": "1", "x": 0, "y": 0 }, { "type": "text", "id": "two", "content": "2", "x": 0, "y": 20 } ] } ] });
+	let ideas = json!({ "version": "2.26", "name": "a list of ideas", "children": [] });
+	let mut pushes = vec![
+		("canvas/launch-plan", CanvasHistory::create(&plan, &meta()).unwrap().export_all()),
+		("canvas/ideas", CanvasHistory::create(&ideas, &meta()).unwrap().export_all()),
+		("home", canvas().export_all()),
+		("card/seats", canvas().export_all()),
+	];
+	let mut manifest = zimmo_history::ManifestHistory::new();
+	let entry = |size: u64| Some(zimmo_history::manifest::Entry { fingerprint: format!("{size:064x}"), size, time: 1_000, machine: "m1".into() });
+	manifest.change(&[("hero.png".to_string(), entry(2_000)), ("notes/plan.md".to_string(), entry(500))].into(), &Default::default(), &meta()).unwrap();
+	pushes.push(("files/launch", zimmo_history::Synced::updates_since(&manifest, None).unwrap()));
+	for (id, (history, update)) in pushes.into_iter().enumerate() {
+		say(&mut line, &ToCell::Push { id: id as u64 + 1, history: history.into(), first: true, update }).await;
+		assert!(matches!(hear(&mut line).await, Some(FromCell::Pushed { .. })), "{history}");
+	}
+	let (_, _, mine) = ask(run.port, "GET", "/api/me", &[("Cookie", &cookie)], None).await;
+	let deck = &mine["deck"];
+	assert_eq!(
+		deck["canvases"],
+		json!([{ "name": "ideas", "title": "a list of ideas", "items": 0, "group": "New" }, { "name": "launch-plan", "title": "Launch plan", "items": 4, "group": "New" }]),
+		"each canvas by its title, in the titles' order, with every item counted, the ones in a frame too, and the group its tile stands in on Home; Home is not a canvas of the list"
+	);
+	assert_eq!((deck["cards"].as_u64(), deck["files"].clone(), deck["number"].as_u64()), (Some(1), json!({ "count": 2, "bytes": 2_500 }), Some(5)));
+	assert!(deck["changed"].as_u64().unwrap() > 1_000_000);
+	// a machine is told the same, for Settings
+	let (_, _, told) = ask(run.port, "GET", "/api/me", &[("Authorization", &mac_key)], None).await;
+	assert_eq!(told["deck"]["canvases"], deck["canvases"]);
+	// a canvas taken away leaves the list
+	say(&mut line, &ToCell::Gone { id: 9, history: "canvas/ideas".into() }).await;
+	assert!(matches!(hear(&mut line).await, Some(FromCell::Done { id: 9, .. })));
+	let (_, _, mine) = ask(run.port, "GET", "/api/me", &[("Cookie", &cookie)], None).await;
+	assert_eq!(mine["deck"]["canvases"].as_array().map(Vec::len), Some(1));
 }
 
 #[tokio::test]
@@ -251,8 +331,10 @@ async fn another_account_cannot_reach_a_deck_or_a_machine() {
 	say(&mut rude, &ToCell::Want { history: "canvas/launch".into() }).await;
 	assert!(matches!(hear(&mut rude).await, Some(FromCell::Refused { why: Why::Hello, .. })));
 	assert_eq!(hear(&mut rude).await, None);
-	// a deck id that would leave the folder is refused
-	let mut sly = join(run.port, &ben_key).await;
+	// a deck id that would leave the folder is refused (cy has no deck yet, so the id itself is what is weighed)
+	let cy = account(run.port, "cy@example.org").await;
+	let cy_key = machine(run.port, &cy, "Cy's").await;
+	let mut sly = join(run.port, &cy_key).await;
 	say(&mut sly, &ToCell::Hello { deck: "../../a1".into(), name: String::new(), generation: None, after: 0 }).await;
 	assert!(matches!(hear(&mut sly).await, Some(FromCell::Refused { why: Why::Hello, .. })));
 }

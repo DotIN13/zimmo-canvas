@@ -9,10 +9,10 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("what a bridge is", () => {
-	test("a card's bridge has exactly the ten members of spec D.1, and the instance of D.10", () => {
+	test("a card's bridge has exactly the members of spec D.1", () => {
 		const root = {} as ShadowRoot;
 		const { bridge } = fakeBridges().make(CARD, { root, width: 400, height: 300 }, fakeCore().deps, {});
-		expect(Object.keys(bridge).sort()).toEqual(["call", "expose", "file", "frame", "instance", "on", "root", "self", "signal", "state", "view"]);
+		expect(Object.keys(bridge).sort()).toEqual(["call", "desk", "expose", "file", "frame", "hear", "instance", "on", "root", "self", "signal", "state", "view"]);
 		expect(bridge.self).toBe(CARD);
 		expect(bridge.root).toBe(root);
 		expect(bridge.view).toEqual({ theme: "light", accent: null, scale: 1, width: 400, height: 300, active: false, awake: true });
@@ -453,6 +453,91 @@ describe("frame", () => {
 		bridges.turn();
 		expect([bad, good]).toEqual([1, 2]);
 		error.mockRestore();
+	});
+});
+
+describe("hearing the core, and the desk (D.16)", () => {
+	test("hear gives the events named with their names, and stops when asked", () => {
+		const core = fakeCore();
+		const { bridge } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, core.deps, {});
+		const heard: [string, unknown][] = [];
+		const stop = bridge.hear(["agent.changed", "queue.changed"], (name, data) => heard.push([name, data]));
+		core.tell("agent.changed", { agent: { id: "ada" } });
+		core.tell("progress.changed", {});
+		core.tell("queue.changed", { agent: "ada" });
+		expect(heard).toEqual([["agent.changed", { agent: { id: "ada" } }], ["queue.changed", { agent: "ada" }]]);
+		stop();
+		core.tell("agent.changed", {});
+		expect(heard).toHaveLength(2);
+		expect(core.hearing.size).toBe(0);
+	});
+
+	test("hear with a URL watches it, for what only its watchers are told", () => {
+		const core = fakeCore();
+		const { bridge } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, core.deps, {});
+		bridge.hear(["agent.event"], () => undefined, "#agent/ada");
+		expect([...core.hearing][0]!.about).toBe("#agent/ada");
+	});
+
+	test("a listener that throws does not stop the others, and taking the bridge down ends every hearing", () => {
+		const core = fakeCore();
+		const { bridge, control } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, core.deps, {});
+		const failed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		let heard = 0;
+		bridge.hear(["agent.changed"], () => { throw new Error("no"); });
+		bridge.hear(["agent.changed"], () => void heard++);
+		core.tell("agent.changed");
+		expect(heard).toBe(1);
+		control.dispose();
+		expect(core.hearing.size).toBe(0);
+		core.tell("agent.changed");
+		expect(heard).toBe(1);
+		failed.mockRestore();
+	});
+
+	test("hear refuses what is not a list of names or not a listener, and hears nothing on a page that cannot tell", () => {
+		const core = fakeCore();
+		const { bridge } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, core.deps, {});
+		expect(() => bridge.hear("agent.changed" as never, () => undefined)).toThrow(TypeError);
+		expect(() => bridge.hear(["agent.changed"], "no" as never)).toThrow(TypeError);
+		const { hear: _left, ...deaf } = core.deps;
+		const alone = fakeBridges().make("#app/notes", { width: 1, height: 1 }, deaf, {}).bridge;
+		expect(alone.hear(["agent.changed"], () => undefined)).toBeTypeOf("function");
+	});
+
+	test("the desk is what the page says is in front, told while something listens; with no page to say, the canvas is Home and nothing is selected", () => {
+		const core = fakeCore();
+		let now = { canvas: "plan", camera: { x: 10, y: 20, zoom: 2 }, selection: ["a"], window: null as string | null };
+		const told = new Set<(desk: typeof now) => void>();
+		const deps = { ...core.deps, desk: { now: () => now, on: (fn: (desk: typeof now) => void) => (told.add(fn), () => void told.delete(fn)) } };
+		const { bridge, control } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, deps, {});
+		expect(bridge.desk).toEqual(now);
+		expect(told.size).toBe(0);
+		const seen: string[] = [];
+		const stop = bridge.on("desk", (desk) => seen.push(desk.canvas));
+		expect(told.size).toBe(1);
+		now = { ...now, canvas: "launch" };
+		for (const fn of told) fn(now);
+		expect(seen).toEqual(["launch"]);
+		expect(bridge.desk.canvas).toBe("launch");
+		stop();
+		expect(told.size).toBe(0);
+		bridge.on("desk", () => undefined);
+		control.dispose();
+		expect(told.size).toBe(0);
+		const alone = fakeBridges().make("#app/notes", { width: 1, height: 1 }, core.deps, {}).bridge;
+		expect(alone.desk).toEqual({ canvas: "home", camera: null, selection: [], window: null });
+	});
+
+	test("only a layer is given the way to say where it is solid, and to cover the page's controls", () => {
+		const boxes: unknown[] = [];
+		const covers: boolean[] = [];
+		const layer = fakeBridges().make("#app/agents", { width: 1, height: 1, layer: { solid: (list) => void boxes.push(list), cover: (on) => void covers.push(on) } }, fakeCore().deps, {}).bridge;
+		layer.layer!.solid([{ x: 1, y: 2, width: 3, height: 4 }]);
+		layer.layer!.cover(true);
+		expect(boxes).toEqual([[{ x: 1, y: 2, width: 3, height: 4 }]]);
+		expect(covers).toEqual([true]);
+		expect("layer" in fakeBridges().make("#app/agents", { width: 1, height: 1 }, fakeCore().deps, {}).bridge).toBe(false);
 	});
 });
 

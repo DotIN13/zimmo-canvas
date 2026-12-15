@@ -506,7 +506,8 @@ async fn back(core: &Arc<Core>, one: &Map<String, Value>, chosen: &str, label: &
 		if let Some(account) = chosen.strip_prefix("account:") {
 			let (core, person, account) = (core.clone(), caller.clone(), account.to_string());
 			tokio::spawn(async move {
-				let set = json!({ "agent": limited, "set": { "account": if agents::accounts::is_server(&core, &account) { Value::Null } else { json!(account) } } });
+				let set =
+					json!({ "agent": limited, "set": { "account": if agents::accounts::is_server(&core, &account) { Value::Null } else { json!(account) } } });
 				match core.call("agent.update", set, person.clone()).await {
 					Ok(_) => {
 						let message = "Your account was switched after a plan limit. Go on where you stopped.".to_string();
@@ -807,6 +808,23 @@ pub(crate) fn task_done(core: &Core, task: &Value) {
 		},
 	) {
 		eprintln!("zimmod: a finished task was not put in the notification center: {e}");
+	}
+}
+
+/// A task that is no task any more: what it was told with leads to its agent's conversation instead,
+/// and keeps its time, since nothing in it is news.
+pub(crate) fn task_gone(core: &Core, task: &Value) {
+	let (Some(id), Some(lead)) = (task["id"].as_str(), task["agent"].as_str()) else { return };
+	let told: Vec<Map<String, Value>> = all(core).into_iter().filter(|one| one.get("task").and_then(Value::as_str) == Some(id)).collect();
+	for one in told {
+		let mut fields = Map::new();
+		fields.insert("task".into(), Value::Null);
+		if one.get("where").and_then(Value::as_str) == Some(format!("#task/{id}").as_str()) {
+			fields.insert("where".into(), json!(lead));
+		}
+		let key = one.get("id").and_then(Value::as_str).unwrap_or_default();
+		let _ =
+			core.notifications.with(core, |held| held.history.put(key, &fields, &meta(&json!({ "kind": "core" }), "its task is gone")).map_err(history_error));
 	}
 }
 

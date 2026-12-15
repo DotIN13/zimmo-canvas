@@ -34,6 +34,9 @@ enum Ended {
 	Lost(String),
 	/// The cloud will not have this machine or this deck: trying again alone would not help.
 	Refused(String),
+	/// The deck this machine named is not the account's: the cloud is asked which is, and that
+	/// one is joined, at once.
+	OtherDeck,
 }
 
 /// Starts the task that keeps the line. It sleeps until sync is on and signed in.
@@ -41,6 +44,8 @@ pub fn start(core: Arc<Core>) {
 	tokio::spawn(async move {
 		let rule = &rules().line;
 		let mut wait = rule.retry_first;
+		// how many times in a row the cloud said the deck named was not the account's
+		let mut other_decks = 0;
 		loop {
 			let Some((cloud, key, deck)) = core.sync.ready(&core) else {
 				core.sync.set_phase(&core, Phase::Idle);
@@ -48,7 +53,30 @@ pub fn start(core: Arc<Core>) {
 				continue;
 			};
 			core.sync.set_phase(&core, Phase::Joining);
-			match follow(&core, &cloud, &key, &deck, &mut wait).await {
+			// an account has one deck: which it is is asked of the cloud before the first Hello
+			let ended = if core.sync.ask_deck.load(Ordering::SeqCst) {
+				match super::claim(&core, &cloud, &key).await {
+					Ok(deck) => follow(&core, &cloud, &key, &deck, &mut wait).await,
+					Err(super::NoDeck::Lost(why)) => Ended::Lost(why),
+					Err(super::NoDeck::Refused(why)) => Ended::Refused(why),
+				}
+			} else {
+				follow(&core, &cloud, &key, &deck, &mut wait).await
+			};
+			let ended = match ended {
+				Ended::OtherDeck if other_decks < 2 => {
+					other_decks += 1;
+					core.sync.ask_deck.store(true, Ordering::SeqCst);
+					continue;
+				}
+				Ended::OtherDeck => Ended::Refused("The cloud keeps another deck for this account than the one it names. Sign in again".into()),
+				other => {
+					other_decks = 0;
+					other
+				}
+			};
+			match ended {
+				Ended::OtherDeck => {}
 				Ended::Stopped => wait = rule.retry_first,
 				Ended::Lost(why) => {
 					// said once, when the line first goes down, not at every try
@@ -127,19 +155,29 @@ async fn follow(core: &Arc<Core>, cloud: &str, key: &str, deck: &str, wait: &mut
 				let Ok(message) = FromCell::unframe(&frame) else { continue };
 				match message {
 					FromCell::Welcome { generation, .. } => {
-						core.sync.ledger.lock().welcome(&generation);
+						let first = core.sync.ledger.lock().welcome(&generation);
 						core.sync.unwritten.store(true, Ordering::SeqCst);
+						// this machine's first time in this deck: what it holds is merged into it
+						if first {
+							super::join::begin(core);
+						}
 					}
 					FromCell::Change(change) => {
-						if let Some(want) = take(core, &change) {
-							if let Err(e) = say(&mut socket, &want).await {
+						super::join::met(core);
+						let want = take(core, &change);
+						// two histories found made apart after the join was settled are told then
+						if caught {
+							super::join::settled(core);
+						}
+						if let Some(want) = want
+							&& let Err(e) = say(&mut socket, &want).await {
 								return Ended::Lost(e);
 							}
-						}
 					}
 					FromCell::Caught { number } => {
 						core.sync.ledger.lock().caught(number);
 						core.sync.unwritten.store(true, Ordering::SeqCst);
+						super::join::settled(core);
 						// every history is asked once whether the cloud lacks any of it
 						for history in histories::names(core) {
 							core.sync.look_at(&history);
@@ -170,6 +208,7 @@ async fn follow(core: &Arc<Core>, cloud: &str, key: &str, deck: &str, wait: &mut
 						let history = core.sync.ledger.lock().refused(id);
 						match (why, history) {
 							(Why::Hello, _) => return Ended::Refused(text),
+							(Why::Deck, _) => return Ended::OtherDeck,
 							(Why::Trouble | Why::Limit, Some(history)) => {
 								// the cloud could not take it now: tried again when it is next touched or the line next joins
 								core.sync.touched(&history);
@@ -186,7 +225,8 @@ async fn follow(core: &Arc<Core>, cloud: &str, key: &str, deck: &str, wait: &mut
 			}
 			_ = tick.tick() => {
 				ticks += 1;
-				if core.sync.ready(core).is_none_or(|(now_cloud, now_key, now_deck)| now_cloud != cloud || now_key != key || now_deck != deck) {
+				let elsewhere = core.sync.ask_deck.load(Ordering::SeqCst);
+				if elsewhere || core.sync.ready(core).is_none_or(|(now_cloud, now_key, now_deck)| now_cloud != cloud || now_key != key || now_deck != deck) {
 					let _ = socket.close(None).await;
 					return Ended::Stopped;
 				}
@@ -281,21 +321,18 @@ fn take(core: &Arc<Core>, change: &Change) -> Option<ToCell> {
 		Kind::Update | Kind::Whole => {
 			let here = histories::exists(core, history);
 			let mine = if here { histories::on_line(core, history, |held| held.have()).unwrap_or_default() } else { vec![] };
-			// a history made apart from the cloud's, under the same name, is not merged with it: this
-			// machine's goes to the trash and the cloud's takes its place. Asked of a whole history
-			// always, and of an update when the cloud has confirmed nothing of this one yet.
+			// a history made apart from the cloud's, under the same name, is not merged with it: the
+			// cloud's takes the name, and this machine's is kept beside it or put aside (`join.rs`).
+			// Asked of a whole history always, and of an update when the cloud has confirmed nothing
+			// of this one yet.
 			let asked = change.kind == Kind::Whole || !core.sync.ledger.lock().knows(history);
 			let mut arrives = !here || mine.is_empty();
 			if here && asked && !mine.is_empty() {
 				let same = reach_of(&change.update).and_then(|reach| related(&mine, &reach)).unwrap_or(true);
 				if !same {
-					let bare = histories::is_bare(core, history);
-					if let Err(e) = histories::set_aside(core, history) {
-						core.sync.problem(core, format!("{history} could not be put aside: {e}"));
+					if let Err(e) = super::join::made_apart(core, history) {
+						core.sync.problem(core, format!("{history} could not make room for the one in your deck: {e}"));
 						return None;
-					}
-					if !bare {
-						core.sync.problem(core, format!("{history} on this machine was not the one in the cloud. This machine's is in the trash"));
 					}
 					arrives = true;
 				}
