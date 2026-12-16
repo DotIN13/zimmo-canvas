@@ -87,6 +87,41 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		expect(made.core.named("agent.send")[0]!.args).toMatchObject({ message: "then this", when: "after" });
 	});
 
+	it("changes the model, the thinking level and the account in one menu, which stays open", async () => {
+		const can = { models: "listed", effort: ["low", "high"] } as never;
+		const made = deck({
+			agents: [agent("ada", { runtime: "codex", model: "big", can })],
+			answers: {
+				"models.list": ({ account }: { account?: string }) => (account ? [{ id: "default", title: "Default" }, { id: "small", title: "Small" }] : [{ id: "default", title: "Default" }, { id: "big", title: "Big" }]),
+				"runtime.list": () => [{ runtime: "codex", title: "Codex", ready: true, accounts: [{ id: "c1", title: "ada@example.com", kind: "login", plan: "Plus" }] }],
+				"agent.update": ({ set }: { set: object }) => {
+					const next = { ...made.held.agents[0]!, ...set };
+					made.changed(next);
+					return next;
+				},
+			},
+		});
+		let managed = 0;
+		const shown = await chatWith(made, { accounts: () => void managed++ });
+		const part = (name: string) => [...shown.element.querySelectorAll<HTMLButtonElement>(`.z-model-menu [aria-label="${name}"] button`)];
+		const on = (name: string) => part(name).filter((one) => one.getAttribute("aria-checked") === "true" || one.getAttribute("aria-pressed") === "true").map((one) => one.textContent);
+		shown.element.querySelector<HTMLButtonElement>(".z-model-chip")!.click();
+		await settled();
+		expect([on("Model"), on("Account")]).toEqual([["Big"], ["Server's Codex login"]]);
+		part("Thinking level").find((one) => one.textContent === "High")!.click();
+		await settled();
+		expect(on("Thinking level")).toEqual(["High"]);
+		// the other account has no such model: the agent goes on with its runtime's own
+		part("Account").find((one) => one.textContent!.startsWith("ada@"))!.click();
+		await settled(40);
+		expect(made.core.named("agent.update").map((one) => (one.args as { set: object }).set)).toEqual([{ effort: "high" }, { account: "c1" }, { model: null }]);
+		expect([on("Model"), on("Account")]).toEqual([["Default"], ["ada@example.comPlus"]]);
+		expect(part("Model").map((one) => one.textContent)).toEqual(["Default", "Small"]);
+		part("Account").find((one) => one.textContent === "Manage")!.click();
+		expect(managed).toBe(1);
+		expect(shown.element.querySelector(".z-model-menu")).toBeNull();
+	});
+
 	it("offers Stop while the agent works, and stops it", async () => {
 		const made = deck({ agents: [agent("ada", { status: "working" })] });
 		const shown = await chatWith(made);

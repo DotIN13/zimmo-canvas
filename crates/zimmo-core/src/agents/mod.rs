@@ -13,8 +13,8 @@ pub mod installs;
 pub mod narrator;
 pub mod presence;
 pub mod progress;
-mod shown;
 pub mod runtimes;
+mod shown;
 pub mod signin;
 pub mod templates;
 pub mod turns;
@@ -327,7 +327,10 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		id = crate::new_id(8);
 	}
 	let mut face = json!({ "color": next_color(core) });
-	merge(&mut face, &args["face"]);
+	// none given leaves the colour: merging a null would take its place
+	if let Some(given) = args.get("face").filter(|given| given.is_object()) {
+		merge(&mut face, given);
+	}
 	// an agent may not give another more than ZimmoCanvas's own skills, or servers of the person's
 	if caller.kind == crate::api::Who::Agent
 		&& (args.get("skills").is_some_and(|s| s.as_array().is_some_and(|all| all.iter().any(|one| one != "own"))) || args.get("mcp").is_some())

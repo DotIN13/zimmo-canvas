@@ -9,12 +9,12 @@ const STEP = 1 / 120;
 /** Nearer than this, and slower than a hundred times it a second, it has arrived. */
 const NEAR = 0.02;
 
-/** One number on a spring. `near` is how close counts as there: less for a size than for a place. */
+/** One number on a spring. `near` is how close counts as there: less for a size than for a place. `pull` is how the spring pulls, as everything here does when left out. */
 export class Spring {
 	goal: number;
 	speed = 0;
 
-	constructor(public value: number, private readonly near = NEAR) {
+	constructor(public value: number, private readonly near = NEAR, private readonly pull: { stiff: number; damp: number } = rules.spring) {
 		this.goal = value;
 	}
 
@@ -23,7 +23,7 @@ export class Spring {
 		if (this.value === this.goal && this.speed === 0) return false;
 		for (let left = seconds; left > 0 && Number.isFinite(seconds); left -= STEP) {
 			const by = Math.min(left, STEP);
-			this.speed += ((this.goal - this.value) * rules.spring.stiff - this.speed * rules.spring.damp) * by;
+			this.speed += ((this.goal - this.value) * this.pull.stiff - this.speed * this.pull.damp) * by;
 			this.value += this.speed * by;
 		}
 		if (Number.isFinite(seconds) && (Math.abs(this.goal - this.value) > this.near || Math.abs(this.speed) > this.near * 100)) return true;

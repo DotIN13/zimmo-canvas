@@ -1,4 +1,4 @@
-/* The Agents app: the agents in a list, one agent's page, the New agent form, and Accounts. */
+/* The Agents app: the agents in a list, one agent's page, and the question a new agent needs. */
 
 .g-count { font-size: 13px; color: var(--z-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the field and the New agent foot stay while a long list scrolls between them */
@@ -7,6 +7,12 @@
 .g-unfound { margin: 0; padding: 12px 8px; }
 .g-rows { display: flex; flex-direction: column; gap: 4px; }
 .g-new { margin: 4px 0 0; align-self: flex-start; }
+
+/* which runtime a new agent runs on */
+:root .g-ask .a-back { align-self: flex-start; }
+.g-runtimes { display: flex; flex-direction: column; gap: 6px; width: 240px; margin-top: 4px; }
+:root .g-runtimes .z-menu-item { justify-content: center; border: 1px solid var(--z-line); color: var(--z-ink); }
+.g-runtimes .z-menu-words { text-align: center; }
 
 /* an agent's page: its face, its name and what it is doing, and Talk */
 .g-head { display: flex; align-items: center; gap: 16px; min-width: 0; }

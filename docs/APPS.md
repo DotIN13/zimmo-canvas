@@ -28,7 +28,8 @@ src/apps/
   progress/              main.ts, story.ts (reading a story), card.ts and log.ts (the progress card)
   inspector/             main.ts, controls.ts (controls, arguments, what is exported)
   history/               main.ts, preview.ts (a card as it was), revisions.ts (a change in words)
-  agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, model.ts: its window.
+  agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, model.ts: its window;
+                         new-agent.ts: the one question a new agent needs, here and in its layer.
                          layer.html, layer.ts, layer.css: its layer, the agents' faces over the
                          canvas (3.6); spots.ts: where each face stands; panel.ts: where the
                          chat stands, and how large; grips.ts: pulling it
@@ -60,7 +61,7 @@ logic: `*.test.ts`.
   | progress | `task`, `agent` | a task's id, or an `#agent/<id>` URL for that agent's task now; the newer of the two is shown |
   | inspector | `subject` | a `#card/<name>` or `#app/<name>` URL |
   | history | `subject` | `#canvas/<name>`, `#card/<name>` or `#app/<name>` |
-  | agents | `view`, `agent` | `view` is `"new"` for the New agent form or `"accounts"`; `agent` is an `#agent/<id>` URL |
+  | agents | `view`, `agent` | `view` is `"new"` to ask which runtime a new agent runs on, or `"chat"`; `agent` is an `#agent/<id>` URL |
   | documents | (its instance) | opened on a markdown file as `#app/documents?open=<URL>` (D.10); opened on nothing it is the list of files. The app's own state keeps `sideTab`, `sideWidth` and `mode`; each instance keeps `side` (folded or open) |
   | preview | (its instance) | opened on a PDF as `#app/preview?open=<URL>` (D.10); the page reads `zimmo.instance.open` |
 
@@ -218,7 +219,7 @@ Two pages of one app, sharing its state: the window, and the layer over the canv
 
 - **The layer** (`layer.html`, `layer.ts`; spec D.16) is the agents' faces, the plus over them
   (`bar.ts`), the bubble of words (`bubble.ts`) and the chats that are open, all from the agent kit.
-  What moves there moves on springs (`springs.ts`). `spots.ts` says where each face stands: its slot in
+  What moves there moves on springs (`springs.ts`), and what is pressed goes in (`press.ts`). `spots.ts` says where each face stands: its slot in
   the row, the place it was dragged to (kept from the right and top edges), or beside the item its
   agent is changing on the canvas in front, and it keeps faces from lying on one another.
   `crowd.ts` says who has a seat in the row when there are more agents than fit, and how the list
@@ -233,8 +234,9 @@ Two pages of one app, sharing its state: the window, and the layer over the canv
   not its own: it is `composer` in the workspace, with the chats that are minimized, which it writes
   on a press and follows when anything else changes it, so a link to an agent from any app opens
   that chat.
-- It exposes two controls: `talk`, which the page runs for ⌘J, "/" and a link to an agent, and `say`,
-  with which it has a face say its agent's news in place of a banner.
+- It exposes three controls: `talk`, which the page runs for ⌘J, "/" and a link to an agent; `say`,
+  with which it has a face say its agent's news in place of a banner; and `add`, which asks which
+  runtime a new agent runs on, under the plus (`newAgent` in the shell's `actions.ts`).
 - **The window** reads `agent.list`, `runtime.list`, `account.list` and `progress.read`. The list
   of agents, the narrator apart, New agent at its foot; Accounts in its top row opens Settings.
   With the layer switched off, Talk opens the same chat in the window (`view: "chat"`).
@@ -246,7 +248,8 @@ Two pages of one app, sharing its state: the window, and the layer over the canv
   foot, asked first. The narrator cannot be deleted.
 - **A drawn face** is white strokes on the face's colour; a photo is cut square and made 96 px.
   Both are kept as `face.svg` (`face-drawing.ts`).
-- **New agent**: the same rows with the runtime to choose; `agent.create`.
+- **New agent** (`new-agent.ts`): which runtime is all that is asked, in the layer and in the window
+  alike. `freshAgent` in `model.ts` says what `agent.create` is given for it.
 
 ## Settings (spec 3.13)
 

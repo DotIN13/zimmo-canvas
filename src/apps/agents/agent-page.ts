@@ -75,7 +75,7 @@ export function agentPage(zimmo: Bridge, done: { reread(): void; gone(): void; b
 				}
 			});
 		};
-		fill(fields, agentFields(draft, { runtimes, chooseRuntime: false, changed: () => undefined, settled: save, listModels, sandbox, manageAccounts: done.manageAccounts }));
+		fill(fields, agentFields(draft, { runtimes, settled: save, listModels, sandbox, manageAccounts: done.manageAccounts }));
 	};
 
 	const drawTalks = part(talks, (shown: { name: string; talks: Conversation[]; open: string }): Child => [

@@ -13,7 +13,8 @@ import { h, icon, part, type Child } from "../shared/dom.ts";
 import { face } from "../shared/face.ts";
 import { askFirst, attempt } from "../shared/panels.ts";
 import { count } from "../shared/values.ts";
-import { accountGroups, accountTag, accountWords, type Account, type Runtime } from "./account-words.ts";
+import { accountTag } from "../../kit/agents/paying.ts";
+import { accountGroups, accountWords, type Account, type Runtime } from "./account-words.ts";
 import { addAccount } from "./add-account.ts";
 import { meter, tightest, windowWords, type Limit } from "./usage.ts";
 

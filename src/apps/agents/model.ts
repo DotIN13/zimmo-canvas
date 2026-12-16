@@ -4,6 +4,7 @@
 
 import { DEFAULT } from "../../api/words.ts";
 import type { Agent, AgentEvent, Answer } from "../../api/gen/api.ts";
+import { payersOf } from "../../kit/agents/paying.ts";
 
 export type Runtime = Answer<"runtime.list">[number];
 export type Account = Answer<"account.list">[number];
@@ -129,10 +130,32 @@ function assistantOf(agent: Pick<Agent, "assistant">): Pick<Draft, "assistant" |
 	return { assistant: !!settings, sends, answers: settings?.answers !== false };
 }
 
-/** A form for a new agent: the first runtime that can run now, and nothing else chosen. */
-export function newDraft(runtimes: Runtime[], taken: number): Draft {
-	const runtime = runtimes.find((one) => one.ready) ?? runtimes[0];
-	return { name: "", color: COLOURS[taken % COLOURS.length]!, emoji: "", svg: "", runtime: runtime?.runtime ?? "claude", model: "", account: "", brief: "", permission: "ask", effort: "", ownSkills: false, servers: "", assistant: false, sends: "sure", answers: true, folders: null };
+/** What a runtime says of itself where one is chosen, when there is something to say: it cannot run, or its first message installs it (E.2). */
+export function runtimeNote(runtime: Runtime | undefined): string {
+	if (!runtime) return "Not installed";
+	if (!runtime.ready) return "Unavailable";
+	const install = (runtime as { install?: { managed?: boolean; installed?: boolean } }).install;
+	return install?.managed && !install.installed ? "Installs on first use" : "";
+}
+
+/**
+ * What agent.create is given for a new agent when only its runtime was chosen (3.10): it is named
+ * after the runtime, with a number when that name is taken, and starts on the runtime's own model.
+ * It is paid by the account the newest agent of that runtime uses; the first one by the server's
+ * own login, or where the runtime has none, by the first account there is. It goes on without
+ * asking for each step (Auto), which its page changes.
+ */
+export function freshAgent(runtime: Runtime, agents: Agent[]): { name: string; runtime: string; permission: Permission; account?: string } {
+	const title = runtime.title ?? runtime.runtime;
+	const taken = new Set(agents.map((agent) => agent.name.toLowerCase()));
+	let name = title;
+	for (let count = 2; taken.has(name.toLowerCase()); count++) name = `${title} ${count}`;
+	const alike = agents.filter((agent) => agent.runtime === runtime.runtime && !isNarrator(agent));
+	const newest = alike.reduce<Agent | undefined>((last, agent) => (!last || (agent.created ?? 0) >= (last.created ?? 0) ? agent : last), undefined);
+	const accounts = runtime.accounts ?? [];
+	const first = runtime.runtime === "claude" || accounts.some((one) => one.kind === "machine") ? undefined : accounts[0]?.id;
+	const account = newest ? kept(newest.account) : first;
+	return { name, runtime: runtime.runtime, permission: "auto", ...(account ? { account } : {}) };
 }
 
 /** What agent.update must set to make the agent as the form says: only what differs, and nothing when nothing does. */
@@ -161,43 +184,13 @@ export function changes(agent: Agent, draft: Draft): Record<string, unknown> {
 	return set;
 }
 
-/** What agent.create is given for a new agent's form. */
-export function createArgs(draft: Draft): { name: string; runtime: string; model?: string; account?: string; brief?: string; face: Record<string, unknown>; permission: Permission; effort?: string; skills?: ("own" | "user")[]; mcp?: Record<string, unknown>; assistant?: { send: Sends; answers: boolean }; folders?: string[] } {
-	const typed = serversOf(draft.servers);
-	return {
-		...(draft.folders ? { folders: draft.folders } : {}),
-		...(draft.assistant ? { assistant: { send: draft.sends, answers: draft.answers } } : {}),
-		...(draft.effort ? { effort: draft.effort } : {}),
-		...(draft.ownSkills ? { skills: ["own", "user"] as ("own" | "user")[] } : {}),
-		...("servers" in typed && typed.servers ? { mcp: typed.servers } : {}),
-		name: draft.name.trim(),
-		runtime: draft.runtime,
-		...(draft.model ? { model: draft.model } : {}),
-		...(draft.account ? { account: draft.account } : {}),
-		...(draft.brief.trim() ? { brief: draft.brief.trim() } : {}),
-		face: { color: draft.color, ...(draft.emoji ? { emoji: draft.emoji } : {}), ...(draft.svg ? { svg: draft.svg } : {}) },
-		permission: draft.permission,
-	};
-}
-
-/** The models and accounts a runtime offers, the default first under a name that says what it is:
- * the runtime's own login on the server, which an agent uses by choosing no account. */
+/** The models and accounts a runtime offers, the default first under a name that says what it is. */
 export function choicesFor(runtimes: Runtime[], runtime: string): { models: { id: string; title: string }[]; accounts: { id: string; title: string }[] } {
 	const found = runtimes.find((one) => one.runtime === runtime);
 	return {
 		models: [{ id: "", title: DEFAULT }, ...(found?.models ?? []).filter((model) => kept(model.id)).map((model) => ({ id: model.id, title: model.title ?? model.id }))],
-		accounts: [
-			// the server's own login, named by who signed in to it from here (Antigravity's), when known
-			{ id: "", title: serverLogin(found) },
-			...(found?.accounts ?? []).filter((account) => kept(account.id) && account.kind !== "machine").map((account) => ({ id: account.id, title: account.title ?? account.id })),
-		],
+		accounts: payersOf(found).map(({ id, title }) => ({ id, title })),
 	};
-}
-
-function serverLogin(found: Runtime | undefined): string {
-	const general = `Server's ${found?.title ?? "Claude"} login`;
-	const kept = (found?.accounts ?? []).find((account) => account.kind === "machine" && account.title && account.title !== general);
-	return kept?.title ?? general;
 }
 
 /** One event of a conversation as a line: who speaks, its words, and how it is shown. Events that say nothing to a person answer undefined. */

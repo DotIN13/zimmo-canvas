@@ -1,5 +1,6 @@
 // What Settings says about an account without a page (spec 3.10): the accounts grouped by the
-// runtime they sign in to, how one pays in words, and the one word of its tag.
+// runtime they sign in to, and how one pays in words. The one word of its tag is the agent kit's
+// (kit/agents/paying.ts), as the composer shows it too.
 
 import type { Answer } from "../../api/gen/api.ts";
 
@@ -26,13 +27,4 @@ export function accountWords(account: { kind?: string; method?: string; runtime?
 	}
 	if (account.kind === "api") return runtime?.auth?.keyTitle ?? "API key";
 	return account.kind === "machine" ? "Signed in on the server" : account.kind === "folder" ? "Claude login" : (account.kind ?? "");
-}
-
-/** How an account pays, in one word for its tag, as Decks shows it: "API" for a key or a Console
- * sign-in, else its plan ("Max", "Plus", "Pro"), else "Subscription" for a sign-in whose plan is not known. */
-export function accountTag(account: { kind?: string; method?: string; plan?: string }): string | undefined {
-	if (account.kind === "api" || (account.kind === "login" && account.method === "api")) return "API";
-	if (account.plan) return account.plan.charAt(0).toUpperCase() + account.plan.slice(1);
-	if (account.kind === "login") return "Subscription";
-	return undefined;
 }

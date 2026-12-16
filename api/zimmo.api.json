@@ -3904,7 +3904,7 @@
               "edit",
               "auto"
             ],
-            "description": "What it may do without asking; ask when left out."
+            "description": "What it may do without asking; edit when left out."
           },
           "effort": {
             "type": "string",

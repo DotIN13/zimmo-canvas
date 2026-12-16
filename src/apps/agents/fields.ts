@@ -1,10 +1,10 @@
-// The rows of an agent's settings, shared by its page and by the New agent form: its name, its
+// The rows of an agent's settings, on its page: its name, its
 // face (a colour, with an emoji, a drawing or a photo), its runtime, model and account, its brief,
 // what it may do without asking, and what its runtime says it can take (3.22, E.8): a thinking
 // level, the models its account lists, the person's own skills and MCP servers. A personal
 // assistant (3.21) has an Assistant group in place of the permission: how it sends work, and
-// whether it answers workers' questions for the person. Each row writes into the draft it was given, says when
-// something is typed (`changed`) and when a value is settled (`settled`): a page saves then.
+// whether it answers workers' questions for the person. Each row writes into the draft it was given and says when
+// a value is settled (`settled`): the page saves then.
 
 import { Eraser, ImageUp, PenLine } from "lucide";
 import { effortWord } from "../../api/words.ts";
@@ -14,14 +14,10 @@ import { fill, h } from "../shared/dom.ts";
 import { face } from "../shared/face.ts";
 import { notice } from "../shared/panels.ts";
 import { drawnFace, photoFace, SIDE, smallPhoto, type Stroke } from "./face-drawing.ts";
-import { ASSISTANT_MODEL, choicesFor, COLOURS, foldersAfter, PERMISSIONS, SENDS, serversOf, type Draft, type ListedFolder, type Permission, type Runtime, type Sends } from "./model.ts";
+import { ASSISTANT_MODEL, choicesFor, COLOURS, foldersAfter, PERMISSIONS, runtimeNote, SENDS, serversOf, type Draft, type ListedFolder, type Permission, type Runtime, type Sends } from "./model.ts";
 
 export interface FieldOptions {
 	runtimes: Runtime[];
-	/** False for an agent that exists: its runtime was chosen when it was made. */
-	chooseRuntime: boolean;
-	/** Something was typed: what is shown beside the form may follow. */
-	changed(): void;
 	/** A value is settled: a field was left, or a choice was made. */
 	settled(): void;
 	/** With the agents' sandbox on, the person's folder list, which an agent's own settings narrow (3.23); null with it off. */
@@ -32,7 +28,6 @@ export interface FieldOptions {
 	manageAccounts?(): void;
 }
 
-
 /** Asks the core for the models an account can use, for FieldOptions.listModels. */
 export function modelLister(zimmo: Bridge): NonNullable<FieldOptions["listModels"]> {
 	return async (runtime, account) =>
@@ -40,7 +35,7 @@ export function modelLister(zimmo: Bridge): NonNullable<FieldOptions["listModels
 }
 
 export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] {
-	const { changed, settled } = options;
+	const { settled } = options;
 
 	// ---- the face: how it looks now, the colours to pick from, an emoji, a drawing or a photo in place of its first letter
 	const preview = h("span", { class: "g-preview" });
@@ -57,7 +52,7 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 		);
 		clear.hidden = !draft.svg;
 	};
-	const emoji = h("input", { class: "z-input g-emoji", value: draft.emoji, maxlength: 4, placeholder: "😀", "aria-label": "An emoji for its face", oninput: () => ((draft.emoji = emoji.value.trim()), drawFace(), changed()), onchange: () => settled() });
+	const emoji = h("input", { class: "z-input g-emoji", value: draft.emoji, maxlength: 4, placeholder: "😀", "aria-label": "An emoji for its face", oninput: () => ((draft.emoji = emoji.value.trim()), drawFace()), onchange: () => settled() });
 	const photo = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true, onchange: () => void takePhoto() });
 	const takePhoto = async () => {
 		const file = photo.files?.[0];
@@ -72,7 +67,7 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 		photo.value = "";
 	};
 	const openPad = () => fill(pad, drawingPad(draft.color, (svg) => (fill(pad), svg !== null && ((draft.svg = svg), drawFace(), settled()))));
-	const name = h("input", { class: "z-input", value: draft.name, placeholder: "Agent name", required: true, "aria-label": "Name", oninput: () => ((draft.name = name.value), drawFace(), changed()), onchange: () => settled() });
+	const name = h("input", { class: "z-input", value: draft.name, placeholder: "Agent name", required: true, "aria-label": "Name", oninput: () => ((draft.name = name.value), drawFace()), onchange: () => settled() });
 	drawFace();
 
 	// ---- which runtime runs it, on which model, paid by which account
@@ -103,19 +98,11 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 		fill(model, withKept(offered.models, draft.model).map((one) => h("option", { value: one.id, selected: one.id === draft.model }, one.title)));
 		fill(account, withKept(offered.accounts, draft.account).map((one) => h("option", { value: one.id, selected: one.id === draft.account }, one.title)));
 		const runtime = options.runtimes.find((one) => one.runtime === draft.runtime);
-		// a runtime ZimmoCanvas installs for itself is offered before it is installed: its first message installs it (E.2)
-		const install = (runtime as { install?: { managed?: boolean; installed?: boolean } } | undefined)?.install;
-		why.textContent = runtime ? (!runtime.ready ? "Unavailable" : install?.managed && !install.installed ? "Installs on first use" : "") : "Not installed";
+		why.textContent = runtimeNote(runtime);
 		why.className = runtime?.ready ? "" : "z-bad";
 		why.title = runtime?.why ?? "";
 	};
-	const runtime = options.chooseRuntime
-		? h(
-				"select",
-				{ class: "z-select", "aria-label": "Runtime", onchange: (event: Event) => ((draft.runtime = (event.target as HTMLSelectElement).value), (draft.model = ""), (draft.account = ""), (draft.effort = ""), (listed = null), drawChoices(), drawAbilities(), askModels(), settled()) },
-				options.runtimes.map((one) => h("option", { value: one.runtime, selected: one.runtime === draft.runtime }, one.title ?? one.runtime)),
-			)
-		: h("span", { title: "An agent keeps the runtime it was made with" }, options.runtimes.find((one) => one.runtime === draft.runtime)?.title ?? draft.runtime);
+	const runtime = h("span", { title: "An agent keeps the runtime it was made with" }, options.runtimes.find((one) => one.runtime === draft.runtime)?.title ?? draft.runtime);
 	drawChoices();
 	askModels();
 
@@ -134,7 +121,6 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 			const typed = serversOf(servers.value);
 			serversSays.hidden = !("error" in typed);
 			serversSays.textContent = "error" in typed ? typed.error : "";
-			changed();
 		},
 		onchange: () => settled(),
 	}) as HTMLTextAreaElement;
@@ -163,7 +149,7 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 		(value) => ((draft.permission = value), settled()),
 		"What it may do without asking",
 	);
-	const brief = h("input", { class: "z-input", value: draft.brief, placeholder: "What this agent does", "aria-label": "Brief", oninput: () => ((draft.brief = brief.value), changed()), onchange: () => settled() });
+	const brief = h("input", { class: "z-input", value: draft.brief, placeholder: "What this agent does", "aria-label": "Brief", oninput: () => (draft.brief = brief.value), onchange: () => settled() });
 	const permissionRow = fieldRow("Permissions", permission.element);
 
 	// ---- a personal assistant: how it sends work, and whether it answers workers' questions for the person
@@ -183,8 +169,8 @@ export function agentFields(draft: Draft, options: FieldOptions): HTMLElement[] 
 	};
 	const assistant = toggle("A personal assistant", draft.assistant, (next) => {
 		draft.assistant = next;
-		// a new assistant starts on the model it does best on, at that model's own level
-		if (next && options.chooseRuntime && !draft.model && choicesFor(options.runtimes, draft.runtime).models.some((one) => one.id === ASSISTANT_MODEL.model)) {
+		// with no model of its own, an assistant starts on the one it does best on, at that model's own level
+		if (next && !draft.model && choicesFor(options.runtimes, draft.runtime).models.some((one) => one.id === ASSISTANT_MODEL.model)) {
 			draft.model = ASSISTANT_MODEL.model;
 			draft.effort = ASSISTANT_MODEL.effort;
 			drawChoices();

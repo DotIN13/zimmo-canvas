@@ -12,7 +12,7 @@ import { GitFork, History, Moon, PanelTop, Plus, Search, Share2, SlidersHorizont
 import type { IconNode } from "lucide";
 import type { Found } from "../../api/gen/api.ts";
 import { Face } from "../agents/Face.tsx";
-import { newCanvas, newCard, openApp, openUrl, openWindow, recentUrls, setOverlay, toggleTheme, type LauncherRequest, type LinkShow } from "../core/actions.ts";
+import { newAgent, newCanvas, newCard, openApp, openUrl, openWindow, recentUrls, setOverlay, toggleTheme, type LauncherRequest, type LinkShow } from "../core/actions.ts";
 import { AppIcon, appOf, iconOfKind } from "../core/AppIcon.tsx";
 import { HOME, agentById, call, deck, desktopName } from "../core/deck.ts";
 import { Icon } from "../../look/Icon.tsx";
@@ -34,7 +34,7 @@ function commands(typed: string): Row[] {
 	const all: Row[] = [
 		{ url: "", kind: "command", title: typed ? `New canvas called ${typed}` : "New canvas", where: "Command", run: () => void newCanvas(typed || undefined), icon: Plus },
 		{ url: "", kind: "command", title: typed ? `New card called ${typed}` : "New card", where: "Command", run: () => void newCard(typed || undefined), icon: PanelTop },
-		{ url: "", kind: "command", title: "New agent", where: "Command", run: () => void openApp("agents", { view: "new" }), icon: UserPlus },
+		{ url: "", kind: "command", title: "New agent", where: "Command", run: newAgent, icon: UserPlus },
 		{ url: "", kind: "command", title: "Toggle theme", where: "Command", run: toggleTheme, icon: Moon },
 		{ url: "", kind: "command", title: "Show history", where: "Command", run: () => void openApp("history", { subject: `#canvas/${desktopName()}` }), icon: History },
 		...(desktopName() !== HOME ? [{ url: "", kind: "command", title: "Share this canvas", where: "Command", run: () => setOverlay({ kind: "share", canvas: desktopName() }), icon: Share2 } satisfies Row] : []),

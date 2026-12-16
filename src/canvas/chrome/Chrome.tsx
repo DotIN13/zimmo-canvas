@@ -8,7 +8,7 @@ import { ChevronDown, GitFork, History, House, LayoutGrid, Moon, MousePointerCli
 import type { IconNode } from "lucide";
 import { Face } from "../agents/Face.tsx";
 import type { Mode } from "../../stage/face.ts";
-import { goHome, newCanvas, openApp, overlay, renameCanvas, renaming, setOverlay, setRenaming, toggleTheme, trashCanvas } from "../core/actions.ts";
+import { goHome, newAgent, newCanvas, openApp, overlay, renameCanvas, renaming, setOverlay, setRenaming, toggleTheme, trashCanvas } from "../core/actions.ts";
 import { HOME, agentById, deck, dismissNotice, socket, titleOfCanvas, wasOwnChange } from "../core/deck.ts";
 import { focusWhenShown } from "../../look/focus.ts";
 import { Icon } from "../../look/Icon.tsx";
@@ -141,7 +141,7 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 		<div class={["z-glass z-menu z-pop z-person-menu", { "z-leaving": props.leaving }]} role="menu">
 			<div class="z-menu-head">{deck.person || "You"}<span class="z-muted">{deck.settings.deck.name}</span></div>
 			{item(Users, "Agents and accounts", () => void openApp("agents"))}
-			{item(UserPlus, "New agent", () => void openApp("agents", { view: "new" }))}
+			{item(UserPlus, "New agent", newAgent)}
 			{item(Settings, "Settings", () => void openApp("settings"))}
 			<div class="z-menu-line" />
 			<Show when={props.canvas !== HOME}>{item(Share2, "Share this canvas", () => setOverlay({ kind: "share", canvas: props.canvas }))}</Show>

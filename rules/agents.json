@@ -1,8 +1,9 @@
 {
-	"about": "Agents on the canvas (spec 3.6): the face each agent floats as, the line round it and the dot on it, how the row moves and swells under the pointer, how long a face speaks, when its peek opens and leaves, how large a chat and the list of every agent are, how many chats stand open before the oldest goes to the tray, how small a chat may be made and how near its face it is let go to stand beside it again, and how a face stands beside the item its agent is changing. The agent kit and the Agents app read these figures from here.",
+	"about": "Agents on the canvas (spec 3.6): the face each agent floats as, the line round it and the dot on it, how the row moves and swells under the pointer, the stiffer spring the plus's ground fades on, which goes past nothing, how long a face speaks, when its peek opens and leaves, how large a chat and the list of every agent are, how many chats stand open before the oldest goes to the tray, how small a chat may be made and how near its face it is let go to stand beside it again, and how a face stands beside the item its agent is changing. The agent kit and the Agents app read these figures from here.",
 	"face": { "size": 44, "disc": 30, "quiet": 0.82, "gap": 0, "touch": 8, "edge": 14, "seats": 8 },
 	"ring": { "least": 0.04, "planning": 0.16, "width": 1.75, "gap": 2.5 },
 	"spring": { "stiff": 250, "damp": 23 },
+	"fade": { "stiff": 300, "damp": 34 },
 	"wave": { "swell": 0.4, "reach": 34, "push": 10, "spread": 28 },
 	"says": { "stay": 4500, "most": 3 },
 	"peek": { "rest": 550, "leave": 180, "width": 304 },

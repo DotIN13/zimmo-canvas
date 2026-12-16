@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import rules from "../../../rules/agents.json";
 import { Spring } from "./springs.ts";
 
 /** Steps a spring at a frame rate until it rests, and answers the places it passed. */
@@ -29,6 +30,13 @@ describe("a spring (3.6, rules/agents.json)", () => {
 		spring.step(1 / 120);
 		expect(speed).toBeGreaterThan(0);
 		expect(spring.value).toBeGreaterThan(there);
+	});
+
+	it("goes past nothing on the stiffer spring what fades is on", () => {
+		const spring = new Spring(0, 0.005, rules.fade);
+		spring.goal = 1;
+		expect(Math.max(...run(spring))).toBeLessThanOrEqual(1.01);
+		expect(spring.value).toBe(1);
 	});
 
 	it("holds on a slow screen, and is there at once for ever", () => {

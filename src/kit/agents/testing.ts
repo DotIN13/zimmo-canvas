@@ -33,6 +33,7 @@ export function deck(start: { agents?: Agent[]; stories?: Story[]; events?: Reco
 		"agent.events": (args: { agent: string }) => held.events[args.agent] ?? [],
 		"settings.read": () => ({ deck: { folder: "/deck" } }),
 		"models.list": () => [],
+		"runtime.list": () => [],
 		"agent.commands": () => [],
 		"agent.send": () => null,
 		...start.answers,

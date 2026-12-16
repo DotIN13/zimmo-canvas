@@ -45,6 +45,8 @@ export interface ChatOptions {
 	settings(): void;
 	/** Opens Settings on what agents used. */
 	usage(): void;
+	/** Opens Settings on the accounts that pay for agents; with none, the model's menu has no way there. */
+	accounts?(): void;
 	/** Puts the chat away; with none, it has no way to close. */
 	close?(): void;
 	/** Puts the chat away to come back to, as it is: the app keeps it. With none, it has no button for it. */
@@ -84,6 +86,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		find: true,
 		stop: false,
 		usage: options.usage,
+		...(options.accounts ? { accounts: options.accounts } : {}),
 		...(options.close ? { escape: options.close } : {}),
 		// a message is read where it lands: the conversation
 		sent: () => show("chat"),

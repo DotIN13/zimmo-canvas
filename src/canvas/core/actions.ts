@@ -154,15 +154,23 @@ document.addEventListener(OPEN, (event) => {
  * Opens an agent's chat (3.6): beside its face, in the Agents app's layer. With no agent named it
  * is the one spoken to last; `toggle` closes the chat when it is open (the key that opens it), and
  * `at` shows a message found by search. Where the layer is switched off the same chat opens in
- * the Agents app's window instead.
+ * the Agents app's window instead. With no agent to talk to, a new one is offered.
  */
 export function talkTo(agent?: string, how: { at?: number; toggle?: boolean } = {}) {
 	void (async () => {
 		const taken = await runLayer("agents", "talk", { ...(agent ? { agent } : {}), ...how });
 		if (taken === true || taken === null) return;
-		// no layer to open it in, or no agent yet to talk to: the Agents app, on that agent or on a new one
+		// no layer to open it in: the Agents app, on that agent
 		const known = agent ?? deck.workspace.composer.agent?.replace(/^#agent\//, "") ?? deck.agents.find((one) => one.id !== "narrator")?.id;
-		await openApp("agents", known && taken === undefined ? { agent: `#agent/${known}`, view: "chat" } : { view: "new" });
+		if (known && taken === undefined) await openApp("agents", { agent: `#agent/${known}`, view: "chat" });
+		else newAgent();
+	})();
+}
+
+/** Asks which runtime a new agent runs on (3.10): under the plus of the agents' layer, or in the Agents app where that layer is switched off. */
+export function newAgent() {
+	void (async () => {
+		if ((await runLayer("agents", "add")) === undefined) await openApp("agents", { view: "new" });
 	})();
 }
 

@@ -546,6 +546,40 @@ test("3.6 faces: dragged to another place and kept there, put back in the row fr
 	await closeWindows();
 });
 
+test("3.6 a face at rest keeps its full colour, and what is pressed goes in, springs back, and is still pressed", async () => {
+	await closeWindows();
+	await closeChat();
+	const ada = await agentNamed("Ada");
+	const wide = async (thing) => (await thing.boundingBox()).width;
+	const look = await faceOf(ada.id).locator(".z-face").evaluate((face) => [getComputedStyle(face).filter, getComputedStyle(face).opacity, getComputedStyle(face, "::before").content]);
+	assert.deepEqual(look, ["none", "1", "none"], "nothing pales the face");
+	// the face: in under the pointer, out again past its size, and its chat is open
+	await faceOf(ada.id).hover();
+	await page.waitForTimeout(700);
+	const whole = await wide(faceOf(ada.id));
+	await page.mouse.down();
+	await until(async () => (await wide(faceOf(ada.id))) < whole * 0.86, 2000, "the face gone in");
+	await page.mouse.up();
+	await chatOf(ada.id).waitFor();
+	await until(async () => (await wide(faceOf(ada.id))) > whole * 0.8 && (await faceOf(ada.id).evaluate((face) => face.getAnimations().length)) === 0, 2000, "the face back out");
+	// a button of the chat, pressed at its very edge, where it is no longer once it is in
+	const tab = chatOf(ada.id).locator(".z-chat-tab:has-text('Progress')");
+	const box = await tab.boundingBox();
+	await page.mouse.move(box.x + 1, box.y + box.height / 2);
+	await page.mouse.down();
+	await until(async () => (await wide(tab)) < box.width - 5, 2000, "the tab gone in");
+	await page.mouse.up();
+	await chatOf(ada.id).locator(".z-chat-tab[aria-selected='true']:has-text('Progress')").waitFor();
+	// let go somewhere else, it presses nothing
+	const close = chatOf(ada.id).locator(".z-chat-close");
+	await close.hover();
+	await page.mouse.down();
+	await page.mouse.move(400, 600, { steps: 4 });
+	await page.mouse.up();
+	assert.ok(await chatOf(ada.id).isVisible());
+	await closeChat();
+});
+
 test("3.5 the chat is moved by its top, sized by its edges, and minimized to the tray beside the windows, and comes back as it was left", async () => {
 	await closeWindows();
 	await closeChat();
@@ -747,4 +781,55 @@ test("3.11 a window left off this screen is drawn on it, and 3.7 the Progress ap
 
 test("nothing went wrong in the page's console", () => {
 	assert.deepEqual(browser.errors, []);
+});
+
+test("3.10 a new agent needs only its runtime: the plus asks, makes it and opens its chat, where model, thinking and account are changed", async () => {
+	await closeWindows();
+	const before = (await me.call("agent.list")).map((one) => one.id);
+	const menu = layer().locator(".l-runtimes");
+	// Escape puts the question away and makes nothing
+	await layer().locator(".l-bar .l-plus").click();
+	await menu.waitFor();
+	await page.keyboard.press("Escape");
+	await menu.waitFor({ state: "detached" });
+	assert.equal((await me.call("agent.list")).length, before.length);
+	await layer().locator(".l-bar .l-plus").click();
+	await menu.locator('[data-runtime="echo"]').click();
+	await chat.locator(".z-composer-field").waitFor();
+	const made = (await me.call("agent.list")).find((one) => !before.includes(one.id));
+	assert.deepEqual([made.name, made.runtime], ["Echo", "echo"]);
+	assert.equal(await chat.locator(".z-chat-who strong").textContent(), "Echo");
+	assert.ok(await faceOf(made.id).isVisible(), "its face is in the row");
+	assert.equal(await page.locator(".z-window").count(), 0, "the Agents app stays closed");
+	// the keys are in its field at once
+	await page.keyboard.type("hello new one");
+	await page.keyboard.press("Enter");
+	await chat.locator(".z-said-words:has-text('You said: hello new one')").waitFor({ timeout: 10_000 });
+
+	// with a second account to choose, the composer's picker has it beside the rest, and stays open
+	const key = await me.call("account.add", { title: "Work key", runtime: "echo", key: "k-1" });
+	await closeChat();
+	await faceOf(made.id).click();
+	await chat.locator(".z-model-chip").click();
+	const accounts = chat.locator('.z-model-menu [aria-label="Account"]');
+	assert.equal(await accounts.locator('[aria-checked="true"]').textContent(), "Server's Echo login");
+	await accounts.locator('.z-menu-item:has-text("Work key")').click();
+	await until(async () => (await me.call("agent.list")).find((one) => one.id === made.id).account === key.id, 4000, "the other account pays");
+	await accounts.locator('[aria-checked="true"]:has-text("Work key")').waitFor();
+	await closeChat();
+
+	// the launcher asks the same question in the same place; the next one is numbered and paid as the last
+	await page.keyboard.press("ControlOrMeta+k");
+	await page.waitForSelector(".z-launcher");
+	await page.keyboard.type("new agent");
+	await page.locator(".z-launcher :text-is('New agent')").first().click();
+	await menu.locator('[data-runtime="echo"]').waitFor();
+	await menu.locator('[data-runtime="echo"]').click();
+	await chat.locator(".z-chat-who strong:text-is('Echo 2')").waitFor();
+	const second = (await me.call("agent.list")).find((one) => one.name === "Echo 2");
+	assert.equal(second.permission, "auto", "it goes on without asking for each step");
+	assert.equal(second.account, key.id);
+	await closeChat();
+	for (const one of [made, second]) await me.call("agent.remove", { agent: one.id });
+	await me.call("account.remove", { account: key.id });
 });

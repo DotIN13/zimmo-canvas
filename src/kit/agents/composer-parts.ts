@@ -1,7 +1,7 @@
 // The composer's parts for working with an agent while it works (spec 3.22): the queue of messages
 // waiting for its turn to end, the menu of slash commands, what the core said back for one of its
-// own, the ring of how full its conversation is, the chip for its model and thinking level, and
-// dictation. Each shows only for what the agent's runtime said it can do (E.8); what needs no
+// own, the ring of how full its conversation is, the chip for its model, thinking level and account,
+// and dictation. Each shows only for what the agent's runtime said it can do (E.8); what needs no
 // runtime (the queue, ZimmoCanvas's own commands) shows for every agent. Every one is drawn from
 // what the composer holds, so drawing again changes only what differs.
 
@@ -10,6 +10,7 @@ import type { Agent, Command, ModelChoice, Queued } from "../../api/gen/api.ts";
 import { DEFAULT, effortWord, tokensWords } from "../../api/words.ts";
 import { h, icon, type Child } from "../../apps/shared/dom.ts";
 import { contextPanel, noContextWords, type ContextHeld } from "./context.ts";
+import { payerOf, type Payer } from "./paying.ts";
 import { canSteer } from "./talk.ts";
 
 // ---- the queue
@@ -112,16 +113,17 @@ export function usageRing(agent: Agent, held: ContextHeld, does: { toggle(): voi
 	);
 }
 
-// ---- model and thinking level
+// ---- model, thinking level and account
 
-/** What the model chip holds: the models its account lists, and whether its menu is open. */
+/** What the picker holds: the models its agent's account lists, who can pay for it, and whether it is open. */
 export interface ModelHeld {
 	open: boolean;
 	models: ModelChoice[];
-	/** What the list was last asked for: the agent, its account and its model. */
+	payers: Payer[];
+	/** What the models were last asked for: the agent, its account and its model. */
 	askedFor: string;
 }
-export const newModelHeld = (): ModelHeld => ({ open: false, models: [], askedFor: "" });
+export const newModelHeld = (): ModelHeld => ({ open: false, models: [], payers: [], askedFor: "" });
 
 /** The agent's model and thinking level in a few words: "Fable 5.2, high". */
 export function modelWords(agent: Pick<Agent, "model" | "effort">, models: ModelChoice[]): string {
@@ -132,32 +134,55 @@ export function modelWords(agent: Pick<Agent, "model" | "effort">, models: Model
 	return `${name}${level ? `, ${effortWord(level)}` : ""}`;
 }
 
-/** The agent's model and thinking level, changed from a menu of what its account can use. Nothing for a runtime that offers neither. */
-export function modelChip(agent: Agent, held: ModelHeld, does: { toggle(): void; set(fields: { model?: string; effort?: string }): void }): Child {
+export interface ModelDoes {
+	toggle(): void;
+	set(fields: { model?: string; effort?: string }): void;
+	/** Another account pays from now on; empty for the runtime's own login on the server. */
+	pay(account: string): void;
+	/** Opens where accounts are added and removed; with none, no way there is offered. */
+	accounts?(): void;
+}
+
+/** The agent's model, thinking level and account, changed in one menu that stays open until it is put away. Nothing for a runtime that leaves nothing to choose. */
+export function modelChip(agent: Agent, held: ModelHeld, does: ModelDoes): Child {
 	const listed = agent.can?.models === "listed";
 	const chosen = agent.model && agent.model !== "default" ? agent.model : null;
 	const now = held.models.find((one) => one.id === (chosen ?? "default"));
 	const runtime = (agent.can?.effort ?? []) as string[];
 	const levels = now?.effort?.length ? runtime.filter((level) => now.effort!.includes(level)) : runtime;
-	if (!listed && !levels.length) return null;
+	if (!listed && !levels.length && held.payers.length < 2) return null;
 	// the level it thinks at: its own, else the level its model runs at when none is asked for
 	const level = agent.effort ?? now?.effortDefault ?? null;
+	const paying = payerOf(agent, held.payers);
+	const choice = (on: boolean, press: () => void, words: Child, tag?: string) =>
+		h("button", { class: "z-menu-item", type: "button", role: "menuitemradio", "aria-checked": String(on), onclick: press }, words, tag && h("span", { class: "z-chip z-model-tag" }, tag), on && icon(Check, 14));
+	const title = "Model, thinking level and account";
 	return h(
 		"span",
 		{ class: "z-model-chip-box", onkeydown: (event: KeyboardEvent) => escapes(event, held.open, does.toggle) },
-		h("button", { class: "z-chip z-chip-press z-model-chip", type: "button", title: "Model and thinking level", "aria-expanded": String(held.open), onclick: does.toggle }, icon(Sparkles, 13), h("span", null, modelWords(agent, held.models)), icon(ChevronDown, 12)),
+		h("button", { class: "z-chip z-chip-press z-model-chip", type: "button", title, "aria-haspopup": "menu", "aria-expanded": String(held.open), onclick: does.toggle }, icon(Sparkles, 13), h("span", null, modelWords(agent, held.models)), icon(ChevronDown, 12)),
 		held.open &&
 			h(
 				"div",
-				{ class: "z-glass z-menu z-pop z-model-menu", role: "menu" },
+				{ class: "z-glass z-menu z-pop z-model-menu", role: "menu", "aria-label": title },
 				listed &&
-					held.models.map((one) => {
-						const on = one.id === (agent.model ?? "default");
-						// the runtime's own choice is Default, whatever the runtime calls it
-						return h("button", { class: "z-menu-item", type: "button", role: "menuitemradio", "aria-checked": String(on), onclick: () => does.set({ model: one.id }) }, h("span", { class: "z-menu-words" }, one.id === "default" ? DEFAULT : one.title, one.about && one.id !== "default" ? h("span", { class: "z-muted" }, one.about) : null), on && icon(Check, 14));
-					}),
+					h(
+						"div",
+						{ class: "z-model-list", role: "group", "aria-label": "Model" },
+						held.models.map((one) =>
+							// the runtime's own choice is Default, whatever the runtime calls it
+							choice(one.id === (chosen ?? "default"), () => does.set({ model: one.id }), h("span", { class: "z-menu-words" }, one.id === "default" ? DEFAULT : one.title, one.about && one.id !== "default" ? h("span", { class: "z-muted" }, one.about) : null)),
+						),
+					),
 				levels.length > 0 &&
 					h("div", { class: "z-model-effort", role: "group", "aria-label": "Thinking level" }, h("span", { class: "z-muted" }, "Thinking"), levels.map((one) => h("button", { class: `z-chip z-chip-press${level === one ? " z-on" : ""}`, type: "button", "aria-pressed": String(level === one), onclick: () => does.set({ effort: one }) }, effortWord(one)))),
+				held.payers.length > 0 &&
+					h(
+						"div",
+						{ class: "z-model-pay", role: "group", "aria-label": "Account" },
+						h("div", { class: "z-model-head" }, h("span", { class: "z-muted" }, "Account"), does.accounts && h("button", { class: "z-link", type: "button", title: "Add or remove accounts in Settings", onclick: does.accounts }, "Manage")),
+						held.payers.map((one) => choice(one.id === paying, () => does.pay(one.id), h("span", { class: "z-model-payer", title: one.title }, one.title), one.tag)),
+					),
 			),
 	);
 }

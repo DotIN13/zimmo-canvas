@@ -26,6 +26,7 @@ import type { IconNode } from "lucide";
 import type { Agent, Json } from "../../api/gen/api.ts";
 import rules from "../../../rules/agents.json";
 import { aboutDesk, agentFace, agentsOf, chat, idOf, peek, ringOf, urlOf, waitingAsk, type OpenAsk, type Ring } from "../../kit/agents/index.ts";
+import { readRuntimes } from "../../kit/agents/paying.ts";
 import { workOf } from "../../kit/agents/ring.ts";
 import { useAccent } from "../shared/accent.ts";
 import { openApp, openUrl, startApp } from "../shared/app.ts";
@@ -37,6 +38,9 @@ import { bar } from "./bar.ts";
 import { bubble } from "./bubble.ts";
 import { chatWindows, stand, type ChatSaid } from "./chats.ts";
 import { endOf, lineOf, seated, unseen } from "./crowd.ts";
+import type { Runtime } from "./model.ts";
+import { makeAgent, runtimeRows } from "./new-agent.ts";
+import { pushes } from "./press.ts";
 import { roster } from "./roster.ts";
 import { SLOT, TOP, beside, driftSpot, keepOf, keptSpot, onScreen, pushApart, rowSeats, rowSpot, swell, type Kept, type Spot } from "./spots.ts";
 import { Spring, motion } from "./springs.ts";
@@ -84,6 +88,10 @@ let point: Spot | null = null;
 let dragging: { id: string; spot: Spot } | null = null;
 /** The menu of a face, where the pointer asked for it. */
 let menu: { id: string; x: number; y: number } | null = null;
+/** True while the plus asks which runtime a new agent runs on. */
+let adding = false;
+/** The runtimes as last read; null until they were. */
+let runtimes: Runtime[] | null = null;
 /** What the button at the row's end is called among the faces' slots; no agent has this id. */
 const MORE = "";
 /** True while the list of every agent is open. */
@@ -121,14 +129,14 @@ const atWork = () => agents.all().filter((agent) => agent.status === "working" |
 // ---- the parts of the page
 
 const faceRow = h("div", { class: "l-faces" });
-const over = bar({
+const moves = motion(step);
+const over = bar(moves.wake, {
 	progress: () => progress(),
 	find: () => showList(!listing),
-	add: () => newAgent(),
+	add: () => askRuntime(!adding),
 	tuck: (away) => tuck(away),
 	ring: (agent) => ringFor(agent),
 });
-const moves = motion(step);
 const words = bubble(moves.wake);
 const chats = chatWindows(zimmo, agents, {
 	make: (id, does) =>
@@ -142,6 +150,7 @@ const chats = chatWindows(zimmo, agents, {
 			progress: () => progress(id),
 			settings: () => settings(id),
 			usage: () => void attempt(openApp(zimmo, "settings", { view: "usage" })),
+			accounts: () => void attempt(openApp(zimmo, "settings", { view: "accounts" })),
 		}),
 	spot: (id) => faces.get(id)?.spot,
 	start: () => plusSpot(),
@@ -151,6 +160,7 @@ const chats = chatWindows(zimmo, agents, {
 		peeked = null;
 		counting = false;
 		menu = null;
+		adding = false;
 		listing = false;
 	},
 	changed: () => draw(),
@@ -163,12 +173,44 @@ const more = h("button", { class: "l-more", type: "button", "data-solid": "8", h
 const menuHost = h("div", { class: "l-menu", hidden: true });
 root.append(faceRow, more, over.element, chats.element, listHost, words.element, menuHost);
 const solid = keepSolid(zimmo, root);
+pushes(root);
 
 // ---- opening the other apps
 
 const progress = (agent?: string) => void attempt(openApp(zimmo, "progress", { task: null, agent: agent ? urlOf(agent) : null }));
 const settings = (agent: string) => void attempt(openApp(zimmo, "agents", { agent: urlOf(agent), view: null }));
-const newAgent = () => void attempt(openApp(zimmo, "agents", { view: "new" }));
+
+// ---- a new agent: which runtime is all that is asked (3.10)
+
+function askRuntime(on: boolean) {
+	adding = on;
+	if (on) {
+		peeked = null;
+		counting = false;
+		menu = null;
+		listing = false;
+		window.focus();
+		void attempt(
+			readRuntimes(zimmo).then((list) => {
+				runtimes = list;
+				if (adding) draw();
+			}),
+		);
+	}
+	draw();
+	if (!on && document.hasFocus()) over.plus.focus({ preventScroll: true });
+}
+
+/** Makes the agent, which comes out of the plus, and opens its chat. */
+async function addAgent(runtime: Runtime) {
+	adding = false;
+	draw();
+	const { id } = await makeAgent(zimmo, runtime);
+	// the core's word of it comes by another way, and may be behind its answer
+	if (!agents.get(id)) await agents.read();
+	draw();
+	chats.open(id);
+}
 
 // ---- every agent, in a list at the row's end
 
@@ -189,6 +231,7 @@ function showList(on: boolean) {
 		peeked = null;
 		counting = false;
 		menu = null;
+		adding = false;
 	}
 	listing = on;
 	draw();
@@ -243,6 +286,7 @@ function faceOf(id: string): HTMLButtonElement {
 	button.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
 		peeked = null;
+		adding = false;
 		menu = { id, x: event.clientX, y: event.clientY };
 		draw();
 	});
@@ -278,7 +322,7 @@ function covered(spot: Spot | undefined): boolean {
 
 let parting = 0;
 function showPeek(id: string, whole: boolean) {
-	if (dragging || menu || chats.showing().includes(id)) return;
+	if (dragging || menu || adding || chats.showing().includes(id)) return;
 	clearTimeout(parting);
 	// a question is shown with its answers at once, and a peek that is whole stays so
 	const full = whole || agents.get(id)?.status === "asking" || (peeked?.id === id && peeked.whole);
@@ -480,7 +524,7 @@ function tuck(away: boolean) {
 /** What the bubble holds now: the peek or the line of the face looked at, how many have no seat, or what a face says by itself. */
 function drawWords() {
 	const id = peeked?.id ?? (counting ? MORE : saying[0]?.id);
-	if (id === undefined || menu) return words.hold(null);
+	if (id === undefined || menu || adding) return words.hold(null);
 	const agent = id === MORE ? undefined : agents.get(id);
 	const line = (name: string, rest: string, press: () => void): Child => h("button", { class: "l-say", type: "button", tabindex: "-1", onclick: press }, h("b", null, name), rest);
 	if (id === MORE) return words.hold({ key: `more ${standing.rest.length} ${restWords()}`, draw: () => line(`${standing.rest.length} more`, restWords(), () => showList(true)) });
@@ -503,34 +547,49 @@ function drawWords() {
 	if (shown) morph(shown.parentElement!, drawn());
 }
 
+/** What the menu was last drawn from: drawn again only when that changes, so it does not open anew or take the keys while an agent works. */
+let menuDrawn = "";
 function drawMenu() {
 	const agent = menu ? agents.get(menu.id) : undefined;
-	menuHost.hidden = !agent;
-	if (!agent) return fill(menuHost);
+	const from = adding ? `add ${JSON.stringify(runtimes)}` : agent ? `${JSON.stringify(menu)} ${agent.name} ${Boolean(places[agent.id])} ${Boolean(pins[agent.id])} ${standing.rest.length > 0}` : "";
+	if (from === menuDrawn) return;
+	menuDrawn = from;
+	menuHost.hidden = !from;
+	fill(menuHost, adding ? runtimeMenu() : agent && faceMenu(agent));
+	menuHost.querySelector<HTMLElement>(".z-menu-item:not(:disabled)")?.focus({ preventScroll: true });
+}
+
+/** Under the plus: the runtimes a new agent can run on. */
+function runtimeMenu(): Child {
+	return h(
+		"div",
+		{ class: "z-menu z-panel z-pop l-runtimes", role: "menu", "aria-label": "Which runtime?", "data-solid": "10" },
+		h("div", { class: "z-menu-head" }, "Which runtime?"),
+		runtimes ? runtimeRows(runtimes, (runtime) => void attempt(addAgent(runtime))) : h("div", { class: "l-looking z-muted" }, "Looking for runtimes"),
+	);
+}
+
+function faceMenu(agent: Agent): Child {
 	const id = agent.id;
 	const item = (label: string, drawn: IconNode, press: () => void) =>
 		h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => { menu = null; draw(); press(); } }, icon(drawn, ICON.button), h("span", null, label));
-	fill(
-		menuHost,
-		h(
-			"div",
-			{ class: "z-menu z-panel z-pop", role: "menu", "aria-label": agent.name, "data-solid": "10" },
-			item("Chat", MessageSquare, () => chats.open(id)),
-			item("Its task, step by step", ListChecks, () => chats.open(id, { tab: "progress" })),
-			item("Open in Progress", ListChecks, () => progress(id)),
-			item("Agent settings", Settings2, () => settings(id)),
-			// with a seat for everyone there is nothing to keep it from
-			!places[id] && (pins[id] || standing.rest.length > 0) && item(pins[id] ? "No longer keep on screen" : "Keep on screen", pins[id] ? PinOff : Pin, () => pin(id, !pins[id])),
-			places[id] &&
-				item("Put back in the row", Undo2, () => {
-					const { [id]: _gone, ...rest } = places;
-					places = rest;
-					keep("places", places as unknown as Json);
-					draw();
-				}),
-		),
+	return h(
+		"div",
+		{ class: "z-menu z-panel z-pop", role: "menu", "aria-label": agent.name, "data-solid": "10" },
+		item("Chat", MessageSquare, () => chats.open(id)),
+		item("Its task, step by step", ListChecks, () => chats.open(id, { tab: "progress" })),
+		item("Open in Progress", ListChecks, () => progress(id)),
+		item("Agent settings", Settings2, () => settings(id)),
+		// with a seat for everyone there is nothing to keep it from
+		!places[id] && (pins[id] || standing.rest.length > 0) && item(pins[id] ? "No longer keep on screen" : "Keep on screen", pins[id] ? PinOff : Pin, () => pin(id, !pins[id])),
+		places[id] &&
+			item("Put back in the row", Undo2, () => {
+				const { [id]: _gone, ...rest } = places;
+				places = rest;
+				keep("places", places as unknown as Json);
+				draw();
+			}),
 	);
-	menuHost.querySelector<HTMLElement>(".z-menu-item")?.focus({ preventScroll: true });
 }
 
 /** Stands every face in its slot, and the peek, the chat, the list and the menu beside theirs. */
@@ -581,7 +640,10 @@ function place() {
 
 	const sheets = [chats.place(), listing && stand(listHost, narrow.matches ? null : beside(standing.rest.length ? end : rowSpot(0, size, ROW, gap), rules.list, size, rules.list.gap))];
 	zimmo.layer?.cover(sheets.includes(true));
-	if (menu) {
+	// the question hangs under the plus, where the styles put it
+	menuHost.toggleAttribute("data-adding", adding);
+	if (adding) menuHost.style.cssText = "";
+	else if (menu) {
 		const box = menuHost.firstElementChild?.getBoundingClientRect();
 		menuHost.style.cssText = `left:${Math.max(8, Math.min(menu.x, size.width - (box?.width ?? 220) - 8))}px;top:${Math.max(TOP, Math.min(menu.y, size.height - (box?.height ?? 200) - 8))}px`;
 	}
@@ -601,7 +663,7 @@ let pointed = 0;
 function step(seconds: number): boolean {
 	const row = new Set(standing.row.map((agent) => agent.id));
 	const column = screen().width - rules.face.edge - SLOT / 2;
-	const inRow = point && !dragging && !menu && Math.abs(point.x - column) < SLOT && point.y > ROW - 4 && point.y < beads.y + SLOT;
+	const inRow = point && !dragging && !menu && !adding && Math.abs(point.x - column) < SLOT && point.y > ROW - 4 && point.y < beads.y + SLOT;
 	near.goal = inRow ? 1 : 0;
 	let moving = near.step(seconds);
 	if (point) pointed = point.y;
@@ -636,7 +698,8 @@ function step(seconds: number): boolean {
 	moving = beadsAt.step(seconds) || moving;
 	more.style.transform = `translate(${beads.x}px, ${beadsAt.value.toFixed(2)}px)`;
 	standWords();
-	return words.step(seconds) || moving;
+	// each is stepped, whatever the others do
+	return [words.step(seconds), over.step(seconds), moving].includes(true);
 }
 
 /** Moves one face on, and leans it into its own speed: a little longer the way it goes. */
@@ -747,16 +810,19 @@ narrow.addEventListener("change", () => {
 });
 // pressing the canvas or a window puts away what was only passing: the peek, a face's menu and the list
 window.addEventListener("blur", () => {
-	if (!peeked && !counting && !menu && !listing) return;
+	if (!peeked && !counting && !menu && !adding && !listing) return;
 	peeked = null;
 	counting = false;
 	menu = null;
+	adding = false;
 	listing = false;
 	draw();
 });
 document.addEventListener("pointerdown", (event) => {
-	if (!menu || menuHost.contains(event.target as Node)) return;
+	// the plus puts away what it opened by itself
+	if (!(menu || adding) || menuHost.contains(event.target as Node) || (adding && over.plus.contains(event.target as Node))) return;
 	menu = null;
+	adding = false;
 	draw();
 }, true);
 
@@ -765,13 +831,22 @@ document.addEventListener("keydown", (event) => {
 	if (event.defaultPrevented) return;
 	if (event.key === "Escape") {
 		const front = chats.front();
-		if (menu || peeked) {
+		if (adding) askRuntime(false);
+		else if (menu || peeked) {
 			menu = null;
 			peeked = null;
 			draw();
 		} else if (listing) showList(false);
 		else if (front) chats.close(front);
 		else return;
+		event.preventDefault();
+		return;
+	}
+	// the arrows move through an open menu
+	const rows = [...menuHost.querySelectorAll<HTMLButtonElement>(".z-menu-item:not(:disabled)")];
+	if (rows.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+		const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+		rows[event.key === "ArrowDown" ? (at + 1) % rows.length : at <= 0 ? rows.length - 1 : at - 1]!.focus();
 		event.preventDefault();
 		return;
 	}
@@ -787,7 +862,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 // ---- what the page that holds the layer can ask of it: the keys that open the chat, a link to an
-// agent, a message found by search
+// agent, a message found by search, a new agent
 
 zimmo.expose({
 	title: "Agents",
@@ -809,6 +884,10 @@ zimmo.expose({
 				chats.open(id, typeof args.at === "number" ? { at: args.at } : {});
 				return true;
 			},
+		},
+		add: {
+			label: "Make an agent: asks which runtime",
+			run: () => askRuntime(true),
 		},
 		say: {
 			label: "Have an agent's face say something once",

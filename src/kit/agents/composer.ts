@@ -13,7 +13,7 @@
 
 import { ArrowUp, AtSign, ChevronDown, FileText, LayoutGrid, Paperclip, Plus, Shapes, SlidersHorizontal, Square, TextQuote, X } from "lucide";
 import type { IconNode } from "lucide";
-import type { Command, Found, ModelChoice, Queued } from "../../api/gen/api.ts";
+import type { Agent, Command, Found, ModelChoice, Queued } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 import { said } from "../../apps/shared/app.ts";
 import { h, icon, morph, type Child } from "../../apps/shared/dom.ts";
@@ -24,6 +24,7 @@ import { commandAnswer, commandMenu, dictation, dictationButton, matchingCommand
 import { newContextHeld, saysContext, type Breakdown } from "./context.ts";
 import type { Agents } from "./live.ts";
 import { agentMenu, findMenu, iconOf, newFindHeld, type FindHeld } from "./picker.ts";
+import { payerOf, payersOf, readRuntimes } from "./paying.ts";
 import type { Talk } from "./talk.ts";
 import { tried } from "./tried.ts";
 
@@ -90,6 +91,8 @@ export interface ComposerOptions {
 	sent?(): void;
 	/** Opens Settings on what agents used, from the context panel. */
 	usage?(): void;
+	/** Opens Settings on the accounts that pay for agents, from the model's menu. */
+	accounts?(): void;
 }
 
 export interface Composer {
@@ -225,14 +228,40 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 			.then((list) => mine === asked && ((model.models = list as ModelChoice[]), draw()))
 			.catch(() => mine === asked && ((model.models = []), draw()));
 	};
+	/** Who can pay for an agent of its runtime: read ahead, so the menu opens whole, and again each time it opens. */
+	const readPayers = () => {
+		const who = agent();
+		if (!who) return;
+		void readRuntimes(zimmo)
+			.then((list) => {
+				if (current?.agent !== who.id || disposed) return;
+				model.payers = payersOf(list.find((one) => one.runtime === who.runtime));
+				draw();
+			})
+			.catch(() => undefined);
+	};
+	/** Has another account pay. A model that account does not have is let go, for its runtime's own. */
+	const pay = async (who: Agent, account: string) => {
+		if (account === payerOf(who, model.payers)) return;
+		await zimmo.call("agent.update", { agent: who.id, set: { account: account || null } });
+		if (!who.model || who.model === "default") return;
+		const list = await zimmo.call("models.list", { runtime: who.runtime, ...(account ? { account } : {}) });
+		const now = agents.get(who.id);
+		// the person may have chosen again meanwhile
+		if (!now || now.model !== who.model || payerOf(now, model.payers) !== account) return;
+		if (!list.length || list.some((one) => one.id === who.model)) return;
+		await zimmo.call("agent.update", { agent: who.id, set: { model: null } });
+	};
 	const agentChanged = () => {
 		commands = [];
 		model.models = [];
+		model.payers = [];
 		model.open = false;
 		context.open = false;
 		mention = null;
 		const id = current?.agent;
 		if (!id) return;
+		readPayers();
 		void readCommands(id);
 		// talking to an agent starts its runtime with no turn, so its own commands (/compact) and how full
 		// its conversation is show before the first message; its commands are read again once it is up
@@ -482,7 +511,20 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 			h("button", { class: "z-icon-button", type: "button", title: "Attach files", "aria-label": "Attach files", onclick: () => files.click() }, icon(Paperclip, 16)),
 			options.choose && h("button", { class: "z-icon-button", type: "button", title: "Talk to another agent: type @ and its name", "aria-label": "Talk to another agent", onclick: startMention }, icon(AtSign, 16)),
 			speech.available && dictationButton(speech.listening(), speech.toggle),
-			who && modelChip(who, model, { toggle: () => ((model.open = !model.open), (context.open = false), model.open && readModels(), draw()), set: (fields) => void tried(zimmo.call("agent.update", { agent: who.id, set: fields })) }),
+			who && modelChip(who, model, {
+					toggle() {
+						model.open = !model.open;
+						context.open = false;
+						if (model.open) {
+							readModels();
+							readPayers();
+						}
+						draw();
+					},
+					set: (fields) => void tried(zimmo.call("agent.update", { agent: who.id, set: fields })),
+					pay: (account) => void tried(pay(who, account)),
+					...(options.accounts ? { accounts: () => ((model.open = false), draw(), options.accounts!()) } : {}),
+				}),
 			h("span", { class: "z-space" }),
 			who &&
 				usageRing(who, context, {

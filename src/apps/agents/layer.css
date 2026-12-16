@@ -64,23 +64,22 @@ body.l-body { overflow: hidden; }
 	.l-roster-row .a-item-end { opacity: 1 !important; }
 }
 
-/* ---- the bar: at rest a faint plus and nothing round it; approached, it stretches open */
-.l-bar { position: absolute; right: 18px; top: 66px; z-index: 2; display: flex; align-items: center; height: 36px; border-radius: 18px; color: var(--z-ink); }
-.l-bar::before { content: ""; position: absolute; inset: 0; border-radius: 18px; opacity: 0; transition: opacity 180ms 90ms; }
-.l-bar > * { position: relative; }
-.l-bar-drawn { display: flex; align-items: center; }
-.l-bar-more { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 320ms var(--z-ease) 90ms, opacity 140ms 90ms; }
-.l-bar-items { display: flex; align-items: center; min-width: 0; overflow: hidden; border-radius: 18px 0 0 18px; }
-.l-bar-item { display: flex; align-items: center; gap: 7px; flex: none; height: 36px; padding: 0 9px; border: 0; background: none; color: var(--z-muted); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--z-fast); }
+/* ---- the bar: at rest a faint plus and nothing round it; approached, it stretches open (bar.ts sizes it, on a spring) */
+.l-bar { position: absolute; right: 18px; top: 66px; z-index: 2; width: 36px; height: 36px; border-radius: 18px; color: var(--z-ink); }
+.l-bar::before { content: ""; position: absolute; inset: 0; border-radius: 18px; opacity: var(--l-ground, 0); }
+/* it answers a little before the pointer is on it */
+.l-bar::after { content: ""; position: absolute; inset: -4px -12px -4px -8px; z-index: -1; }
+/* the words keep to the plus: the bar grows over them */
+.l-bar-cover { position: absolute; inset: 0 36px 0 0; overflow: clip; border-radius: 18px 0 0 18px; }
+.l-bar-items { position: absolute; right: 0; top: 0; display: flex; align-items: center; width: max-content; height: 36px; opacity: 0; }
+.l-bar-item { display: flex; align-items: center; gap: 7px; flex: none; height: 36px; padding: 0 10px; border: 0; background: none; color: var(--z-muted); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--z-fast); }
 .l-bar-item:first-child { padding-left: 14px; }
 .l-bar-item:is(:hover, :focus-visible) { color: var(--z-ink); }
-.l-bar-count { flex: none; padding: 0 10px 0 6px; font-size: 13px; font-weight: 500; white-space: nowrap; }
-.l-plus { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; opacity: 0.5; cursor: pointer; transition: opacity var(--z-quick), scale var(--z-fast); }
+.l-bar-count { flex: none; padding: 0 10px 0 6px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.l-bar-ends { position: absolute; right: 0; top: 0; display: flex; align-items: center; height: 36px; }
+.l-bar-back { display: flex; }
+.l-plus { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; opacity: 0.5; cursor: pointer; }
 .l-plus[hidden] { display: none; }
-.l-plus:active { scale: 0.9; }
-.l-bar:is(:hover, :has(:focus-visible), [data-open])::before { opacity: 1; transition-delay: 0s; }
-.l-bar:is(:hover, :has(:focus-visible), [data-open]) .l-bar-more { grid-template-columns: 1fr; opacity: 1; transition: grid-template-columns 450ms var(--z-spring), opacity 160ms 60ms; }
-.l-bar:is(:hover, :has(:focus-visible), [data-open]) .l-plus { opacity: 1; }
 .l-bar :is(.l-bar-item, .l-plus, .l-tucked):focus-visible { outline: 2px solid var(--a-ink); outline-offset: -3px; border-radius: 18px; }
 .l-tucked { display: inline-flex; align-items: center; height: 36px; padding: 0 2px; border: 0; background: none; cursor: pointer; }
 .l-tucked > * + * { margin-left: -13px; }
@@ -106,7 +105,6 @@ body.l-body { overflow: hidden; }
 .l-chat .z-chat { box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
 /* one behind the one in front is quieter, as a window is */
 .l-chat:not([data-front]) .z-chat { box-shadow: 0 2px 8px rgb(0 0 0 / 0.1); }
-.l-chat:not([data-front]) .z-chat-who strong { color: var(--z-muted); }
 .l-beside[data-sheet] { left: 0; right: 0; bottom: 0; height: min(86dvh, 640px); border-radius: 18px 18px 0 0; animation: l-sheet var(--z-calm) var(--z-ease) both; }
 .l-beside[data-sheet] :is(.z-chat, .l-roster) { border-radius: 18px 18px 0 0; border-bottom: 0; }
 @keyframes l-sheet { from { transform: translateY(100%); } }
@@ -129,13 +127,16 @@ body.l-body { overflow: hidden; }
 }
 .l-menu { position: absolute; z-index: 4; }
 .l-menu .z-menu { position: static; box-shadow: 0 4px 12px rgb(0 0 0 / 0.16); white-space: nowrap; }
+/* under the plus, its right edge on the bar's */
+.l-menu[data-adding] { right: 18px; top: 108px; }
+.l-menu .l-runtimes { min-width: 200px; transform-origin: calc(100% - 18px) 0; }
+.l-looking { padding: 4px 10px 8px; font-size: 13px; }
 
 @media (max-width: 640px) {
-	.l-bar { right: 12px; }
+	.l-bar, .l-menu[data-adding] { right: 12px; }
 	/* no pointer comes near here: with the faces tucked, the way into Progress stays out, as its icon */
-	.l-bar[data-tucked] .l-bar-more { grid-template-columns: 1fr; opacity: 0.6; transition: none; }
 	.l-bar[data-tucked] :is(.l-bar-item > span, .l-bar-count) { display: none; }
-	.l-bar[data-tucked]::before { opacity: 0.9; }
+	.l-bar[data-tucked] .l-bar-item { opacity: 0.6; }
 }
 @media (prefers-reduced-motion: reduce) {
 	.l-beside, .l-bubble-in > *, .l-bead, .l-bar, .l-bar * { animation: none; transition: none !important; }

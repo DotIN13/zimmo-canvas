@@ -1,5 +1,5 @@
-// An agent's face (spec 3.6), as every app draws it: a small disc, pale while the agent rests and
-// in its full colour while it works, with a hairline round it for how far its task has got, and a
+// An agent's face (spec 3.6), as every app draws it: a small disc in its own colour, smaller while
+// the agent rests, with a hairline round it for how far its task has got, and a
 // plain dot when it has something for the person. The dot is cut out of the face (agents.css), so
 // nothing needs an outline or a shadow and the face sits well on a canvas of any colour.
 //

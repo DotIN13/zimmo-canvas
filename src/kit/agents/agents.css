@@ -49,9 +49,19 @@
 .z-usage-ring.z-usage-none .z-usage-used { display: none; }
 .z-model-chip-box { position: relative; display: inline-flex; margin-left: 4px; }
 .z-model-chip { max-width: 220px; }
-.z-model-menu { left: 0; bottom: calc(100% + 6px); min-width: 280px; max-height: min(360px, var(--z-chat-tall, 100vh) - 84px); overflow: auto; transform-origin: 0 100%; }
+/* it stands over the conversation and the field, whose words would show through glass; in a narrow chat it goes left past its chip to stay inside */
+.z-model-menu { background: linear-gradient(var(--z-glass), var(--z-glass)), var(--z-paper); left: min(0px, var(--z-chat-wide, 100vw) - 422px); bottom: calc(100% + 6px); width: 300px; max-height: min(440px, var(--z-chat-tall, 100vh) - 84px); overflow: auto; transform-origin: 0 100%; }
+/* a long list of models scrolls by itself; the thinking level and the account stay in sight */
+.z-model-list { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 104px; overflow: auto; }
+.z-model-list > .z-menu-item, .z-model-pay > .z-menu-item { flex: none; }
 .z-model-effort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 4px; margin-top: 4px; border-top: 1px solid var(--z-line); font-size: 12.5px; }
 .z-model-effort .z-chip.z-on { background: var(--z-accent-soft); border-color: transparent; }
+.z-model-effort, .z-model-pay { flex: none; }
+.z-model-pay { display: flex; flex-direction: column; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--z-line); }
+.z-model-head { display: flex; align-items: center; justify-content: space-between; min-height: 26px; padding: 0 10px; font-size: 12.5px; }
+.z-model-head .z-link { padding: 4px 0; border: 0; background: none; font-size: 12.5px; }
+.z-model-payer { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.z-model-tag { flex: none; height: 20px; min-height: 0; padding: 0 7px; font-size: 11px; color: var(--z-muted); }
 .z-composer-tools .z-icon-button.z-dictating { color: var(--z-red); }
 .z-dictating svg { animation: z-dictate 1.4s var(--z-ease) infinite; }
 @keyframes z-dictate { 50% { opacity: 0.45; } }
@@ -264,7 +274,7 @@
 .z-conversation-empty { margin: auto; padding: 24px; max-width: 280px; text-align: center; color: var(--z-muted); font-size: 13px; line-height: 1.5; }
 .z-said-menu-host { display: contents; }
 
-/* ---- an agent's face (3.6, face.ts). Pale and small at rest, its own colour and a slow breath at
+/* ---- an agent's face (3.6, face.ts), always in its own colour: smaller at rest, a slow breath at
    work, with a hairline for how far its task is. A dot says it has something for the person, and
    each differs in more than its colour: one that asks ripples, a finished one is full and still, a
    failed one is open in the middle. The face is cut away round the dot, by as much as it shows. */
@@ -275,20 +285,14 @@
 .z-agent-body { position: absolute; inset: 0; display: grid; place-items: center; transition: scale 500ms var(--z-spring); --z-cut: calc(var(--z-notch) * 6.8 * var(--z-unit)); -webkit-mask: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); mask: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); }
 .z-agent-ring { position: absolute; inset: 0; overflow: visible; }
 .z-agent-ring-arc { stroke: var(--z-agent); transition: stroke-dasharray 500ms var(--z-ease), opacity 300ms, stroke 300ms; }
-.z-agent-face .z-face { position: relative; background: radial-gradient(circle at 32% 22%, color-mix(in oklab, var(--z-agent), white 13%), var(--z-agent) 70%); transition: color 300ms, filter 300ms, opacity 300ms; }
-/* the pale of a face at rest lies over its colour, so one fades into the other */
-.z-agent-face .z-face::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in oklab, var(--z-agent) 20%, var(--z-paper)); opacity: 0; z-index: -1; transition: opacity 400ms; }
-.z-agent-face .z-face { isolation: isolate; }
+.z-agent-face .z-face { position: relative; background: radial-gradient(circle at 32% 22%, color-mix(in oklab, var(--z-agent), white 13%), var(--z-agent) 70%); }
 .z-agent-face[data-state="none"] .z-agent-body { scale: 0.82; }
-.z-agent-face[data-state="none"] .z-face { color: color-mix(in oklab, var(--z-agent) 80%, var(--z-ink)); }
-.z-agent-face[data-state="none"] .z-face::before { opacity: 1; }
-.z-agent-face[data-state="none"] .z-face img { filter: saturate(0.45); opacity: 0.75; }
 .z-agent-face:is([data-state="none"], [data-state="finished"], [data-state="failed"]) .z-agent-ring-arc { opacity: 0; }
 .z-agent-face:is([data-state="working"], [data-state="planning"]) .z-face { animation: z-agent-breathe 3.2s ease-in-out var(--z-late, 0s) infinite; }
 /* before its steps are known: a short line that goes round, and promises no number */
 .z-agent-face[data-state="planning"] .z-agent-ring { animation: z-spin 1.8s linear infinite; }
-.z-agent-face[data-state="stopped"] .z-face { filter: saturate(0.35); }
-.z-agent-face[data-state="stopped"] .z-agent-ring-arc { stroke: var(--z-faint); }
+/* stopped, its line stays where it got to, faint */
+.z-agent-face[data-state="stopped"] .z-agent-ring-arc { opacity: 0.4; }
 .z-agent-face[data-state="asking"] { --z-mark: var(--z-amber); }
 .z-agent-face[data-state="failed"] { --z-mark: var(--z-red); }
 .z-agent-mark { position: absolute; left: 75.7%; top: 24.3%; width: calc(8 * var(--z-unit)); height: calc(8 * var(--z-unit)); margin: calc(-4 * var(--z-unit)) 0 0 calc(-4 * var(--z-unit)); box-sizing: border-box; border-radius: 50%; background: var(--z-mark); transform: scale(var(--z-notch)); }

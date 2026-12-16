@@ -1215,7 +1215,7 @@ export interface Calls {
 		brief?: string;
 		/** { color, emoji, svg }. */
 		face?: Record<string, unknown>;
-		/** What it may do without asking; ask when left out. */
+		/** What it may do without asking; edit when left out. */
 		permission?: "ask" | "edit" | "auto";
 		/** Its thinking level: low, medium, high, xhigh, max; the model's own when left out. */
 		effort?: string;

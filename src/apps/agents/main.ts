@@ -1,6 +1,6 @@
-// The Agents app (spec 3.10): the agents in a list, the narrator apart; a page for each; and a
-// form for a new one. Its own state says what to show: `view` ("new" opens the New agent form,
-// "chat" the chat with `agent`) and `agent` (an #agent/ URL). The accounts agents are paid by are
+// The Agents app (spec 3.10): the agents in a list, the narrator apart; a page for each; and the
+// one question a new one needs. Its own state says what to show: `view` ("new" asks which runtime
+// a new agent runs on, "chat" the chat with `agent`) and `agent` (an #agent/ URL). The accounts agents are paid by are
 // a page of Settings.
 //
 // Talk opens an agent's chat beside its face on the canvas, in this app's layer (layer.ts). Where
@@ -28,12 +28,11 @@ import { glideList } from "../shared/rows.ts";
 import { count } from "../shared/values.ts";
 import { agentPage } from "./agent-page.ts";
 import { matches } from "./crowd.ts";
-import { agentFields, modelLister } from "./fields.ts";
-import { apart, createArgs, isAssistant, newDraft, statusWord, type ListedFolder, type Runtime } from "./model.ts";
+import { apart, isAssistant, runtimeNote, statusWord, type ListedFolder, type Runtime } from "./model.ts";
+import { makeAgent, runtimeRows } from "./new-agent.ts";
 
 const accent = useAccent("agents");
 const zimmo = await startApp();
-const listModels = modelLister(zimmo);
 accent(zimmo);
 const root = document.getElementById("app")!;
 
@@ -95,6 +94,7 @@ function chatPage(id: string): Child {
 		progress: () => void attempt(openApp(zimmo, "progress", { task: null, agent: `#agent/${id}` })),
 		settings: () => choose({ kind: "agent", id }),
 		usage: () => void attempt(openApp(zimmo, "settings", { view: "usage" })),
+		accounts: manageAccounts,
 		close: () => choose({ kind: "agent", id }),
 	});
 	queueMicrotask(() => chatting?.focus());
@@ -118,33 +118,23 @@ const row = (agent: Agent) => ({
 		),
 });
 
-/** The form for a new agent; made once when it opens, so a read of the core does not take away what was typed. */
-function newAgentPage(): Child {
-	const draft = newDraft(runtimes, agents.length);
-	const make = button("Make the agent", null, { icon: UserPlus, primary: true, type: "submit", disabled: true });
-	const submit = async (event: SubmitEvent) => {
-		event.preventDefault();
-		if (!draft.name.trim()) return;
-		try {
-			const agent = await zimmo.call("agent.create", createArgs(draft));
-			agents = [...agents, agent];
-			choose({ kind: "agent", id: agent.id });
-			reading.now();
-		} catch (error) {
-			void attempt(Promise.reject(error));
-		}
+/** Which runtime a new agent runs on is all that is asked: the agent is made and its chat opens. */
+function newAgentPage(any: boolean): Child {
+	const make = async (runtime: Runtime) => {
+		const agent = await makeAgent(zimmo, runtime);
+		agents = [...agents.filter((one) => one.id !== agent.id), agent];
+		choose({ kind: "agent", id: agent.id });
+		talk(agent.id);
+		reading.now();
 	};
-	const valid = () => (make.disabled = !draft.name.trim());
 	return h(
-		"form",
-		{ class: "a-main z-rise", onsubmit: submit },
-		h(
-			"div",
-			{ class: "a-page" },
-			h("header", { class: "g-head a-head" }, iconButton(ArrowLeft, "Back to the agents", () => choose({ kind: "none" }), { className: "a-back" }), h("div", { class: "a-title" }, h("h1", null, "New agent"),)),
-			h("div", { class: "a-fields" }, agentFields(draft, { runtimes, chooseRuntime: true, changed: valid, settled: valid, listModels, sandbox, manageAccounts })),
-		),
-		h("div", { class: "a-foot" }, make),
+		"div",
+		{ class: "a-empty z-rise g-ask" },
+		any && iconButton(ArrowLeft, "Back to the agents", () => choose({ kind: "none" }), { className: "a-back" }),
+		h("span", { class: "a-mark" }, icon(any ? UserPlus : Users, 22)),
+		h("b", null, any ? "New agent" : "No agents yet"),
+		any ? "Which runtime?" : "An agent works on your canvases and cards. Which runtime should run the first one?",
+		h("div", { class: "g-runtimes", role: "menu", "aria-label": "Which runtime?" }, runtimeRows(runtimes, (runtime) => void attempt(make(runtime)))),
 	);
 }
 
@@ -160,8 +150,10 @@ function draw(): void {
 	unfound.hidden = found.length > 0 || listed.agents.length === 0;
 	showRows(found.map(row), chosen);
 	showNarrator(listed.narrator ? [{ key: "head", shown: 0, draw: () => h("div", { class: "a-side-head" }, "Narrator") }, row(listed.narrator)] : [], chosen);
-	split.dataset.show = view.kind === "none" ? "side" : "main";
-	const key = view.kind === "agent" || view.kind === "chat" ? `${view.kind} ${view.id}` : view.kind;
+	// with no agent yet the question is what there is to see
+	const asks = view.kind === "new" || (view.kind === "none" && !listed.agents.length && !first);
+	const key = view.kind === "agent" || view.kind === "chat" ? `${view.kind} ${view.id}` : asks ? `new ${listed.agents.length > 0} ${JSON.stringify(runtimes.map((one) => [one.runtime, one.ready, runtimeNote(one)]))}` : view.kind;
+	split.dataset.show = view.kind === "none" && !asks ? "side" : "main";
 	if (key !== made) {
 		chatting?.dispose();
 		chatting = undefined;
@@ -172,7 +164,7 @@ function draw(): void {
 		if (agent) page.show(agent, runtimes, stories.find((story) => story.agent === `#agent/${agent.id}`), sandbox);
 	} else if (key !== made) {
 		page.stop();
-		if (view.kind === "new") fill(main, newAgentPage());
+		if (asks) fill(main, newAgentPage(listed.agents.length > 0));
 		else if (view.kind === "chat") fill(main, chatPage(view.id));
 		else {
 			fill(
@@ -181,9 +173,8 @@ function draw(): void {
 					"div",
 					{ class: "a-empty" },
 					h("span", { class: "a-mark" }, icon(Users, 22)),
-					h("b", null, listed.agents.length ? "Choose an agent" : "No agents yet"),
-					listed.agents.length ? "Its settings and its conversations show here." : "An agent works on your canvases and cards. Give it a name, a runtime and a short brief.",
-					listed.agents.length ? null : button("New agent", () => choose({ kind: "new" }), { icon: Plus, primary: true }),
+					h("b", null, "Choose an agent"),
+					"Its settings and its conversations show here.",
 				),
 			);
 		}
@@ -199,7 +190,7 @@ function choose(next: View): void {
 	draw();
 }
 
-/** What the app's state asks for: the New agent form, or one agent's page. Accounts, which
+/** What the app's state asks for: the question a new agent needs, or one agent's page. Accounts, which
  * were a page here once and may still be asked for by a link, open in Settings. */
 function wanted(): View {
 	const named = stateText(zimmo, "view");

@@ -14,7 +14,7 @@
 :root .s-shortcut .a-field-value { flex: none; max-width: 55%; }
 @media (max-width: 599px) {
 	.s-side { display: none; }
-	.s-section { display: flex; animation: none; }
+	.s-section { display: flex; animation: none; scroll-margin-top: 16px; }
 	.s-section + .s-section { margin-top: 16px; }
 	:root .s-shortcut .a-field-name { width: auto; font-size: 14px; font-weight: 400; }
 }

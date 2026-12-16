@@ -347,7 +347,7 @@ src/kit/            kit.ts (zimmo/kit: what the built-in apps share, D.14)
                     tasks, kept live), talk.ts (one conversation), thread.ts (it as rows, and its
                     status in one line), ring.ts, made.ts (what a turn made), context.ts. What is
                     drawn: face.ts, things.ts (what was made, as a list to open),
-                    peek.ts, composer.ts with composer-parts.ts and picker.ts, conversation.ts with
+                    peek.ts, composer.ts with composer-parts.ts, picker.ts and paying.ts, conversation.ts with
                     plan-card.ts and words.ts, story.ts, chat.ts (the whole chat). index.ts is what
                     an app imports; testing.ts is a deck in memory for the tests
 suite/              lib.mjs (starting a core, a cloud and a browser; what the checks share),

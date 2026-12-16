@@ -58,6 +58,7 @@ async fn an_agent_is_made_changed_and_removed_and_the_narrator_stays() {
 	let scratch = core();
 	let core = &scratch.core;
 	let ada = call(core, "agent.create", json!({ "name": "Ada", "brief": "Pricing pages" })).await;
+	assert!(ada["face"]["color"].as_str().is_some_and(|color| color.starts_with('#')), "one made with no face has a colour: {ada}");
 	assert_eq!((&ada["status"], &ada["permission"], &ada["runtime"]), (&json!("idle"), &json!("edit"), &json!("claude")));
 	let id = ada["id"].as_str().expect("an id");
 	let listed = call(core, "agent.list", json!({})).await;

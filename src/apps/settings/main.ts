@@ -324,6 +324,8 @@ function showSection(id: string): void {
 	);
 	for (const section of sections) section.dataset.on = String(section.dataset.id === chosen);
 	page.scrollTop = 0;
+	// with no room for the list the sections stand under one another: the one asked for is gone to
+	if (!side.offsetParent && id !== "general") sections.find((section) => section.dataset.id === id)?.scrollIntoView({ block: "start" });
 	if (id === "accounts") void accounts.read();
 	if (id === "usage") void usage.read(zimmo);
 	if (id === "deck") void sync.read();
