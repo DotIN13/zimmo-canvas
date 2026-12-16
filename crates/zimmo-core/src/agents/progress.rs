@@ -139,7 +139,7 @@ fn keep(core: &Core, work: &mut Value) {
 	let was = read_file(&path);
 	stamp(work);
 	let _ = fs::create_dir_all(notes_folder(core));
-	let _ = fs::write(&path, deck::pretty(work));
+	let _ = deck::put_whole(&path, work);
 	tell_agents(core, was.as_ref(), work);
 }
 
@@ -180,7 +180,7 @@ fn write(core: &Core, task: &mut Value) {
 	let first = !path.exists();
 	stamp(task);
 	let _ = fs::create_dir_all(tasks_folder(core));
-	if fs::write(&path, deck::pretty(task)).is_ok() {
+	if deck::put_whole(&path, task).is_ok() {
 		let _ = fs::remove_file(noted);
 	}
 	core.emit("progress.changed", json!({ "task": task }), task["agent"].as_str());
@@ -372,7 +372,7 @@ pub(crate) fn tidy(core: &Core) {
 		made["agents"] = json!([url(agent)]);
 		made["started"] = made["updated"].clone();
 		if let Some(path) = file(tasks_folder(core), &id).filter(|_| fs::create_dir_all(tasks_folder(core)).is_ok())
-			&& fs::write(path, deck::pretty(&made)).is_ok()
+			&& deck::put_whole(&path, &made).is_ok()
 		{
 			conversations::set_runtime_state(core, agent, |state| state["task"] = json!(id));
 			let _ = fs::remove_file(old);
@@ -416,7 +416,7 @@ pub fn illustrate_once(core: &Core) {
 		}
 		shown::illustrate(core, &mut task);
 		if let Some(path) = task["id"].as_str().and_then(|id| file(tasks_folder(core), id)) {
-			let _ = fs::write(path, deck::pretty(&task));
+			let _ = deck::put_whole(&path, &task);
 		}
 	}
 	core.db.keep("tasks.pictures", VERSION);

@@ -4,10 +4,10 @@
 // (conversation.ts) draws the rows. Nothing here touches the page, so the rules can be checked on
 // their own.
 
-import { ArrowUpRight, Bot, CircleHelp, ListChecks, FileText, PanelTop, PenLine, Search, SlidersHorizontal, SquareTerminal, Wrench } from "lucide";
+import { Bot, Check, CircleHelp, ListChecks, FileText, PanelTop, PenLine, Search, SlidersHorizontal, SquareTerminal, Wrench } from "lucide";
 import type { IconNode } from "lucide";
 import { tokensWords } from "../../api/words.ts";
-import { madeBy, type Said } from "./made.ts";
+import { gathered, madeBy, type Said, type Thing } from "./made.ts";
 import { plainLine } from "./words.ts";
 
 /** One separate task of a personal assistant's plan (3.21, E.7): it goes whole to one agent. */
@@ -49,7 +49,7 @@ export type Row = (
 	| { kind: "mine"; seq: number; text: string; steered?: boolean; via?: string }
 	| { kind: "said" | "failed" | "note"; seq: number; text: string }
 	| { kind: "did"; seq: number; calls: Did[] }
-	| { kind: "made"; seq: number; urls: string[] }
+	| { kind: "made"; seq: number; things: Thing[] }
 	| { kind: "ask"; seq: number; ask: string; question: string; choices: string[]; answer?: string }
 	/** A message from another agent or from the core (a task an assistant sent, what came back to it). */
 	| { kind: "relayed"; seq: number; text: string; from?: string }
@@ -100,7 +100,7 @@ const turnNumber = (turn: string | undefined) => Number(/^u(\d+)$/.exec(turn ?? 
  * made. Words the person added to a running turn are marked; a rewind takes away the rows of the
  * turns it went back past (3.22), and it and a compacting leave a quiet note.
  */
-export function rowsOf(events: Said[], folder: string, storyMade: string[]): Row[] {
+export function rowsOf(events: Said[], folder: string): Row[] {
 	let rows: Row[] = [];
 	const turns = new Map<string, Said[]>();
 	const calls = new Map<string, Did>();
@@ -205,14 +205,12 @@ export function rowsOf(events: Said[], folder: string, storyMade: string[]): Row
 		}
 		if (rows.length > before || event.kind === "tool.call") lastRow.set(event.turn, rows.length - 1);
 	}
-	// what each turn made goes under its last row; the newest turn also carries what the story lists
-	const newest = events.at(-1)?.turn;
+	// what each turn made goes under its last row; what the whole task made is the story's to tell
 	const places = [...lastRow.entries()].sort((a, b) => b[1] - a[1]);
 	for (const [turn, at] of places) {
 		const made = madeBy(turns.get(turn) ?? [], folder);
-		if (turn === newest) for (const url of storyMade) if (!made.includes(url)) made.push(url);
 		const last = rows[at];
-		if (made.length > 0 && last && last.kind !== "mine") rows.splice(at + 1, 0, { kind: "made", seq: last.seq + 0.5, urls: made });
+		if (made.length > 0 && last && last.kind !== "mine") rows.splice(at + 1, 0, { kind: "made", seq: last.seq + 0.5, things: made });
 	}
 	return rows;
 }
@@ -266,13 +264,21 @@ export function statusOf(rows: Row[], agent: { name: string; status: string; hel
 		const call = row.calls.at(-1)!;
 		return { words: call.title, icon: toolIcon(call.name), running: working, tool: true };
 	}
-	if (row.kind === "made") return { words: `Made ${row.urls.map(titleOf).join(", ")}`, icon: ArrowUpRight, running: false, tool: true };
+	if (row.kind === "made") return { words: madeWords(row.things, titleOf), icon: Check, running: false, tool: true };
 	if (row.kind === "ask") return { words: `${name} asked: ${row.question}`, icon: CircleHelp, running: false, tool: false };
 	if (row.kind === "plan") return { words: planWords(row.plan), running: working, tool: false };
 	if (row.kind === "helper") return { words: helperWords(row), icon: Bot, running: working, tool: true };
 	if (row.kind === "todo") return { words: todoWords(row.items), icon: ListChecks, running: working, tool: true };
 	const lines = row.text.split("\n").map((line) => plainLine(line).trim()).filter(Boolean);
 	return { words: lines.at(-1) ?? "", running: working, tool: false };
+}
+
+/** What a turn made in one line: its first thing by name, and how many more there are. */
+function madeWords(things: Thing[], titleOf: (url: string) => string): string {
+	const [first, ...rest] = gathered(things);
+	if (!first) return "Done";
+	const name = first.pictures ? `${first.pictures.length} pictures` : (first.thing.title ?? titleOf(first.thing.url));
+	return `Made ${name}${rest.length ? ` and ${rest.length} more` : ""}`;
 }
 
 /** A to-do list in one line: how far it is, and what is being done now. */

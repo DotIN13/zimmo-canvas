@@ -22,7 +22,7 @@ pub fn set_runtime_state(core: &Core, agent: &str, change: impl FnOnce(&mut Valu
 	let mut state = runtime_state(core, agent);
 	change(&mut state);
 	let _ = fs::create_dir_all(folder(core, agent));
-	let _ = fs::write(folder(core, agent).join("runtime.json"), crate::deck::pretty(&state));
+	let _ = crate::deck::put_whole(&folder(core, agent).join("runtime.json"), &state);
 	state
 }
 

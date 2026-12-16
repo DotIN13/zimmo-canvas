@@ -8,12 +8,12 @@
 // and how it shows, and lists the values that cards and apps expose.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { GitFork, History, Moon, PanelTop, Plus, Search, Shapes, Share2, SlidersHorizontal, UserPlus } from "lucide";
+import { GitFork, History, Moon, PanelTop, Plus, Search, Share2, SlidersHorizontal, UserPlus } from "lucide";
 import type { IconNode } from "lucide";
 import type { Found } from "../../api/gen/api.ts";
 import { Face } from "../agents/Face.tsx";
 import { newCanvas, newCard, openApp, openUrl, openWindow, recentUrls, setOverlay, toggleTheme, type LauncherRequest, type LinkShow } from "../core/actions.ts";
-import { AppIcon, KIND_ICONS, appOf } from "../core/AppIcon.tsx";
+import { AppIcon, appOf, iconOfKind } from "../core/AppIcon.tsx";
 import { HOME, agentById, call, deck, desktopName } from "../core/deck.ts";
 import { Icon } from "../../look/Icon.tsx";
 import { Kbd } from "../../look/Kbd.tsx";
@@ -177,7 +177,7 @@ export function Launcher(props: { request: LauncherRequest; leaving: boolean }) 
 								<For each={group.rows}>
 									{({ row, at }) => (
 										<button class={["z-launcher-row", { "z-on": chosen() === at }]} data-kind={row.kind} onPointerMove={(event) => { if (moved(event)) setChosen(at); }} onClick={(event) => open(row, event.metaKey || event.ctrlKey)} ref={(element) => { if (chosen() === at) queueMicrotask(() => element.scrollIntoView?.({ block: "nearest" })); }}>
-											<Show when={row.kind === "agent"} fallback={<Show when={row.kind === "app"} fallback={<span class="z-kind"><Icon icon={row.icon ?? KIND_ICONS[row.kind] ?? Shapes} /></span>}><AppIcon app={appOf(row.url)} size={30} /></Show>}>
+											<Show when={row.kind === "agent"} fallback={<Show when={row.kind === "app"} fallback={<span class="z-kind"><Icon icon={row.icon ?? iconOfKind(row.kind, row.url)} /></span>}><AppIcon app={appOf(row.url)} size={30} /></Show>}>
 												<Face agent={agentById(decodeURIComponent(row.url.replace(/^#agent\//, "")))} size={30} />
 											</Show>
 											<span class="z-launcher-words"><strong>{row.title}</strong><span class="z-muted">{whereOf(row)}</span></span>

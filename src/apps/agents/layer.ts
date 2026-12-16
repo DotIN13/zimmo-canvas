@@ -1,7 +1,8 @@
 // The Agents app's layer (spec 3.6, D.16): the agents, floating in front of the canvas. Each is a
 // face in a ring that says how far its one task has got; resting the pointer on it shows what it is
 // doing now, and pressing it opens its chat beside it, with the task's story on a second tab. One
-// chat is open at a time. A small bar holds the way into the Progress app and the plus that makes
+// chat is open at a time; the person moves and sizes it, and it stays so (panel.ts, grips.ts), or
+// minimizes it to the tray, where the page shows it beside the minimized windows. A small bar holds the way into the Progress app and the plus that makes
 // an agent; pressing and holding the plus tucks every face away behind a count.
 //
 // The row has a few seats however many agents there are (crowd.ts says who sits). The rest are
@@ -33,6 +34,8 @@ import { face } from "../shared/face.ts";
 import { attempt } from "../shared/panels.ts";
 import { keepSolid } from "../shared/solid.ts";
 import { groupOf, seated, unseen } from "./crowd.ts";
+import { edges, movedBy } from "./grips.ts";
+import { chatBox, isChanged, leftAt, leftFrom, pulled, trayBox, type Box, type Left } from "./panel.ts";
 import { roster } from "./roster.ts";
 import { TOP, beside, driftSpot, keepOf, keptSpot, onScreen, pushApart, rowSeats, rowSpot, type Kept, type Spot } from "./spots.ts";
 
@@ -43,8 +46,8 @@ const agents = agentsOf(zimmo);
 const root = document.getElementById("layer")!;
 
 // ---- what the person left, kept as the app's own state: where faces were dragged to, whether they
-// are tucked away, whose faces always have a seat, and the finished task of each agent whose chat
-// was opened since it ended
+// are tucked away, whose faces always have a seat, the finished task of each agent whose chat was
+// opened since it ended, and where the chat was moved to and how large
 
 const kept = <T,>(key: string, otherwise: T): T => {
 	const value = zimmo.state.get(key);
@@ -54,6 +57,7 @@ let places = kept<Record<string, Kept>>("places", {});
 let tucked = kept("tucked", false);
 let pins = kept<Record<string, boolean>>("pins", {});
 let read = kept<Record<string, string>>("read", {});
+let chatLeft: Left = leftFrom(zimmo.state.get("chat"));
 /** Keeps one of them, quietly: where the person left something is told to no agent. */
 const keep = (key: string, value: Json) => void zimmo.state.set(key, value, { quiet: true }).catch(() => undefined);
 
@@ -67,12 +71,18 @@ const ROW = TOP + 40 + rules.face.gap;
 
 /** The chat that is open. */
 let open: { id: string; chat: Chat } | null = null;
+/** The agents whose chats are minimized, as the workspace keeps them; the last one put away is last. */
+let minimized: string[] = [];
+/** Those of them this page had open: kept as they were, with what was typed in them. */
+const waiting = new Map<string, Chat>();
 /** The agent spoken to last: whose chat the keys open. */
 let last: string | null = null;
 /** The agent whose peek shows. */
 let peeked: string | null = null;
 /** The face being dragged, and where its slot is now. */
 let dragging: { id: string; spot: Spot } | null = null;
+/** The chat being moved or sized: where it stood when the pull began, and where it is now. */
+let pulling: { start: Box; box: Box; pull: Parameters<typeof pulled>[1] } | null = null;
 /** The menu of a face, where the pointer asked for it. */
 let menu: { id: string; x: number; y: number } | null = null;
 /** What the button at the row's end is called among the faces' slots; no agent has this id. */
@@ -122,11 +132,12 @@ const newAgent = () => void attempt(openApp(zimmo, "agents", { view: "new" }));
  * workspace had this page's word); for a moment after, this page's own word coming back is let
  * pass, and anything else is followed.
  */
-type ChatSaid = { agent?: string | null; open?: boolean } | undefined;
-const chatKey = (composer: ChatSaid): string => (composer?.open && composer.agent ? composer.agent : "closed");
+type ChatSaid = { agent?: string | null; open?: boolean; minimized?: string[] } | undefined;
+const chatKey = (composer: ChatSaid): string => [composer?.open && composer.agent ? composer.agent : "closed", ...(composer?.minimized ?? [])].join(" ");
 let telling = 0;
 const told: { key: string; until: number }[] = [];
-function tellWorkspace(composer: { agent?: string; open: boolean }) {
+function tellWorkspace(chat: { agent?: string; open: boolean }) {
+	const composer = { ...chat, minimized: minimized.filter((id) => agents.get(id)).map(urlOf) };
 	telling++;
 	void zimmo.call("workspace.update", { set: { composer } }).then(
 		() => void told.push({ key: chatKey(composer), until: Date.now() + 400 }),
@@ -144,12 +155,80 @@ function ownWord(composer: ChatSaid): boolean {
 	return true;
 }
 
+/** Keeps how the person left the chat. */
+function leaveChat(left: Left) {
+	chatLeft = leftFrom(left);
+	keep("chat", chatLeft as unknown as Json);
+}
+
+/** Plays the chat into its place in the tray, or out of it. */
+function glide(way: "in" | "out"): Animation | null {
+	if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+	const [from, tray] = [chatHost.getBoundingClientRect(), trayBox(screen())];
+	const small = { transform: `translate(${tray.x + tray.width / 2 - from.x - from.width / 2}px, ${tray.y + tray.height / 2 - from.y - from.height / 2}px) scale(${Math.min(0.3, tray.width / from.width)})`, opacity: 0, transformOrigin: "50% 50%" };
+	const whole = { transform: "none", opacity: 1, transformOrigin: "50% 50%" };
+	const playing = chatHost.animate(way === "in" ? [whole, small] : [small, whole], { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: way === "in" ? "forwards" : "none" });
+	solid.again();
+	return playing;
+}
+
+/** Takes the open chat off the page and keeps it as it is, to come back to. */
+function stow() {
+	if (!open) return;
+	waiting.set(open.id, open.chat);
+	open = null;
+	pulling = null;
+	fill(chatHost);
+}
+
+/** Minimizes the open chat: it goes to the tray, as a window does. */
+let minimizing = false;
+async function minimize() {
+	const going = open;
+	if (!going || minimizing) return;
+	minimizing = true;
+	const playing = glide("in");
+	await playing?.finished.catch(() => undefined);
+	minimizing = false;
+	// closed, or another one opened, while it was on its way
+	if (open === going) {
+		const button = faces.get(going.id)?.button;
+		minimized = [...minimized.filter((id) => id !== going.id), going.id];
+		stow();
+		tellWorkspace({ open: false });
+		draw();
+		if (document.hasFocus()) button?.focus({ preventScroll: true });
+	}
+	playing?.cancel();
+}
+
+/** What moves the chat by its top and sizes it by its edges. */
+const handling = {
+	// a sheet fills the foot of a phone's screen, and what is kept is how a wide screen was left
+	ready: () => Boolean(open) && !narrow.matches && !chatHost.hasAttribute("data-sheet"),
+	pull(pull: Parameters<typeof pulled>[1], dx: number, dy: number) {
+		const now = chatHost.getBoundingClientRect();
+		pulling ??= { start: { x: now.x, y: now.y, width: now.width, height: now.height }, box: now, pull };
+		pulling.box = pulled(pulling.start, pull, dx, dy, screen());
+		place();
+	},
+	end() {
+		const spot = open && faces.get(open.id)?.spot;
+		if (pulling && spot) leaveChat(leftAt(pulling.box, pulling.pull, chatLeft, spot, screen()));
+		pulling = null;
+		place();
+	},
+};
+const chatEdges = edges(handling);
+
 function openChat(id: string, how: { tab?: ChatTab; at?: number; focus?: boolean; tell?: boolean } = {}) {
 	if (!agents.get(id)) return;
 	last = id;
+	const back = minimized.includes(id);
+	minimized = minimized.filter((one) => one !== id);
 	if (open?.id !== id) {
 		open?.chat.dispose();
-		const made = chat(zimmo, agents, {
+		const made = waiting.get(id) ?? chat(zimmo, agents, {
 			agent: id,
 			...(how.tab ? { tab: how.tab } : {}),
 			about: () => aboutDesk(zimmo, agents),
@@ -160,15 +239,25 @@ function openChat(id: string, how: { tab?: ChatTab; at?: number; focus?: boolean
 			settings: () => settings(id),
 			usage: () => void attempt(openApp(zimmo, "settings", { view: "usage" })),
 			close: () => closeChat(),
+			minimize: () => void minimize(),
+			menu: () => (isChanged(chatLeft) && !narrow.matches ? [{ label: "Put back beside its face", icon: Undo2, press: () => (leaveChat({}), draw()) }] : []),
 		});
 		open = { id, chat: made };
-		fill(chatHost, made.element);
+		fill(chatHost, made.element, chatEdges);
+		if (waiting.delete(id)) {
+			if (how.tab) made.show(how.tab);
+			// what is in front may have changed while it waited
+			made.draw();
+		} else movedBy(made.element.querySelectorAll<HTMLElement>(".z-chat-head, .z-chat-tabs"), handling);
 		if (how.tell !== false) tellWorkspace({ agent: urlOf(id), open: true });
 	} else if (how.tab) open.chat.show(how.tab);
 	peeked = null;
 	menu = null;
 	listing = false;
+	// it grows out of the tray or pops open, never both
+	chatHost.toggleAttribute("data-from-tray", back);
 	draw();
+	if (back) glide("out");
 	if (how.at !== undefined) open.chat.reveal(how.at);
 	if (how.focus !== false) {
 		window.focus();
@@ -181,6 +270,7 @@ function closeChat(tell = true) {
 	const button = faces.get(open.id)?.button;
 	open.chat.dispose();
 	open = null;
+	pulling = null;
 	fill(chatHost);
 	if (tell) tellWorkspace({ open: false });
 	draw();
@@ -544,7 +634,7 @@ function place() {
 	}
 
 	const openSpot = open && faces.get(open.id)?.spot;
-	const sheet = openSpot ? standBeside(chatHost, openSpot, rules.chat, size) : listing && standBeside(listHost, end, rules.list, size);
+	const sheet = openSpot ? stand(chatHost, pulling?.box ?? (narrow.matches ? null : chatBox(chatLeft, openSpot, size))) : listing && stand(listHost, narrow.matches ? null : beside(end, rules.list, size, rules.list.gap));
 	zimmo.layer?.cover(sheet);
 	const peekSpot = peeked && faces.get(peeked)?.spot;
 	if (peeked && peekSpot) {
@@ -559,12 +649,11 @@ function place() {
 	solid.again();
 }
 
-/** Stands the chat or the list beside its face or button. With no room there (a phone) it is a sheet that rises from the bottom, and the answer is true. */
-function standBeside(host: HTMLElement, spot: Spot, panel: { width: number; height: number; least: number; gap: number }, size: { width: number; height: number }): boolean {
-	const at = narrow.matches ? null : beside(spot, panel, size, panel.gap);
+/** Stands the chat or the list in its place. With none (no room beside its face or button, on a phone) it is a sheet that rises from the bottom, and the answer is true. */
+function stand(host: HTMLElement, at: (Box & { side?: string }) | null): boolean {
 	host.toggleAttribute("data-sheet", !at);
 	host.dataset.side = at?.side ?? "";
-	host.style.cssText = at ? `left:${at.x}px;top:${at.y}px;width:${at.width}px;height:${at.height}px` : "";
+	host.style.cssText = at ? `left:${at.x}px;top:${at.y}px;width:${at.width}px;height:${at.height}px;--z-chat-wide:${at.width}px;--z-chat-tall:${at.height}px` : "";
 	return !at;
 }
 
@@ -633,13 +722,23 @@ zimmo.on("desk", (desk) => {
 function follow(composer: ChatSaid, focus: boolean) {
 	const id = composer?.agent ? idOf(composer.agent) : null;
 	if (id) last = id;
+	minimized = (composer?.minimized ?? []).map(idOf);
 	if (composer?.open && id && agents.get(id)) {
 		if (open?.id !== id) {
 			if (hidden()) openedOnPhone = true;
 			if (!narrow.matches && tucked) tucked = false;
 			openChat(id, { tell: false, focus });
 		}
+	} else if (open && minimized.includes(open.id)) {
+		// minimized on another screen: here too it waits as it was
+		stow();
+		draw();
 	} else if (open) closeChat(false);
+	for (const [one, kept] of waiting) {
+		if (minimized.includes(one)) continue;
+		kept.dispose();
+		waiting.delete(one);
+	}
 }
 zimmo.hear(["workspace.changed"], (_name, data) => {
 	const composer = (data as { workspace?: { composer?: ChatSaid } }).workspace?.composer;
@@ -652,6 +751,7 @@ zimmo.on("state", () => {
 	tucked = kept("tucked", false);
 	pins = kept<Record<string, boolean>>("pins", {});
 	read = kept<Record<string, string>>("read", {});
+	chatLeft = leftFrom(zimmo.state.get("chat"));
 	draw();
 });
 

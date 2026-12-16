@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { until } from "./lib.mjs";
-import { agentNamed, browser, chat, closeChat, closeWindows, editOff, editOn, faceOf, layer, me, openChat, page, startScreens, stopScreens } from "./screens.mjs";
+import { agentNamed, browser, chat, closeChat, closeWindows, editOff, editOn, faceOf, layer, me, onScreen, openChat, page, startScreens, stopScreens } from "./screens.mjs";
 
 before(() => startScreens());
 after(stopScreens);
@@ -70,13 +70,32 @@ test("3.5 the chat's composer: what a message is about is left out and another t
 	await page.keyboard.press("Enter");
 	await chat.locator(".z-said:not(.z-said-mine) .z-said-words:has-text('You said: hello Bo')").waitFor({ timeout: 10_000 });
 	await chat.locator(".z-said:not(.z-said-mine) .z-said-words:has-text('It was about #card/seats')").waitFor();
-	// what the work made is listed under the turn, each a link to follow
-	await me.call("progress.update", { agent: bo.id, changes: [{ addMade: { url: "#card/seats", title: "Seats card" } }] });
-	await chat.locator(".z-made:has-text('Seats card')").waitFor();
+	// what the work made: a card, an item of a canvas, and three pictures of one folder
+	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+	const { children } = await me.call("canvas.read", { canvas: "launch-plan" });
+	const title = children.find((item) => item.name === "Title").id;
+	for (const name of ["one", "two", "three"]) await me.call("asset.put", { project: "shots", name: `${name}.png`, base64: pixel });
+	await me.call("progress.update", { agent: bo.id, changes: [{ addMade: { url: "#card/seats", title: "Seats card" } }, { addMade: { url: `#item/launch-plan/${title}` } }, ...["one", "two", "three"].map((name) => ({ addMade: { url: `#asset/shots/${name}.png` } }))] });
 	// its task step by step is the chat's other tab, with the way into the Progress app
 	await chat.locator(".z-chat-tab:has-text('Progress')").click();
 	await chat.locator(".z-chat-story .z-story-title").waitFor();
 	assert.ok(await chat.locator(".z-chat-progress").isVisible(), "Open in Progress");
+	// what the work made is listed there, each with what it is, and each opens: a card its window, an item is flown
+	// to, a picture is shown over the desktop, the pictures of one folder are one row
+	const thing = (words) => chat.locator(`.z-chat-story .z-thing:has-text('${words}')`);
+	assert.match(await thing("Card").textContent(), /Seats/);
+	await thing("Card").click();
+	await page.waitForSelector(".z-window[data-url='#card/seats']");
+	await closeWindows();
+	const before = await onScreen(0, 0);
+	await thing("Text on Launch plan").click();
+	await until(async () => { const now = await onScreen(0, 0); return Math.abs(now.x - before.x) + Math.abs(now.y - before.y) > 20; }, 4000, "the camera flown to the item");
+	await thing("3 pictures").click();
+	await chat.locator(".z-chat-story .z-thing-tile").nth(1).click();
+	await page.waitForSelector(".z-look img");
+	assert.equal(await page.locator(".z-look h2").textContent(), "two.png");
+	await page.keyboard.press("Escape");
+	await page.waitForSelector(".z-look", { state: "detached" });
 	await chat.locator(".z-chat-tab:text-is('Chat')").click();
 	await chat.locator(".z-conversation").waitFor();
 	await chat.locator(".z-chat-close").click();
@@ -510,6 +529,76 @@ test("3.6 faces: dragged to another place and kept there, put back in the row fr
 	await closeWindows();
 });
 
+test("3.5 the chat is moved by its top, sized by its edges, and minimized to the tray beside the windows, and comes back as it was left", async () => {
+	await closeWindows();
+	await closeChat();
+	const [ada, bo] = [await agentNamed("Ada"), await agentNamed("Bo")];
+	const left = async () => (await me.call("state.read", { url: "#app/agents" })).chat ?? {};
+	const near = (now, then, by = 3) => ["x", "y", "width", "height"].every((key) => Math.abs(now[key] - then[key]) <= by);
+	const stands = (then, why) => until(async () => near(await chat.boundingBox(), then), 3000, why);
+	const pull = async (x, y, dx, dy) => {
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + dx, y + dy, { steps: 8 });
+		await page.mouse.up();
+	};
+	await openChat(bo);
+	await until(async () => (await chat.boundingBox()).width === 420, 3000, "the chat at its own size");
+	const home = await chat.boundingBox();
+	// by its name it is moved, and it stays where it is let go: as far down as it fits above the page's own controls
+	await pull(home.x + 150, home.y + 24, -380, 200);
+	const moved = { ...home, x: home.x - 380, y: 800 - 64 - home.height };
+	await stands(moved, "the chat where it was let go");
+	// its lower left corner makes it wider and shorter; the corner across stays
+	await pull(moved.x + 3, moved.y + moved.height - 3, -80, -120);
+	const sized = { x: moved.x - 80, y: moved.y, width: moved.width + 80, height: moved.height - 120 };
+	await stands(sized, "the chat wider and shorter");
+	await until(async () => (await left()).width === sized.width, 3000, "its size kept in the app's state");
+	// its menu is whole, however far from the screen's edge the chat stands
+	await chat.locator(".z-chat-more").click();
+	const [menu, whole] = [await chat.locator(".z-chat-head .z-menu").boundingBox(), await chat.boundingBox()];
+	assert.ok(menu.x >= whole.x && menu.x + menu.width <= whole.x + whole.width, "the menu inside the chat");
+	await page.keyboard.press("Escape");
+	// minimized it goes to the tray, as a window does, and its face stays in the row
+	await chat.locator(".z-composer-field").fill("half a thought");
+	await chat.locator(".z-chat-minimize").click();
+	await chat.waitFor({ state: "hidden" });
+	const inTray = (agent) => page.locator(`.z-minimized .z-minimized-one[data-agent='${agent.id}']`);
+	await inTray(bo).waitFor();
+	assert.equal((await inTray(bo).textContent()).trim().endsWith("Bo"), true, "the chat in the tray by its agent's name");
+	assert.ok(await faceOf(bo.id).isVisible());
+	// another chat opens meanwhile, where the last one was left; minimized too, both wait beside a window
+	await openChat(ada);
+	await stands(sized, "the other chat in the same place");
+	await chat.locator(".z-chat-minimize").click();
+	await inTray(ada).waitFor();
+	const { window } = await me.call("window.open", { url: "#app/settings" });
+	await me.call("window.mode", { window, mode: "minimized" });
+	await until(async () => (await page.locator(".z-minimized-one").count()) === 3, 5000, "two chats and a window in the tray");
+	await closeWindows();
+	// a press on it brings it back as it was, with what was typed
+	await inTray(bo).click();
+	await chat.locator(".z-chat-who strong:text-is('Bo')").waitFor();
+	await stands(sized, "the chat back where it was");
+	assert.equal(await chat.locator(".z-composer-field").inputValue(), "half a thought");
+	await inTray(bo).waitFor({ state: "detached" });
+	assert.deepEqual((await me.call("workspace.read")).composer, { open: true, agent: `#agent/${bo.id}`, minimized: [`#agent/${ada.id}`] });
+	// the tray is the same after the page is loaded again, and a press on the agent's face opens its chat from there too
+	await page.reload();
+	await inTray(ada).waitFor({ timeout: 15_000 });
+	await faceOf(ada.id).click();
+	await chat.locator(".z-chat-who strong:text-is('Ada')").waitFor();
+	await inTray(ada).waitFor({ state: "detached" });
+	assert.equal(await page.locator(".z-minimized-one").count(), 0);
+	// back beside its face, at its first size
+	await chat.locator(".z-chat-more").click();
+	await chat.locator(".z-chat-head .z-menu-item:has-text('Put back beside its face')").click();
+	await until(async () => Object.keys(await left()).length === 0, 3000, "nothing kept of its place or size");
+	const face = await faceOf(ada.id).boundingBox();
+	await until(async () => { const now = await chat.boundingBox(); return now.width === 420 && now.x + now.width < face.x && face.x - now.x - now.width < 30; }, 3000, "the chat beside its face");
+	await closeChat();
+});
+
 test("3.7 a report shows the work: the card a step made, with nobody describing it, in Progress and in the agent's chat", async () => {
 	const bo = await agentNamed("Bo");
 	// the picture an agent takes of a card is kept, and is how the card looked then
@@ -568,7 +657,7 @@ test("3.11 a window left off this screen is drawn on it, and 3.7 the Progress ap
 	await app.getByRole("button", { name: "Chat", exact: true }).click();
 	await chat.locator(".z-chat-who strong:text-is('Bo')").waitFor();
 	await chat.locator(".z-said").first().waitFor();
-	assert.deepEqual((await me.call("workspace.read")).composer, { agent: `#agent/${bo.id}`, open: true });
+	assert.deepEqual((await me.call("workspace.read")).composer, { agent: `#agent/${bo.id}`, open: true, minimized: [] });
 	await chat.locator(".z-chat-close").click();
 	await chat.waitFor({ state: "hidden" });
 	// dragged by its top row, the window is kept where it was dropped: from where it was drawn, not from where it was left

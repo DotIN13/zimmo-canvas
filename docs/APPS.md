@@ -30,7 +30,8 @@ src/apps/
   history/               main.ts, preview.ts (a card as it was), revisions.ts (a change in words)
   agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, model.ts: its window.
                          layer.html, layer.ts, layer.css: its layer, the agents' faces over the
-                         canvas (3.6); spots.ts: where each face stands
+                         canvas (3.6); spots.ts: where each face stands; panel.ts: where the
+                         chat stands, and how large; grips.ts: pulling it
   settings/              main.ts, accounts.ts and add-account.ts (3.10), usage.ts, layers.ts (On the
                          canvas), folders.ts, sync.ts, shortcuts.ts (the list to read)
   documents/             main.ts, files.ts (paths and names), shared-text.ts (Loro), outside.ts,
@@ -134,6 +135,10 @@ the same import map as `zimmo/kit`.
 - **What is drawn**: `agentFace`, `peek`, `composer`, `conversation`, `taskStory` and `chat`, which
   is all of them as one panel with its Chat and Progress tabs. Each is plain elements made with
   `h` and redrawn with `morph`, styled in `agents.css` from the kit's tokens.
+- **What was made** is read from a turn's events (`made.ts`) and drawn as a list (`things.ts`). A
+  press goes to the `open` the app gave, which for the built-in apps is `openUrl` in
+  `shared/app.ts`: it hands the URL to the page that holds the app (the event `zimmo-open` on its
+  frame), since only that page can fly to an item or show a picture over the desktop.
 - An app that only wants a composer takes `chat(zimmo, agents, { agent, about, marked, choose, … })`
   and puts its `element` where it likes.
 - Its exports are listed in `api/bridge.schema.json` under `agents`, checked against
@@ -217,10 +222,13 @@ Two pages of one app, sharing its state: the window, and the layer over the canv
   agent is changing on the canvas in front, and it keeps faces from lying on one another.
   `crowd.ts` says who has a seat in the row when there are more agents than fit, and how the list
   of them all (`roster.ts`) groups them; both only choose, and are tried without a page.
+  `panel.ts` works out the chat's place and size from how the person left it, and `grips.ts`
+  follows the pointer that pulls its top, an edge or a corner.
   `keepSolid` tells the page where the layer is solid: every element marked `data-solid`.
-- What it keeps is the app's state, written quietly: `places`, `tucked`, `pins` (kept on screen), and `read` (the finished
-  task each agent's chat was last opened on). Which chat is open is not its own: it is
-  `composer` in the workspace, which it writes on a press and follows when anything else changes
+- What it keeps is the app's state, written quietly: `places`, `tucked`, `pins` (kept on screen), `read` (the finished
+  task each agent's chat was last opened on) and `chat` (where the chat was moved to, and
+  its size). Which chat is open is not its own: it is
+  `composer` in the workspace, with the chats that are minimized, which it writes on a press and follows when anything else changes
   it, so a link to an agent from any app opens that chat.
 - It exposes one control, `talk`, which the page runs for ⌘J, "/" and a link to an agent.
 - **The window** reads `agent.list`, `runtime.list`, `account.list` and `progress.read`. The list

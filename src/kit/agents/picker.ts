@@ -2,15 +2,16 @@
 // else a message is about, found by name. Both are small menus over the field, drawn from what the
 // composer holds, chosen with the arrows and Enter or a press.
 
-import { LayoutGrid, PanelTop, Shapes, SlidersHorizontal } from "lucide";
+import { SlidersHorizontal } from "lucide";
 import type { IconNode } from "lucide";
 import type { Agent, Found } from "../../api/gen/api.ts";
 import { h, icon, type Child } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
+import { KINDS, kindOf } from "../../look/kinds.ts";
 import { statusWord } from "./ring.ts";
 
-/** The icon a deck URL is shown with. */
-export const iconOf = (url: string): IconNode => (url.startsWith("#canvas/") ? LayoutGrid : url.startsWith("#item/") ? Shapes : url.startsWith("#card/") ? PanelTop : SlidersHorizontal);
+/** The icon a deck URL is shown with: an app is talked about by its state and controls. */
+export const iconOf = (url: string): IconNode => (kindOf(url) === "app" ? SlidersHorizontal : KINDS[kindOf(url)].icon);
 
 /** The agents to choose from, the chosen one marked: each with its face and what it is for. */
 export function agentMenu(agents: Agent[], chosen: number, pick: (agent: Agent) => void, label = "Agents"): Child {

@@ -11,7 +11,7 @@ const mine = (text: string) => event("message", { text }, "person");
 const said = (text: string) => event("message", { text }, "agent");
 const call = (id: string, title: string, name = "Think") => event("tool.call", { id, name, title, input: {} });
 const result = (use: string) => event("tool.result", { use, content: "done", error: false });
-const rows = (events: Said[]) => rowsOf(events, "/deck", []);
+const rows = (events: Said[]) => rowsOf(events, "/deck");
 const title = (url: string) => url.slice(1);
 const ada = (status: string) => ({ name: "Ada", status });
 
@@ -56,8 +56,10 @@ describe("the status line", () => {
 	});
 
 	test("what a turn made is named", () => {
-		const made = rowsOf([mine("make it"), call("a", "Made a card", "card.create"), event("tool.result", { use: "a", content: "#card/seats", error: false })], "/deck", ["#card/seats"]);
+		const made = rowsOf([mine("make it"), call("a", "Made a card", "card.create"), event("tool.result", { use: "a", content: "#card/seats", error: false })], "/deck");
 		expect(statusOf(made, ada("idle"), title).words).toBe("Made card/seats");
+		const more = [call("b", "Made a canvas", "canvas.create"), event("tool.result", { use: "b", content: "#canvas/plan #canvas/notes", error: false })];
+		expect(statusOf(rows([mine("make it"), call("a", "Made a card", "card.create"), event("tool.result", { use: "a", content: "#card/seats", error: false }), ...more]), ada("idle"), title).words).toBe("Made card/seats and 2 more");
 	});
 });
 
@@ -110,13 +112,13 @@ describe("a personal assistant's thread (3.21)", () => {
 		tasks: tasks.map((one, at) => ({ title: `Task ${at}`, brief: "b", agent: "ada", how: "start", state: one })),
 	});
 	test("a plan is one row, where it was made, as it now is", () => {
-		const rows = rowsOf([mine("two things"), event("plan", { ...plan("waiting", ["planned", "planned"]) }, "agent"), event("message", { text: "News", from: { kind: "core" } }, "agent"), event("plan", { ...plan("sent", ["done", "sent"]) }, "agent")], "", []);
+		const rows = rowsOf([mine("two things"), event("plan", { ...plan("waiting", ["planned", "planned"]) }, "agent"), event("message", { text: "News", from: { kind: "core" } }, "agent"), event("plan", { ...plan("sent", ["done", "sent"]) }, "agent")], "");
 		expect(rows.map((row) => row.kind)).toEqual(["mine", "plan", "relayed"]);
 		const shown = rows[1]!;
 		expect(shown.kind === "plan" && shown.plan.state).toBe("sent");
 	});
 	test("a message from another agent is relayed, not the agent's own words", () => {
-		const rows = rowsOf([event("message", { text: "A task from Pip", from: { kind: "agent", id: "pip" } }, "agent"), said("On it")], "", []);
+		const rows = rowsOf([event("message", { text: "A task from Pip", from: { kind: "agent", id: "pip" } }, "agent"), said("On it")], "");
 		expect(rows[0]).toMatchObject({ kind: "relayed", from: "pip", text: "A task from Pip" });
 		expect(rows[1]).toMatchObject({ kind: "said", text: "On it" });
 	});

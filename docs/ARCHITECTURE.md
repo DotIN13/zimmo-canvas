@@ -315,7 +315,8 @@ src/stage/          Stage.tsx (one canvas on the page), holder.ts (all it knows 
   bars/             Tools.tsx (the tools and zoom), ItemBar.tsx (over the selected item), ArrowBar.tsx,
                     ItemMenu.tsx, Find.tsx: the bars every place a canvas is edited shows
 src/look/           tokens.css, kit.css, theme.ts, motion.ts (what leaves gets a moment, what moves
-                    glides), focus.ts, device.ts, Icon.tsx, Kbd.tsx (a keystroke hint)
+                    glides), focus.ts, device.ts, Icon.tsx, Kbd.tsx (a keystroke hint), kinds.ts (what
+                    kind of thing a URL is, with the word and the icon for it)
 src/cloud/          main.tsx (opens a deck's view or a share's, by the address), cloud.css
   page.ts, Notices.tsx, place.ts     what the page keeps whatever it shows: the theme, what was said,
                     how an address is read
@@ -338,12 +339,14 @@ src/canvas/         main.tsx, shell.css, picture.ts (the page that shows one car
   chrome/           Chrome.tsx (top row, notices, what the stage's bars are given), HostBar.tsx (a
                     card's or app's inspector and window, in browse mode), Launcher.tsx,
                     Notifications.tsx, Share.tsx (the sheets to share a canvas and to open a shared
-                    one, B.10) with share-words.ts (what they say)
+                    one, B.10) with share-words.ts (what they say), Picture.tsx (a
+                    picture looked at, over the desktop)
   agents/           Face.tsx (an agent's face, where the shell itself shows one)
 src/kit/            kit.ts (zimmo/kit: what the built-in apps share, D.14)
   agents/           zimmo/agents, the agent kit (D.17). What is known: live.ts (the agents and their
                     tasks, kept live), talk.ts (one conversation), thread.ts (it as rows, and its
-                    status in one line), ring.ts, made.ts, context.ts. What is drawn: face.ts,
+                    status in one line), ring.ts, made.ts (what a turn made), context.ts. What is
+                    drawn: face.ts, things.ts (what was made, as a list to open),
                     peek.ts, composer.ts with composer-parts.ts and picker.ts, conversation.ts with
                     plan-card.ts and words.ts, story.ts, chat.ts (the whole chat). index.ts is what
                     an app imports; testing.ts is a deck in memory for the tests

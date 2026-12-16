@@ -10,6 +10,8 @@ import { hearOn } from "../../bridge/socket.ts";
 import { desk } from "./desk.ts";
 import { layersShown } from "../../bridge/layers.ts";
 import { runLayer } from "./layers.ts";
+import { OPEN } from "../../bridge/app-host.ts";
+import { fileName, kindOf } from "../../look/kinds.ts";
 import { HOME, attempt, call, canvasName, canvasUrl, chatAsked, deck, desktopName, notice, said, setDeck, socket } from "./deck.ts";
 import type { LinkShow } from "../../stage/holder.ts";
 
@@ -35,8 +37,8 @@ export interface LauncherRequest {
 	link?: { label?: string; show?: LinkShow };
 }
 
-/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, or a sheet to share a canvas or open a shared one (B.10). */
-export type Overlay = null | LauncherRequest | { kind: "find" } | { kind: "menu" } | { kind: "share"; canvas: string } | { kind: "fork" };
+/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, a sheet to share a canvas or open a shared one (B.10), or a picture looked at. */
+export type Overlay = null | LauncherRequest | { kind: "find" } | { kind: "menu" } | { kind: "share"; canvas: string } | { kind: "fork" } | { kind: "picture"; title: string; address: string };
 export const [overlay, setOverlay] = createSignal<Overlay>(null);
 
 // ---- what was opened lately, for the launcher's empty field (3.4). Kept in this browser: the
@@ -95,7 +97,8 @@ export async function openApp(name: string, subject?: Record<string, unknown>, p
 /**
  * Opens whatever a URL points at (spec 4): something on this canvas is flown to, a card or app
  * opens its window here or comes forward, another canvas becomes the desktop, an agent's chat
- * opens beside its face, and a web address opens in the browser.
+ * opens beside its face, and a web address opens in the browser. A picture is shown over the
+ * desktop, and any other file opens in the app set for its kind (D.10), or else in the browser.
  */
 export async function openUrl(href: string, from?: Url) {
 	const url = href.trim();
@@ -120,7 +123,7 @@ export async function openUrl(href: string, from?: Url) {
 	}
 	// a task's report, in the Progress app (E.4, 3.7)
 	if (url.startsWith("#task/")) return void openApp("progress", { task: decodeURIComponent(url.slice("#task/".length)), agent: null });
-	if (url.startsWith("#asset/") || /^file:\/\//i.test(url)) return void window.open(fileAddress(from ?? "#card/none", url), "_blank", "noopener");
+	if (url.startsWith("#asset/") || /^file:\/\//i.test(url)) return openFile(url, fileAddress(from ?? "#card/none", url));
 	if (url.startsWith("#card/") || url.startsWith("#app/")) {
 		// an app or a card opened on something is its own window (D.10); what it is opened on may hold slashes
 		if (url.includes("?open=")) return void openWindow(url);
@@ -131,6 +134,21 @@ export async function openUrl(href: string, from?: Url) {
 	}
 	notice(`${url} does not point at anything this deck can open`);
 }
+
+async function openFile(url: string, address: string) {
+	if (kindOf(url) === "picture") return void setOverlay({ kind: "picture", title: fileName(url), address });
+	const openers = await call("app.openers", { url }).catch(() => []);
+	if (openers.length) return void openWindow(url);
+	window.open(address, "_blank", "noopener");
+}
+
+// what an app asks to have opened (a link in a chat, a source in a report) opens as a link on the canvas does
+document.addEventListener(OPEN, (event) => {
+	const url = (event as CustomEvent<{ url?: unknown }>).detail?.url;
+	if (typeof url !== "string") return;
+	event.preventDefault();
+	void openUrl(url);
+});
 
 /**
  * Opens an agent's chat (3.6): beside its face, in the Agents app's layer. With no agent named it

@@ -32,8 +32,10 @@ export interface Camera {
 export const SLOT = rules.face.size;
 /** Nothing of the layer stands above this line: the page's own top row is there. */
 export const TOP = 66;
-/** How near the other edges of the screen a slot may come. */
-const EDGE = 8;
+/** How near the other edges of the screen a slot or a panel may come. */
+export const EDGE = 8;
+/** The row along the foot of the screen where the page's own controls float, in front of every layer: a panel ends above it. */
+export const FOOT = 64;
 
 /** A slot kept on the screen, under the top row. */
 export function onScreen(spot: Spot, screen: Screen): Spot {
@@ -121,8 +123,8 @@ export function beside(spot: Spot, panel: { width: number; height: number; least
 	const room = Math.max(roomLeft, roomRight);
 	if (room < panel.least) return null;
 	const width = Math.min(panel.width, room);
-	const height = Math.min(panel.height, screen.height - TOP - EDGE * 2);
+	const height = Math.min(panel.height, screen.height - TOP - FOOT);
 	const x = side === "left" ? spot.x - gap - width : spot.x + SLOT + gap;
-	const y = Math.max(TOP, Math.min(spot.y - EDGE, screen.height - height - EDGE * 2));
+	const y = Math.max(TOP, Math.min(spot.y - EDGE, screen.height - height - FOOT));
 	return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height), side };
 }

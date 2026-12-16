@@ -448,7 +448,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 			options.choose && h("button", { class: "z-chip z-chip-press z-to", type: "button", title: "Talk to another agent", "aria-haspopup": "listbox", "aria-expanded": String(choosing !== null), onclick: () => ((choosing = choosing === null ? 0 : null), (finding = null), draw()) }, face(who, 20), who?.name ?? "No agent yet", icon(ChevronDown, 12)),
 			subjects.map((one) => chip(one, () => (added.includes(one) ? (added = added.filter((kept) => kept !== one)) : (dropped = [...dropped, one.url + one.label]), draw()), "Leave this out")),
 			quoting && chip({ url: "", label: markedWords(quoting), icon: TextQuote }, () => ((markedDone = quoting), draw()), "Leave this out"),
-			attachments.map((one) => chip({ url: one.url, label: one.name, icon: FileText }, () => ((attachments = attachments.filter((kept) => kept !== one)), draw()), "Remove")),
+			attachments.map((one) => chip({ url: one.url, label: one.name }, () => ((attachments = attachments.filter((kept) => kept !== one)), draw()), "Remove")),
 			options.find && h("button", { class: "z-chip z-chip-press z-about-add", type: "button", title: "Add something to talk about", "aria-label": "Add something to talk about", "aria-expanded": String(finding !== null), onclick: () => (finding ? closeFind() : openFind()) }, icon(Plus, 13)),
 		);
 		morph(

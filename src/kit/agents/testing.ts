@@ -22,7 +22,7 @@ export function said(kind: string, data: Record<string, unknown> = {}, fields: P
 }
 
 /** A deck for the kit's tests: its agents, their tasks and their conversations can be changed, and the core's events told, as a test goes. */
-export function deck(start: { agents?: Agent[]; stories?: Story[]; events?: Record<string, Said[]> } = {}) {
+export function deck(start: { agents?: Agent[]; stories?: Story[]; events?: Record<string, Said[]>; answers?: Record<string, (args: never) => unknown> } = {}) {
 	const held = { agents: start.agents ?? [], stories: start.stories ?? [], events: start.events ?? {} };
 	const core = fakeCore({
 		"agent.list": () => held.agents,
@@ -35,6 +35,7 @@ export function deck(start: { agents?: Agent[]; stories?: Story[]; events?: Reco
 		"models.list": () => [],
 		"agent.commands": () => [],
 		"agent.send": () => null,
+		...start.answers,
 	});
 	const zimmo: Bridge = fakeBridges().make("#app/notes", { width: 800, height: 600 }, core.deps, {}).bridge;
 	return {

@@ -96,7 +96,7 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 	};
 	const who = () => known.get(agent);
 	const story = () => known.story(agent);
-	const threadRows = () => (made ??= rowsOf(events, folder, (story()?.made ?? []).map((one) => one.url)));
+	const threadRows = () => (made ??= rowsOf(events, folder));
 	const rows = (): Row[] => {
 		const thread = threadRows();
 		return streamed ? [...thread, { kind: "said", seq: Number.MAX_SAFE_INTEGER, turn: streamed.turn, text: streamed.text, streaming: true }] : thread;
@@ -121,11 +121,8 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 		},
 		urlOf(agent),
 	);
-	// what a story made goes under the newest turn, and the agent's status decides the line: both are told on
-	const stopAgents = known.on(() => {
-		made = undefined;
-		tell();
-	});
+	// the agent's status decides the line
+	const stopAgents = known.on(tell);
 	void Promise.all([zimmo.call("agent.events", { agent }), zimmo.call("settings.read", {}).catch(() => ({}))]).then(
 		([list, settings]) => {
 			if (closed) return;

@@ -783,6 +783,10 @@
         "type": {
           "type": "string",
           "description": "For an item, its pen type."
+        },
+        "inside": {
+          "type": "string",
+          "description": "For an item inside others, the URL of the outermost: the one lying on the canvas itself."
         }
       },
       "required": [
@@ -3461,7 +3465,7 @@
         "properties": {
           "set": {
             "type": "object",
-            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open } } (open true opens the chat with that agent, as a link to it does; false closes it)."
+            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open, minimized } } (open true opens the chat with that agent, as a link to it does; false closes it; minimized lists the agents whose chats are in the tray)."
           }
         },
         "required": [

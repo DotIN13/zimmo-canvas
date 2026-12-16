@@ -66,7 +66,7 @@ Always there, on every screen:
 - A card opened whole opens in a window too, at its own size, with the canvas it lives on one press away.
 - **A window for each thing opened**: an app can be opened on something, as Documents is on a file or the Inspector on a card. Each thing has a window of its own, named for it, and opening it again brings that window forward.
 - Each desktop keeps its own windows, as on a Mac: switching canvases shows that canvas's windows. A window can be moved to another desktop, or set to show on every desktop.
-- Minimized windows tuck into a row at the bottom edge that shows when the pointer nears it; ⌘` cycles the windows of this desktop; double-pressing a title bar fills the screen.
+- Minimized windows, and minimized chats (3.5), tuck into a tray, a row at the bottom edge that shows when the pointer nears it; ⌘` cycles the windows of this desktop; double-pressing a title bar fills the screen.
 - A new window opens at its app's or card's own size at a set place (250 across and 64 down, each next one 36 and 30 further, starting over after six); one closed on a desktop opens again where it was.
 - Agents' windows open on top but never take the person's focus.
 - An app's window shows restart, reload and, for a server app, its server's state (running, starting, stopped, failed with the error).
@@ -82,9 +82,12 @@ Always there, on every screen:
 ### 3.5 The chat: conversation and composer
 
 - **One chat, of one agent.** It opens beside that agent's face (3.6) on a press on the face, on ⌘J or "/" (the agent spoken to last), on a link to an agent anywhere (`#agent/<id>`), and on a message found by open anything, which it scrolls to. The same face, its close button or Escape puts it away; another face swaps it for that agent's. It is never a bar along the bottom, folded or open. Where there is no room beside the face (a phone), it is a sheet from the bottom edge.
-- **Its head**: the agent's face, name and model, a menu (Open in Progress, Agent settings) and Close.
+- **Its head**: the agent's face, name and model, a menu (Open in Progress, Agent settings, and Put back beside its face once it was moved or sized), Minimize and Close.
+- **It is moved and sized**, and stays as it was left: on every canvas, for every agent's chat, after a reload and on the person's other screens. Its top, anywhere but on a button, moves it; let go near its face, it stands beside it again and goes with it. Its edges and corners size it, down to 340 by 360. It is always whole on the screen, between the top row and the canvas's own controls at the foot; a smaller screen changes nothing of what is kept. On a phone it is a sheet.
+- **Minimized, it goes to the tray**, the row at the bottom edge where minimized windows are (3.3), as a chip with the agent's face and name. A press on the chip, on the agent's face or on a link to the agent brings it back where it was, with what was typed in it. Several may wait there, whichever canvas is in front, while another chat is open; the workspace keeps which (C.4).
 - **Two tabs.** *Chat* is the conversation. *Progress* is the agent's task now, told by the narrator: its title, its finding and the picture that shows it, its last steps with their pictures and the one at work, and what it made; the tab counts the steps done while it works. Where the narrator has told nothing of what was asked, it says so, with the words asked. Beside the tabs, **Open in Progress** opens the Progress app on that task (3.7).
-- **The conversation**: messages, replies, tool calls folded to one line each with what they changed, a helper as one live row, a personal assistant's plan as a card (3.21), links to what was made, questions answerable in place, and earlier turns. My own message carries the way to rewind or fork from it (3.22).
+- **The conversation**: messages, replies, tool calls folded to one line each with what they changed, a helper as one live row, a personal assistant's plan as a card (3.21), what that turn made, questions answerable in place, and earlier turns. My own message carries the way to rewind or fork from it (3.22).
+- **What was made is a list to open.** A turn's reply ends with what that turn made and nothing older; the task's whole list is on the Progress tab, newest first. Each is a row: a small picture of it, or the icon of its kind, then its name, and what and where it is ("Frame on Launch plan", "PDF"). Only what stands by itself is listed: a part drawn in a frame is the frame, and a card put on a canvas is the card. Three or more pictures of one folder are one row that opens to all of them, a long list shows its first four, and a thing that is gone says so and opens nothing. A press opens it as a link on a canvas does (section 4).
 - **The status line**, between the conversation and the composer, says what is happening now: the tool running, the newest line of the reply, the agent's question, that it was stopped; before anything was said, that the agent is ready. It spins for as long as the agent works and carries **Stop**; after a stop it carries **Go on**.
 - **The composer**: what the message is about (the window in front, or the canvas and the selection, and for a card or app "state and controls"), each removable, with a plus that finds anything in the deck by name; the message field; attachments, dictation, the model and thinking level, how full the conversation is, and send. What it does while the agent works is 3.22.
 - **Which chat is open is in the workspace** (C.4), not in the page: so a link pressed in any app opens it, and the person's other screens show the same.
@@ -322,7 +325,7 @@ Off by default: an agent reaches anything on the server, as the person can (prin
 
 - **A canvas is a desktop.** One fills the screen at a time (`#canvas/<name>`), chosen from Home (3.16) or open anything; zooming out of it goes back to Home.
 - **What a window holds**: an app (`#app/<name>`), an app opened on something (`#app/documents?open=<URL>`), or a card opened whole (`#card/<name>`), with its place, size and stacking order on its desktop. How windows look and behave is in 3.3.
-- Opening a link (section 7) to something on this canvas flies the camera to it; to a card or app it opens its window here, or brings it forward; to another canvas it switches to that desktop.
+- Opening a link (section 7) to something on this canvas flies the camera to it; to a card or app it opens its window here, or brings it forward; to another canvas it switches to that desktop. A link to a picture shows it over the desktop, put away by Escape, its close button or a press beside it; a link to any other file opens it in the app set for its kind (D.10), or in the browser when there is none. A link pressed inside an app opens the same way: the app hands it to the page that holds it, which has the camera.
 - Cards and apps can also sit on a canvas itself, as items, moving and zooming with it.
 - The desktop in front, each canvas's camera and every window's place are remembered per person and restored on reload.
 
@@ -913,6 +916,8 @@ Each is the person's to decide. A question its design has since answered is no l
 - 2026-12-15: Reports show the work instead of telling it (3.7, E.4). In 999 turns the narrator had never looked at a picture, and most steps were four lines of words, while the agents' own events held hundreds of kept pictures. The core now finds what was made and looked at in each step and shows it (an item as it was then, a before and after, a gallery, a screenshot, a video, the files, the pages); the narrator is handed the same, and is held to few words and twelve steps. The page is a storyboard, and the chat's Progress tab, the peek and the progress card carry the pictures too. Reports from before get theirs once. (The person: "the narrated tasks only had steps, it should be a lot richer modality, not text heavy".)
 - 2026-12-15: Codex on an organisation's account follows its rules (E.2). An agent on Auto asked for full access with no approvals, which such an account refuses, so every turn failed before it began ("invalid thread settings override"). The adapter now reads the rules first and takes the nearest stricter setting they allow. (The person: "fix the invalid thread settings override I got from codex using my enterprise account".)
 - 2026-12-15: No chat in Documents, or in any other app ZimmoCanvas brings (3.5, 3.18). The panel of 2026-12-14 is gone: an agent's own chat is already about the window in front, and the agent reads and works the app through its state and controls (D.6). Preview shares the words selected too, as Documents does. The agent kit stays, for the Agents app and for apps of the person's own. (The person: "I don't want chat integrated into documents app or other built in apps, any agents should already be able to interact with any apps through states".)
+- 2026-12-15: What an agent made is a list that opens (3.5, section 4). The chat put the whole task's list under the newest message, twenty chips with one icon, of which two opened: an app could only ask the core to open a link, and the core has no camera and shows no files. An app now hands a link to the page that holds it, so it opens as it would from a canvas; a picture is shown over the desktop; the chat lists what each turn made and the Progress tab the whole, each with its picture or its kind's icon. `link.resolve` says which frame an item is inside, so parts are listed as the whole. (The person: "Investigate the links here? many not openable, are they all relevant? better presentation? icon types".)
+- 2026-12-15: The chat is moved, sized and minimized (3.5). There is one place and one size for whichever agent's chat is open, kept as the Agents app's state, not one for each agent: pressing another face changes who is spoken to, not where the person looks. Minimized it goes to the windows' tray, and as with windows several can wait there. (The person: "I want the chat interfaces to be minimizable, movable and resizable"; "when I say minimize I mean minimize like an app in the tray".)
 
 ## Appendix: detailed APIs and data
 
@@ -1129,7 +1134,7 @@ In plain words:
 *API, section 7.* Resolve a URL to what it points at; list links out of and into an item, arrows that join two items among them; mark and repair broken links; draw them as chips.
 
 ```
-call link.resolve  { url }                → { exists, kind, title, canvas?, box?, value? }
+call link.resolve  { url }                → { exists, kind, title, canvas?, box?, inside?, value? }
 call link.outgoing { item: Url }              → Link[]
 call link.incoming { url }                    → { item: Url, label?, show }[]
 call link.repair   { item, href, newHref }
@@ -1612,7 +1617,8 @@ cache  .zc/pictures/<hash>.webp, size buckets 128, 256, 512, 1024, 2048 px
   "everywhere": [ { "id": "w9", "url": "#app/shadowheart", "x": 24, "y": 600,
                     "width": 320, "height": 240, "z": 9, "mode": "open" } ],
   "home": { "camera": { "x": 0, "y": 0, "zoom": 0.1 } },
-  "composer": { "open": false, "agent": "#agent/7f3c…" } }      // the chat: 3.5
+  "composer": { "open": false, "agent": "#agent/7f3c…",       // the chat: 3.5
+                "minimized": ["#agent/7f3c…"] } }             // the chats in the tray
 ```
 
 - One file per person, written 500 ms after a change; the last writer wins across devices.
@@ -2473,7 +2479,7 @@ chat(zimmo, agents, options)     the whole chat: head, Chat and Progress tabs, s
 - **Three layers, each usable alone.** What it knows is kept live from the core's events (`zimmo.hear`, D.1), read again only as a safeguard; what it does is one call each (send with what the message is about, stop, answer, the queue); what it draws are the Agents app's own parts. An app may take the whole chat, or only a face, or only the facts and draw its own.
 - **One agent has one conversation.** A composer in any app writes to it; a message carries the app it came from, and the conversation says so under words said elsewhere.
 - **The person's hand.** What the person does in an app's composer counts as the person's own: words typed there steer a running turn (3.22), and the card of an assistant's plan is sent or dropped from there, and an agent forked (`assistant.send`, `assistant.drop` and `agent.fork` take an app; a card may not). A message an app sends with no person behind it leaves `when` out and queues.
-- **A composer's options** say what makes it this app's: what a message is about (`about`, `selection`), words the person marked (`marked`, which show as a chip and go under the message as a quote), whether the person may change agent in place (`choose`), and where attachments are kept (`project`).
+- **A composer's options** say what makes it this app's: what a message is about (`about`, `selection`), words the person marked (`marked`, which show as a chip and go under the message as a quote), whether the person may change agent in place (`choose`), and where attachments are kept (`project`). A chat given `minimize` has a button for it, and the app keeps the chat to put back as it is; `menu` adds to its menu.
 - **It looks like the app it is in**: its styles use the kit's tokens, so the person's accent, light and dark, and a narrow window all hold. It brings no framework: plain elements, as the built-in apps are.
 - **What it exports is listed** in api/bridge.schema.json with the version each came in, and the generator fails when the list and the module differ (as for zimmo/kit). An export that must change takes a new name, so an app written against an old one keeps working.
 - The figures the faces, the ring, the peek and the chat are drawn to are in `rules/agents.json`.

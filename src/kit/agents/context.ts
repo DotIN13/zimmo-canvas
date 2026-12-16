@@ -115,7 +115,7 @@ export function contextPanel(agent: Agent, held: ContextHeld, does: { changed():
 	];
 	return h(
 		"div",
-		{ class: "z-glass z-menu z-pop z-context", role: "dialog", "aria-label": "Context window", onkeydown: (event: KeyboardEvent) => event.key === "Escape" && (event.stopPropagation(), does.close()) },
+		{ class: "z-glass z-menu z-pop z-context", role: "dialog", "aria-label": "Context window" },
 		h("div", { class: "z-context-head" }, h("strong", null, "Context"), max > 0 ? h("span", { class: "z-muted" }, `${tokensWords(used)} of ${tokensWords(max)} tokens, ${shareWords(used, max)}`) : h("span", { class: "z-muted" }, "No figures")),
 		held.breakdown ? broken(held.breakdown) : waiting,
 		h("div", { class: "z-context-foot" }, h("button", { class: "z-button z-button-small", type: "button", onclick: () => (does.close(), does.usage()) }, icon(Gauge, 13), "Usage and plan limits")),

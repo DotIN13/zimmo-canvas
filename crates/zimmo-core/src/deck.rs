@@ -136,6 +136,15 @@ pub fn hash(bytes: &[u8]) -> String {
 	digest.iter().take(10).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Writes JSON to a file whole: beside it first, then in its place, so whoever reads the file at that
+/// moment has what it held before or what it holds now, never the half of it.
+pub fn put_whole(path: &Path, value: &Value) -> std::io::Result<()> {
+	let beside = path.with_extension(format!("{}.next", crate::new_id(6)));
+	fs::write(&beside, pretty(value)).and_then(|()| fs::rename(&beside, path)).inspect_err(|_| {
+		let _ = fs::remove_file(&beside);
+	})
+}
+
 /// JSON as a file holds it: indented with tabs, ending with a newline.
 pub fn pretty(value: &Value) -> String {
 	let mut out = Vec::new();
@@ -159,6 +168,24 @@ mod tests {
 		assert_eq!(slug("  Team earns most — at 12 seats "), "team-earns-most-at-12-seats");
 		assert_eq!(slug("定价 研究"), "定价-研究");
 		assert!(is_name("launch-plan") && !is_name("../x") && !is_name("") && !is_name("a/b"));
+	}
+
+	#[test]
+	fn a_file_written_whole_is_never_read_by_halves() {
+		let root = std::env::temp_dir().join(format!("zc-whole-{}", crate::new_id(8)));
+		fs::create_dir_all(&root).unwrap();
+		let path = root.join("runtime.json");
+		let long = "word ".repeat(20_000);
+		put_whole(&path, &json!({ "round": 0, "long": long })).unwrap();
+		std::thread::scope(|scope| {
+			let writer = scope.spawn(|| (1..60).for_each(|round| put_whole(&path, &json!({ "round": round, "long": long })).unwrap()));
+			while !writer.is_finished() {
+				let read: Value = serde_json::from_slice(&fs::read(&path).unwrap()).expect("the whole of it");
+				assert_eq!(read["long"], json!(long));
+			}
+		});
+		assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "nothing is left beside it");
+		fs::remove_dir_all(root).unwrap();
 	}
 
 	#[test]

@@ -133,6 +133,9 @@ pub fn resolve(core: &Core, written: &str) -> Value {
 		Url::Item { canvas, id } => match core.canvases.pen(core, canvas).ok().and_then(|document| pen::find(&document, id).cloned()) {
 			Some(item) => {
 				let mut out = json!({ "exists": true, "kind": "item", "title": title_of(&item), "canvas": canvas, "type": item.get("type") });
+				if let Some(outer) = core.canvases.pen(core, canvas).ok().and_then(|document| outermost(&document, id)) {
+					out["inside"] = json!(format!("#item/{canvas}/{outer}"));
+				}
 				if let (Some(x), Some(y)) = (item.get("x").and_then(Value::as_f64), item.get("y").and_then(Value::as_f64)) {
 					out["box"] = json!({ "x": x, "y": y, "width": item.get("width").and_then(Value::as_f64).unwrap_or(0.0), "height": item.get("height").and_then(Value::as_f64).unwrap_or(0.0) });
 				}
@@ -198,6 +201,12 @@ pub fn resolve(core: &Core, written: &str) -> Value {
 		}
 	}
 	found
+}
+
+/// The item lying on the canvas itself that holds this one; none for one that lies there too.
+fn outermost(document: &Value, id: &str) -> Option<String> {
+	let holder = document.get("children")?.as_array()?.iter().find(|item| pen::find(item, id).is_some())?;
+	holder.get("id").and_then(Value::as_str).filter(|outer| *outer != id).map(str::to_string)
 }
 
 /// Where `.zc/moves.json` says a URL now is.

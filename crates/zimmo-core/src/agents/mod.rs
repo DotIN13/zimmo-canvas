@@ -103,7 +103,7 @@ pub fn record(core: &Core, id: &str) -> Option<Value> {
 fn write_record(core: &Core, record: &Value) -> ApiResult<()> {
 	let folder = folder(core, record["id"].as_str().unwrap_or_default());
 	fs::create_dir_all(folder.join("conversations"))?;
-	fs::write(folder.join("agent.json"), deck::pretty(record))?;
+	deck::put_whole(&folder.join("agent.json"), record)?;
 	Ok(())
 }
 

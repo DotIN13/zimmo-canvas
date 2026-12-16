@@ -22,7 +22,11 @@ async fn links_are_indexed_resolved_and_repaired() {
 	assert_eq!(call(core, "link.outgoing", json!({ "item": "#item/plan/see-pricing" })).await.as_array().map(Vec::len), Some(2));
 	let resolved = call(core, "link.resolve", json!({ "url": "#item/plan/pricing-card" })).await;
 	assert_eq!((&resolved["exists"], &resolved["title"], resolved["box"]["width"].as_f64()), (&json!(true), &json!("Pricing card"), Some(400.0)));
+	assert_eq!(resolved["inside"], json!(null));
 	assert_eq!(call(core, "link.resolve", json!({ "url": "#item/plan/gone" })).await["exists"], false);
+	// an item in a frame in a frame is told with the frame that lies on the canvas
+	call(core, "canvas.insert", json!({ "canvas": "plan", "item": { "type": "frame", "id": "board", "x": 0, "y": 400, "children": [{ "type": "frame", "id": "row", "children": [{ "type": "text", "id": "word", "content": "Ship" }] }] } })).await;
+	assert_eq!(call(core, "link.resolve", json!({ "url": "#item/plan/word" })).await["inside"], "#item/plan/board");
 	call(core, "link.repair", json!({ "item": "#item/plan/see-pricing", "href": "#item/plan/gone", "newHref": "#canvas/plan" })).await;
 	// Home's tile points at the canvas too; the mended link is the other one
 	let into_plan = call(core, "link.incoming", json!({ "url": "#canvas/plan" })).await;

@@ -8,6 +8,7 @@ import { File, Globe, ImageOff } from "lucide";
 import type { Picture } from "../../api/gen/api.ts";
 import { openUrl, type Bridge } from "../shared/app.ts";
 import { h, icon, KEY } from "../shared/dom.ts";
+import { kindOf as kindOfUrl } from "../../look/kinds.ts";
 import { deckPicture, htmlPicture } from "./html-picture.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -129,9 +130,10 @@ function fileName(url: string): string {
 /** What a piece of the work is, by its address where it does not say. */
 function kindOf(one: Shown): "picture" | "video" | "audio" | "file" | "page" {
 	const url = str(one.url);
-	if (one.kind === "video" || /\.(mp4|webm|mov)$/i.test(url)) return "video";
-	if (one.kind === "audio" || /\.(mp3|wav|m4a|ogg)$/i.test(url)) return "audio";
-	if (one.still || one.kind === "image" || /^#(item|card|canvas)\/|\.(png|jpe?g|gif|webp|svg)$/i.test(url)) return "picture";
+	const kind = kindOfUrl(url);
+	if (one.kind === "video" || kind === "video") return "video";
+	if (one.kind === "audio" || kind === "sound") return "audio";
+	if (one.still || one.kind === "image" || ["picture", "item", "card", "canvas"].includes(kind)) return "picture";
 	return webAddress(url) ? "page" : "file";
 }
 
@@ -162,7 +164,7 @@ export function thing(zimmo: Bridge, one: Shown, { name = true, tag = "", wide =
 	} else queueMicrotask(now);
 	const inside = [image, tag && h("span", { class: "p-thing-tag" }, tag), named && h("span", { class: "p-thing-name" }, named)];
 	const className = `p-thing${tag === "After" ? " p-thing-after" : ""}`;
-	return (url.startsWith("#") && !url.startsWith("#asset/")) || kind === "page" ? h("button", { class: className, type: "button", title: `Open ${str(one.title) || url}`, onclick: () => void openUrl(zimmo, url) }, inside) : h("div", { class: className }, inside);
+	return url.startsWith("#") || kind === "page" ? h("button", { class: className, type: "button", title: `Open ${str(one.title) || url}`, onclick: () => void openUrl(zimmo, url) }, inside) : h("div", { class: className }, inside);
 }
 
 /** A video or a sound of the deck, with its controls; it plays only when pressed. */

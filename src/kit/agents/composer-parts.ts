@@ -75,6 +75,14 @@ export function commandAnswer(words: string | null, close: () => void): Child {
 	return words === null ? null : h("div", { class: "z-composer-answer", role: "status" }, h("span", { class: "z-composer-answer-words" }, words), h("button", { class: "z-icon-button z-composer-small", type: "button", title: "Put away", "aria-label": "Put away", onclick: close }, icon(X, 13)));
 }
 
+/** Escape puts away what a button of the composer opened, from the button or from inside it, and no more than that. */
+function escapes(event: KeyboardEvent, open: boolean, close: () => void): void {
+	if (event.key !== "Escape" || !open) return;
+	event.stopPropagation();
+	event.preventDefault();
+	close();
+}
+
 // ---- usage
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -98,7 +106,7 @@ export function usageRing(agent: Agent, held: ContextHeld, does: { toggle(): voi
 	);
 	return h(
 		"span",
-		{ class: "z-usage-box" },
+		{ class: "z-usage-box", onkeydown: (event: KeyboardEvent) => escapes(event, held.open, does.toggle) },
 		h("button", { class: `z-icon-button z-usage-ring${(share ?? 0) >= 0.8 ? " z-usage-full" : ""}${share === null ? " z-usage-none" : ""}`, type: "button", title, "aria-label": title, "aria-expanded": String(held.open), onclick: does.toggle }, drawn),
 		held.open && contextPanel(agent, held, { changed: does.changed, close: does.toggle, usage: does.usage }),
 	);
@@ -136,12 +144,12 @@ export function modelChip(agent: Agent, held: ModelHeld, does: { toggle(): void;
 	const level = agent.effort ?? now?.effortDefault ?? null;
 	return h(
 		"span",
-		{ class: "z-model-chip-box" },
+		{ class: "z-model-chip-box", onkeydown: (event: KeyboardEvent) => escapes(event, held.open, does.toggle) },
 		h("button", { class: "z-chip z-chip-press z-model-chip", type: "button", title: "Model and thinking level", "aria-expanded": String(held.open), onclick: does.toggle }, icon(Sparkles, 13), h("span", null, modelWords(agent, held.models)), icon(ChevronDown, 12)),
 		held.open &&
 			h(
 				"div",
-				{ class: "z-glass z-menu z-pop z-model-menu", role: "menu", onkeydown: (event: KeyboardEvent) => event.key === "Escape" && (event.stopPropagation(), does.toggle()) },
+				{ class: "z-glass z-menu z-pop z-model-menu", role: "menu" },
 				listed &&
 					held.models.map((one) => {
 						const on = one.id === (agent.model ?? "default");

@@ -1,6 +1,6 @@
 // The windows of the desktop in front (spec 3.3, 3.11, C.5): apps and cards opened whole, each with
 // its place, size and stacking order, dragged by the top row, resized by the edges, tucked into a
-// row at the bottom edge when minimized. On a phone one window fills the screen, and the inspector
+// tray at the bottom edge when minimized, where the agents' minimized chats (3.5) are too. On a phone one window fills the screen, and the inspector
 // and the progress panel come up as sheets from the bottom (3.15).
 //
 // Where a window is belongs to the core's workspace. A drag is shown from the page at once and
@@ -14,10 +14,12 @@ import { Check, Maximize2, Minus, PanelTop, Pin, RotateCw, SlidersHorizontal, Sq
 import { mountApp, OPEN_HERE } from "../../bridge/app-host.ts";
 import { instanceOpen, instanceSelf, instanceUrl } from "../../bridge/bridge.ts";
 import { mountCard } from "../../bridge/card.ts";
+import { layersShown } from "../../bridge/layers.ts";
 import type { Mounted } from "../../bridge/host-face.ts";
 import { needOf } from "../../bridge/refresh.ts";
 import rules from "../../../rules/devices.json";
-import { hostDeps, openApp, setOverlay, showDesktop } from "../core/actions.ts";
+import { hostDeps, openApp, setOverlay, showDesktop, talkTo } from "../core/actions.ts";
+import { Face } from "../agents/Face.tsx";
 import { AppIcon, appOf } from "../core/AppIcon.tsx";
 import { frontWindow, setFrontWindow } from "../core/desk.ts";
 import { attempt, call, canvasName, deck, said, setDeck, socket, windowsInFront, type StoredWindow } from "../core/deck.ts";
@@ -64,6 +66,8 @@ export function Windows() {
 	const windows = createMemo(windowsInFront);
 	const open = () => windows().filter((window) => window.mode !== "minimized");
 	const minimized = () => windows().filter((window) => window.mode === "minimized");
+	// the Agents layer opens them again: with it switched off there is nothing to come back
+	const chats = createMemo(() => (layersShown(deck.apps, deck.settings.layers).some((app) => app.name === "agents") ? (deck.workspace.composer.minimized ?? []).map((url) => url.replace(/^#agent\//, "")).filter((id) => deck.agents.some((agent) => agent.id === id)) : []));
 	// ⌘` goes round the windows of this desktop
 	onSettled(() => {
 		const cycle = (event: KeyboardEvent) => {
@@ -96,8 +100,8 @@ export function Windows() {
 			<For each={windows()} keyed={(window) => window.id}>
 				{(window) => <WindowFrame window={window()} top={open().at(-1)?.id === window().id} />}
 			</For>
-			<Show when={minimized().length > 0}>
-				<div class="z-minimized" role="group" aria-label="Minimized windows">
+			<Show when={minimized().length + chats().length > 0}>
+				<div class="z-minimized" role="group" aria-label="Minimized">
 					<For each={minimized()} keyed={(window) => window.id}>
 						{(window) => (
 							<button class="z-glass z-minimized-one z-rise" title={`Bring ${titleOf(window().url)} back`} onClick={(event) => restore(window().id, event.currentTarget)}>
@@ -105,9 +109,20 @@ export function Windows() {
 							</button>
 						)}
 					</For>
+					<For each={chats()}>{(id) => <MinimizedChat id={id} />}</For>
 				</div>
 			</Show>
 		</div>
+	);
+}
+
+/** An agent's chat in the tray, by the agent's face and name. */
+function MinimizedChat(props: { id: string }) {
+	const agent = () => deck.agents.find((one) => one.id === props.id);
+	return (
+		<button class="z-glass z-minimized-one z-rise" data-agent={props.id} title={`Bring the chat with ${agent()?.name ?? "the agent"} back`} onClick={() => talkTo(props.id)}>
+			<Face agent={agent()} size={22} /> <span>{agent()?.name}</span>
+		</button>
 	);
 }
 

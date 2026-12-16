@@ -11,6 +11,7 @@ import "./shell.css";
 import { Notices } from "./chrome/Chrome.tsx";
 import { NotificationBanners, NotificationCenter } from "./chrome/Notifications.tsx";
 import { Launcher } from "./chrome/Launcher.tsx";
+import { PictureLook } from "./chrome/Picture.tsx";
 import { ForkSheet, ShareSheet } from "./chrome/Share.tsx";
 import { overlay } from "./core/actions.ts";
 import { deck } from "./core/deck.ts";
@@ -27,6 +28,7 @@ function Shell() {
 	// the sheets to share a canvas and to open a shared one (B.10) leave the same way
 	const sharing = lingering(() => { const now = overlay(); return now?.kind === "share" ? now : null; });
 	const forking = lingering(() => overlay()?.kind === "fork");
+	const looking = lingering(() => { const now = overlay(); return now?.kind === "picture" ? now : null; });
 	return (
 		<Show when={deck.ready} fallback={<div class="z-splash"><span class="z-spinner" /> {deck.online ? "Opening the deck" : "Reaching ZimmoCanvas"}</div>}>
 			{/* Home's desktop, and the canvas's laid over it: going in changes who draws, never what is seen */}
@@ -40,6 +42,7 @@ function Shell() {
 			{/* keyed by the request: asking for another thing while one is open opens a new one */}
 			<For each={launcher.value() ? [launcher.value()!] : []}>{(request) => <Launcher request={request} leaving={launcher.leaving()} />}</For>
 			<For each={sharing.value() ? [sharing.value()!] : []}>{(request) => <ShareSheet canvas={request.canvas} leaving={sharing.leaving()} />}</For>
+			<For each={looking.value() ? [looking.value()!] : []}>{(request) => <PictureLook title={request.title} address={request.address} leaving={looking.leaving()} />}</For>
 			<Show when={forking.value()}><ForkSheet leaving={forking.leaving()} /></Show>
 			<Show when={!deck.settings.firstRun.done}><FirstRun /></Show>
 		</Show>

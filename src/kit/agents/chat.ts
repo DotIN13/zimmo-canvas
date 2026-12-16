@@ -3,13 +3,13 @@
 // The Agents app opens it beside an agent's face; any app can hold one. It talks to one agent; an
 // app that lets the person change the agent (`choose`) makes another chat for the one chosen.
 
-import { ArrowUpRight, CircleHelp, Ellipsis, ListChecks, Play, Settings2, Square, X } from "lucide";
+import { ArrowUpRight, CircleHelp, Ellipsis, ListChecks, Minus, Play, Settings2, Square, X } from "lucide";
 import type { ModelChoice } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 import { ICON } from "../../apps/shared/controls.ts";
 import { h, icon, morph } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
-import { withMenu } from "../../apps/shared/menu.ts";
+import { withMenu, type MenuItem } from "../../apps/shared/menu.ts";
 import { composer, type About } from "./composer.ts";
 import { modelWords } from "./composer-parts.ts";
 import { conversation } from "./conversation.ts";
@@ -18,6 +18,7 @@ import { ringOf } from "./ring.ts";
 import { drawPicture } from "../../apps/progress/pictures.ts";
 import { taskStory } from "./story.ts";
 import { talkWith } from "./talk.ts";
+import { thingLists } from "./things.ts";
 import { tried } from "./tried.ts";
 
 export type ChatTab = "chat" | "progress";
@@ -46,6 +47,10 @@ export interface ChatOptions {
 	usage(): void;
 	/** Puts the chat away; with none, it has no way to close. */
 	close?(): void;
+	/** Puts the chat away to come back to, as it is: the app keeps it. With none, it has no button for it. */
+	minimize?(): void;
+	/** More for its menu, after its own: asked each time the menu opens. */
+	menu?(): MenuItem[];
 	/** The person changed the tab. */
 	tabbed?(tab: ChatTab): void;
 }
@@ -84,6 +89,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		sent: () => show("chat"),
 	});
 
+	const things = thingLists(zimmo, agents, { open: options.open, changed: () => draw() });
 	const who = h("div", { class: "z-chat-id" });
 	const tabs = h("div", { class: "z-chat-tabs" });
 	const story = h("div", { class: "z-chat-story", role: "tabpanel", "aria-label": "Progress" });
@@ -94,11 +100,13 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		() => [
 			{ label: "Open in Progress", icon: ListChecks, press: options.progress },
 			{ label: "Agent settings", icon: Settings2, press: options.settings },
+			...(options.menu?.() ?? []),
 		],
 		"More",
 	);
 	const closeButton = options.close && h("button", { class: "z-icon-button z-chat-close", type: "button", title: "Close (Escape)", "aria-label": "Close", onclick: () => options.close?.() }, icon(X, ICON.button));
-	const head = h("header", { class: "z-chat-head" }, who, more, closeButton);
+	const minimizeButton = options.minimize && h("button", { class: "z-icon-button z-chat-minimize", type: "button", title: "Minimize", "aria-label": "Minimize", onclick: () => options.minimize?.() }, icon(Minus, ICON.button));
+	const head = h("header", { class: "z-chat-head" }, who, more, minimizeButton, closeButton);
 	const element = h("section", { class: "z-panel z-chat", "data-tab": tab, "aria-label": "Chat" }, head, tabs, h("div", { class: "z-chat-body" }, thread.element, story), line, write.element, hint);
 	thread.element.setAttribute("role", "tabpanel");
 
@@ -131,7 +139,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 			h("span", { class: "z-space" }),
 			h("button", { class: "z-button z-button-small z-chat-progress", type: "button", title: told ? "Open this task in the Progress app" : "Open the Progress app", onclick: options.progress }, icon(ListChecks, 13), h("span", null, "Open in Progress"), icon(ArrowUpRight, 12)),
 		);
-		if (tab === "progress") morph(story, taskStory(agent, told, (url) => agents.title(url, told?.made), options.open, (picture) => drawPicture(zimmo, picture)));
+		if (tab === "progress") morph(story, taskStory(agent, told, (url) => agents.title(url, told?.made), options.open, (picture) => drawPicture(zimmo, picture), (made) => things.list(told?.id ?? "", [...made].reverse())));
 		const stopped = agent?.status === "stopped";
 		morph(
 			line,

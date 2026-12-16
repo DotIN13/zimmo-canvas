@@ -28,6 +28,13 @@ export const WANTED = "zimmo-wanted";
  */
 export const OPEN_HERE = "zimmo-open-here";
 
+/**
+ * The event an app sends to its iframe element to have a URL opened by the page that holds it
+ * (detail { url }), as a link on a canvas is: only that page has the camera that flies to an item
+ * and shows a picture over the desktop. The page takes it with preventDefault.
+ */
+export const OPEN = "zimmo-open";
+
 /** What mounting an app needs of the browser, so a test can stand in for each. */
 export interface AppParts {
 	makeBridge(self: Url, host: BridgeHost, deps: BridgeDeps, state: Record<string, Json>, instance?: { url: Url; state: Record<string, Json> }): { bridge: Bridge; control: BridgeControl };

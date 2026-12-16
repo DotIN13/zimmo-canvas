@@ -3,8 +3,9 @@
 // The narrator writes it from what the agent does; this only draws it, its pictures first. The whole
 // report, and every other agent's, is the Progress app's.
 
-import { ArrowUpRight, Check, Circle, CircleX, LoaderCircle } from "lucide";
+import { Check, Circle, CircleX, LoaderCircle } from "lucide";
 import type { Agent, Picture, Step, Story } from "../../api/gen/api.ts";
+import type { Thing } from "./made.ts";
 import { stepNumber, stepTone, stepWords, taskTitle } from "../../apps/progress/story.ts";
 import { h, icon, type Child } from "../../apps/shared/dom.ts";
 import { ago } from "../../apps/shared/time.ts";
@@ -34,8 +35,9 @@ const LAST = 6;
 /**
  * The story of an agent's task; with none, what will be told here, or that what it was asked has no
  * report. `open` follows what the work made. `draw` draws its pictures: without one it is told in words.
+ * `made` draws the list of what it made: without one it is their names.
  */
-export function taskStory(agent: Pick<Agent, "name" | "work"> | undefined, story: Story | undefined, titleOf: (url: string) => string, open: (url: string) => void, draw?: (picture: Picture | null | undefined) => HTMLElement | null): HTMLElement {
+export function taskStory(agent: Pick<Agent, "name" | "work"> | undefined, story: Story | undefined, titleOf: (url: string) => string, open: (url: string) => void, draw?: (picture: Picture | null | undefined) => HTMLElement | null, made?: (things: Thing[]) => HTMLElement | null): HTMLElement {
 	if (!story && agent?.work?.asked.trim()) {
 		const over = agent.work.status === "done";
 		return h(
@@ -75,7 +77,7 @@ export function taskStory(agent: Pick<Agent, "name" | "work"> | undefined, story
 				)
 			: h("p", { class: "z-muted z-story-plan" }, story.status === "working" ? "Its steps show here once it has a plan." : "It stated no steps."),
 		story.made?.length
-			? [h("h4", { class: "z-story-label" }, "Made so far"), h("div", { class: "z-made-row z-story-made" }, story.made.map((one) => h("button", { class: "z-made", type: "button", title: one.url, onclick: () => open(one.url) }, icon(ArrowUpRight, 12), one.title ?? titleOf(one.url))))]
+			? [h("h4", { class: "z-story-label" }, "Made so far"), made?.(story.made) ?? story.made.map((one) => h("button", { class: "z-link", type: "button", onclick: () => open(one.url) }, one.title ?? titleOf(one.url)))]
 			: null,
 	);
 }

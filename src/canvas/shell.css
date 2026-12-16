@@ -7,7 +7,9 @@
    what closes plays the same way back (the class z-leaving), and what moves glides. */
 
 html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; }
-#root { position: relative; user-select: none; -webkit-user-select: none; }
+/* clipped, not hidden: what is hidden the browser still scrolls, to bring what has the keys into view (a chip
+   of the tray, half under the edge), and the whole page would stand that much too high */
+#root { position: relative; overflow: clip; user-select: none; -webkit-user-select: none; }
 /* what floats over a canvas is read over drawings and words: nearly solid, as the mockups draw it,
    so a menu's lines never mix with the text under them where the blur is not drawn */
 #root { --z-glass: rgb(255 255 255 / 0.94); }
@@ -354,4 +356,10 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 .z-sheet-warn { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--z-red) 40%, transparent); background: color-mix(in srgb, var(--z-red) 6%, var(--z-paper)); }
 .z-sheet-failed { margin: 0; font-size: 13px; color: var(--z-red); overflow-wrap: anywhere; }
 .z-sheet-down .z-sheet-link .z-input { color: var(--z-muted); text-decoration: line-through; }
+/* a picture looked at over the desktop */
+.z-look-veil { align-items: center; padding: 24px; }
+.z-look { display: flex; flex-direction: column; max-width: 100%; max-height: 100%; overflow: hidden; outline: none; animation: z-pop var(--z-quick) var(--z-ease) both; }
+.z-leaving .z-look { animation: z-leave var(--z-fast) ease-in both; }
+.z-look .z-sheet-head { flex: none; }
+.z-look img { display: block; min-height: 0; min-width: 0; max-width: 100%; object-fit: contain; background: var(--z-desk); }
 @media (max-width: 560px) { .z-veil:has(.z-sheet) { padding-top: 6vh; } .z-sheet { max-height: 88vh; } }

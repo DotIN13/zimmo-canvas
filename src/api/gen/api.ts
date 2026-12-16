@@ -311,6 +311,8 @@ export interface Resolved {
 	movedTo?: string;
 	/** For an item, its pen type. */
 	type?: string;
+	/** For an item inside others, the URL of the outermost: the one lying on the canvas itself. */
+	inside?: string;
 }
 
 /** One result of open anything. */
@@ -1093,7 +1095,7 @@ export interface Calls {
 	"workspace.read": { args: Record<string, unknown>; answer: Json };
 	/** Change part of the workspace: a camera, or which agent's chat is open. */
 	"workspace.update": { args: {
-		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open } } (open true opens the chat with that agent, as a link to it does; false closes it). */
+		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open, minimized } } (open true opens the chat with that agent, as a link to it does; false closes it; minimized lists the agents whose chats are in the tray). */
 		set: Record<string, unknown>;
 	}; answer: void };
 	/** Switch to a canvas's desktop, or to Home. */

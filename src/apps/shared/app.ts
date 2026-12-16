@@ -43,17 +43,20 @@ export function said(error: unknown): string {
 }
 
 /**
- * Opens what a URL points at, by its kind: a canvas becomes the desktop in front, an item's canvas
- * does too, a card or app opens in a window, an agent's chat opens, a task opens in Progress, and
- * a web address opens in the browser.
+ * Opens what a URL points at. The page that holds this app does it, as for a link on a canvas
+ * (`openUrl` in canvas/core/actions.ts): an item is flown to, a file opens in its app, a picture is
+ * shown over the desktop. With nothing holding the app (a plain tab) it is asked of the core by the
+ * URL's kind, and the page that shows the deck follows.
  */
 export async function openUrl(zimmo: Bridge, url: string): Promise<void> {
+	if (window.frameElement?.dispatchEvent(new CustomEvent("zimmo-open", { detail: { url }, bubbles: true, composed: true, cancelable: true })) === false) return;
 	if (/^(https?:|mailto:)/i.test(url)) return void window.open(url, "_blank", "noopener");
 	const canvas = /^#canvas\/([^/]+)/.exec(url) ?? /^#item\/([^/]+)\//.exec(url);
 	if (canvas) return void (await zimmo.call("desktop.show", { canvas: decodeURIComponent(canvas[1]!) }));
 	if (url.startsWith("#agent/")) return void (await zimmo.call("workspace.update", { set: { composer: { agent: url.replace(/\?.*$/, ""), open: true } } }));
 	// a task's report, in the Progress app
 	if (url.startsWith("#task/")) return openApp(zimmo, "progress", { task: decodeURIComponent(url.slice("#task/".length)), agent: null });
+	if (url.startsWith("#asset/")) return void window.open(zimmo.file(url), "_blank", "noopener");
 	// A state value or a control of a card opens the card itself.
 	const whole = /^#(?:card|app)\/[^/]+/.exec(url);
 	if (whole) await zimmo.call("window.open", { url: whole[0] });

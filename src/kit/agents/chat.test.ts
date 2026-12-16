@@ -124,6 +124,24 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		expect(shown.element.querySelector(".z-story")!.textContent).toContain("3 earlier steps are in Progress");
 	});
 
+	it("asks its app to minimize it, and is as it was when the app puts it back on the page", async () => {
+		const made = deck({ agents: [agent("ada")], events: { ada: [said("message", { text: "hello back" })] } });
+		let asked = 0;
+		const shown = await chatWith(made, { minimize: () => void asked++ });
+		field(shown).value = "half a thought";
+		shown.element.querySelector<HTMLButtonElement>(".z-chat-minimize")!.click();
+		expect(asked).toBe(1);
+		shown.element.remove();
+		document.body.append(shown.element);
+		shown.draw();
+		expect(field(shown).value).toBe("half a thought");
+		expect(shown.element.querySelectorAll(".z-said")).toHaveLength(1);
+	});
+
+	it("has no button to minimize it in an app that does not keep it", async () => {
+		expect((await chatWith(deck({ agents: [agent("ada")] }))).element.querySelector(".z-chat-minimize")).toBeNull();
+	});
+
 	it("puts itself away on Escape and by its close button, where it can be closed", async () => {
 		const made = deck({ agents: [agent("ada")] });
 		let closed = 0;

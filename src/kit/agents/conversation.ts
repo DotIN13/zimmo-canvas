@@ -1,5 +1,5 @@
 // The conversation with one agent, drawn (spec 3.5): what was said, the agent's tool calls folded
-// to one line each with what came of them, its to-do list, its helpers, links to what a turn made,
+// to one line each with what came of them, its to-do list, its helpers, what a turn made, to open,
 // a personal assistant's plan, and its questions, answerable in place. A message of the person's
 // has a menu to go back to before it, or to start a second agent from it, when the agent's runtime
 // can (3.22); words added to a running turn are marked as such.
@@ -8,7 +8,7 @@
 // shows changed, so a reply written word by word redraws its own row and nothing else. It opens at
 // its newest line and stays there as lines arrive, unless the person scrolled up to read.
 
-import { ArrowUpRight, Bot, Check, ChevronRight, Circle, CircleDot, CircleHelp, Ellipsis, GitFork, Undo2 } from "lucide";
+import { Bot, Check, ChevronRight, Circle, CircleDot, CircleHelp, Ellipsis, GitFork, Undo2 } from "lucide";
 import type { Bridge } from "../../bridge/face.ts";
 import { h, icon, morph, morphElement, type Child } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
@@ -17,6 +17,7 @@ import type { Agents } from "./live.ts";
 import { markdown } from "./markdown.ts";
 import { newPlanHeld, planCard, type PlanHeld } from "./plan-card.ts";
 import type { Talk } from "./talk.ts";
+import { thingLists } from "./things.ts";
 import { helperWords, toolIcon, type AskRow, type Did, type HelperRow, type Row, type TodoItem } from "./thread.ts";
 import { tried } from "./tried.ts";
 import { firstLine, quoteUnder } from "./words.ts";
@@ -46,6 +47,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 	/** What is drawn for each row, by its place in the conversation: the element, and what it was drawn from. */
 	const shown = new Map<number, { drawnFrom: string; element: Element }>();
 	const plans = new Map<string, PlanHeld>();
+	const things = thingLists(zimmo, agents, { open: options.open, changed: () => draw() });
 	/** The tool call or helper opened to its detail. */
 	let opened: number | null = null;
 	/** The message whose menu is open, and its turn. */
@@ -195,7 +197,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 			case "helper":
 				return helperRow(row);
 			case "made":
-				return h("div", { class: "z-made-row" }, row.urls.map((url) => h("button", { class: "z-made", type: "button", title: url, onclick: () => options.open(url) }, icon(ArrowUpRight, 12), agents.title(url, talk.story()?.made))));
+				return h("div", { class: "z-said-made" }, things.list(String(row.seq), row.things));
 			case "ask":
 				return askRow(row, row === waiting);
 		}
@@ -207,9 +209,15 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 
 	/** What else a row is drawn from, beside itself: what is open, who the agent is, and whether it can still be answered. */
 	const drawnFrom = (row: Row, waiting: AskRow | undefined, shared: string): string => {
-		const own = row.kind === "did" ? row.calls.some((did) => did.seq === opened) : row.kind === "helper" ? opened === row.seq : row.kind === "ask" ? row === waiting : row.kind === "mine" ? menu?.seq === row.seq : row.kind === "plan" ? JSON.stringify(plans.get(row.plan.id) ?? null) : "";
+		const own = row.kind === "did" ? row.calls.some((did) => did.seq === opened) : row.kind === "helper" ? opened === row.seq : row.kind === "ask" ? row === waiting : row.kind === "mine" ? menu?.seq === row.seq : row.kind === "plan" ? JSON.stringify(plans.get(row.plan.id) ?? null) : row.kind === "made" ? things.drawnFrom(String(row.seq), row.things) : "";
 		return `${JSON.stringify(row)}|${String(own)}|${shared}`;
 	};
+
+	const nearFoot = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_FOOT;
+	/** Whether its newest lines were in view when it was last scrolled. */
+	let atFoot = true;
+	/** How far down it was scrolled then. */
+	let readAt = 0;
 
 	function draw(): void {
 		if (disposed) return;
@@ -218,7 +226,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		const who = agent();
 		// what every row may show of the agent: its face and name, what its runtime can do, whether it is at work
 		const shared = JSON.stringify([who?.name, who?.face, who?.can?.rewind, can().fork, talk.busy(), rows.findLast((row) => row.kind === "mine")?.turn]);
-		const follows = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_FOOT;
+		const follows = nearFoot();
 		const seen = new Set<number>();
 		let place: Element | null = scroller.firstElementChild;
 		if (place?.classList.contains("z-conversation-empty")) {
@@ -294,7 +302,16 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		if (menu && !(event.target as Element | null)?.closest?.(".z-said-tools, .z-said-menu")) closeMenu();
 	};
 	document.addEventListener("pointerdown", away, true);
-	scroller.addEventListener("scroll", () => menu && drawMenu(talk.rows()), { passive: true });
+	scroller.addEventListener("scroll", () => {
+		if (menu) drawMenu(talk.rows());
+		// with no size (its tab not shown, the chat minimized) it is read at no place
+		if (scroller.clientHeight > 0) [atFoot, readAt] = [nearFoot(), scroller.scrollTop];
+	}, { passive: true });
+	// made smaller or larger, or back on the page, it stays at its newest line when that is what was read, else where it was
+	const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+		if (scroller.clientHeight > 0) scroller.scrollTop = atFoot ? scroller.scrollHeight : readAt;
+	});
+	sized?.observe(scroller);
 	const stop = talk.on(draw);
 	draw();
 
@@ -304,6 +321,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		dispose() {
 			disposed = true;
 			stop();
+			sized?.disconnect();
 			document.removeEventListener("pointerdown", away, true);
 		},
 	};

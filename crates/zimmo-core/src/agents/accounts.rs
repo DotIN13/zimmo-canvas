@@ -158,7 +158,11 @@ pub(crate) fn remember_login(core: &Core, id: &str, folder: &std::path::Path, ru
 	}
 	let mut accounts = added(core);
 	let same = accounts.iter().position(|one| {
-		one["kind"] == "login" && one["runtime"].as_str().unwrap_or("claude") == runtime && email.is_some() && one["email"].as_str() == email && one["method"].as_str() == Some(kind_of)
+		one["kind"] == "login"
+			&& one["runtime"].as_str().unwrap_or("claude") == runtime
+			&& email.is_some()
+			&& one["email"].as_str() == email
+			&& one["method"].as_str() == Some(kind_of)
 	});
 	match same {
 		Some(at) => {
@@ -246,7 +250,7 @@ fn remove(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 		if let Some(mut record) = crate::agents::record(core, agent["id"].as_str().unwrap_or_default()) {
 			record["account"] = Value::Null;
 			let folder = crate::agents::folder(core, record["id"].as_str().unwrap_or_default());
-			fs::write(folder.join("agent.json"), deck::pretty(&record))?;
+			deck::put_whole(&folder.join("agent.json"), &record)?;
 			core.agents.runtimes.restart_when_idle(record["id"].as_str().unwrap_or_default());
 			crate::agents::changed(core, record["id"].as_str().unwrap_or_default());
 		}
