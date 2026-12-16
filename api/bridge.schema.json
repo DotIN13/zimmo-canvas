@@ -481,7 +481,7 @@
 			},
 			"agentFace": {
 				"type": "(agent, ring, size?) => Element",
-				"description": "An agent's face in its ring."
+				"description": "An agent's face, with the line and the dot that say how its task stands."
 			},
 			"peek": {
 				"type": "(agent, story, ring, asked, does, hints?) => Element",

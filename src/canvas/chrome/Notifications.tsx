@@ -3,7 +3,8 @@
 // and pressing it (or its arrow) takes the person to its exact place: an item on a canvas is flown
 // to and outlined in its sender's colour, an app or a document opens, an agent's question opens its
 // conversation. What is shown here is the core's: answers, seen and dismissed go back as calls, and
-// the store follows `notify.changed`.
+// the store follows `notify.changed`. What an agent asks or finished is said by its own face on the
+// canvas when it can be (3.6), and comes in as a banner only when it cannot.
 
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { ArrowRight, Bell, BellOff, Check, X } from "lucide";
@@ -16,6 +17,7 @@ import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, deck, setDeck, socket, titleOfCanvas } from "../core/deck.ts";
 import { Icon } from "../../look/Icon.tsx";
 import { lingering } from "../../look/motion.ts";
+import { runLayer } from "../core/layers.ts";
 import { typing } from "./typing.ts";
 
 /** The kinds that wait on the person, and count on the bell. */
@@ -211,7 +213,25 @@ export function NotificationCenter() {
 	);
 }
 
-/** Banners: something new that needs the person comes in for a moment, then settles into the center. */
+/**
+ * What an agent's face says of a notification, or null when a face cannot say it: an edit to review
+ * has a place to go to, and an agent that stopped may offer answers its face does not have.
+ */
+function faceWords(n: Shown): string | null {
+	if (n.from.kind !== "agent" || !n.from.id) return null;
+	if (n.kind === "ask" || n.kind === "approval") return n.title;
+	if (n.kind === "stopped") return n.answers?.length ? null : n.text || "Stopped";
+	return n.kind === "done" ? `Finished: ${n.title}` : null;
+}
+
+/** Has the agent's own face say it, and answers whether it did. A window filling the screen hides every face. */
+async function saidByFace(n: Shown): Promise<boolean> {
+	const words = faceWords(n);
+	if (!words || document.documentElement.classList.contains("z-window-filling")) return false;
+	return (await runLayer("agents", "say", { agent: `#agent/${n.from.id}`, words })) === true;
+}
+
+/** Banners: something new that needs the person and that no agent's face can say comes in for a moment, then settles into the center. */
 export function NotificationBanners() {
 	const [queue, setQueue] = createSignal<string[]>([]);
 	const current = () => (deck.notifications as Shown[]).find((n) => n.id === queue()[0]);
@@ -221,8 +241,10 @@ export function NotificationBanners() {
 			const n = (data as { notification: Shown }).notification;
 			const fresh = !known.has(n.id);
 			known.add(n.id);
-			if (!fresh || !waiting(n) || centerOpen() || quietNow() || typing()) return;
-			setQueue((q) => (q.includes(n.id) ? q : [...q, n.id]));
+			if (!fresh || !(waiting(n) || n.kind === "done") || centerOpen() || quietNow() || typing()) return;
+			void saidByFace(n).then((said) => {
+				if (!said && waiting(n)) setQueue((q) => (q.includes(n.id) ? q : [...q, n.id]));
+			});
 		});
 		return stop;
 	});

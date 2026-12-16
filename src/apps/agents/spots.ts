@@ -1,6 +1,7 @@
 // Where things stand on the Agents layer (spec 3.6, rules/agents.json): each agent's face, the peek
-// and the chat beside it. Every face has a slot the size of a working face; a face with no task is
-// drawn smaller in the middle of its slot, so nothing shifts when an agent starts or ends a task.
+// and the chat beside it, and how the row swells under the pointer. Every face has a slot of one
+// size, with the face smaller in its middle, so nothing shifts when an agent starts or ends a task
+// and a small face is still easy to hit: in the row the slots touch.
 // Only arithmetic is here, so it can be tried without a page (spots.test.ts).
 
 import rules from "../../../rules/agents.json";
@@ -42,19 +43,23 @@ export function onScreen(spot: Spot, screen: Screen): Spot {
 	return { x: Math.max(EDGE, Math.min(spot.x, screen.width - SLOT - EDGE)), y: Math.max(TOP, Math.min(spot.y, screen.height - SLOT - EDGE)) };
 }
 
-const STEP = SLOT + rules.face.gap;
-
-/** How many slots the row has on this screen, down the right edge from `top`. */
-const rowRoom = (screen: Screen, top: number): number => Math.max(1, Math.floor((screen.height - top - EDGE + rules.face.gap) / STEP));
+/** How many slots the row has on this screen, down the right edge from `top`, `gap` apart. */
+const rowRoom = (screen: Screen, top: number, gap: number): number => Math.max(1, Math.floor((screen.height - top - EDGE + gap) / (SLOT + gap)));
 
 /** How many of `count` faces the row seats: all of them while they are few and fit, else so many that the button to the others still has a slot under them. */
-export function rowSeats(count: number, screen: Screen, top: number): number {
-	const room = rowRoom(screen, top);
+export function rowSeats(count: number, screen: Screen, top: number, gap: number = rules.face.gap): number {
+	const room = rowRoom(screen, top, gap);
 	return count <= Math.min(rules.face.seats, room) ? count : Math.min(rules.face.seats, room - 1);
 }
 
 /** A slot of the row faces stand in until they are dragged. */
-export const rowSpot = (at: number, screen: Screen, top: number): Spot => ({ x: screen.width - rules.face.edge - SLOT, y: top + at * STEP });
+export const rowSpot = (at: number, screen: Screen, top: number, gap: number = rules.face.gap): Spot => ({ x: screen.width - rules.face.edge - SLOT, y: top + at * (SLOT + gap) });
+
+/** What the pointer does to a face of the row `off` pixels below it: how much larger it grows, and how far it moves aside to make room for the one under the pointer. */
+export function swell(off: number): { size: number; push: number } {
+	const { swell, reach, push, spread } = rules.wave;
+	return { size: 1 + swell * Math.exp(-((off / reach) ** 2)), push: Math.sign(off) * push * (1 - Math.exp(-((off / spread) ** 2))) };
+}
 
 /** The slot of a face the person dragged somewhere, on a screen of any size. */
 export function keptSpot(kept: Kept, screen: Screen): Spot {

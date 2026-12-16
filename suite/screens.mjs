@@ -66,23 +66,31 @@ export async function stopScreens() {
 /** The card's own page element on the canvas, inside its shadow root. */
 export const inCard = (selector) => page.locator(".z-stage-hosts .zimmo-card-host").locator(selector);
 
-/** The Agents app's layer over the canvas (D.16): a face for each agent, their bar, a peek and one chat. */
+/** The Agents app's layer over the canvas (D.16): a face for each agent, the plus over them, a peek and the chats that are open. */
 export const layer = () => page.frameLocator(".z-layer[data-app='agents'] iframe");
 export const faceOf = (id) => layer().locator(`.l-face[data-agent='${id}']`);
-/** The one chat the layer shows, beside the face of its agent. */
-export const chat = { locator: (...how) => layer().locator(".l-chat").locator(...how), waitFor: (how) => layer().locator(".l-chat").waitFor(how), isHidden: () => layer().locator(".l-chat").isHidden(), isVisible: () => layer().locator(".l-chat").isVisible(), boundingBox: () => layer().locator(".l-chat").boundingBox() };
+/** The chat in front. */
+export const chat = { locator: (...how) => layer().locator(".l-chat[data-front]").locator(...how), waitFor: (how) => layer().locator(".l-chat[data-front]").waitFor(how), isHidden: () => layer().locator(".l-chat[data-front]").isHidden(), isVisible: () => layer().locator(".l-chat[data-front]").isVisible(), boundingBox: () => layer().locator(".l-chat[data-front]").boundingBox() };
 export const agentNamed = async (name) => (await me.call("agent.list")).find((agent) => agent.name === name);
-/** Opens an agent's chat by its face, whatever was open before, and waits for it. */
+/** The chat of one agent, in front or behind. */
+export const chatOf = (id) => layer().locator(`.l-chat[data-agent='${id}']`);
+/** Opens an agent's chat by its face as the only one, and waits for it. */
 export const openChat = async (agent) => {
-	const who = layer().locator(".l-chat .z-chat-who strong");
-	if (!((await who.isVisible()) && (await who.textContent()) === agent.name)) await faceOf(agent.id).click();
-	await layer().locator(`.l-chat .z-chat-who strong:text-is("${agent.name}")`).waitFor();
+	if (!((await layer().locator(".l-chat").count()) === 1 && (await chatOf(agent.id).isVisible()))) {
+		await closeChat();
+		await faceOf(agent.id).click();
+	}
+	await chatOf(agent.id).waitFor();
 	await chat.locator(".z-composer-field").waitFor();
 };
-/** Puts the chat away, if one is open. */
+/** Puts every open chat away. */
 export const closeChat = async () => {
-	if (await chat.isVisible()) await chat.locator(".z-chat-close").click();
-	await chat.waitFor({ state: "hidden" });
+	for (let left = await layer().locator(".l-chat").count(); left > 0; left--) {
+		const front = await chat.locator(".z-chat-close").elementHandle();
+		await front.click();
+		await front.waitForElementState("hidden");
+	}
+	await layer().locator(".l-chat").waitFor({ state: "detached" });
 };
 
 /** Where a point of the canvas is on the screen, worked out from where the card is drawn (it sits at 80, 180, 360 wide). */

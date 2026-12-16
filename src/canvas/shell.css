@@ -329,7 +329,7 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 .z-window-filling .z-nc, .z-window-filling .z-nc-banner { top: 14px; }
 /* a banner stands clear of the agents' row down the right edge, so the face that asks is not under its own question */
 @media (min-width: 641px) {
-	:root:not(.z-window-filling) .z-layers:has(.z-layer[data-app="agents"]) ~ .z-nc-banner { right: 82px; }
+	:root:not(.z-window-filling) .z-layers:has(.z-layer[data-app="agents"]) ~ .z-nc-banner { right: 74px; }
 }
 @media (prefers-reduced-motion: reduce) { .z-nc, .z-nc-banner { animation-duration: 1ms; } }
 

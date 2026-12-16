@@ -264,28 +264,42 @@
 .z-conversation-empty { margin: auto; padding: 24px; max-width: 280px; text-align: center; color: var(--z-muted); font-size: 13px; line-height: 1.5; }
 .z-said-menu-host { display: contents; }
 
-/* ---- an agent's face in its ring (3.6). The ring is the agent's own colour while it works, and
-   says the rest in colour and a mark: amber and a question, green and a tick, red, grey and a pause. */
-.z-agent-face { position: relative; display: inline-grid; place-items: center; flex: none; border-radius: 50%; }
+/* ---- an agent's face (3.6, face.ts). Pale and small at rest, its own colour and a slow breath at
+   work, with a hairline for how far its task is. A dot says it has something for the person, and
+   each differs in more than its colour: one that asks ripples, a finished one is full and still, a
+   failed one is open in the middle. The face is cut away round the dot, by as much as it shows. */
+@property --z-notch { syntax: "<number>"; inherits: true; initial-value: 0; }
+:root { --z-spring: linear(0, 0.043, 0.146, 0.279, 0.421, 0.556, 0.677, 0.778, 0.86, 0.923, 0.969, 1, 1.02, 1.031, 1.035, 1.035, 1.032, 1.028, 1.023, 1.018, 1.014, 1.01, 1.006, 1.004, 1.002, 1); }
+.z-agent-face { position: relative; display: inline-block; flex: none; border-radius: 50%; --z-notch: 0; --z-mark: var(--z-green); transition: --z-notch 500ms var(--z-spring); }
+.z-agent-face:is([data-state="asking"], [data-state="finished"], [data-state="failed"]) { --z-notch: 1; }
+.z-agent-body { position: absolute; inset: 0; display: grid; place-items: center; transition: scale 500ms var(--z-spring); --z-cut: calc(var(--z-notch) * 6.8 * var(--z-unit)); -webkit-mask: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); mask: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); }
 .z-agent-ring { position: absolute; inset: 0; overflow: visible; }
-.z-agent-ring-track { stroke: color-mix(in srgb, var(--z-ink) 11%, transparent); }
-.z-agent-ring-arc { stroke: var(--z-agent); transition: stroke-dasharray var(--z-calm) var(--z-ease), stroke var(--z-quick); }
-.z-agent-face[data-state="none"] .z-face { opacity: 0.82; transition: opacity var(--z-quick); }
-.z-agent-face:is([data-state="working"], [data-state="planning"]) .z-face { animation: z-breathe 2.4s ease-in-out infinite; }
-/* before its steps are known: a short arc that turns, and promises no number */
-.z-agent-face[data-state="planning"] .z-agent-ring { animation: z-spin 1.5s linear infinite; }
-.z-agent-face[data-state="asking"] { animation: z-agent-nod 0.6s var(--z-ease) 1; }
-.z-agent-face[data-state="asking"] .z-agent-ring-arc { stroke: var(--z-amber); }
-.z-agent-face[data-state="finished"] .z-agent-ring-arc { stroke: var(--z-green); }
-.z-agent-face[data-state="failed"] .z-agent-ring-arc { stroke: var(--z-red); }
+.z-agent-ring-arc { stroke: var(--z-agent); transition: stroke-dasharray 500ms var(--z-ease), opacity 300ms, stroke 300ms; }
+.z-agent-face .z-face { position: relative; background: radial-gradient(circle at 32% 22%, color-mix(in oklab, var(--z-agent), white 13%), var(--z-agent) 70%); transition: color 300ms, filter 300ms, opacity 300ms; }
+/* the pale of a face at rest lies over its colour, so one fades into the other */
+.z-agent-face .z-face::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in oklab, var(--z-agent) 20%, var(--z-paper)); opacity: 0; z-index: -1; transition: opacity 400ms; }
+.z-agent-face .z-face { isolation: isolate; }
+.z-agent-face[data-state="none"] .z-agent-body { scale: 0.82; }
+.z-agent-face[data-state="none"] .z-face { color: color-mix(in oklab, var(--z-agent) 80%, var(--z-ink)); }
+.z-agent-face[data-state="none"] .z-face::before { opacity: 1; }
+.z-agent-face[data-state="none"] .z-face img { filter: saturate(0.45); opacity: 0.75; }
+.z-agent-face:is([data-state="none"], [data-state="finished"], [data-state="failed"]) .z-agent-ring-arc { opacity: 0; }
+.z-agent-face:is([data-state="working"], [data-state="planning"]) .z-face { animation: z-agent-breathe 3.2s ease-in-out var(--z-late, 0s) infinite; }
+/* before its steps are known: a short line that goes round, and promises no number */
+.z-agent-face[data-state="planning"] .z-agent-ring { animation: z-spin 1.8s linear infinite; }
+.z-agent-face[data-state="stopped"] .z-face { filter: saturate(0.35); }
 .z-agent-face[data-state="stopped"] .z-agent-ring-arc { stroke: var(--z-faint); }
-@keyframes z-agent-nod { 30% { transform: translateY(-4px) rotate(-6deg); } 65% { transform: translateY(1px) rotate(3deg); } }
-.z-agent-mark { position: absolute; right: -2px; top: -2px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; background: var(--z-faint); box-shadow: 0 0 0 2px var(--z-paper); animation: z-pop var(--z-quick) var(--z-ease) both; }
-.z-agent-mark .z-icon { stroke-width: 3; }
-.z-agent-face[data-state="asking"] .z-agent-mark { background: var(--z-amber); }
-.z-agent-face[data-state="finished"] .z-agent-mark { background: var(--z-green); }
-.z-agent-face[data-state="failed"] .z-agent-mark { background: var(--z-red); }
-.z-agent-face[data-state="stopped"] .z-agent-mark { background: var(--z-muted); }
+.z-agent-face[data-state="asking"] { --z-mark: var(--z-amber); }
+.z-agent-face[data-state="failed"] { --z-mark: var(--z-red); }
+.z-agent-mark { position: absolute; left: 75.7%; top: 24.3%; width: calc(8 * var(--z-unit)); height: calc(8 * var(--z-unit)); margin: calc(-4 * var(--z-unit)) 0 0 calc(-4 * var(--z-unit)); box-sizing: border-box; border-radius: 50%; background: var(--z-mark); transform: scale(var(--z-notch)); }
+.z-agent-face[data-state="failed"] .z-agent-mark { border: calc(2.25 * var(--z-unit)) solid var(--z-mark); background: none; }
+.z-agent-face[data-state="asking"] .z-agent-mark::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--z-mark); border-radius: 50%; animation: z-agent-ripple 3.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+@keyframes z-agent-breathe { 50% { transform: scale(1.045); } }
+@keyframes z-agent-ripple { from { transform: scale(1); opacity: 0.9; } 45%, to { transform: scale(3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+	.z-agent-face *, .z-agent-face *::after { animation: none !important; }
+	.z-agent-face, .z-agent-face * { transition: none !important; }
+}
 
 /* ---- the steps of a task as a bar, one piece each */
 .z-steps-bar { display: flex; gap: 3px; }

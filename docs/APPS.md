@@ -126,7 +126,7 @@ the same import map as `zimmo/kit`.
 - **What is known, kept live.** `agentsOf(zimmo)` holds the agents and each one's task, from the
   core's events (`zimmo.hear`), read again every 20 s as a safeguard. `talkWith(zimmo, id)` holds
   one conversation as rows (`thread.ts`), with whether the agent is busy, its queue and its status
-  in one line. `ringOf` turns an agent and its task into the ring a face is drawn in. An agent's
+  in one line. `ringOf` turns an agent and its task into what a face's line and dot say. An agent's
   record says what it is on (`work`); its task is there only once the narrator has reported on it,
   so every part draws without one too.
 - **What is done** is one call each on a `Talk`: send (with what the message is about), stop,
@@ -216,21 +216,25 @@ Controls and computed values come from a page that has the card or app open.
 
 Two pages of one app, sharing its state: the window, and the layer over the canvas.
 
-- **The layer** (`layer.html`, `layer.ts`; spec D.16) is the agents' faces, the bar over them, the
-  peek and one chat, all from the agent kit. `spots.ts` says where each face stands: its slot in
+- **The layer** (`layer.html`, `layer.ts`; spec D.16) is the agents' faces, the plus over them
+  (`bar.ts`), the bubble of words (`bubble.ts`) and the chats that are open, all from the agent kit.
+  What moves there moves on springs (`springs.ts`). `spots.ts` says where each face stands: its slot in
   the row, the place it was dragged to (kept from the right and top edges), or beside the item its
   agent is changing on the canvas in front, and it keeps faces from lying on one another.
   `crowd.ts` says who has a seat in the row when there are more agents than fit, and how the list
   of them all (`roster.ts`) groups them; both only choose, and are tried without a page.
-  `panel.ts` works out the chat's place and size from how the person left it, and `grips.ts`
-  follows the pointer that pulls its top, an edge or a corner.
+  `chats.ts` holds the open chats, each a window of its own, and which is in front; `panel.ts`
+  works out each one's place and size from how the person left it and where the others stand, and
+  `grips.ts` follows the pointer that pulls its top, an edge or a corner.
   `keepSolid` tells the page where the layer is solid: every element marked `data-solid`.
 - What it keeps is the app's state, written quietly: `places`, `tucked`, `pins` (kept on screen), `read` (the finished
-  task each agent's chat was last opened on) and `chat` (where the chat was moved to, and
-  its size). Which chat is open is not its own: it is
-  `composer` in the workspace, with the chats that are minimized, which it writes on a press and follows when anything else changes
-  it, so a link to an agent from any app opens that chat.
-- It exposes one control, `talk`, which the page runs for ⌘J, "/" and a link to an agent.
+  task each agent's chat was last opened on), `chats` (by agent: where its chat was moved to, and
+  its size) and `chat` (the size one was last given, for those never sized). Which chats are open is
+  not its own: it is `composer` in the workspace, with the chats that are minimized, which it writes
+  on a press and follows when anything else changes it, so a link to an agent from any app opens
+  that chat.
+- It exposes two controls: `talk`, which the page runs for ⌘J, "/" and a link to an agent, and `say`,
+  with which it has a face say its agent's news in place of a banner.
 - **The window** reads `agent.list`, `runtime.list`, `account.list` and `progress.read`. The list
   of agents, the narrator apart, New agent at its foot; Accounts in its top row opens Settings.
   With the layer switched off, Talk opens the same chat in the window (`view: "chat"`).

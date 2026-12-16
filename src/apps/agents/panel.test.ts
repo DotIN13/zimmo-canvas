@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import rules from "../../../rules/agents.json";
-import { chatBox, fitted, isChanged, leftAt, leftFrom, pulled, type Box } from "./panel.ts";
+import { chatBox, fitted, freeBox, isChanged, leftAt, leftFrom, overlap, pulled, type Box } from "./panel.ts";
 import { EDGE, FOOT, TOP, rowSpot } from "./spots.ts";
 
 const screen = { width: 1440, height: 900 };
 const spot = rowSpot(1, screen, 120);
 const right = (box: Box) => box.x + box.width;
 
-describe("where the open chat stands (3.5, rules/agents.json)", () => {
-	it("stands beside its face until it is moved, and then where it was let go, whichever face it belongs to", () => {
+describe("where an open chat stands (3.5, rules/agents.json)", () => {
+	it("stands beside its face until it is moved, and then where it was let go, wherever its face goes", () => {
 		const home = chatBox({}, spot, screen)!;
 		expect(right(home)).toBeLessThan(spot.x);
 		const box = pulled(home, "move", -300, 40, screen);
@@ -54,6 +54,32 @@ describe("where the open chat stands (3.5, rules/agents.json)", () => {
 		expect(box).toEqual(fitted(box, small));
 		expect(box.x).toBeGreaterThanOrEqual(EDGE);
 		expect(box.y + box.height).toBeLessThanOrEqual(small.height - FOOT);
+	});
+
+	it("opens beside the chats already there, clear of them and of the faces, and with no room there over one of them, every name still showing", () => {
+		const row = { x: spot.x, y: TOP, width: 44, height: 800 };
+		const home = chatBox({}, spot, screen)!;
+		expect(freeBox(home, [], row, screen)).toBe(home);
+		expect(freeBox(home, [{ x: EDGE, y: TOP, width: 400, height: 500 }], row, screen)).toBe(home);
+		const open: Box[] = [home];
+		for (let more = 0; more < 2; more++) {
+			const box = freeBox(home, open, row, screen);
+			expect([...open, row].some((other) => overlap(box, other))).toBe(false);
+			expect(box).toEqual(fitted(box, screen));
+			open.push(box);
+		}
+		// the nearest place first
+		expect(right(open[1]!)).toBe(home.x - rules.chat.gap);
+		// one opened from another face lines up with the chat it stands beside
+		expect(freeBox({ ...home, y: home.y + 30 }, [home], row, screen).y).toBe(home.y);
+		for (let more = 0; more < 5; more++) {
+			const box = freeBox(home, open, row, screen);
+			expect(open.some((other) => overlap(box, { ...other, height: 52 }))).toBe(false);
+			expect(box).toEqual(fitted(box, screen));
+			open.push(box);
+		}
+		// one over each before a second over any
+		expect(open.slice(3, 6).map((box) => box.x).sort()).toEqual(open.slice(0, 3).map((box) => box.x).sort());
 	});
 
 	it("reads back only what can be a place or a size", () => {

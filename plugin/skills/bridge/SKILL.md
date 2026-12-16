@@ -250,7 +250,7 @@ zimmo/agents (D.17): the agent kit, what every app uses to work with the deck's 
 | `ringWords` | (ring) => string | A ring in a few words, for a title or a screen reader. |
 | `progressOf` | (story) => { done, steps, share } | How far a task is: steps done, steps in all, and the share between 0 and 1. |
 | `statusWord` | (status) => string | An agent's status as the word the person reads. |
-| `agentFace` | (agent, ring, size?) => Element | An agent's face in its ring. |
+| `agentFace` | (agent, ring, size?) => Element | An agent's face, with the line and the dot that say how its task stands. |
 | `peek` | (agent, story, ring, asked, does, hints?) => Element | The small glass panel that says what an agent is doing now: its step, its question with the answers, or how its task ended, and a way into Progress. |
 | `composer` | (zimmo, agents, options) => Composer | The box a message is written in: what it is about, attachments, @ to find anything, / commands, dictation, the model, the queue. options.talk() answers the Talk it sends to; options.about() what the message is about; options.marked() the words the person marked in the app, which show as a chip and go under the message as a quote; options.choose lets the person pick the agent. |
 | `aboutDesk` | (zimmo, agents) => About[] | What is in front of the person, as what a message is about: the window pressed last, else the canvas in front and what is selected on it. Hand it to a composer or a chat as about: () => aboutDesk(zimmo, agents). Empty in a tab of the app's own. |

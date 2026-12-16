@@ -42,8 +42,8 @@ export interface Workspace {
 	desktops: Record<string, { camera?: { x: number; y: number; zoom: number }; windows?: StoredWindow[]; focus?: string | null; /** edit or browse, as it was left (C.4) */ mode?: "edit" | "browse" }>;
 	everywhere: StoredWindow[];
 	home: { camera?: { x: number; y: number; zoom: number }; mode?: "edit" | "browse" };
-	/** The chat (3.5, 3.6): whether one is open, the agent it is with, which is also the agent spoken to last, and the agents whose chats are minimized. The Agents app's layer shows it; the tray shows the minimized ones. */
-	composer: { open: boolean; agent: string | null; minimized?: string[] };
+	/** The chats (3.5, 3.6): the agent spoken to last and whether its chat is open, in front; every open chat, the front one last; and the agents whose chats are minimized. The Agents app's layer shows them; the tray shows the minimized ones. */
+	composer: { open: boolean; agent: string | null; shown?: string[]; minimized?: string[] };
 }
 
 export interface Settings {

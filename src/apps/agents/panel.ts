@@ -1,7 +1,7 @@
-// Where the open chat stands on the Agents layer (spec 3.5, rules/agents.json). Until the person
-// moves it, it is beside its agent's face (spots.ts); moved, it stays where it was let go, whichever
-// agent's chat it is. Its size and its place are kept as the person left them and fitted to the
-// screen each time, so a smaller screen changes neither. Minimized, it goes to the tray at the foot of
+// Where an open chat stands on the Agents layer (spec 3.5, rules/agents.json). Until the person
+// moves it, it is beside its agent's face (spots.ts), or beside the other chats where that place is
+// taken; moved, it stays where it was let go. Its size and its place are kept as the person left
+// them and fitted to the screen each time, so a smaller screen changes neither. Minimized, it goes to the tray at the foot of
 // the screen, beside the minimized windows, which the page itself draws (canvas/desk/Windows.tsx).
 // Only arithmetic is here (panel.test.ts).
 
@@ -15,7 +15,7 @@ export interface Box {
 	height: number;
 }
 
-/** How the person left the chat; what is not there is as it comes. */
+/** How the person left a chat; what is not there is as it comes. */
 export interface Left {
 	/** How far it is from the screen's right and top edges, once moved. */
 	right?: number;
@@ -38,7 +38,7 @@ export function leftFrom(value: unknown): Left {
 	return left;
 }
 
-const isMoved = (left: Left): left is Left & { right: number; top: number } => left.right !== undefined && left.top !== undefined;
+export const isMoved = (left: Left): left is Left & { right: number; top: number } => left.right !== undefined && left.top !== undefined;
 /** True when there is a place or a size to put back. */
 export const isChanged = (left: Left): boolean => isMoved(left) || left.width !== undefined || left.height !== undefined;
 
@@ -64,6 +64,51 @@ export function chatBox(left: Left, spot: Spot, screen: Screen): (Box & { side?:
 	if (!isMoved(left)) return besideFace(left, spot, screen);
 	const size = sizeOf(left);
 	return fitted({ x: screen.width - left.right - size.width, y: left.top, ...size }, screen);
+}
+
+/** True when two boxes lie over one another. */
+export const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** How much of a chat's top shows its agent's name: one that lies over another leaves that much of it clear. */
+const HEAD = 52;
+
+/**
+ * Where a chat opens among the `others` already there: in its own place (`home`, given back as it
+ * is), or where one of them has that, the nearest place beside, above or under them that is clear
+ * of them and of the `row` of faces. With none clear it lies over one of them, as low as that
+ * one's name is tall and as much shorter as it has to be, so the name of every chat still shows.
+ */
+export function freeBox(home: Box, others: Box[], row: Box, screen: Screen): Box {
+	if (!others.some((other) => overlap(home, other))) return home;
+	const { gap } = rules.chat;
+	const size = { width: home.width, height: home.height };
+	const far = (box: Box) => Math.hypot(box.x - home.x, box.y - home.y);
+	const clear = others
+		.flatMap((other): Box[] => [
+			// side by side, their tops are in line where they can be
+			{ ...size, x: other.x - gap - size.width, y: fitted({ ...size, x: other.x, y: other.y }, screen).y },
+			{ ...size, x: other.x + other.width + gap, y: fitted({ ...size, x: other.x, y: other.y }, screen).y },
+			{ ...size, x: home.x, y: other.y - gap - size.height },
+			{ ...size, x: home.x, y: other.y + other.height + gap },
+		])
+		.filter((box) => {
+			const whole = fitted(box, screen);
+			return whole.x === box.x && whole.y === box.y && ![...others, row].some((other) => overlap(box, other));
+		})
+		.sort((a, b) => far(a) - far(b));
+	if (clear[0]) return clear[0];
+	const names = others.map((other) => ({ ...other, height: HEAD }));
+	const over = others
+		.map((other) => ({ x: other.x, y: other.y + HEAD, width: size.width, height: Math.min(size.height, screen.height - FOOT - other.y - HEAD) }))
+		.filter((box) => box.height >= rules.chat.smallest.height && fitted(box, screen).x === box.x && ![...names, row].some((other) => overlap(box, other)))
+		// the stack with the fewest in it, then the nearest
+		.sort((a, b) => a.y - b.y || far(a) - far(b));
+	if (over[0]) return over[0];
+	// no room for that either: a step in from whatever is there
+	let box = home;
+	const taken = () => others.some((other) => Math.abs(other.x - box.x) < HEAD / 2 && Math.abs(other.y - box.y) < HEAD / 2);
+	for (let steps = 0; taken() && steps <= others.length; steps++) box = fitted({ ...size, x: box.x - HEAD, y: box.y + HEAD }, screen);
+	return box;
 }
 
 /** The box a pull of so many pixels makes of the one it began with: never off the screen, nor smaller than a chat can be used at. */

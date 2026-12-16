@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import rules from "../../../rules/agents.json";
+import { morph } from "../../apps/shared/dom.ts";
 import { agentFace } from "./face.ts";
 import { peek } from "./peek.ts";
 import { ringOf } from "./ring.ts";
@@ -7,35 +9,49 @@ import { agent, story } from "./testing.ts";
 const steps = (done: number, all: number) => Array.from({ length: all }, (_, at) => ({ id: at + 1, title: `Step ${at + 1}`, status: at < done ? "done" : at === done ? "active" : "pending" }));
 const does = { answer: () => undefined, progress: () => undefined };
 
-describe("an agent's face in its ring (3.6)", () => {
-	it("draws no ring for an agent with no task, and the face nearly as large as its circle", () => {
+describe("an agent's face (3.6)", () => {
+	const arcOf = (face: HTMLElement) => face.querySelector(".z-agent-ring-arc")!;
+
+	it("draws no line for an agent with no task", () => {
 		const ada = agent("ada");
-		const face = agentFace(ada, ringOf(ada, undefined), 36);
+		const face = agentFace(ada, ringOf(ada, undefined));
 		expect(face.dataset.state).toBe("none");
-		expect(face.querySelector(".z-agent-ring-arc")).toBeNull();
-		expect(face.querySelector<HTMLElement>(".z-face")!.style.width).toBe("32px");
+		expect(arcOf(face).getAttribute("stroke-opacity")).toBe("0");
 	});
 
-	it("fills the ring as far as the steps are done, and says so in words", () => {
+	it("draws the line as far as the steps are done, and says so in words", () => {
 		const ada = agent("ada", { status: "working" });
 		const told = story("t_1", "ada", { steps: steps(2, 4) as never });
-		const face = agentFace(ada, ringOf(ada, told), 48);
-		const arc = face.querySelector(".z-agent-ring-arc")!;
-		const [drawn, around] = arc.getAttribute("stroke-dasharray")!.split(" ").map(Number);
+		const face = agentFace(ada, ringOf(ada, told), 88);
+		const [drawn, around] = arcOf(face).getAttribute("stroke-dasharray")!.split(" ").map(Number);
 		expect(drawn! / around!).toBeCloseTo(0.5, 5);
 		expect(face.getAttribute("aria-label")).toBe("Ada: Working, 2 of 4");
+		// everything in it grows with its box
+		expect(face.querySelector<HTMLElement>(".z-face")!.style.width).toBe(`${rules.face.disc * 2}px`);
 	});
 
-	it("carries a mark where a ring alone would not be seen", () => {
+	it("says by its state what it has for the person, and leaves its colour to the state", () => {
 		for (const [status, state] of [["asking", "asking"], ["failed", "failed"], ["stopped", "stopped"]] as const) {
 			const ada = agent("ada", { status });
 			const face = agentFace(ada, ringOf(ada, undefined));
 			expect(face.dataset.state).toBe(state);
 			expect(face.querySelector(".z-agent-mark")).not.toBeNull();
+			expect(face.querySelector<HTMLElement>(".z-face")!.style.background).toBe("");
 		}
 		const done = agentFace(agent("ada"), ringOf(agent("ada"), story("t_1", "ada", { status: "done" })));
 		expect(done.dataset.state).toBe("finished");
-		expect(done.querySelector(".z-agent-mark")).not.toBeNull();
+	});
+
+	it("brought up to date in place, is the same face in another state", () => {
+		const ada = agent("ada", { status: "working" });
+		const host = document.createElement("div");
+		host.append(agentFace(ada, ringOf(ada, undefined)));
+		const [face, dot] = [host.firstElementChild!, host.querySelector(".z-agent-mark")!];
+		const asking = agent("ada", { status: "asking" });
+		morph(host, agentFace(asking, ringOf(asking, undefined)));
+		expect(host.firstElementChild).toBe(face);
+		expect(host.querySelector(".z-agent-mark")).toBe(dot);
+		expect((face as HTMLElement).dataset.state).toBe("asking");
 	});
 });
 

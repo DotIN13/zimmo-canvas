@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { until } from "./lib.mjs";
-import { agentNamed, browser, chat, closeChat, closeWindows, editOff, editOn, faceOf, layer, me, onScreen, openChat, page, startScreens, stopScreens } from "./screens.mjs";
+import { agentNamed, browser, chat, chatOf, closeChat, closeWindows, editOff, editOn, faceOf, layer, me, onScreen, openChat, page, startScreens, stopScreens } from "./screens.mjs";
 
 before(() => startScreens());
 after(stopScreens);
@@ -102,28 +102,29 @@ test("3.5 the chat's composer: what a message is about is left out and another t
 	await chat.waitFor({ state: "hidden" });
 });
 
-test("3.6 an agent's face says how it is: a ring while it works and a count on the bar, a peek on resting the pointer, and a mark until what it finished is read", async () => {
+test("3.6 an agent's face says how it is: a line while it works, its words at once under the pointer and its peek on resting there, and a dot until what it finished is read", async () => {
 	const bo = await agentNamed("Bo");
 	const face = faceOf(bo.id);
 	// reading the chat (the check before) took the mark of a finished task away
 	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='none']`).waitFor();
 	await me.call("agent.send", { agent: bo.id, message: "slow, take your time" });
 	await layer().locator(`.l-face[data-agent='${bo.id}']:is([data-state='working'], [data-state='planning'])`).waitFor();
-	assert.equal(await layer().locator(".l-bar .l-count").textContent(), "1", "the bar counts the agents at work");
-	// resting the pointer on the face shows what it does now, without opening anything
+	assert.match(await layer().locator(".l-bar .l-progress").getAttribute("title"), /1 at work/);
+	// the pointer on the face says at once who it is and what it does; resting there shows the whole peek, without opening anything
 	await face.hover();
+	await layer().locator(".l-peek .l-say b:text-is('Bo')").waitFor();
 	const peek = layer().locator(".l-peek .z-peek");
 	await peek.locator(".z-peek-head strong:text-is('Bo')").waitFor();
 	await peek.locator(".z-peek-now:has-text('Writing it back')").waitFor({ timeout: 10_000 });
 	assert.ok(await chat.isHidden(), "a peek opens no chat");
 	// the work over: the face is marked finished until its chat is opened
 	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='finished']`).waitFor({ timeout: 10_000 });
-	await layer().locator(".l-bar .l-count").waitFor({ state: "detached" });
+	await layer().locator(".l-bar .l-progress[title='Progress: every task']").waitFor({ state: "attached" });
 	// nothing was told of it, so it is no task in Progress; its peek still says what it was asked
 	assert.ok(!(await me.call("progress.read", {})).some((task) => task.task === "slow, take your time"), "only a report makes a task");
 	await peek.locator(".z-peek-task:has-text('slow, take your time')").waitFor();
 	assert.equal(await peek.locator(".z-peek-progress").count(), 0);
-	// its mark hangs over the face's edge and is whole: the layer is solid to the mark's own rim (D.16)
+	// its dot sits on the face's rim and is whole: the layer is solid to the dot's own edge (D.16)
 	await until(
 		async () => {
 			const mark = await face.locator(".z-agent-mark").boundingBox();
@@ -131,7 +132,7 @@ test("3.6 an agent's face says how it is: a ring while it works and a count on t
 			return await page.evaluate((points) => points.every(([px, py]) => document.elementFromPoint(px, py)?.closest(".z-layer")), [0, 45, 90, 135, 180, 225, 270, 315].map((turn) => [x + r * Math.cos((turn * Math.PI) / 180), y + r * Math.sin((turn * Math.PI) / 180)]));
 		},
 		3000,
-		"the whole mark inside the layer's solid part",
+		"the whole dot inside the layer's solid part",
 	);
 	// the peek leaves a moment after the pointer does
 	await page.mouse.move(400, 500);
@@ -438,7 +439,7 @@ test("3.21 a personal assistant routes a task whole to the agent named: its card
 	}
 });
 
-test("3.20 the bell counts what needs you, a banner brings it, the center answers it in place, and a finished task takes you to its report", async () => {
+test("3.20 the bell counts what needs you, its agent's face says it or a banner brings it, the center answers it in place, and a finished task takes you to its report", async () => {
 	await closeWindows();
 	await closeChat();
 	const bo = (await me.call("agent.list")).find((agent) => agent.name === "Bo");
@@ -447,9 +448,22 @@ test("3.20 the bell counts what needs you, a banner brings it, the center answer
 	await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 	await me.call("agent.send", { agent: bo.id, message: "ask me about the hero" });
 	await until(async () => (await waitingAsks()).length === 1, 8000, "the question in the center");
-	// a banner brings it, with its answers, and the bell counts it
-	await page.waitForSelector(".z-nc-banner .z-nc-title:has-text('Shall I say it back?')", { timeout: 8000 });
+	// its own face says it, once, and no banner comes in over it; the bell counts it
+	await layer().locator(".l-peek .l-say:has-text('Shall I say it back?')").waitFor({ timeout: 8000 });
+	assert.equal(await page.locator(".z-nc-banner").count(), 0);
 	assert.equal((await page.textContent(".z-nc-count")).trim(), "1");
+	await layer().locator(".l-peek .l-say").waitFor({ state: "detached", timeout: 8000 });
+	await faceOf(bo.id).hover();
+	await layer().locator(".l-peek .z-peek-answers button:has-text('No')").click();
+	await until(async () => (await waitingAsks()).length === 0 && (await agentNamed("Bo")).status === "idle", 10_000, "answered from the face");
+	// with the faces tucked away no face can say it: a banner brings it, with its answers
+	await page.mouse.move(640, 400);
+	await me.call("state.set", { url: "#app/agents", key: "tucked", value: true });
+	await layer().locator(".l-bar .l-tucked").waitFor();
+	await me.call("agent.send", { agent: bo.id, message: "ask me about the hero" });
+	await page.waitForSelector(".z-nc-banner .z-nc-title:has-text('Shall I say it back?')", { timeout: 8000 });
+	await me.call("state.set", { url: "#app/agents", key: "tucked", value: false });
+	await until(async () => (await page.locator(".z-nc-count").count()) === 1, 4000, "counted on the bell");
 	await page.click(".z-nc-banner button[title='Later']");
 	await page.waitForSelector(".z-nc-banner", { state: "detached" });
 	assert.equal((await page.textContent(".z-nc-count")).trim(), "1", "Later only puts the banner away");
@@ -517,6 +531,8 @@ test("3.6 faces: dragged to another place and kept there, put back in the row fr
 	await chat.locator(".z-chat-close").click();
 	await chat.waitFor({ state: "hidden" });
 	// tucked away: every face goes, a chip with their count stays, and a press on it brings them back
+	// the plus stretches open under the pointer: Progress, Find and Tuck slide out of it
+	await layer().locator(".l-bar .l-plus").hover();
 	await layer().locator(".l-bar .l-tuck").click();
 	await layer().locator(".l-bar .l-tucked").waitFor();
 	assert.equal(await layer().locator(".l-face").count(), 0);
@@ -524,6 +540,7 @@ test("3.6 faces: dragged to another place and kept there, put back in the row fr
 	await layer().locator(".l-bar .l-tucked").click();
 	await face.waitFor();
 	// the bar's first button opens the Progress app on every task
+	await layer().locator(".l-bar .l-plus").hover();
 	await layer().locator(".l-bar .l-progress").click();
 	await page.waitForSelector(".z-window[data-url='#app/progress']", { timeout: 15_000 });
 	await closeWindows();
@@ -533,7 +550,7 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	await closeWindows();
 	await closeChat();
 	const [ada, bo] = [await agentNamed("Ada"), await agentNamed("Bo")];
-	const left = async () => (await me.call("state.read", { url: "#app/agents" })).chat ?? {};
+	const left = async () => (await me.call("state.read", { url: "#app/agents" })).chats ?? {};
 	const near = (now, then, by = 3) => ["x", "y", "width", "height"].every((key) => Math.abs(now[key] - then[key]) <= by);
 	const stands = (then, why) => until(async () => near(await chat.boundingBox(), then), 3000, why);
 	const pull = async (x, y, dx, dy) => {
@@ -553,7 +570,7 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	await pull(moved.x + 3, moved.y + moved.height - 3, -80, -120);
 	const sized = { x: moved.x - 80, y: moved.y, width: moved.width + 80, height: moved.height - 120 };
 	await stands(sized, "the chat wider and shorter");
-	await until(async () => (await left()).width === sized.width, 3000, "its size kept in the app's state");
+	await until(async () => (await left())[bo.id]?.width === sized.width, 3000, "its size kept in the app's state");
 	// its menu is whole, however far from the screen's edge the chat stands
 	await chat.locator(".z-chat-more").click();
 	const [menu, whole] = [await chat.locator(".z-chat-head .z-menu").boundingBox(), await chat.boundingBox()];
@@ -567,9 +584,9 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	await inTray(bo).waitFor();
 	assert.equal((await inTray(bo).textContent()).trim().endsWith("Bo"), true, "the chat in the tray by its agent's name");
 	assert.ok(await faceOf(bo.id).isVisible());
-	// another chat opens meanwhile, where the last one was left; minimized too, both wait beside a window
+	// another chat opens meanwhile, beside its own face, as large as the last one was made; minimized too, both wait beside a window
 	await openChat(ada);
-	await stands(sized, "the other chat in the same place");
+	await until(async () => { const now = await chat.boundingBox(); return now.width === sized.width && now.height === sized.height && now.x > sized.x + 100; }, 3000, "the other chat beside its own face");
 	await chat.locator(".z-chat-minimize").click();
 	await inTray(ada).waitFor();
 	const { window } = await me.call("window.open", { url: "#app/settings" });
@@ -582,7 +599,7 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	await stands(sized, "the chat back where it was");
 	assert.equal(await chat.locator(".z-composer-field").inputValue(), "half a thought");
 	await inTray(bo).waitFor({ state: "detached" });
-	assert.deepEqual((await me.call("workspace.read")).composer, { open: true, agent: `#agent/${bo.id}`, minimized: [`#agent/${ada.id}`] });
+	assert.deepEqual((await me.call("workspace.read")).composer, { open: true, agent: `#agent/${bo.id}`, shown: [`#agent/${bo.id}`], minimized: [`#agent/${ada.id}`] });
 	// the tray is the same after the page is loaded again, and a press on the agent's face opens its chat from there too
 	await page.reload();
 	await inTray(ada).waitFor({ timeout: 15_000 });
@@ -593,10 +610,67 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	// back beside its face, at its first size
 	await chat.locator(".z-chat-more").click();
 	await chat.locator(".z-chat-head .z-menu-item:has-text('Put back beside its face')").click();
-	await until(async () => Object.keys(await left()).length === 0, 3000, "nothing kept of its place or size");
+	await until(async () => (await left())[ada.id] === undefined, 3000, "nothing kept of its place or size");
 	const face = await faceOf(ada.id).boundingBox();
-	await until(async () => { const now = await chat.boundingBox(); return now.width === 420 && now.x + now.width < face.x && face.x - now.x - now.width < 30; }, 3000, "the chat beside its face");
+	await until(async () => { const now = await chat.boundingBox(); return now?.width === 420 && now.x + now.width < face.x && face.x - now.x - now.width < 30; }, 3000, "the chat beside its face");
 	await closeChat();
+});
+
+test("3.5 several agents' chats are open at once, each a window of its own beside the others, and they are there again after a reload", async () => {
+	await closeChat();
+	const [ada, bo] = [await agentNamed("Ada"), await agentNamed("Bo")];
+	const shown = async () => (await me.call("workspace.read")).composer;
+	const inFront = (agent) => layer().locator(`.l-chat[data-front][data-agent='${agent.id}']`).waitFor();
+	// Bo's was moved by the check before
+	await openChat(bo);
+	await chat.locator(".z-chat-more").click();
+	await chat.locator(".z-chat-head .z-menu-item:has-text('Put back beside its face')").click();
+	await closeChat();
+	await faceOf(ada.id).click();
+	await chatOf(ada.id).locator(".z-composer-field").fill("a word for Ada");
+	await until(async () => (await chatOf(ada.id).boundingBox()).width === 420, 3000, "Ada's chat at its own size");
+	const adas = await chatOf(ada.id).boundingBox();
+	// the second opens clear of the first, which stays where it is with what was typed in it
+	await faceOf(bo.id).click();
+	await inFront(bo);
+	await until(async () => { const now = await chatOf(bo.id).boundingBox(); return now.x + now.width <= adas.x; }, 3000, "Bo's chat to the left of Ada's");
+	assert.equal(await chatOf(ada.id).locator(".z-composer-field").inputValue(), "a word for Ada");
+	assert.equal((await chatOf(ada.id).boundingBox()).x, adas.x, "Ada's chat has not moved");
+	await until(async () => (await shown()).shown.length === 2, 3000, "the workspace holds both");
+	assert.deepEqual((await shown()).shown, [`#agent/${ada.id}`, `#agent/${bo.id}`]);
+	// each speaks to its own agent
+	await chatOf(bo.id).locator(".z-composer-field").fill("for Bo alone");
+	await chatOf(bo.id).locator(".z-composer-field").press("Enter");
+	await chatOf(bo.id).locator(".z-said-mine:has-text('for Bo alone')").first().waitFor({ timeout: 10_000 });
+	assert.equal(await chatOf(ada.id).locator(".z-said-mine:has-text('for Bo alone')").count(), 0);
+	// a press in one, or on its agent's face, brings it to the front; the rest stay open
+	await chatOf(ada.id).locator(".z-composer-field").click();
+	await inFront(ada);
+	await until(async () => (await shown()).agent === `#agent/${ada.id}`, 3000, "Ada is the one spoken to last");
+	await faceOf(bo.id).click();
+	await inFront(bo);
+	assert.equal(await layer().locator(".l-chat").count(), 2);
+	// a link to an agent adds its chat and closes none, though it names only the one
+	const cleo = await me.call("agent.create", { name: "Cleo", runtime: "echo" });
+	await faceOf(cleo.id).waitFor();
+	await me.call("workspace.update", { set: { composer: { agent: `#agent/${cleo.id}`, open: true } } });
+	await inFront(cleo);
+	assert.equal(await layer().locator(".l-chat").count(), 3);
+	await until(async () => (await shown()).shown.length === 3, 3000, "the three of them in the workspace");
+	// after a reload they are all there, the same one in front
+	await page.reload();
+	await inFront(cleo);
+	assert.equal(await layer().locator(".l-chat").count(), 3);
+	// Escape puts away the one in front, then the next; an agent that is gone takes its own chat with it
+	await me.call("agent.remove", { agent: cleo.id });
+	await chatOf(cleo.id).waitFor({ state: "detached" });
+	assert.equal(await layer().locator(".l-chat").count(), 2);
+	await chat.locator(".z-composer-field").click();
+	await page.keyboard.press("Escape");
+	await until(async () => (await layer().locator(".l-chat").count()) === 1, 3000, "one put away");
+	// the keys are in the next one's field, so the same key puts that away too
+	await page.keyboard.press("Escape");
+	await until(async () => { const now = await shown(); return now.open === false && now.shown.length === 0; }, 3000, "none open in the workspace");
 });
 
 test("3.7 a report shows the work: the card a step made, with nobody describing it, in Progress and in the agent's chat", async () => {
@@ -657,7 +731,7 @@ test("3.11 a window left off this screen is drawn on it, and 3.7 the Progress ap
 	await app.getByRole("button", { name: "Chat", exact: true }).click();
 	await chat.locator(".z-chat-who strong:text-is('Bo')").waitFor();
 	await chat.locator(".z-said").first().waitFor();
-	assert.deepEqual((await me.call("workspace.read")).composer, { agent: `#agent/${bo.id}`, open: true, minimized: [] });
+	assert.deepEqual((await me.call("workspace.read")).composer, { agent: `#agent/${bo.id}`, open: true, shown: [`#agent/${bo.id}`], minimized: [] });
 	await chat.locator(".z-chat-close").click();
 	await chat.waitFor({ state: "hidden" });
 	// dragged by its top row, the window is kept where it was dropped: from where it was drawn, not from where it was left

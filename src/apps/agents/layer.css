@@ -6,34 +6,30 @@
 body.l-body { overflow: hidden; }
 #layer { position: fixed; inset: 0; }
 
-/* glass has nothing of this page behind it to blur, so it is nearly whole here */
-.l-bar, .l-peek .z-peek { background: color-mix(in srgb, var(--z-paper) 94%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 2px 9px rgb(0 0 0 / 0.14); }
+/* one soft surface for what opens: the bubble and the bar. Glass has nothing of this page behind it to blur, so it is nearly whole here */
+.l-peek, .l-bar::before { background: color-mix(in srgb, var(--z-paper) 97%, transparent); box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--z-ink) 14%, transparent), 0 3px 11px rgb(0 0 0 / 0.1); }
+:root[data-theme="dark"] :is(.l-peek, .l-bar::before) { box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--z-ink) 20%, transparent), 0 3px 11px rgb(0 0 0 / 0.36); }
 
-/* ---- a face: a slot the size of a working face, with the face in its middle */
-.l-face { position: absolute; left: 0; top: 0; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; touch-action: none; transition: transform var(--z-calm) var(--z-ease); animation: z-fade var(--z-calm) both; }
-.l-face[data-moving] { transition: none; }
+/* ---- a face in its slot: layer.ts moves and sizes it, on springs */
+.l-face, .l-leaving { position: absolute; left: 0; top: 0; z-index: 1; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; touch-action: none; }
 .l-face[data-dragging] { cursor: grabbing; z-index: 2; }
-.l-face .z-agent-face { background: var(--z-paper); box-shadow: 0 1px 6px rgb(0 0 0 / 0.2); transition: scale var(--z-fast) var(--z-ease), opacity var(--z-quick); }
-.l-face:hover .z-agent-face, .l-face[aria-expanded="true"] .z-agent-face { scale: 1.06; }
-.l-face:active .z-agent-face { scale: 0.96; }
-.l-face[data-dragging] .z-agent-face { scale: 1.1; box-shadow: 0 4px 6px rgb(0 0 0 / 0.26); }
-.l-face[data-state="none"] .z-agent-face { opacity: 0.86; }
-.l-face[data-state="none"]:is(:hover, :focus-visible, [aria-expanded="true"]) .z-agent-face { opacity: 1; }
-.l-face[data-state="none"]:is(:hover, :focus-visible, [aria-expanded="true"]) .z-face { opacity: 1; }
-.l-face:focus-visible { outline: 2px solid var(--a-ink); outline-offset: 1px; }
+.l-face:focus-visible { outline: 2px solid var(--a-ink); outline-offset: -1px; }
+/* one on its way out takes no press */
+.l-leaving { pointer-events: none; z-index: 0; }
 
-/* ---- the button at the row's end: the agents with no seat, as a small pile with their number */
-.l-more { position: absolute; left: 0; top: 0; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--z-ink); font: inherit; cursor: pointer; transition: transform var(--z-calm) var(--z-ease); animation: z-fade var(--z-calm) both; }
+/* ---- the row's end: three beads in the colours of the next agents, which have no seat */
+.l-more { position: absolute; left: 0; top: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; cursor: pointer; }
 .l-more[hidden] { display: none; }
-.l-more-count { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--z-paper); box-shadow: 0 0 0 1px var(--z-line), 0 4px 0 -2px var(--z-paper), 0 4px 0 -1px var(--z-line-strong), 0 3px 8px rgb(0 0 0 / 0.16); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; transition: scale var(--z-fast) var(--z-ease), background var(--z-fast), color var(--z-fast); }
-.l-more:hover .l-more-count { scale: 1.06; }
-.l-more:active .l-more-count { scale: 0.96; }
-.l-more[aria-expanded="true"] .l-more-count { background: var(--a-fill); color: var(--a-on); }
-.l-more:focus-visible { outline: 2px solid var(--a-ink); outline-offset: -1px; }
-/* how many out of sight need the person (amber), or have something finished to read (green) */
-.l-unseen { position: absolute; right: -5px; top: -5px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; color: #fff; background: var(--z-green); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; box-shadow: 0 0 0 2px var(--z-paper); animation: z-pop var(--z-quick) var(--z-ease) both; }
+.l-bead { position: absolute; left: 50%; top: 11px; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: color-mix(in oklab, var(--z-agent) 46%, var(--z-paper)); transition: translate 450ms var(--z-spring), scale 450ms var(--z-spring), background 300ms; }
+.l-bead:nth-child(2) { translate: 0 10px; scale: 0.74; }
+.l-bead:nth-child(3) { translate: 0 20px; scale: 0.5; }
+.l-more:is(:hover, :focus-visible, [aria-expanded="true"]) .l-bead { scale: 1.3; }
+.l-more:is(:hover, :focus-visible, [aria-expanded="true"]) .l-bead:nth-child(2) { translate: 0 13px; scale: 1; }
+.l-more:is(:hover, :focus-visible, [aria-expanded="true"]) .l-bead:nth-child(3) { translate: 0 25px; scale: 0.72; }
+.l-more:focus-visible { outline: 2px solid var(--a-ink); outline-offset: -3px; }
+/* the first bead says it when some of them need the person, or have something finished to read */
+.l-unseen { background: var(--z-green); }
 .l-unseen[data-group="needs"] { background: var(--z-amber); }
-.l-tucked .l-unseen { position: static; margin-left: -2px; box-shadow: none; }
 
 /* ---- the list of every agent */
 .l-roster { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
@@ -57,9 +53,6 @@ body.l-body { overflow: hidden; }
 .l-roster-open:focus-visible { outline: 2px solid var(--a-ink); outline-offset: -2px; }
 /* many faces at once keep still: what each is doing is said beside it */
 .l-roster-row .z-agent-face, .l-roster-row .z-agent-face * { animation: none !important; }
-/* the mark of a smaller face is smaller */
-.l-roster-row .z-agent-mark { width: 15px; height: 15px; right: -2px; top: -2px; }
-.l-roster-row .z-agent-mark .z-icon { width: 9px; height: 9px; }
 /* the pin shows on the row under the pointer, over the words at its end, and stays on one that is kept */
 .l-roster-row .l-roster-pin { position: absolute; right: 8px; color: var(--z-muted); opacity: 0; }
 .l-roster-row:is(:hover, :focus-within) .l-roster-pin, .l-roster-pin.l-roster-pinned { opacity: 1; }
@@ -71,25 +64,49 @@ body.l-body { overflow: hidden; }
 	.l-roster-row .a-item-end { opacity: 1 !important; }
 }
 
-/* ---- the bar: Progress, the plus, and the one that tucks the faces away */
-.l-bar { position: absolute; right: 16px; top: 66px; z-index: 1; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 4px; border-radius: 999px; animation: z-fade var(--z-calm) both; }
-.l-bar:empty { display: none; }
-.l-bar .z-icon-button { position: relative; }
-.l-count { position: absolute; right: -1px; top: -1px; display: grid; place-items: center; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--a-fill); color: var(--a-on); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; box-shadow: 0 0 0 2px var(--z-paper); }
-.l-tucked { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: none; color: var(--z-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background var(--z-fast); }
-.l-tucked:hover { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
-.l-tucked-faces { display: inline-flex; }
-.l-tucked-faces > * + * { margin-left: -8px; }
-.l-tucked-faces .z-face { box-shadow: 0 0 0 2px var(--z-paper); }
+/* ---- the bar: at rest a faint plus and nothing round it; approached, it stretches open */
+.l-bar { position: absolute; right: 18px; top: 66px; z-index: 2; display: flex; align-items: center; height: 36px; border-radius: 18px; color: var(--z-ink); }
+.l-bar::before { content: ""; position: absolute; inset: 0; border-radius: 18px; opacity: 0; transition: opacity 180ms 90ms; }
+.l-bar > * { position: relative; }
+.l-bar-drawn { display: flex; align-items: center; }
+.l-bar-more { display: grid; grid-template-columns: 0fr; opacity: 0; transition: grid-template-columns 320ms var(--z-ease) 90ms, opacity 140ms 90ms; }
+.l-bar-items { display: flex; align-items: center; min-width: 0; overflow: hidden; border-radius: 18px 0 0 18px; }
+.l-bar-item { display: flex; align-items: center; gap: 7px; flex: none; height: 36px; padding: 0 9px; border: 0; background: none; color: var(--z-muted); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: color var(--z-fast); }
+.l-bar-item:first-child { padding-left: 14px; }
+.l-bar-item:is(:hover, :focus-visible) { color: var(--z-ink); }
+.l-bar-count { flex: none; padding: 0 10px 0 6px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.l-plus { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; opacity: 0.5; cursor: pointer; transition: opacity var(--z-quick), scale var(--z-fast); }
+.l-plus[hidden] { display: none; }
+.l-plus:active { scale: 0.9; }
+.l-bar:is(:hover, :has(:focus-visible), [data-open])::before { opacity: 1; transition-delay: 0s; }
+.l-bar:is(:hover, :has(:focus-visible), [data-open]) .l-bar-more { grid-template-columns: 1fr; opacity: 1; transition: grid-template-columns 450ms var(--z-spring), opacity 160ms 60ms; }
+.l-bar:is(:hover, :has(:focus-visible), [data-open]) .l-plus { opacity: 1; }
+.l-bar :is(.l-bar-item, .l-plus, .l-tucked):focus-visible { outline: 2px solid var(--a-ink); outline-offset: -3px; border-radius: 18px; }
+.l-tucked { display: inline-flex; align-items: center; height: 36px; padding: 0 2px; border: 0; background: none; cursor: pointer; }
+.l-tucked > * + * { margin-left: -13px; }
+.l-tucked .z-agent-face, .l-tucked .z-agent-face * { animation: none !important; }
 
 /* ---- the peek, the chat or the list, and a face's menu, each beside what it belongs to */
-.l-peek { position: absolute; z-index: 3; }
-.l-peek .z-peek { width: 100%; }
+/* the one bubble of words: a line, or the whole peek (bubble.ts moves and sizes it) */
+.l-peek { position: absolute; left: 0; top: 0; z-index: 3; overflow: hidden; }
+.l-bubble-in { position: absolute; right: 0; top: 50%; width: max-content; max-width: min(340px, 100vw - 90px); translate: 0 -50%; }
+.l-peek[data-side="right"] .l-bubble-in { right: auto; left: 0; }
+.l-bubble-in > * { animation: l-words 240ms var(--z-ease) both; }
+@keyframes l-words { from { opacity: 0; } }
+.l-peek .z-peek { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.l-say { display: block; max-width: 100%; box-sizing: border-box; padding: 8px 14px; border: 0; background: none; color: var(--z-muted); font: inherit; font-size: 13px; line-height: 18px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.l-say b { margin-right: 6px; color: var(--z-ink); font-weight: 600; }
 .l-beside { position: absolute; z-index: 2; border-radius: var(--z-r-panel); animation: z-pop var(--z-quick) var(--z-ease) both; }
 .l-beside[hidden], .l-peek[hidden], .l-menu[hidden] { display: none; }
 .l-beside[data-side="left"] { transform-origin: 100% 24px; }
 .l-beside[data-side="right"] { transform-origin: 0 24px; }
+/* the chats lie over one another by themselves (chats.ts), under the list and the words */
+.l-chats { position: absolute; inset: 0; z-index: 2; isolation: isolate; pointer-events: none; }
+.l-chats > * { pointer-events: auto; }
 .l-chat .z-chat { box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); }
+/* one behind the one in front is quieter, as a window is */
+.l-chat:not([data-front]) .z-chat { box-shadow: 0 2px 8px rgb(0 0 0 / 0.1); }
+.l-chat:not([data-front]) .z-chat-who strong { color: var(--z-muted); }
 .l-beside[data-sheet] { left: 0; right: 0; bottom: 0; height: min(86dvh, 640px); border-radius: 18px 18px 0 0; animation: l-sheet var(--z-calm) var(--z-ease) both; }
 .l-beside[data-sheet] :is(.z-chat, .l-roster) { border-radius: 18px 18px 0 0; border-bottom: 0; }
 @keyframes l-sheet { from { transform: translateY(100%); } }
@@ -114,8 +131,12 @@ body.l-body { overflow: hidden; }
 .l-menu .z-menu { position: static; box-shadow: 0 4px 12px rgb(0 0 0 / 0.16); white-space: nowrap; }
 
 @media (max-width: 640px) {
-	.l-bar { right: 10px; }
+	.l-bar { right: 12px; }
+	/* no pointer comes near here: with the faces tucked, the way into Progress stays out, as its icon */
+	.l-bar[data-tucked] .l-bar-more { grid-template-columns: 1fr; opacity: 0.6; transition: none; }
+	.l-bar[data-tucked] :is(.l-bar-item > span, .l-bar-count) { display: none; }
+	.l-bar[data-tucked]::before { opacity: 0.9; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.l-face, .l-more, .l-beside, .l-bar { animation: none; transition: none; }
+	.l-beside, .l-bubble-in > *, .l-bead, .l-bar, .l-bar * { animation: none; transition: none !important; }
 }

@@ -22,7 +22,9 @@ test("at work before its steps are known, the ring promises no number", () => {
 });
 
 test("asking, failed and stopped each say so, and stopped keeps how far it got", () => {
-	expect(ringOf({ status: "asking" }, story(1, 4)).state).toBe("asking");
+	expect(ringOf({ status: "asking" }, story(1, 4))).toEqual({ state: "asking", share: 0.25, done: 1, steps: 4 });
+	// one that asks before its new task has a plan has no line: what ended before says nothing of it
+	expect(ringOf({ status: "asking" }, story(4, 4, "done")).share).toBe(0);
 	expect(ringOf({ status: "failed" }, story(1, 4)).state).toBe("failed");
 	expect(ringOf({ status: "stopped" }, story(1, 4))).toEqual({ state: "stopped", share: 0.25, done: 1, steps: 4 });
 });

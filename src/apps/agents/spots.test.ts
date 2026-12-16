@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import rules from "../../../rules/agents.json";
-import { SLOT, TOP, beside, driftSpot, keepOf, keptSpot, onScreen, pushApart, rowSeats, rowSpot, type Spot } from "./spots.ts";
+import { SLOT, TOP, beside, driftSpot, keepOf, keptSpot, onScreen, pushApart, rowSeats, rowSpot, swell, type Spot } from "./spots.ts";
 
 const screen = { width: 1440, height: 900 };
 
@@ -10,6 +10,19 @@ describe("where faces stand (3.6, rules/agents.json)", () => {
 		expect(row[0]).toEqual({ x: screen.width - rules.face.edge - SLOT, y: 120 });
 		expect(row[1]!.y - row[0]!.y).toBe(SLOT + rules.face.gap);
 		expect(new Set(row.map((spot) => spot.x)).size).toBe(1);
+	});
+
+	it("swells the face under the pointer and moves its neighbours aside, and reaches no further than a few", () => {
+		expect(swell(0)).toEqual({ size: 1 + rules.wave.swell, push: 0 });
+		const [near, far] = [swell(SLOT), swell(SLOT * 4)];
+		expect(near.size).toBeGreaterThan(1);
+		expect(near.size).toBeLessThan(1.15);
+		expect(near.push).toBeGreaterThan(0);
+		expect(swell(-SLOT).push).toBeCloseTo(-near.push);
+		expect(far.size).toBeCloseTo(1, 3);
+		// the swollen face and its neighbour, pushed aside, do not meet
+		const disc = rules.face.disc / 2;
+		expect(SLOT + near.push).toBeGreaterThan(disc * swell(0).size + disc * near.size);
 	});
 
 	it("seats them all while they are few, and past that leaves a slot for the button to the rest", () => {

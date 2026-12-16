@@ -1,5 +1,5 @@
-// What an agent's face says before it is touched (spec 3.6): the ring round it. One of seven
-// states, read from the agent's status and its work; how far the ring is filled is the steps done
+// What an agent's face says before it is touched (spec 3.6): the line round it and the dot on it.
+// One of seven states, read from the agent's status and its work; how far the line goes is the steps done
 // out of the steps planned. Its work is the narrator's report of its task, and where there is no
 // report, what the agent was asked, as its record says it. Nothing here touches the page.
 
@@ -34,14 +34,15 @@ export function progressOf(story: Pick<Story, "status" | "steps"> | undefined): 
 
 /**
  * The ring of one agent. `read` is the id of the last finished work whose chat the person opened:
- * finished work keeps its whole ring and its tick until then.
+ * finished work keeps its dot until then.
  */
 export function ringOf(agent: Pick<Agent, "status" | "work"> & { helpers?: unknown[] }, story: Pick<Story, "id" | "status" | "steps"> | undefined, read?: string): Ring {
 	const steps = story?.steps.length ?? 0;
 	const done = story?.steps.filter((step) => step.status === "done").length ?? 0;
 	const counted = { done, steps };
 	if (agent.status === "failed") return { state: "failed", share: 1, ...counted };
-	if (agent.status === "asking") return { state: "asking", share: 1, ...counted };
+	// it keeps the line it had, as far as it got
+	if (agent.status === "asking") return { state: "asking", share: story?.status === "done" ? 0 : progressOf(story), ...counted };
 	if (agent.status === "stopped") return { state: "stopped", share: Math.max(rules.ring.least, progressOf(story)), ...counted };
 	// resting itself with helpers still at work is at work
 	if (agent.status === "working" || (agent.helpers?.length ?? 0) > 0) {
