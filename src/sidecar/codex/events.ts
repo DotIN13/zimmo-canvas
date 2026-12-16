@@ -124,7 +124,7 @@ export function limitsOf(snapshot: Json): Json[] {
 	for (const window of [snapshot?.primary, snapshot?.secondary]) {
 		if (!window || typeof window.usedPercent !== "number") continue;
 		const minutes = window.windowDurationMins;
-		const name = minutes === 300 ? "five_hour" : minutes === 10080 ? "seven_day" : typeof minutes === "number" ? `${minutes}_minutes` : "window";
+		const name = minutes === 300 ? "five_hour" : minutes === 10080 ? "seven_day" : minutes === 43200 ? "monthly" : typeof minutes === "number" ? `${minutes}_minutes` : "window";
 		const used = Math.max(0, window.usedPercent) / 100;
 		out.push({ window: name, used, resets: typeof window.resetsAt === "number" ? (window.resetsAt < 1e12 ? window.resetsAt * 1000 : window.resetsAt) : null, status: used >= 1 ? "rejected" : used >= 0.8 ? "warning" : "allowed" });
 	}

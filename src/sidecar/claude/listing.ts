@@ -3,6 +3,7 @@
 
 import type { Json } from "../contract.ts";
 import { type Install, isInstalled, load as loadInstalled } from "../installs.ts";
+import { modelsOf } from "./events.ts";
 import { confines } from "./sandbox.ts";
 
 /** Anthropic's Agent SDK, which ZimmoCanvas installs for itself (installs.ts) with the Claude Code program it runs. */
@@ -67,33 +68,52 @@ const CLAUDE_AUTH = {
 	folderEnv: ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"],
 };
 
-/** What `list` says of this runtime. */
-/** The models the account in this environment (its CLAUDE_CONFIG_DIR, or a key) can use: a session that is never sent a prompt, asked supportedModels. */
-export async function claudeModels(): Promise<Json[]> {
+/** A Claude Code program that is never sent a prompt, has no tools and takes nothing of the person's: to ask it
+ *  something, or to have it put files back. `more` is added to its options. */
+export async function silent(more: Json = {}): Promise<{ query: Json; close(): void }> {
 	const loaded = await load();
-	if (!loaded) return [];
+	if (!loaded) throw new Error("The Claude Agent SDK is not installed yet");
+	// its input stays open, and says nothing, until the program is closed
 	let closing: () => void = () => undefined;
 	const shut = new Promise<void>((resolve) => (closing = resolve));
-	const silent = (async function* () {
+	const prompt = (async function* () {
 		await shut;
 	})();
-	const one = loaded.query({ prompt: silent, options: { settingSources: [], strictMcpConfig: true, mcpServers: {}, tools: [], permissionMode: "default" } });
+	const query = loaded.query({ prompt, options: { settingSources: [], strictMcpConfig: true, mcpServers: {}, tools: [], permissionMode: "default", ...more } });
+	// its messages are read and let go, so it is never held up by them
 	void (async () => {
 		try {
-			for await (const _ of one) {}
+			for await (const _ of query) {}
 		} catch {}
 	})();
+	return {
+		query,
+		close() {
+			closing();
+			try {
+				query.close();
+			} catch {}
+		},
+	};
+}
+
+/** Asks Claude Code something as the account in this environment (its CLAUDE_CONFIG_DIR, or a key), with no turn. */
+export async function silently<T>(ask: (query: Json) => Promise<T>): Promise<T> {
+	const one = await silent();
 	try {
-		const models = await one.supportedModels?.();
-		return (Array.isArray(models) ? models : []).map((model: Json) => ({ id: String(model.value), title: model.value === "default" ? "Default" : String(model.displayName ?? model.value), about: String(model.description ?? ""), effort: Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : [] }));
+		return await ask(one.query);
 	} finally {
-		closing();
-		try {
-			one.close();
-		} catch {}
+		one.close();
 	}
 }
 
+/** The models the account in this environment can use. */
+export async function claudeModels(): Promise<Json[]> {
+	if (!(await load())) return [];
+	return modelsOf(await silently((one) => one.supportedModels?.()));
+}
+
+/** What `list` says of this runtime. */
 export async function claudeListed(): Promise<Json> {
 	// ready before it is installed, as every runtime ZimmoCanvas installs for itself is; a stand-in SDK must load
 	const ready = process.env.ZIMMO_SIDECAR_SDK ? !!(await load()) : true;

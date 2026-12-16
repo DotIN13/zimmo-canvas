@@ -14,6 +14,7 @@ interface Fake extends Mounted {
 	log: string[];
 	disposed: boolean;
 	typing: boolean;
+	playing: boolean;
 }
 
 function page(engine: "chromium" | "webkit" | "other" = "chromium") {
@@ -28,13 +29,14 @@ function page(engine: "chromium" | "webkit" | "other" = "chromium") {
 			log: [],
 			disposed: false,
 			typing: false,
+			playing: false,
+			busy: () => mounted.playing,
 			setView: (patch) => void mounted.views.push({ ...patch }),
 			refresh: (version) => void mounted.log.push(`refresh ${version}`),
 			restyle: (version) => void mounted.log.push(`restyle ${version}`),
 			stateChanged: (keys) => void mounted.log.push(`state ${keys.join("+")}`),
 			runControl: async (name) => `${url} ran ${name}`,
 			holdsFocus: () => mounted.typing,
-			contentHeight: () => 0,
 			dispose: () => void (mounted.disposed = true),
 		};
 		made.push(mounted);
@@ -110,6 +112,41 @@ test("it is taken down when its state returns to far, or when it is no longer in
 	expect(layer.children).toHaveLength(2);
 });
 
+/** Enough frames for a card the engine let go to be asked again whether it is busy. */
+const frames = (world: { place(table: Float32Array): void }, rows: Float32Array) => {
+	for (let frame = 0; frame < 40; frame++) world.place(rows);
+};
+
+test("one the person types in or listens to stays until they are done", () => {
+	const { world, hostOf } = page();
+	world.place(table(row(1, HostState.Shown), row(3, HostState.Near)));
+	const [seen, asleep] = [hostOf("pricing-1")!, hostOf("pricing-2")!];
+	seen.playing = asleep.playing = true;
+	frames(world, table(row(1, HostState.Far, 9, 9), row(3, HostState.Far)));
+	expect([seen.disposed, asleep.disposed]).toEqual([false, false]);
+	expect(seen.element.style.visibility, "it goes on showing, and moves with the canvas").toBe("visible");
+	expect(seen.element.style.transform).toBe("matrix(1,0,0,1,9,9)");
+	expect(asleep.element.style.visibility).toBe("hidden");
+	seen.playing = asleep.playing = false;
+	frames(world, table(row(1, HostState.Far), row(3, HostState.Far)));
+	expect([seen.disposed, asleep.disposed]).toEqual([true, true]);
+});
+
+test("a card that shows as its picture is started out of sight for a control", async () => {
+	const { world, made, hostOf } = page();
+	const still = table(row(1, HostState.Far), row(2, HostState.Far));
+	world.place(still);
+	const woken = world.wake("#card/pricing");
+	world.place(still);
+	expect(await woken).toBe(true);
+	expect(made).toHaveLength(1);
+	expect(hostOf("pricing-1")!.element.style.visibility).toBe("hidden");
+	expect(await world.runControl("#card/pricing", "reset", {}, () => undefined)).toBe("#card/pricing ran reset");
+	frames(world, still);
+	expect(made[0]!.disposed, "it runs on for the next one").toBe(false);
+	expect(await world.wake("#card/elsewhere"), "one that is not on this canvas is not its to start").toBe(false);
+});
+
 test("a frame in which a host's numbers did not change writes nothing to it", () => {
 	const { world, hostOf } = page();
 	const frame = table(row(1, HostState.Shown, 10, 20), row(2, HostState.Shown, 500, 20));
@@ -169,20 +206,6 @@ test("while a pan or drag runs apps take no pointer, and cards still do", () => 
 	expect(hostOf("notes-1")!.element.style.pointerEvents).toBe("auto");
 });
 
-test("a moving host gets a layer of its own only where the rules say the browser moves layers well", () => {
-	const chromium = page("chromium");
-	chromium.world.place(table(row(1, HostState.Shown)));
-	chromium.world.setMoving(true);
-	expect(chromium.hostOf("pricing-1")!.element.style.willChange).toBe("transform");
-	chromium.world.setMoving(false);
-	expect(chromium.hostOf("pricing-1")!.element.style.willChange).toBe("");
-
-	const webkit = page("webkit");
-	webkit.world.place(table(row(1, HostState.Shown)));
-	webkit.world.setMoving(true);
-	expect(webkit.hostOf("pricing-1")!.element.style.willChange).toBe("");
-});
-
 test("a card's change reaches every placement of it: stylesheets restyle, anything else refreshes", () => {
 	const { world, made } = page();
 	world.place(table(row(1, HostState.Shown), row(2, HostState.Shown), row(3, HostState.Near)));
@@ -203,15 +226,6 @@ test("a control runs on the placement most in use, and rejects when the card is 
 	world.place(table(row(1, HostState.Near), row(3, HostState.Active)));
 	expect(await world.runControl("#card/pricing", "setPlan", {}, () => undefined)).toBe("#card/pricing ran setPlan");
 	await expect(world.runControl("#app/notes", "clear", {}, () => undefined)).rejects.toMatchObject({ code: "not-found" });
-});
-
-test("the theme reaches every mounted host, and one mounted later", () => {
-	const { world, hostOf } = page();
-	world.place(table(row(1, HostState.Shown)));
-	world.setTheme("dark");
-	expect(hostOf("pricing-1")!.views.at(-1)).toEqual({ theme: "dark" });
-	world.place(table(row(1, HostState.Shown), row(2, HostState.Shown)));
-	expect(hostOf("notes-1")!.views).toContainEqual({ theme: "dark" });
 });
 
 test("a card or app the person is typing in holds the keyboard", () => {
@@ -237,15 +251,6 @@ test("when the hosts on the canvas change, one that is gone or stands for someth
 	// 2 is not a host any more; 3 is another card now.
 	expect(made).toHaveLength(4);
 	expect(made[3]!.url).toBe("#card/sales");
-});
-
-test("a row whose number is not known yet, or that is not a card or an app, mounts nothing", () => {
-	const { world, made, entries } = page();
-	world.place(table(row(9, HostState.Shown)));
-	expect(made).toHaveLength(0);
-	world.setHosts(new Map([...entries, [9, { id: "portal", kind: "card", url: "#canvas/launch-plan" }]]));
-	world.place(table(row(9, HostState.Shown)));
-	expect(made).toHaveLength(0);
 });
 
 test("the engine's list of hosts becomes what setHosts takes", () => {

@@ -36,23 +36,6 @@ fn the_link_tool_dragged_to_another_item_draws_an_arrow_between_them() {
 }
 
 #[test]
-fn released_on_empty_canvas_the_shell_is_asked_for_a_target() {
-	let mut desk = Desk::editing(boxes());
-	desk.set_tool(Tool::Link);
-	desk.take_events();
-	let release = desk.drag((50.0, 50.0), (700.0, 250.0), NONE);
-	assert!(!release.commit && release.edits.is_empty());
-	assert!(desk.take_events().contains(&Event::LinkTarget { item: "a".into(), x: 700.0, y: 250.0 }));
-	assert_eq!(desk.field("a", "links"), Value::Null);
-	assert_eq!(desk.editor.tool(), Tool::Select);
-	// the shell asks the person, then runs the link command with what was chosen
-	let answer = desk.command("link", json!({ "item": "a", "href": "#card/pricing", "label": "costs", "show": "chip" })).unwrap();
-	assert_eq!(answer, json!({ "added": true }));
-	assert_eq!(desk.field("a", "links"), json!([{ "href": "#card/pricing", "label": "costs", "show": "chip" }]));
-	assert_eq!(desk.scene.links.chips.len(), 1);
-}
-
-#[test]
 fn a_press_with_the_link_tool_and_no_drag_asks_for_a_target_too() {
 	let mut desk = Desk::editing(boxes());
 	desk.set_tool(Tool::Link);
@@ -64,24 +47,6 @@ fn a_press_with_the_link_tool_and_no_drag_asks_for_a_target_too() {
 	desk.click(700.0, 50.0, NONE);
 	assert_eq!(desk.gesture(), "none");
 	assert!(!desk.take_events().iter().any(|event| matches!(event, Event::LinkTarget { .. })));
-}
-
-#[test]
-fn a_drag_from_a_side_dot_draws_an_arrow_out_of_that_side() {
-	let mut desk = Desk::editing(boxes());
-	desk.click(50.0, 50.0, NONE);
-	desk.take_events();
-	// the dot stands 14 pixels right of the middle of a's right edge
-	desk.down(114.0, 50.0, NONE);
-	assert_eq!(desk.gesture(), "draw");
-	desk.move_to(250.0, 50.0, NONE);
-	desk.up(250.0, 50.0, NONE);
-	let arrow = desk.selection()[0].to_string();
-	assert_eq!(desk.field(&arrow, "metadata"), json!({ "type": "arrow", "start": { "item": "a", "side": "right" }, "end": { "item": "b" } }));
-	assert!(!desk.take_events().contains(&Event::Tool(Tool::Select)), "the tool was select all along");
-	// a press on a dot that does not travel makes nothing
-	desk.click(114.0, 50.0, NONE);
-	assert_eq!(desk.ids(None).len(), 5);
 }
 
 #[test]

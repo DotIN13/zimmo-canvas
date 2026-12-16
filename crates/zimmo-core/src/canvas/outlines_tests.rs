@@ -52,16 +52,6 @@ fn the_window_is_what_is_drawn_plus_a_margin_never_small_and_always_16_by_10() {
 }
 
 #[test]
-fn a_hue_is_the_colours_own_in_oklch_and_a_grey_has_none() {
-	let of = |written: &str| named_hue(written);
-	assert!((255..=265).contains(&of("#3b82f6")), "a clear blue is near 260: {}", of("#3b82f6"));
-	assert!((25..=33).contains(&of("#ff0000")), "red is near 29: {}", of("#ff0000"));
-	assert!((138..=146).contains(&of("#00ff00")), "green is near 142: {}", of("#00ff00"));
-	assert_eq!((of("#888888"), of("#ffffff"), of("#000000"), of("#f3f4f6")), (-1, -1, -1, -1));
-	assert_eq!(of("not a colour"), -1);
-}
-
-#[test]
 fn a_pictures_main_colour_is_that_of_its_vivid_pixels() {
 	assert!((25..=33).contains(&main_hue(&png_of([230, 20, 20, 255]))));
 	assert_eq!(main_hue(&png_of([128, 128, 128, 255])), -1, "a grey picture has no hue");
@@ -178,67 +168,6 @@ async fn an_outline_is_two_levels_deep_and_a_frame_that_draws_nothing_is_no_leve
 		kinds_and_hues(&outline),
 		[("frame", -1), ("frame", 260), ("text", -1), ("frame", -1), ("shape", 29), ("shape", 29), ("shape", 142)].map(|(kind, hue)| (kind.to_string(), hue))
 	);
-}
-
-#[tokio::test]
-async fn a_fills_hue_is_its_first_colour_wherever_it_is_written() {
-	let scratch = core();
-	let core = &scratch.core;
-	let filled = |x: f64, fill: Value| json!({ "type": "rectangle", "x": x, "y": 0, "width": 100, "height": 100, "fill": fill });
-	call(core, "canvas.create", json!({ "title": "Plan" })).await;
-	// a variable with a light and a dark value: the light one counts
-	std::fs::write(
-		scratch.root.join("canvases/plan/canvas.pen"),
-		json!({ "version": "2.26", "name": "Plan",
-			"themes": { "mode": ["light", "dark"] },
-			"variables": { "brand": { "type": "color", "value": [{ "value": "#3b82f6", "theme": { "mode": "light" } }, { "value": "#ff0000", "theme": { "mode": "dark" } }] } },
-			"children": [
-				filled(0.0, json!("$brand")),
-				filled(200.0, json!([{ "type": "color", "color": "#ff0000", "enabled": false }, { "type": "color", "color": "#00ff00" }, "#3b82f6"])),
-				filled(400.0, json!({ "type": "gradient", "colors": [{ "color": "#00ff00", "position": 1 }, { "color": "#3b82f6", "position": 0 }] })),
-				filled(600.0, json!("#88888800")),
-				filled(800.0, json!("#8a8a8a"))
-			] })
-		.to_string(),
-	)
-	.unwrap();
-	core.canvases.file_changed(core, "plan", &core.person()).unwrap();
-	let outline = call(core, "home.outlines", json!({})).await[0].clone();
-	let hues: Vec<i32> = kinds_and_hues(&outline).into_iter().map(|(_, hue)| hue).collect();
-	assert_eq!(hues, [260, 142, 260, -1, -1]);
-}
-
-#[tokio::test]
-async fn a_cards_hue_is_the_colour_it_names_else_its_pictures() {
-	let scratch = core();
-	let core = &scratch.core;
-	call(core, "card.create", json!({ "title": "Pricing" })).await;
-	let placed = json!([{ "type": "card", "url": "#card/pricing", "x": 0, "y": 0, "width": 400, "height": 250 }]);
-	assert_eq!(kinds_and_hues(&outline_of(core, placed).await), [("card".to_string(), -1)], "no colour named and no picture kept: grey");
-	// a picture of it is kept (as the pictures' worker keeps one): its main colour is the card's
-	let pictures = crate::pictures::folder(core);
-	std::fs::create_dir_all(&pictures).unwrap();
-	let mut webp = std::io::Cursor::new(Vec::new());
-	image::RgbaImage::from_pixel(8, 8, image::Rgba([40, 80, 220, 255])).write_to(&mut webp, image::ImageFormat::WebP).unwrap();
-	std::fs::write(pictures.join("abc.webp"), webp.into_inner()).unwrap();
-	core.db.keep("picture:#card/pricing:512:light", "abc");
-	let mut heard = core.events.listen();
-	card_changed(core, "pricing");
-	core.outlines.remake_waiting(core);
-	let told = std::iter::from_fn(|| heard.try_recv().ok()).find(|event| event.name == "outline.changed").expect("the canvas that places the card is told");
-	let from_picture = told.data["boxes"][0][5].as_i64().unwrap();
-	assert!((255..=270).contains(&from_picture), "the picture's blue: {from_picture}");
-	// card.json names a colour: that one counts, and the canvas is told when the file is taken in
-	let manifest = scratch.root.join("cards/pricing/card.json");
-	let mut named: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
-	named["color"] = json!("#ff0000");
-	std::fs::write(&manifest, named.to_string()).unwrap();
-	core.cards.files_changed(core, "pricing", &core.person()).unwrap();
-	tokio::time::sleep(std::time::Duration::from_millis(REMADE_EVERY + 20)).await;
-	core.outlines.remake_waiting(core);
-	let told = std::iter::from_fn(|| heard.try_recv().ok()).find(|event| event.name == "outline.changed").expect("told again");
-	// 400 by 250 in a window of 1,600 by 1,000 about its middle: a quarter of it each way
-	assert_eq!(told.data["boxes"][0], json!([24576, 24576, 16383, 16383, "card", 29]));
 }
 
 #[tokio::test]

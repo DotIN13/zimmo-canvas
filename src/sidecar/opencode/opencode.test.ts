@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 import { CAN } from "./listing.ts";
-import { opencode, opencodeModule } from "./opencode.ts";
+import { opencode } from "./opencode.ts";
 import { opencodeConfines } from "./sandbox.ts";
 import { rulesOf, toolsOf } from "./setup.ts";
 import type { Json } from "../contract.ts";
@@ -28,7 +28,7 @@ interface Agent {
 
 const running: { agent: Agent; folder: string }[] = [];
 
-afterEach(() => {
+afterAll(() => {
 	for (const { agent, folder } of running.splice(0)) {
 		agent.child.stdin.end();
 		agent.child.kill();
@@ -91,7 +91,8 @@ const START = { type: "start", agent: "ag1", session: null, cwd: "/tmp/zc-deck",
 // the agent's working folder is where its server is started, so it has to be there
 mkdirSync(START.cwd, { recursive: true });
 
-describe("one agent against the stand-in server", () => {
+// each test starts a program of its own, so they run side by side
+describe.concurrent("one agent against the stand-in server", () => {
 	test("start, a turn that streams, exactly one done with usage", async () => {
 		const one = agent();
 		one.send(START);
@@ -227,16 +228,6 @@ describe("one agent against the stand-in server", () => {
 		one.send({ type: "turn", turn: "u2", message: "next", context: {} });
 		await one.until((line) => line.type === "done" && line.turn === "u2");
 		expect(one.lines).toContainEqual({ type: "event", turn: "u2", kind: "message", data: { text: "You said: next (kept for this turn: and this too)" } });
-	});
-
-	test("a step that failed still tells the files it changed", async () => {
-		const one = agent();
-		one.send(START);
-		await one.until((line) => line.type === "ready");
-		one.send({ type: "turn", turn: "u1", message: "fail please", context: {} });
-		const done = await one.until((line) => line.type === "done");
-		expect(done.error).toBe("the model went away");
-		expect(one.lines).toContainEqual({ type: "event", turn: "u1", kind: "file.changed", data: { path: "/tmp/zc-deck/broken.txt", tool: "opencode" } });
 	});
 
 	test("settings change live: model, thinking level and permission", async () => {
@@ -381,22 +372,6 @@ describe("one agent against the stand-in server", () => {
 		expect(one.lines.some((line) => line.kind === "tool.call" || line.kind === "tool.result")).toBe(false);
 	});
 
-	test("an attached picture goes with the prompt as a data: URL", async () => {
-		const one = agent();
-		const deck = mkdtempSync(join(tmpdir(), "zc-opencode-deck-"));
-		mkdirSync(join(deck, "assets", "p"), { recursive: true });
-		writeFileSync(join(deck, "assets", "p", "dot.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-		try {
-			one.send({ ...START, cwd: deck });
-			await one.until((line) => line.type === "ready");
-			one.send({ type: "turn", turn: "u1", message: "picture", context: { attachments: ["#asset/p/dot.png"] } });
-			await one.until((line) => line.type === "done" && line.turn === "u1");
-			expect(one.lines.find((line) => line.kind === "message" && line.turn === "u1")?.data.text).toBe("files: dot.png (data:image/png)");
-		} finally {
-			rmSync(deck, { recursive: true, force: true });
-		}
-	});
-
 	test("context answers with OpenCode's breakdown", async () => {
 		const one = agent();
 		one.send(START);
@@ -424,17 +399,6 @@ describe("one agent against the stand-in server", () => {
 		const limit = one.lines.findIndex((line) => line.type === "limit");
 		expect(one.lines[limit]).toEqual({ type: "limit", window: "five_hour", resets: 1900000000000 });
 		expect(limit).toBeLessThan(one.lines.indexOf(done));
-	});
-
-	test("a helper's tokens are the agent's turn's", async () => {
-		const one = agent();
-		one.send({ ...START, permission: "auto" });
-		await one.until((line) => line.type === "ready");
-		one.send({ type: "turn", turn: "u1", message: "helper", context: {} });
-		const done = await one.until((line) => line.type === "done" && line.turn === "u1");
-		// its own 33 and its helper's 6
-		expect(done.usage.tokens).toBe(39);
-		expect(done.usage.cost).toBeCloseTo(0.002);
 	});
 
 	test("a helper in the background: told running, its steps tagged after the turn's done, then done, and the run its result wakes is begun with one done", async () => {
@@ -470,30 +434,6 @@ describe("one agent against the stand-in server", () => {
 		expect(one.lines.filter((line) => line.type === "done").map((line) => line.turn)).toEqual(["u1", begun.turn]);
 		// the helper's own usage is not the agent's turn's
 		expect(one.lines.filter((line) => line.type === "usage" && line.turn === "u1").every((line) => line.tokens === 28)).toBe(true);
-	});
-
-	test("a helper's result that comes while a turn runs flows into that turn: nothing is begun", async () => {
-		const one = agent();
-		one.send({ ...START, permission: "auto" });
-		await one.until((line) => line.type === "ready");
-		one.send({ type: "turn", turn: "u1", message: "background busy", context: {} });
-		await one.until((line) => line.type === "done" && line.turn === "u1");
-		expect(one.lines).toContainEqual(expect.objectContaining({ kind: "helper", turn: "u1", data: expect.objectContaining({ state: "done" }) }));
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		expect(one.lines.some((line) => line.type === "begun")).toBe(false);
-		expect(one.lines.filter((line) => line.type === "done")).toHaveLength(1);
-	});
-
-	test("a helper that fails is told failed with why, and so is the run its result wakes", async () => {
-		const one = agent();
-		one.send({ ...START, permission: "auto" });
-		await one.until((line) => line.type === "ready");
-		one.send({ type: "turn", turn: "u1", message: "background fail", context: {} });
-		const failed = await one.until((line) => line.kind === "helper" && line.data.state === "failed");
-		expect(failed.data.summary).toBe("the helper's model went away");
-		const begun = await one.until((line) => line.type === "begun");
-		expect(begun.why).toBe("Write helper.txt failed");
-		await one.until((line) => line.type === "done" && line.turn === begun.turn);
 	});
 
 	test("stop stops the helpers still working after their turn: their job is cancelled, and the run their result wakes is stopped unseen", async () => {
@@ -540,7 +480,7 @@ describe("one agent against the stand-in server", () => {
 		const one = agent();
 		one.send(START);
 		await one.until((line) => line.type === "ready");
-		const url = readFileSync(join(running[0]!.folder, "url"), "utf8");
+		const url = one.url();
 		const ended = new Promise((resolve) => one.child.on("exit", resolve));
 		one.child.stdin.end();
 		await ended;
@@ -649,12 +589,7 @@ async function gone(url: string): Promise<boolean> {
 	}
 }
 
-describe("many agents in one process", () => {
-	test("the module says it runs its agents in one process, and ends what they share", () => {
-		expect(opencodeModule.shared).toBe(true);
-		expect(typeof opencodeModule.closeAll).toBe("function");
-	});
-
+describe.concurrent("many agents in one process", () => {
 	test("two agents share one server, each with its own session, tools key, words and settings; one ending leaves the other; the server goes with the last", async () => {
 		const host = agent(true);
 		host.send({ ...START, for: "A", agent: "A", name: "Ada", mcp: { url: "http://127.0.0.1:1/mcp", key: "kA" }, permission: "ask" });

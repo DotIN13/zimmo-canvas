@@ -10,7 +10,7 @@ export const SIDE = 96;
 export type Stroke = [number, number][];
 
 /** A path through a stroke's points; a single point is a dot. */
-export function strokePath(stroke: Stroke): string {
+function strokePath(stroke: Stroke): string {
 	const round = (value: number) => Math.round(value * 10) / 10;
 	const [first, ...rest] = stroke;
 	if (!first) return "";

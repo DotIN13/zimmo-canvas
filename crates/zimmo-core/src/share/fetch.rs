@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use zimmo_logic::share::is_path;
 
 /// A copy as it came.
 pub struct Received {
@@ -45,19 +46,6 @@ pub struct Place {
 	key: Option<String>,
 	/// The version the address named, when it named one.
 	pub version: Option<u64>,
-}
-
-/// True for a path a file of a copy may have: plain parts between slashes, no way up or out.
-pub fn is_path(path: &str) -> bool {
-	!path.is_empty()
-		&& path.len() <= 300
-		&& path.split('/').all(|part| {
-			!part.is_empty()
-				&& part != "."
-				&& part != ".."
-				&& !part.starts_with('.')
-				&& part.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ' | '(' | ')'))
-		})
 }
 
 pub async fn place(core: &Core, written: &str) -> ApiResult<Place> {

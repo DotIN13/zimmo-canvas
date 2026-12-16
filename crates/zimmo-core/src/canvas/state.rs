@@ -25,7 +25,7 @@ use zimmo_history::Meta;
 static LARGEST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| rule("/limits/appStateBytes") as usize);
 
 /// How long changes are gathered before the agents following them are told.
-const GATHERED_FOR: u64 = 3000;
+const GATHERED_FOR: u64 = crate::pause(3000).as_millis() as u64;
 
 /// What the person changed in one state and the agents following it have not been told yet.
 struct Untold {

@@ -149,12 +149,23 @@
 	padding: 0;
 	overflow: hidden;
 	outline: none;
+	/* a word or an address longer than the line breaks rather than widen the card */
+	overflow-wrap: break-word;
 	color: var(--b-fg);
 	font-family: var(--b-font);
 	font-size: 15px;
 	line-height: 1.5;
 	-webkit-font-smoothing: antialiased;
 	container: card / inline-size;
+}
+
+/* A picture, a film or a drawing is never wider than what holds it. */
+img,
+video,
+canvas,
+svg,
+iframe {
+	max-width: 100%;
 }
 
 /* Two grounds a card may ask for in its meta ("bg": "grid" or "dots"); plain is the default. */

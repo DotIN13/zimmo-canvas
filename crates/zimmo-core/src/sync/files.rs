@@ -162,16 +162,9 @@ fn place(core: &Core, project: &str) -> Option<(PathBuf, Option<Vec<String>>)> {
 
 /// The projects there are: the folders of `assets/`, and those a manifest is kept for.
 pub fn projects(core: &Core) -> Vec<String> {
-	let mut names: Vec<String> = fs::read_dir(core.deck.assets())
-		.into_iter()
-		.flatten()
-		.flatten()
-		.filter(|e| e.path().is_dir())
-		.filter_map(|e| e.file_name().to_str().map(str::to_string))
-		.collect();
+	let mut names = deck::folders_in(&core.deck.assets());
 	// an app that names data has it synced like a project
-	for entry in fs::read_dir(core.deck.apps()).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
-		let Some(app) = entry.file_name().to_str().filter(|app| deck::is_name(app)).map(str::to_string) else { continue };
+	for app in deck::folders_in(&core.deck.apps()).into_iter().filter(|app| deck::is_name(app)) {
 		if crate::apps::manifest(core, &app).is_some_and(|manifest| !crate::apps_git::data_paths(&manifest).is_empty()) {
 			names.push(app_data(&app));
 		}
@@ -392,7 +385,7 @@ fn kept_name(path: &str, machine: &str) -> String {
 /// every project once a minute, for as long as sync is on and signed in.
 pub fn start(core: Arc<Core>) {
 	tokio::spawn(async move {
-		let mut tick = tokio::time::interval(Duration::from_millis(250));
+		let mut tick = tokio::time::interval(crate::pause(250));
 		let mut ticks: u64 = 0;
 		loop {
 			tick.tick().await;
@@ -408,7 +401,11 @@ pub fn start(core: Arc<Core>) {
 			}
 			let rested: Vec<String> = {
 				let mut touched = core.sync.files.touched.lock();
-				let rested: Vec<String> = touched.iter().filter(|(_, when)| now().saturating_sub(**when) >= 500).map(|(project, _)| project.clone()).collect();
+				let rested: Vec<String> = touched
+					.iter()
+					.filter(|(_, when)| now().saturating_sub(**when) >= crate::pause(500).as_millis() as u64)
+					.map(|(project, _)| project.clone())
+					.collect();
 				for project in &rested {
 					touched.remove(project);
 				}
@@ -565,7 +562,7 @@ async fn look_at(core: &Arc<Core>, cloud: &str, key: &str, project: &str) -> Api
 		let core = core.clone();
 		let project = project.to_string();
 		tokio::spawn(async move {
-			tokio::time::sleep(Duration::from_secs(2)).await;
+			tokio::time::sleep(crate::pause(2000)).await;
 			core.sync.files.touched(&project);
 		});
 	}

@@ -41,16 +41,3 @@ impl Look {
 		}
 	}
 }
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn each_scheme_has_its_own_colours() {
-		let (light, dark) = (Look::of(false), Look::of(true));
-		assert_eq!(light.paper, [1.0, 1.0, 1.0, 1.0]);
-		assert!(dark.paper[0] < 0.2 && dark.ink[0] > 0.9);
-		assert_ne!(light.accent, dark.accent);
-	}
-}

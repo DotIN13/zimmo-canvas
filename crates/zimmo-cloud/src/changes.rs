@@ -203,8 +203,7 @@ mod tests {
 	use super::*;
 
 	fn scratch(name: &str) -> PathBuf {
-		let folder = std::env::temp_dir().join(format!("zc-cloud-{name}-{}", std::process::id()));
-		let _ = fs::remove_dir_all(&folder);
+		let folder = crate::testing::scratch(&format!("{name}"));
 		fs::create_dir_all(&folder).unwrap();
 		folder.join("changes.log")
 	}

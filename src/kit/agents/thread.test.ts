@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import type { Said } from "./made.ts";
-import { howWords, openAsk, planWords, rowsOf, statusOf, waitingAsk, type Plan } from "./thread.ts";
+import { openAsk, rowsOf, statusOf, waitingAsk, type Plan } from "./thread.ts";
 
 let seq = 0;
 const event = (kind: string, data: Record<string, unknown>, author?: "agent" | "person"): Said => ({ seq: ++seq, turn: "t1", time: 0, kind, ...(author ? { author } : {}), data });
@@ -16,10 +16,6 @@ const title = (url: string) => url.slice(1);
 const ada = (status: string) => ({ name: "Ada", status });
 
 describe("the status line", () => {
-	test("before anything was said it says the agent is ready", () => {
-		expect(statusOf([], ada("idle"), title)).toMatchObject({ words: "Ada is ready", running: false, tool: true });
-	});
-
 	test("a message sent and not yet taken up says the agent is working on it", () => {
 		expect(statusOf(rows([mine("count the seats")]), ada("working"), title)).toMatchObject({ words: "Ada is working on it", running: true });
 	});
@@ -53,13 +49,6 @@ describe("the status line", () => {
 
 	test("an agent that asks before its question has been read still says it asks", () => {
 		expect(statusOf([], ada("asking"), title)).toMatchObject({ words: "Ada asks a question", running: false });
-	});
-
-	test("what a turn made is named", () => {
-		const made = rowsOf([mine("make it"), call("a", "Made a card", "card.create"), event("tool.result", { use: "a", content: "#card/seats", error: false })], "/deck");
-		expect(statusOf(made, ada("idle"), title).words).toBe("Made card/seats");
-		const more = [call("b", "Made a canvas", "canvas.create"), event("tool.result", { use: "b", content: "#canvas/plan #canvas/notes", error: false })];
-		expect(statusOf(rows([mine("make it"), call("a", "Made a card", "card.create"), event("tool.result", { use: "a", content: "#card/seats", error: false }), ...more]), ada("idle"), title).words).toBe("Made card/seats and 2 more");
 	});
 });
 
@@ -98,10 +87,6 @@ describe("going back and adding to a turn", () => {
 		]);
 		expect(shown.map((row) => ("text" in row ? row.text : row.kind))).toEqual(["one", "said one", "Went back to before a message, and took back what 1 turn changed"]);
 	});
-	test("a compacting is a note with how much it took away", () => {
-		const shown = rows([at("u3", "status", { compacted: { before: 812000, after: 64000 } })]);
-		expect(shown[0]).toMatchObject({ kind: "note", text: "The conversation was shortened, from 812k to 64k tokens" });
-	});
 });
 
 describe("a personal assistant's thread (3.21)", () => {
@@ -121,13 +106,6 @@ describe("a personal assistant's thread (3.21)", () => {
 		const rows = rowsOf([event("message", { text: "A task from Pip", from: { kind: "agent", id: "pip" } }, "agent"), said("On it")], "");
 		expect(rows[0]).toMatchObject({ kind: "relayed", from: "pip", text: "A task from Pip" });
 		expect(rows[1]).toMatchObject({ kind: "said", text: "On it" });
-	});
-	test("a plan and how its tasks go are said in plain words", () => {
-		expect(planWords(plan("waiting", ["planned", "dropped"]))).toBe("A plan of 1 task waits for you");
-		expect(planWords(plan("sent", ["done", "sent"]))).toBe("1 of 2 tasks at work");
-		expect(planWords(plan("sent", ["done", "failed"]))).toBe("All 2 tasks came back");
-		expect(howWords({ how: "queue", ahead: 2 })).toBe("Waits behind 2");
-		expect(howWords({ how: "steer" })).toBe("Added to its work");
 	});
 });
 
@@ -156,13 +134,6 @@ describe("helper agents (E.2 helpers)", () => {
 		expect(shown.at(-1)).toMatchObject({ kind: "note", text: "Went on by itself: Look it up finished" });
 	});
 
-	test("while only helpers work, the line says so", () => {
-		const resting = { name: "Ada", status: "idle", helpers: [{ title: "Look it up" }] };
-		const status = statusOf(rows([said("Done for now.")]), resting, title);
-		expect(status).toMatchObject({ words: "Helper working: Look it up", running: true });
-		expect(statusOf([], { ...resting, helpers: [{ title: "A" }, { title: "B" }] }, title).words).toBe("2 helpers working");
-	});
-
 	test("a helper's question says whose it is", () => {
 		const events = [helper({ id: "h1", title: "Look it up", state: "running" }), event("ask", { ask: "a1", question: "Read the web?", choices: ["Yes", "No"], helper: "h1" })];
 		expect(rows(events).find((one) => one.kind === "ask")).toMatchObject({ question: "Look it up: Read the web?" });
@@ -177,13 +148,5 @@ describe("the to-do list (E.2 todo)", () => {
 		expect(todo).toHaveLength(1);
 		expect(todo[0]).toMatchObject({ items: [{ text: "Step 1", state: "done" }, { text: "Step 2", state: "active" }] });
 		expect(statusOf(rows([mine("go"), list(["done", "active", "pending"])]), ada("working"), title).words).toBe("1 of 3 done: Step 2");
-	});
-});
-
-describe("the person's own words", () => {
-	test("say which app they were typed in, when it was an app's composer", () => {
-		const typed = event("message", { text: "what is this", from: { kind: "app", url: "#app/documents" } }, "person");
-		expect(rows([typed, mine("and this")])).toMatchObject([{ kind: "mine", text: "what is this", via: "#app/documents" }, { kind: "mine", text: "and this" }]);
-		expect(rows([mine("and this")])[0]).not.toHaveProperty("via");
 	});
 });

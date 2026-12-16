@@ -39,6 +39,7 @@ pub fn router(core: Arc<Core>) -> Router {
 		.route("/app/{name}/{*path}", any(app))
 		.route("/outside", get(outside))
 		.route("/pictures/{name}", get(picture))
+		.route("/pictures/held/{word}", get(picture_held))
 		.route("/documents/{id}/base.pdf", get(document_base))
 		.route("/mcp", post(mcp::serve))
 		.route("/api/schema", get(|| async { ([(header::CONTENT_TYPE, "application/json")], crate::api::SCHEMA_JSON) }))
@@ -282,6 +283,17 @@ async fn picture(State(core): Shared, Path(name): Path<String>, headers: HeaderM
 		}
 		None => not_found("That picture"),
 	}
+}
+
+/// The image that keeps the page of a card being pictured from having loaded, until that page asks
+/// for it again with `?ready`.
+async fn picture_held(State(core): Shared, Path(word): Path<String>, request: Request) -> StatusCode {
+	if request.uri().query() == Some("ready") {
+		core.pictures.release(&word);
+	} else {
+		core.pictures.held(&word).await;
+	}
+	StatusCode::NO_CONTENT
 }
 
 // ---- apps

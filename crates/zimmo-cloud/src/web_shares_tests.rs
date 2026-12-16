@@ -249,8 +249,7 @@ async fn a_share_for_named_people_is_theirs_alone_and_nobody_else_sends_to_it() 
 #[tokio::test]
 async fn a_shares_link_opens_the_viewer_and_only_a_live_cards_own_files_are_scripts() {
 	// one address: a deck and the canvases shared with its person are read at the same one
-	let folder = std::env::temp_dir().join(format!("zc-cloud-web-share-viewer-{}", std::process::id()));
-	let _ = std::fs::remove_dir_all(&folder);
+	let folder = crate::testing::scratch("web-share-viewer");
 	let viewer = folder.join("viewer");
 	std::fs::create_dir_all(&viewer).unwrap();
 	std::fs::write(viewer.join("index.html"), "<!doctype html><title>Zimmo</title><script type=module src=/view/assets/main.js></script>").unwrap();

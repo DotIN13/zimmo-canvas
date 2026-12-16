@@ -50,7 +50,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `card.list` | Every card in the deck. | none | person, agent, card, app | none |
-| `card.create` | Make a card: its folder, its manifest and a first index.html. | `title`, `name?`, `html?`, `size?` | person, agent, card, app | deck |
+| `card.create` | Make a card: its folder, its manifest and a first index.html. | `title`, `name?`, `html?`, `size?`, `grow?` | person, agent, card, app | deck |
 | `card.read` | A card's manifest, parts and state, now or at an earlier version. | `url`, `version?` | person, agent, card, app | none |
 | `card.history` | A card's changes to its code and its state, newest first. | `url`, `kind?`, `limit?` | person, agent, card, app | none |
 | `card.diff` | What differs between two versions of a card. | `url`, `version`, `base?` | person, agent, card, app | none |
@@ -59,6 +59,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `card.duplicate` | A separate copy of a card, with a history of its own. | `url`, `title?` | person, agent, card, app | deck |
 | `card.remove` | Move a card to the trash. | `url` | person, agent, card, app | deck |
 | `card.started` | The page says whether a card started with its newest code. | `url`, `version?`, `ok`, `error?` | person | none |
+| `card.measured` | The page says how tall a card's contents are at a width. A placement that grows with them is made as tall: the item named, or with a url every one of that width. | `url?`, `canvas?`, `item?`, `width`, `height`, `across?`, `follows?` | person | deck |
 
 ## state
 
@@ -166,7 +167,8 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `usage.read` | What agents' turns used: tokens and cost, by agent and by day, and each account's plan limits as last told. | `agent?`, `days?`, `offset?` | person, agent, card, app | none |
+| `usage.read` | What agents' turns used: tokens and cost, by agent, by day and by the account that paid, and each account's plan limits as last known. | `agent?`, `days?`, `offset?` | person, agent, card, app | none |
+| `usage.limits` | Ask each account's runtime how far its plan is used, with no turn and no cost, and answer what is then known. Takes a second or two. | none | person, app | none |
 
 ## models
 

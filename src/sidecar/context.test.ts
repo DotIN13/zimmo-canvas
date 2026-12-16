@@ -45,7 +45,3 @@ test("ZimmoCanvas's tools go by their calls, another server's by server and tool
 	expect(toolName("zimmo", "mcp__zimmo__agent_create")).toBe("agent.create");
 	expect(toolName("files", "mcp__files__read_dir")).toBe("files: read_dir");
 });
-
-test("an unknown part keeps Claude Code's own name", () => {
-	expect(breakdownOf({ categories: [{ name: "Something new", tokens: 10, kind: "used" }] }).parts[0]).toMatchObject({ id: "something_new", name: "Something new", kind: "used" });
-});

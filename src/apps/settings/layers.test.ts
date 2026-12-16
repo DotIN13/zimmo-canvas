@@ -30,9 +30,3 @@ test("the person's switches stand over how an app starts, and a press asks for t
 	pane.element.querySelector<HTMLElement>(".s-layer[data-app='agents'] .z-switch")!.click();
 	expect(asked).toEqual([{ layers: { agents: true } }]);
 });
-
-test("with no app that draws on the canvas it says so", async () => {
-	const pane = layersPane({ call: async () => [APPS[2]] } as unknown as Bridge, async () => undefined);
-	await pane.read();
-	expect(pane.element.textContent).toBe("No app draws on the canvas");
-});

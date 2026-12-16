@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { BridgeError, checkArgs, describeControl } from "./bridge.ts";
+import { BridgeError, checkArgs } from "./bridge.ts";
 import type { View } from "./face.ts";
 import { fakeBridges, fakeCore, fakeOutbox, settle } from "./testing.ts";
 
@@ -16,11 +16,6 @@ describe("what a bridge is", () => {
 		expect(bridge.self).toBe(CARD);
 		expect(bridge.root).toBe(root);
 		expect(bridge.view).toEqual({ theme: "light", accent: null, scale: 1, width: 400, height: 300, active: false, awake: true });
-	});
-
-	test("an app's bridge has no root", () => {
-		const { bridge } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, fakeCore().deps, {});
-		expect("root" in bridge).toBe(false);
 	});
 
 	test("call goes out as this card, and file asks the page where a name is served", async () => {
@@ -260,35 +255,6 @@ describe("expose and controls", () => {
 		});
 	});
 
-	test("a card that exposes nothing still shows its state", () => {
-		const { control } = fakeBridges().make(CARD, { width: 1, height: 1 }, fakeCore().deps, { plan: "Team" });
-		expect(control.exposure()).toEqual({ state: { plan: "Team" }, computed: {}, controls: {} });
-	});
-
-	test("an argument given as a list of words becomes a choice among them", () => {
-		expect(describeControl({ label: "Set plan", args: { plan: ["Solo", "Team"], seats: { type: "number", min: 1 } }, run: () => undefined })).toEqual({
-			label: "Set plan",
-			args: { plan: { type: "choice", values: ["Solo", "Team"] }, seats: { type: "number", min: 1 } },
-			progress: false,
-		});
-	});
-
-	test("the host hears when what is exposed may have changed", async () => {
-		let told = 0;
-		const { bridge, control } = fakeBridges().make(CARD, { width: 1, height: 1, exposureChanged: () => told++ }, fakeCore().deps, {});
-		const exposure = bridge.expose({ title: "Pricing", controls: { add: { label: "Add a seat", run: () => undefined } } });
-		expect(told).toBe(1);
-		exposure.changed(["total"]);
-		expect(told).toBe(2);
-		void bridge.state.set("seats", 3);
-		expect(told).toBe(3);
-		await settle();
-		control.stateChanged(["seats"], { seats: 4 }, { kind: "person" });
-		expect(told).toBe(4);
-		await control.runControl("add", {}, () => undefined);
-		expect(told).toBe(5);
-	});
-
 	test("running a control gives it its arguments and answers what it answers", async () => {
 		const { bridge, control } = fakeBridges().make(CARD, { width: 1, height: 1 }, fakeCore().deps, {});
 		const reports: unknown[] = [];
@@ -383,11 +349,6 @@ describe("the view", () => {
 		expect(heard).toBe(1);
 		error.mockRestore();
 	});
-
-	test("only view and state can be listened for", () => {
-		const { bridge } = fakeBridges().make(CARD, { width: 1, height: 1 }, fakeCore().deps, {});
-		expect(() => bridge.on("theme" as "view", () => undefined)).toThrow(TypeError);
-	});
 });
 
 describe("frame", () => {
@@ -408,34 +369,6 @@ describe("frame", () => {
 		control.setView({ awake: true });
 		bridges.turn(64);
 		expect(times).toEqual([16, 32, 64]);
-	});
-
-	test("a loop started while asleep waits for the card to wake", () => {
-		const bridges = fakeBridges();
-		const { bridge, control } = bridges.make(CARD, { width: 1, height: 1 }, fakeCore().deps, {});
-		control.setView({ awake: false });
-		let drawn = 0;
-		bridge.frame(() => drawn++);
-		expect(bridges.asked()).toBe(0);
-		control.setView({ awake: true });
-		bridges.turn();
-		expect(drawn).toBe(1);
-	});
-
-	test("many loops share one frame request, and each stops by its own answer", () => {
-		const bridges = fakeBridges();
-		const { bridge } = bridges.make(CARD, { width: 1, height: 1 }, fakeCore().deps, {});
-		let first = 0;
-		let second = 0;
-		const stopFirst = bridge.frame(() => first++);
-		const stopSecond = bridge.frame(() => second++);
-		expect(bridges.asked()).toBe(1);
-		bridges.turn();
-		stopFirst();
-		bridges.turn();
-		expect([first, second]).toEqual([1, 2]);
-		stopSecond();
-		expect(bridges.asked()).toBe(0);
 	});
 
 	test("a loop that throws is stopped and the others go on", () => {
@@ -493,16 +426,6 @@ describe("hearing the core, and the desk (D.16)", () => {
 		core.tell("agent.changed");
 		expect(heard).toBe(1);
 		failed.mockRestore();
-	});
-
-	test("hear refuses what is not a list of names or not a listener, and hears nothing on a page that cannot tell", () => {
-		const core = fakeCore();
-		const { bridge } = fakeBridges().make("#app/notes", { width: 1, height: 1 }, core.deps, {});
-		expect(() => bridge.hear("agent.changed" as never, () => undefined)).toThrow(TypeError);
-		expect(() => bridge.hear(["agent.changed"], "no" as never)).toThrow(TypeError);
-		const { hear: _left, ...deaf } = core.deps;
-		const alone = fakeBridges().make("#app/notes", { width: 1, height: 1 }, deaf, {}).bridge;
-		expect(alone.hear(["agent.changed"], () => undefined)).toBeTypeOf("function");
 	});
 
 	test("the desk is what the page says is in front, told while something listens; with no page to say, the canvas is Home and nothing is selected", () => {

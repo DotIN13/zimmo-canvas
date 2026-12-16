@@ -720,7 +720,7 @@ pub(crate) fn limit_reached(core: &Core, agent: &str, window: &str, resets: Opti
 			task: crate::agents::progress::current_task(core, agent),
 			title: format!(
 				"{name}'s account reached its {}",
-				agents::abilities::window_words(window).to_lowercase().trim_start_matches("the ").trim_start_matches("a ")
+				agents::limits::window_words(window).to_lowercase().trim_start_matches("the ").trim_start_matches("a ")
 			),
 			text: Some(format!("{resets_words} Switching keeps the conversation.").trim().to_string()),
 			place: format!("#agent/{agent}"),
@@ -744,7 +744,7 @@ pub(crate) fn limit_near(core: &Core, agent: &str, window: &str, used: f64, rese
 			kind: "info".into(),
 			from: json!({ "kind": "core" }),
 			key: Some(format!("near/{account}/{window}")),
-			title: format!("{} is {:.0}% used", agents::abilities::window_words(window), used * 100.0),
+			title: format!("{} is {:.0}% used", agents::limits::window_words(window), used * 100.0),
 			text: Some(format!(
 				"The account {} pays for {}.{resets_words}",
 				agents::accounts::find(core, &account).and_then(|a| a["title"].as_str().map(str::to_string)).unwrap_or(account.clone()),

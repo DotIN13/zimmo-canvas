@@ -39,9 +39,9 @@ crates/
                           both sides compare, and the figures of rules/sync.json
   zimmo-logic/            what a machine's core and the cloud must do alike for a page (C.9): the page's
                           socket (A.4), what each place may do (rules/places.json), the deck's rules
-                          (naming, making, renaming and trashing a canvas, its tile on Home), and a
-                          card's page cut into its scripts. No disk, no network: histories and words in,
-                          histories and words out
+                          (naming, making, renaming and trashing a canvas, its tile on Home), a card's
+                          page cut into its scripts, and what a file in a shared copy may be called. No
+                          disk, no network: histories and words in, histories and words out
   zimmo-cloud/            Zimmo Cloud, a program of its own (B.7, B.10, C.9): accounts and machines, a
                           deck's numbered change list and its histories merged with zimmo-history, files
                           by fingerprint, shared canvases, the page's socket and the viewer's files,
@@ -58,7 +58,8 @@ src/                      everything that runs in a page (one npm package)
   cloud/                  the cloud's viewer (C.9): the page Zimmo Cloud serves (built into viewer/),
                           for a person's own deck and for a canvas shared with them
   bridge/                 makeBridge and /zimmo.js (D.1, D.2), the card runtime with the refresh rules
-                          (D.9), a card as a still page (B.10), and the adapter that runs old Decks cards
+                          (D.9), how tall a card's contents are (fit.ts, D.3), a card as a still page
+                          (B.10), and the adapter that runs old Decks cards
   look/                   the one look every page shares: tokens.css and kit.css, and the few pieces
                           the shell and the viewer both draw with (Icon, Kbd, motion, focus, theme, device)
   apps/<name>/            built-in apps in plain TypeScript, each using only the bridge (3.17)
@@ -66,7 +67,7 @@ src/                      everything that runs in a page (one npm package)
                           the agent kit (D.17)
   sidecar/                one agent runtime per process (E.2)
 rules/                    what differs by device, browser and place, as JSON the code and the tests read
-suite/                    a check per call and per screen, in a real browser
+suite/                    the main things a person does on each screen, in a real browser
 tools/                    gen-api.mjs, gen-rules.mjs, build-engine.mjs, demo-deck.mjs, vitest-temp.mjs
 ```
 
@@ -107,6 +108,11 @@ What may use what:
    never by a line count, and never leave a file of leftovers.
 2. Call groups match file names: `link.resolve` is in links.rs, `card.restore` in cards.rs.
 3. Tests sit beside the code (`desk.rs` with `desk_tests.rs` or a `tests` module; `x.test.ts`).
+   One is worth keeping when it guards the person's data, who may do what, what programs say to
+   each other, what the engine draws, or a main thing a person does. Wording, looks and animation
+   are looked at, not tested, and nothing is checked twice: a check in `suite/` is for what only
+   the real programs and a browser show. None waits out a long pause (`pause` in `lib.rs` is a
+   tenth in tests), reads once what is still on its way, or leaves a folder behind.
 4. Generated code lives in `gen/` folders, is kept, and is never edited: change the schema and run
    `node tools/gen-api.mjs`.
 5. A rule comes first: new behaviour is a row in `rules/`, then a test from that row, then code.
@@ -134,7 +140,7 @@ cargo run -p zimmod -- --deck <folder>     the core on http://127.0.0.1:4747 (--
 cargo run -p zimmo-cloud -- --data <folder> --port 4780 --address http://127.0.0.1:4780 --viewer viewer
 cargo test -p <crate>                      one crate's tests
 npm test                                   the page's own tests (vitest)
-npm run check                              the suite: real programs and a real browser
+npm run check                              the suite: real programs and a real browser, four files at once
 ```
 
 ## What the core serves
@@ -206,8 +212,11 @@ is a script only where its code may run.
   and measures text itself from the fonts it was given, picks and snaps from its own index, and
   paints its own overlays as thin square lines.
 - `hosts()` is a view on wasm memory, 12 numbers per card or app; the engine decides each host's
-  state (far, near, shown, active): mounted within one screen of the view, unmounted beyond three,
-  at most 40 cards and 6 apps, least recently seen first out.
+  state (far, near, shown, active): mounted within half a screen of the view, unmounted beyond one,
+  at most 40 cards and 6 apps, least recently seen first out. A card drawn too small to read is far
+  too: the engine draws its picture, which `src/stage/pictures.ts` keeps at the size it shows at.
+- It keeps each image at about the size it is drawn (`web/src/fills.rs`), and after four still
+  seconds gives back what only movement needs (`Screen::rest`).
 
 ## The deck on disk (B.6)
 
@@ -239,9 +248,10 @@ crates/zimmo-core/src/
   mcp.rs            the tools endpoint for agents (E.2)
   keys.rs           what a runtime or a server app shows to say who it is (A.3)
   watch.rs          changes from outside (B.5)
-  canvas/           canvases.rs (B.4, home), cards.rs (D.3, D.8), state.rs (D.4), exposures.rs and
-                    controls.rs (D.6), links.rs (B.2), arrows.rs (B.8), outlines.rs (C.7: each canvas
-                    as boxes), canvases_sync.rs and cards_sync.rs (how sync reads and takes each, B.7)
+  canvas/           canvases.rs (B.4, home), cards.rs (D.3, D.8), fit.rs (a card as tall as its
+                    contents, D.3), state.rs (D.4), exposures.rs and controls.rs (D.6), links.rs (B.2),
+                    arrows.rs (B.8), outlines.rs (C.7: each canvas as boxes), canvases_sync.rs and
+                    cards_sync.rs (how sync reads and takes each, B.7)
   turn.rs           turn.undo across canvases and cards
   search.rs         open anything
   workspace.rs      the person's workspace (C.4), desktop.show
@@ -261,15 +271,17 @@ crates/zimmo-core/src/
                     histories.rs (the deck's histories by their names on the line), files.rs (a project's
                     files by fingerprint), own.rs (the person's settings, workspace, notifications, the pin),
                     join.rs (a machine that joins brings its deck with it)
-  share/            sharing a canvas (B.10): copy.rs (the copy, from an allowlist), still.rs and strip.rs
-                    (a card as a page that runs nothing), cloud.rs (the share.* calls), fetch.rs and
-                    intake.rs (what arrives, checked and taken in by the same allowlist), fork.rs
+  share/            sharing a canvas (B.10): allowed.rs (the allowlist: what of a canvas is ever
+                    shared), copy.rs (the copy made by it), still.rs and strip.rs (a card as a page
+                    that runs nothing), cloud.rs (the share.* calls), fetch.rs and intake.rs (what
+                    arrives, checked and taken in by the same allowlist), fork.rs
                     (canvas.fork, canvas.origin, canvas.take and the merge of three), trust.rs
   apps_git.rs       apps in git (D.15): a repository an app, a commit a turn, the pin and following it
   agents/           mod.rs (records, agent.*), conversations.rs (E.1), turns.rs, runtimes.rs and
                     installs.rs (E.2), accounts.rs, signin.rs, progress.rs, templates.rs and
                     shown.rs (what an agent's work has to show) (E.4),
-                    presence.rs (E.5), narrator.rs (E.3), assistants.rs (E.7), abilities.rs (E.8)
+                    presence.rs (E.5), narrator.rs (E.3), assistants.rs (E.7), abilities.rs and
+                    limits.rs (how far accounts' plans are used) (E.8)
 ```
 
 ## Where each thing is, in the cloud
@@ -303,22 +315,28 @@ src/sidecar/        main.ts (the program, and the lines of E.2), contract.ts (wh
                     handed), runtimes.ts (the list), installs.ts, echo.ts (the stand-in), stand-ins/ for
                     the tests. What every runtime uses: instructions.ts (what an agent is told), context.ts
                     (what a message is about), words.ts, pictures.ts, terminal.ts, sandbox.ts (the rules,
-                    read once) and seatbelt.ts (macOS's own fence made from them). acp-bridge.ts is a
-                    program of its own: the core's tools for an agent that cannot reach them over HTTP
+                    read once) and seatbelt.ts (macOS's own fence made from them); deltas.ts (words as
+                    they come, gathered before they are told), asks.ts (questions put to the person and
+                    taken back) and marks.ts (the places a conversation can go back to). acp-bridge.ts is
+                    a program of its own: the core's tools for an agent that cannot reach them over HTTP
   claude/ codex/ opencode/ pi/ acp/    one folder a runtime: a file of its name (one agent's runtime),
-                    events.ts or map.ts (its events as E.2 says them), listing.ts, login.ts and
-                    sandbox.ts where it has them, and its tests
+                    events.ts or map.ts (its events as E.2 says them), helpers.ts (the agents it starts
+                    itself), listing.ts, login.ts and sandbox.ts where it has them, and its tests.
+                    codex/ also has run.ts (what is known of one turn) and requests.ts (what it asks);
+                    claude/ has rewind.ts (going back to an earlier message)
 src/stage/          Stage.tsx (one canvas on the page), holder.ts (all it knows outside itself, C.9),
                     face.ts (C.1), engine.ts (loads the wasm, the frame loop, the tile worker),
-                    world.ts (places cards and apps, C.2), text.ts (C.6), clipboard.ts, links.ts,
+                    world.ts (places cards and apps, C.2), pictures.ts (the pictures of cards that are
+                    not running) and sizes.ts (a picture made smaller), text.ts (C.6), clipboard.ts, links.ts,
                     testing.ts (a holder in memory), uses.test.ts (the stage imports nothing above it)
   bars/             Tools.tsx (the tools and zoom), ItemBar.tsx (over the selected item), ArrowBar.tsx,
                     ItemMenu.tsx, Find.tsx: the bars every place a canvas is edited shows
 src/look/           tokens.css, kit.css, theme.ts, motion.ts (what leaves gets a moment, what moves
-                    glides), focus.ts, device.ts, Icon.tsx, Kbd.tsx (a keystroke hint), kinds.ts (what
-                    kind of thing a URL is, with the word and the icon for it)
+                    glides), focus.ts, device.ts, Icon.tsx, Kbd.tsx (a keystroke hint), Notices.tsx
+                    (what was just said, at the foot of the page), kinds.ts (what kind of thing a URL
+                    is, with the word and the icon for it)
 src/cloud/          main.tsx (opens a deck's view or a share's, by the address), cloud.css
-  page.ts, Notices.tsx, place.ts     what the page keeps whatever it shows: the theme, what was said,
+  page.ts, place.ts what the page keeps whatever it shows: the theme, what was said,
                     how an address is read
   deck.ts, holder.ts, where.ts       a deck: the socket and what is known of it, the cloud's holder,
                     where the page is
@@ -336,7 +354,7 @@ src/canvas/         main.tsx, shell.css, picture.ts (the page that shows one car
                     reach.ts (where a window is drawn when it was left off this screen),
                     Layers.tsx (apps' layers over the canvas and the windows, cut to their solid
                     boxes, D.16)
-  chrome/           Chrome.tsx (top row, notices, what the stage's bars are given), HostBar.tsx (a
+  chrome/           Chrome.tsx (top row, what the stage's bars are given), HostBar.tsx (a
                     card's or app's inspector and window, in browse mode), Launcher.tsx,
                     Notifications.tsx, Share.tsx (the sheets to share a canvas and to open a shared
                     one, B.10) with share-words.ts (what they say), Picture.tsx (a
@@ -353,10 +371,12 @@ src/kit/            kit.ts (zimmo/kit: what the built-in apps share, D.14)
 suite/              lib.mjs (starting a core, a cloud and a browser; what the checks share),
                     screens.mjs (the deck and the steps the screens' checks share), core.test.mjs (the
                     live core), screens-*.test.mjs (the desktop, agents, Documents, Settings, Home),
-                    editing.test.mjs, text.test.mjs and preview.test.mjs (the page in Chrome), sharing.test.mjs (a cloud, two cores
-                    and Chrome on each: sync and sharing, B.7, B.10), cloud.test.mjs (the deck in the
-                    cloud's viewer), cloud-share.test.mjs (a shared canvas there, in its two states),
-                    cloud-together.test.mjs (Edit together)
+                    editing.test.mjs, text.test.mjs and preview.test.mjs (the page in Chrome),
+                    sharing.test.mjs (a cloud, two cores and Chrome on each: sync and sharing, B.7,
+                    B.10), cloud.test.mjs (the deck in the cloud's viewer), cloud-share.test.mjs (a
+                    shared canvas there, in its two states), cloud-together.test.mjs (Edit together),
+                    stills.test.mjs (cards as pictures and live, C.3), fit.test.mjs (a card as tall as
+                    its contents, D.3)
 ```
 
 ## The core's regular work

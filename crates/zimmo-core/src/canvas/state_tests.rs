@@ -86,9 +86,9 @@ async fn the_persons_changes_are_told_only_to_agents_that_follow_the_state() {
 	// Ada made the card, so it is its last editor; that alone tells it nothing
 	core.call("card.create", json!({ "title": "Pricing" }), Caller::agent(&ada, None)).await.expect("made");
 	call(core, "state.set", json!({ "url": "#card/pricing", "key": "seats", "value": 12 })).await;
-	tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+	tokio::time::sleep(std::time::Duration::from_millis(350)).await;
 	core.states.tell_editors(core);
-	tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+	tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 	assert!(told(core, &ada).await.iter().all(|one| !one.contains("seats")), "nothing is pushed by default");
 	// Bo follows it: it starts from the state now, then hears the person's next change
 	let followed = core.call("state.subscribe", json!({ "url": "#card/pricing" }), Caller::agent(&bo, None)).await.expect("followed");
@@ -99,9 +99,9 @@ async fn the_persons_changes_are_told_only_to_agents_that_follow_the_state() {
 	assert_eq!(whole["state"]["seats"], 12);
 	assert_eq!(super::followers(core, "#card/pricing"), vec![bo.clone()]);
 	call(core, "state.set", json!({ "url": "#card/pricing", "key": "seats", "value": 20 })).await;
-	tokio::time::sleep(std::time::Duration::from_millis(3200)).await;
+	tokio::time::sleep(std::time::Duration::from_millis(350)).await;
 	core.states.tell_editors(core);
-	tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+	tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 	assert!(told(core, &bo).await.iter().any(|one| one.contains("seats 12 → 20")), "{:?}", told(core, &bo).await);
 	assert!(told(core, &ada).await.iter().all(|one| !one.contains("seats")));
 	// let go, it hears no more

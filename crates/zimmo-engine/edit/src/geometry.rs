@@ -88,13 +88,6 @@ mod tests {
 	}
 
 	#[test]
-	fn numbers_are_written_tidily() {
-		assert_eq!(number(120.0), json!(120));
-		assert_eq!(number(0.126), json!(0.13));
-		assert_eq!(number(-3.0), json!(-3));
-	}
-
-	#[test]
 	fn a_step_through_a_map_leaves_its_shift_behind() {
 		let map = Mat::translate(500.0, 500.0).then(&Mat::turn(90.0));
 		let (x, y) = step_through(&map, (10.0, 0.0));

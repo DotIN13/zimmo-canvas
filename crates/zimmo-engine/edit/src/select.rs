@@ -125,18 +125,23 @@ impl Editor {
 		}
 	}
 
+	/// A press with Shift: the item joins what is selected, or leaves it.
+	pub(crate) fn select_also(&mut self, view: &View, id: &str) {
+		let mut next = self.selection.clone();
+		match next.iter().position(|selected| selected == id) {
+			Some(place) => {
+				next.remove(place);
+			}
+			None => next.push(id.to_string()),
+		}
+		self.select(view, next);
+	}
+
 	/// A press on an item: it is selected, and the press may become a move.
 	pub(crate) fn press_on_item(&mut self, view: &View, id: String, screen: Point, canvas: Point, modifiers: Modifiers) -> Outcome {
 		let was_selected = self.selection.contains(&id);
 		if modifiers.shift {
-			let mut next = self.selection.clone();
-			match next.iter().position(|selected| *selected == id) {
-				Some(at) => {
-					next.remove(at);
-				}
-				None => next.push(id.clone()),
-			}
-			self.select(view, next);
+			self.select_also(view, &id);
 			if !self.selection.contains(&id) {
 				return Outcome::redrawn();
 			}

@@ -394,19 +394,7 @@ fn lines_changed(before: &str, after: &str) -> (usize, usize) {
 	(new.len() - shared, old.len() - shared)
 }
 
-impl crate::Synced for CardHistory {
-	fn have(&self) -> Vec<u8> {
-		CardHistory::have(self)
-	}
-
-	fn state(&self) -> Value {
-		loro::ToJson::to_json_value(&self.doc.get_deep_value())
-	}
-
-	fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, HistoryError> {
-		CardHistory::updates_since(self, have)
-	}
-}
+crate::replica::synced!(CardHistory);
 
 #[cfg(test)]
 #[path = "card_tests.rs"]

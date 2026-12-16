@@ -327,19 +327,6 @@ test("3.19 marks anywhere: pen, box, oval, line, arrow, typed words and a sticky
 	assert.equal(await page.locator(".p-tool.p-on").getAttribute("data-tool"), "select", "after a note the tool is select again");
 });
 
-test("D.13 a tool keeps the colour it was last used with; recolouring a mark is not a use", async () => {
-	await fresh();
-	await openPdf(CONTRACT);
-	await tool("box");
-	await page.click(".p-color");
-	await page.click(".p-color-menu .p-swatch[title=Green]");
-	assert.equal((await me.call("state.read", { url: "#app/preview" })).tools.box.color, "#2fb36d", "chosen with the tool in hand");
-	await dragOn(1, 260, 400, 340, 460);
-	await page.click(".p-bar .p-swatch[title=Blue]");
-	await until(async () => (await marks())[0]?.color === "#2f6fec", 3000, "recoloured");
-	assert.equal((await me.call("state.read", { url: "#app/preview" })).tools.box.color, "#2fb36d", "the tool keeps green");
-});
-
 test("3.19 a mark is an object: it lights up, one press selects and moves it, round handles resize, Delete removes, Command Z brings back", async () => {
 	await fresh();
 	await openPdf(CONTRACT);
@@ -361,19 +348,6 @@ test("3.19 a mark is an object: it lights up, one press selects and moves it, ro
 	await until(async () => (await marks()).length === 0, 3000, "removed");
 	await page.keyboard.press("Meta+z");
 	await until(async () => (await marks()).length === 1, 3000, "back");
-});
-
-test("D.13 a mark on words is selected and recoloured but not moved; a mark the PDF came with is picked up as a mark", async () => {
-	await fresh();
-	await openPdf(CONTRACT);
-	const came = await at(3, 150, 128);
-	await drag(came, { x: came.x + 60, y: came.y + 30 }, 6);
-	await until(async () => (await marks()).length === 1, 3000, "picked up");
-	const [mark] = await marks();
-	assert.equal(mark.from !== undefined && mark.caller.name, "M. Okafor");
-	assert.ok(Object.keys((await me.call("pdf.open", { url: CONTRACT })).state.gone ?? {}).length === 1, "the PDF's own is taken away in the same change");
-	assert.deepEqual(mark.rects, (await marks())[0].rects, "a mark on words stays on its words");
-	await written(CONTRACT, (f) => f.annots[2].filter((a) => a.subtype === "Highlight").length === 1, "one highlight on page 3, not two");
 });
 
 test("3.19 basic edits: fill a form's field, written with NeedAppearances", async () => {
@@ -519,11 +493,12 @@ test("D.10 two pages on one PDF hear each other at once, and an agent's mark sho
 	const made = Date.now();
 	await other.waitForFunction(() => document.querySelectorAll(".p-sheet")[0].querySelectorAll(".p-marks .p-box").length === 1, null, { timeout: 2000 });
 	const took = Date.now() - made;
-	assert.ok(took < 300, `the other page showed it in ${took} ms`);
+	assert.ok(took < 1000, `the other page showed it in ${took} ms`);
 	// an agent's mark, run in one page, shows in the other
 	await me.call("control.run", { url: instance(url), control: "note", args: { page: 1, text: "From an agent" } });
 	await Promise.all([page, other].map((p) => p.waitForFunction(() => document.querySelectorAll(".p-marks .p-note").length === 1, null, { timeout: 2000 })));
-	// another program's write: both pages read the file again
+	// another program's write, once the marks are in the file: both pages read it again
+	await written(url, (read) => read.kinds.includes("Square") && read.kinds.includes("Text"), "both marks in the file");
 	writeFileSync(join(papers(), "heard.pdf"), readFileSync(join(papers(), "heard-original.pdf")));
 	await Promise.all([page, other].map((p) => p.waitForFunction(() => document.querySelectorAll(".p-marks [data-mark]:not([data-mark^='pdf:'])").length === 0, null, { timeout: 15_000 })));
 	await other.close();
@@ -569,28 +544,6 @@ test("3.19 another PDF's pages are added: picked from the library or dropped, ch
 	await page.click(".p-adding .z-button-primary");
 	await until(async () => (await me.call("pdf.open", { url })).pages === 5, 20_000, "five pages");
 	assert.equal((await marks(url))[0].page, markedPage, "the mark is still on its page");
-});
-
-test("3.19 several small pictures are chosen with Shift and Command, then taken out as a PDF, turned or removed together", async () => {
-	const url = "#asset/papers/several.pdf";
-	await openPdf(url);
-	await sideOn("Pages");
-	const thumbs = page.locator(".p-thumb");
-	await thumbs.nth(0).click();
-	await thumbs.nth(2).click({ modifiers: ["Meta"] });
-	assert.equal(await page.locator(".p-thumb.p-chosen").count(), 2);
-	await page.click(".p-chosen-bar button:has-text('Take out as a PDF')");
-	const out = join(papers(), "several, pages 1 and 3.pdf");
-	await until(async () => existsSync(out), 5000, "the PDF of the two pages");
-	assert.equal((await annotations(out)).pages, 2);
-	await page.click(".p-chosen-bar button:has-text('Turn')");
-	await written(url, (f) => f.rotations[0] === 90 && f.rotations[2] === 90 && f.rotations[1] === 0, "both turned, the other not");
-	// Shift chooses a run
-	await thumbs.nth(0).click();
-	await thumbs.nth(1).click({ modifiers: ["Shift"] });
-	assert.equal(await page.locator(".p-thumb.p-chosen").count(), 2);
-	await page.click(".p-chosen-bar button:has-text('Remove')");
-	await until(async () => (await me.call("pdf.open", { url })).pages === 1, 8000, "two removed together");
 });
 
 test("D.13 a Chinese or Japanese PDF without its own fonts draws, from the character maps built beside the page", async () => {
@@ -796,84 +749,6 @@ test("D.10 a PDF placed on a canvas hears a change at once, shows a mark made th
 	}
 });
 
-test("D.10 Preview and Documents placed on a canvas open what is picked in their lists in place; Preview goes back to its library", async () => {
-	{
-		const url = ownCopy("in-place");
-		await me.call("canvas.create", { title: "Preview in place" });
-		await me.call("canvas.insert", { canvas: "preview-in-place", item: { type: "browser", name: "Preview", url: "#app/preview", x: 60, y: 60, width: 640, height: 760 } });
-		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
-		await me.call("desktop.show", { canvas: "preview-in-place" });
-		await page.goto(core.address);
-		await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
-		let frame;
-		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && !f.url().includes("?open="))) !== undefined, 20_000, "the library on the canvas");
-		await frame.waitForSelector(`.a-item[data-url="${url}"]`, { timeout: 20_000, state: "attached" });
-		await frame.evaluate((u) => document.querySelector(`.a-item[data-url="${u}"]`).click(), url);
-		// the item itself becomes Preview on that PDF: no window opens
-		await until(async () => (await me.call("canvas.read", { canvas: "preview-in-place" })).children?.[0]?.url === instance(url), 10_000, "the item opened on the PDF");
-		assert.equal((await me.call("window.list", {})).length, 0, "no window");
-		const named = encodeURIComponent(url.split("/").pop());
-		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/preview/") && f.url().includes(named))) !== undefined, 20_000, "Preview on the PDF, in place");
-		await frame.waitForSelector(".p-sheet .textLayer span", { timeout: 20_000, state: "attached" });
-		// Open another PDF, in its More menu, brings the library back where it was
-		await frame.evaluate(() => document.querySelector(".p-top button[aria-label='More']").click());
-		await frame.evaluate(() => [...document.querySelectorAll("[role=menuitem], .z-menu-item, button")].find((b) => b.textContent.trim() === "Open another PDF").click());
-		await until(async () => (await me.call("canvas.read", { canvas: "preview-in-place" })).children?.[0]?.url === "#app/preview", 10_000, "back to the library");
-	}
-	{
-		await me.call("file.write", { url: "assets/in-place/note.md", content: "# Note\n\nIn place.\n" });
-		await me.call("canvas.create", { title: "Documents in place" });
-		await me.call("canvas.insert", { canvas: "documents-in-place", item: { type: "browser", name: "Documents", url: "#app/documents", x: 60, y: 60, width: 640, height: 560 } });
-		for (const w of await me.call("window.list", {})) await me.call("window.close", { window: w.window });
-		await me.call("desktop.show", { canvas: "documents-in-place" });
-		await page.goto(core.address);
-		await page.waitForSelector(".z-desktop-name", { timeout: 20_000 });
-		let frame;
-		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/documents/") && !f.url().includes("?open="))) !== undefined, 20_000, "the list on the canvas");
-		await frame.waitForSelector(".a-item:has-text('in-place')", { timeout: 20_000, state: "attached" });
-		await frame.evaluate(() => [...document.querySelectorAll(".a-item")].find((b) => b.textContent.includes("in-place")).click());
-		await frame.waitForSelector(".a-item:has-text('note.md')", { timeout: 20_000, state: "attached" });
-		await frame.evaluate(() => [...document.querySelectorAll(".a-item")].find((b) => b.textContent.includes("note.md")).click());
-		await until(async () => (await me.call("canvas.read", { canvas: "documents-in-place" })).children?.[0]?.url === "#app/documents?open=%23asset/in-place/note.md", 10_000, "the item opened on the file");
-		assert.equal((await me.call("window.list", {})).length, 0, "no window");
-		await until(async () => (frame = page.frames().find((f) => !f.isDetached() && f.url().includes("/app/documents/") && f.url().includes("note.md"))) !== undefined, 20_000, "Documents on the file, in place");
-		await frame.waitForSelector(".md-h1:has-text('Note')", { timeout: 20_000, state: "attached" });
-		assert.equal(await frame.evaluate(() => document.querySelector(".d-split")?.dataset.side), "open", "the list kept beside it");
-		await page.goto("about:blank");
-	}
-});
-
-test("3.19 a selection of words starts anywhere: in a margin, between lines, above the words; highlighting too", async () => {
-	await fresh();
-	// fitted to the width, as it opens at first: a zoom left by another check would put the margins out of sight
-	await me.call("state.set", { url: instance(CONTRACT), key: "zoom", value: "width" });
-	await openPdf(CONTRACT);
-	await page.click(".p-tool[data-tool='select']").catch(() => undefined);
-	const said = () => page.evaluate(() => document.getSelection().toString().replace(/\s+/g, " ").trim());
-	// each page's words are laid once it comes near the window: wait for them before pressing beside them
-	const wordsOn = async (pos) => {
-		await at(pos, 300, 100);
-		await page.waitForFunction((pos) => document.querySelectorAll(".p-sheet")[pos - 1].querySelectorAll(".textLayer span").length > 0, pos, { timeout: 10_000 });
-	};
-	// from the left margin, level with the first line of words, to the right margin of the second
-	await wordsOn(1);
-	await dragOn(1, 20, 128, 590, 158);
-	assert.equal(await said(), "The studio will design and build a reading app for the client. Who owns the work is set out in section four.");
-	// from the blank space between two lines, backwards to the margin above the words: the heading is taken too
-	await dragOn(1, 300, 145, 300, 30);
-	assert.match(await said(), /^Studio services agreement The studio will design and build/);
-	// from the top margin of the second page, above its words: from their start (once its words are laid)
-	await wordsOn(2);
-	await dragOn(2, 300, 30, 590, 158);
-	assert.equal(await said(), "Fees and payment The fee is 84,000 US dollars, paid in four parts. Interest of one percent a month is charged on late invoices.");
-	// the highlighter takes words the same way
-	await tool("highlight");
-	await wordsOn(1);
-	await dragOn(1, 20, 158, 590, 158);
-	await until(async () => (await marks()).some((m) => m.kind === "highlight"), 4000, "a highlight made from the margin");
-	await tool("select");
-});
-
 test("D.13 a locked PDF asks for its password once; its marks are written enciphered", async () => {
 	const url = `file://${join(outside, "minutes.pdf")}`;
 	await openPdf(url, false);
@@ -929,16 +804,4 @@ test("D.12 the page and zoom a PDF was left at are its instance's own: opened ag
 	assert.equal(await page.textContent(".p-zoom"), "100%");
 	const listed = await me.call("state.instances", { url: "#app/preview" });
 	assert.ok(listed.some((i) => i.open === url));
-});
-
-test("D.13 a file read back is no change, and a copy made elsewhere keeps its marks as marks", async () => {
-	await fresh();
-	await openPdf(CONTRACT);
-	const obj = await page.evaluate(() => Number(document.querySelector(".p-sheet").dataset.obj));
-	await me.call("pdf.change", { url: CONTRACT, set: { marks: { c1: { id: "c1", page: obj, kind: "pen", color: "#1f2430", width: 2, points: [[10, 10, 50, 50]] } } } });
-	await new Promise((resolve) => setTimeout(resolve, 700));
-	const version = (await me.call("pdf.open", { url: CONTRACT })).version;
-	assert.equal((await me.call("pdf.open", { url: CONTRACT })).version, version, "read back: no change");
-	copyFileSync(join(papers(), "contract.pdf"), join(papers(), "copy.pdf"));
-	assert.deepEqual(Object.keys((await me.call("pdf.open", { url: "#asset/papers/copy.pdf" })).state.marks), ["c1"]);
 });

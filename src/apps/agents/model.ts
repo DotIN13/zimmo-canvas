@@ -194,7 +194,7 @@ export function choicesFor(runtimes: Runtime[], runtime: string): { models: { id
 }
 
 /** One event of a conversation as a line: who speaks, its words, and how it is shown. Events that say nothing to a person answer undefined. */
-export function eventLine(event: AgentEvent, name: string): { speaker: string; words: string; tone: "person" | "agent" | "tool" | "ask" } | undefined {
+function eventLine(event: AgentEvent, name: string): { speaker: string; words: string; tone: "person" | "agent" | "tool" | "ask" } | undefined {
 	const data = (event.data ?? {}) as { line?: unknown; text?: unknown; question?: unknown };
 	const words = String(data.line ?? data.text ?? data.question ?? "").trim();
 	if (event.kind === "usage" || event.kind === "status" || !words) return undefined;

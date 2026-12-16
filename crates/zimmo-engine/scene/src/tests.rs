@@ -437,34 +437,3 @@ fn only_a_top_level_frame_with_a_name_has_one_drawn() {
 	assert_eq!(name("named").as_deref(), Some("Launch"));
 	assert_eq!((name("inner"), name("plain"), name("blank"), name("box")), (None, None, None, None));
 }
-
-/// Not a check but a measure: a drag step on a big canvas with arrows on it. Run with
-/// `cargo test -p engine-scene --release -- --ignored --nocapture big_canvas`.
-#[test]
-#[ignore]
-fn big_canvas_drag_step_time() {
-	let mut children = Vec::new();
-	for i in 0..6000 {
-		children.push(json!({"type":"rectangle","id":format!("r{i}"),"x":(i % 100) * 140,"y":(i / 100) * 120,"width":100,"height":80}));
-	}
-	for i in 0..60 {
-		children.push(
-			json!({"type":"path","id":format!("a{i}"),"metadata":{"type":"arrow","start":{"item":format!("r{}", i * 7)},"end":{"item":format!("r{}", i * 7 + 1)}}}),
-		);
-	}
-	let mut d = doc(json!({ "children": children }));
-	let mut s = Scene::named("big", &d, false, &Estimate);
-	let steps = 60;
-	let started = std::time::Instant::now();
-	for step in 0..steps {
-		let applied = d.apply(&[Change::Set { id: "r5000".into(), key: "x".into(), value: Some(json!(step)) }]).unwrap();
-		s.update(&d, Some(&applied), &Estimate);
-	}
-	let per = started.elapsed().as_secs_f64() * 1000.0 / steps as f64;
-	let started = std::time::Instant::now();
-	for _ in 0..1000 {
-		std::hint::black_box(s.find("r5999"));
-	}
-	let find = started.elapsed().as_secs_f64() * 1000.0 / 1000.0;
-	println!("a drag step with 6,000 items and 60 arrows: {per:.2} ms; one find by id: {find:.3} ms");
-}

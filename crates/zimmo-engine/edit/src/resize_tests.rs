@@ -58,6 +58,16 @@ fn a_resized_edge_snaps_to_a_neighbour_and_shows_the_guide() {
 }
 
 #[test]
+fn a_card_given_a_height_by_hand_no_longer_follows_its_contents() {
+	let mut desk = Desk::editing(json!({"children":[{"type":"card","id":"c","url":"#card/plan","x":0,"y":0,"width":200,"height":100}]}));
+	desk.command("select", json!({ "ids": ["c"] })).unwrap();
+	desk.drag((200.0, 100.0), (260.0, 160.0), META);
+	assert!(!desk.file().to_string().contains("grow"), "wider by a corner, it goes on following them");
+	desk.drag((130.0, 160.0), (130.0, 200.0), META);
+	assert!(desk.file().to_string().contains("\"grow\":false"), "{}", desk.file());
+}
+
+#[test]
 fn a_box_is_never_resized_to_nothing() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(250.0, 50.0, NONE);

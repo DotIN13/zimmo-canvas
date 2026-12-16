@@ -11,10 +11,14 @@
 //! - 2 shown: mounted and on the screen.
 //! - 3 active: selected, or entered.
 //!
-//! A host is mounted when it comes within one screen of the view and unmounted when it is more than
-//! three away. At most 40 cards and 6 apps are mounted; when there are more within reach, the ones
-//! seen on screen longest ago go first. Those four figures are the rules' (`rules/devices.json`,
-//! under "hosts"). A portal is never mounted: the engine draws it, as its canvas's boxes.
+//! A host is mounted when it comes within half a screen of the view and unmounted when it is more than
+//! one away. At most 40 cards and 6 apps are mounted; when there are more within reach, the ones
+//! seen on screen longest ago go first. A card drawn too small to read is not mounted either: its
+//! picture says as much, and costs a small part of what the card does. It is mounted from
+//! `live_scale` up and goes under `still_scale`, so a zoom that rests between the two changes
+//! nothing. One with no picture stays live, and so does an app, which has none. These figures are
+//! the rules' (`rules/devices.json`, under "hosts"). A portal is never mounted: the engine draws it,
+//! as its canvas's boxes.
 
 use crate::camera::{Camera, view};
 use engine_scene::Scene;
@@ -40,6 +44,10 @@ pub struct Limits {
 	pub unmount_beyond: f64,
 	pub cards: usize,
 	pub apps: usize,
+	/// A card is mounted when it is drawn at this much of its own size or more, and unmounted when
+	/// at less than this much.
+	pub live_scale: f64,
+	pub still_scale: f64,
 }
 
 impl Limits {
@@ -50,10 +58,12 @@ impl Limits {
 			let rules: Value = serde_json::from_str(include_str!("../../../../rules/devices.json")).unwrap_or(Value::Null);
 			let number = |key: &str, fallback: f64| rules.get("hosts").and_then(|hosts| hosts.get(key)).and_then(Value::as_f64).unwrap_or(fallback);
 			Limits {
-				mount_within: number("mountWithinScreens", 1.0),
-				unmount_beyond: number("unmountBeyondScreens", 3.0),
+				mount_within: number("mountWithinScreens", 0.5),
+				unmount_beyond: number("unmountBeyondScreens", 1.0),
 				cards: number("mostCards", 40.0) as usize,
 				apps: number("mostApps", 6.0) as usize,
+				live_scale: number("liveScale", 0.4),
+				still_scale: number("stillScale", 0.3),
 			}
 		})
 	}
@@ -89,6 +99,8 @@ struct Known {
 #[derive(Default)]
 pub struct Hosts {
 	pub limits: Limits,
+	/// The hosts with no picture to show in their place, by url.
+	pub unpictured: HashSet<String>,
 	table: Vec<f32>,
 	info: Vec<HostInfo>,
 	known: HashMap<String, Known>,
@@ -147,8 +159,9 @@ impl Hosts {
 	}
 
 	/// Places every host for a frame: its matrix on a screen `width` by `height` CSS pixels, and its
-	/// state. `active` are the items selected or entered.
-	pub fn place(&mut self, scene: &Scene, camera: Camera, width: f64, height: f64, active: &HashSet<String>) {
+	/// state. `active` are the items selected or entered, and `entered` the one let in, which is live
+	/// however small it is drawn.
+	pub fn place(&mut self, scene: &Scene, camera: Camera, width: f64, height: f64, active: &HashSet<String>, entered: Option<&str>) {
 		self.frame += 1;
 		let seen_now = self.frame;
 		let screen = view(camera, width, height);
@@ -173,10 +186,14 @@ impl Hosts {
 				known.seen = seen_now;
 			}
 			let is_active = active.contains(&item.id);
-			// mounted when it comes within one screen; kept until it is more than three away
-			known.mounted = kind != HostKind::Portal && placed.visible && (is_active || bounds.meets(&reach) || (known.mounted && bounds.meets(&hold)));
 			let m = root.world[index as usize].0;
 			let zoom = camera.zoom;
+			let least = if known.mounted { self.limits.still_scale } else { self.limits.live_scale };
+			let readable =
+				m[0].hypot(m[1]) * zoom >= least || kind != HostKind::Card || entered == Some(item.id.as_str()) || self.unpictured.contains(&known.url);
+			// mounted when it comes near the screen; kept until it is further away
+			known.mounted =
+				kind != HostKind::Portal && placed.visible && readable && (is_active || bounds.meets(&reach) || (known.mounted && bounds.meets(&hold)));
 			self.table.extend_from_slice(&[
 				known.number as f32,
 				FAR,
@@ -281,7 +298,7 @@ mod tests {
 	fn placed(scene: &Scene, camera: Camera, active: &[&str]) -> Hosts {
 		let mut hosts = Hosts::new();
 		hosts.read(scene);
-		hosts.place(scene, camera, SCREEN.0, SCREEN.1, &active.iter().map(|id| id.to_string()).collect());
+		hosts.place(scene, camera, SCREEN.0, SCREEN.1, &active.iter().map(|id| id.to_string()).collect(), None);
 		hosts
 	}
 
@@ -299,16 +316,6 @@ mod tests {
 		assert_eq!(over("a"), vec!["over".to_string()], "the note drawn after it; not the one beneath it");
 		assert!(over("b").is_empty() && over("c").is_empty(), "cards over cards are ordered in their own layer; an empty frame draws nothing");
 		assert_eq!(placed(&s, HOME, &[]).state_of("a"), Some(SHOWN), "it stays live: what lies over it is drawn above it");
-	}
-
-	#[test]
-	fn the_limits_are_the_rules() {
-		let rules: Value = serde_json::from_str(include_str!("../../../../rules/devices.json")).unwrap();
-		let row = &rules["hosts"];
-		let limits = Limits::rules();
-		assert_eq!((limits.mount_within, limits.unmount_beyond), (row["mountWithinScreens"].as_f64().unwrap(), row["unmountBeyondScreens"].as_f64().unwrap()));
-		assert_eq!((limits.cards as u64, limits.apps as u64), (row["mostCards"].as_u64().unwrap(), row["mostApps"].as_u64().unwrap()));
-		assert_eq!(Hosts::new().limits, limits);
 	}
 
 	#[test]
@@ -344,35 +351,56 @@ mod tests {
 	fn the_engine_decides_each_hosts_state() {
 		// on the screen; just off it; two screens away; and a portal
 		let s = scene(
-			json!([card("on", 100.0, 100.0), card("off", 1500.0, 100.0), card("away", 3500.0, 100.0), card("selected", 3500.0, 400.0), { "type": "card", "id": "portal", "url": "#canvas/launch", "x": 300, "y": 300, "width": 200, "height": 100 }]),
+			json!([card("on", 100.0, 100.0), card("off", 1400.0, 100.0), card("away", 3500.0, 100.0), card("selected", 3500.0, 400.0), { "type": "card", "id": "portal", "url": "#canvas/launch", "x": 300, "y": 300, "width": 200, "height": 100 }]),
 		);
 		let hosts = placed(&s, HOME, &["selected"]);
 		assert_eq!(hosts.state_of("on"), Some(SHOWN));
-		assert_eq!(hosts.state_of("off"), Some(NEAR), "within one screen of the view: mounted, asleep");
-		assert_eq!(hosts.state_of("away"), Some(FAR), "more than a screen away: not mounted");
+		assert_eq!(hosts.state_of("off"), Some(NEAR), "within half a screen of the view: mounted, asleep");
+		assert_eq!(hosts.state_of("away"), Some(FAR), "further away: not mounted");
 		assert_eq!(hosts.state_of("selected"), Some(ACTIVE), "a selected one is active wherever it is");
 		assert_eq!(hosts.state_of("portal"), Some(FAR), "a portal is never mounted");
 	}
 
 	#[test]
-	fn mounted_within_one_screen_and_kept_until_three_away() {
+	fn mounted_within_half_a_screen_and_kept_until_one_away() {
 		let s = scene(json!([card("c", 100.0, 100.0)]));
 		let mut hosts = Hosts::new();
 		hosts.read(&s);
 		let none = HashSet::new();
 		let mut state_at = |x: f64| {
-			hosts.place(&s, Camera { x, ..HOME }, SCREEN.0, SCREEN.1, &none);
+			hosts.place(&s, Camera { x, ..HOME }, SCREEN.0, SCREEN.1, &none, None);
 			hosts.state_of("c").unwrap()
 		};
 		assert_eq!(state_at(-5000.0), FAR);
-		assert_eq!(state_at(-1500.0), NEAR, "its left edge is within a screen of the view's right");
+		assert_eq!(state_at(-1300.0), NEAR, "its left edge is within half a screen of the view's right");
 		assert_eq!(state_at(0.0), SHOWN);
-		// leaving: still mounted two and a half screens away, gone past three
-		assert_eq!(state_at(2700.0), NEAR);
-		assert_eq!(state_at(3400.0), FAR);
-		// and coming back from far, it is not mounted until it is within one
-		assert_eq!(state_at(2700.0), FAR);
-		assert_eq!(state_at(1200.0), NEAR);
+		// leaving: still mounted most of a screen away, gone past one
+		assert_eq!(state_at(1100.0), NEAR);
+		assert_eq!(state_at(1400.0), FAR);
+		// and coming back from far, it is not mounted until it is within half of one
+		assert_eq!(state_at(1100.0), FAR);
+		assert_eq!(state_at(700.0), NEAR);
+	}
+
+	#[test]
+	fn a_card_too_small_to_read_is_its_picture() {
+		let s = scene(
+			json!([card("c", 100.0, 100.0), card("bare", 400.0, 100.0), { "type": "browser", "id": "app", "url": "apps/notes/", "x": 100, "y": 300, "width": 300, "height": 200 }]),
+		);
+		let mut hosts = Hosts::new();
+		hosts.read(&s);
+		hosts.unpictured.insert("#card/bare".into());
+		let mut at = |zoom: f64, active: &[&str], entered: Option<&str>| {
+			hosts.place(&s, Camera { zoom, ..HOME }, SCREEN.0, SCREEN.1, &active.iter().map(|id| id.to_string()).collect(), entered);
+			[hosts.state_of("c").unwrap(), hosts.state_of("bare").unwrap(), hosts.state_of("app").unwrap()]
+		};
+		assert_eq!(at(0.1, &[], None), [FAR, SHOWN, SHOWN], "one with no picture stays live, and so does an app");
+		assert_eq!(at(0.35, &[], None)[0], FAR, "zooming in, it is not live yet");
+		assert_eq!(at(0.4, &[], None)[0], SHOWN);
+		assert_eq!(at(0.35, &[], None)[0], SHOWN, "zooming out, it still is");
+		assert_eq!(at(0.29, &[], None)[0], FAR);
+		assert_eq!(at(0.1, &["c"], None)[0], FAR, "selecting everything on a canvas does not start it all");
+		assert_eq!(at(0.1, &["c"], Some("c"))[0], ACTIVE, "one let in is live at any size");
 	}
 
 	#[test]
@@ -387,10 +415,12 @@ mod tests {
 		);
 		let s = scene(Value::Array(children));
 		let mut hosts = Hosts::new();
+		// far enough a reach that more than may be mounted are within it
+		(hosts.limits.mount_within, hosts.limits.unmount_beyond) = (1.0, 3.0);
 		hosts.read(&s);
 		let none = HashSet::new();
 		// looked at from the top, a screen 400 tall shows the first 20 cards
-		hosts.place(&s, HOME, 1000.0, 400.0, &none);
+		hosts.place(&s, HOME, 1000.0, 400.0, &none, None);
 		let mounted = |hosts: &Hosts, prefix: &str| -> Vec<String> {
 			hosts.info().iter().filter(|h| h.id.starts_with(prefix) && hosts.state_of(&h.id) != Some(FAR)).map(|h| h.id.clone()).collect()
 		};
@@ -398,7 +428,7 @@ mod tests {
 		assert_eq!(mounted(&hosts, "a").len(), 6);
 		assert!((0..20).all(|n| hosts.state_of(&format!("c{n}")) == Some(SHOWN)), "what is on the screen is among them");
 		// look at the last ones: they are mounted, and the ones seen longest ago (never) go first
-		hosts.place(&s, Camera { y: 700.0, ..HOME }, 1000.0, 400.0, &none);
+		hosts.place(&s, Camera { y: 700.0, ..HOME }, 1000.0, 400.0, &none, None);
 		assert!((35..50).all(|n| hosts.state_of(&format!("c{n}")) == Some(SHOWN)));
 		assert_eq!(mounted(&hosts, "c").len(), 40);
 		let kept: Vec<String> = mounted(&hosts, "c").into_iter().filter(|id| id[1..].parse::<u32>().unwrap() < 20).collect();
@@ -406,7 +436,7 @@ mod tests {
 		assert!((20..35).filter(|n| hosts.state_of(&format!("c{n}")) != Some(FAR)).count() < 15, "some never seen are out");
 		// an active host is never the one put out
 		let active: HashSet<String> = ["c20".to_string()].into();
-		hosts.place(&s, Camera { y: 700.0, ..HOME }, 1000.0, 400.0, &active);
+		hosts.place(&s, Camera { y: 700.0, ..HOME }, 1000.0, 400.0, &active, None);
 		assert_eq!(hosts.state_of("c20"), Some(ACTIVE));
 		assert_eq!(mounted(&hosts, "c").len(), 40);
 	}

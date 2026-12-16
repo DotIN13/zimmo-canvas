@@ -123,8 +123,11 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 				tell();
 				break;
 			case "image":
-				inner.putImage(message.url, message.bitmap);
+				inner.putImage(message.url, message.bitmap, message.width, message.height);
 				wake();
+				break;
+			case "gone":
+				for (const url of message.urls) inner.dropImage(url);
 				break;
 			case "icon":
 				inner.putIcon(message.key, message.paths);

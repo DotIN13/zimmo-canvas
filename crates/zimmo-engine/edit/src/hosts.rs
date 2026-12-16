@@ -31,14 +31,7 @@ impl Editor {
 		self.typing = None;
 		self.last_press = Some(target);
 		if modifiers.shift {
-			let mut next = self.selection.clone();
-			match next.iter().position(|selected| *selected == id) {
-				Some(at) => {
-					next.remove(at);
-				}
-				None => next.push(id.clone()),
-			}
-			self.select(view, next);
+			self.select_also(view, &id);
 		} else {
 			self.select(view, vec![id.clone()]);
 		}

@@ -3,6 +3,7 @@
 
 import { createSignal } from "solid-js";
 import { QUICK } from "../look/motion.ts";
+import type { Notice } from "../look/Notices.tsx";
 import { switchTheme } from "../look/theme.ts";
 
 // ---- the theme: the system's, or what the person chose here
@@ -36,13 +37,6 @@ systemDark.addEventListener("change", () => { if (!keptTheme()) setTheme(systemD
 
 // ---- what is said to the person
 
-export interface Notice {
-	id: number;
-	text: string;
-	/** Something to do about it, offered beside the words. */
-	action?: { label: string; run(): void } | undefined;
-	leaving?: boolean;
-}
 const [notices, setNotices] = createSignal<readonly Notice[]>([]);
 export { notices };
 let lastNotice = 0;

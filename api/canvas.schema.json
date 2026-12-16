@@ -331,6 +331,10 @@
           "type": "string",
           "description": "#card/<name>."
         },
+        "grow": {
+          "type": "boolean",
+          "description": "True: this box is always as tall as the card's contents. False: it keeps its height and the contents scroll. Left out, what card.json says."
+        },
         "cornerRadius": {
           "type": "number | [tl, tr, br, bl]",
           "description": "Its box's corners, which clip the live page; 12 when left out. A card rounded in its own HTML for when it stands alone gives the same radius here."

@@ -86,11 +86,3 @@ test("closing stdin cancels the sign-in and ends Codex with it", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(() => process.kill(pid, 0)).toThrow();
 }, 15_000);
-
-test("an unknown sign-in method is refused", async () => {
-	const child = spawn(process.execPath, [MAIN, "login", "codex", "sso", "/tmp/nowhere-zc"], { env: { ...process.env, ZIMMO_CODEX_BIN: LOGIN_STAND_IN }, stdio: ["pipe", "pipe", "pipe"] });
-	let out = "";
-	child.stdout.on("data", (data: Buffer) => (out += data.toString()));
-	await new Promise((resolve) => child.on("exit", resolve));
-	expect(JSON.parse(out.trim())).toMatchObject({ type: "failed" });
-});

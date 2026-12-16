@@ -4,14 +4,15 @@
 // Every frame the engine hands over a table of 12 numbers per host (face.ts, `hosts()`):
 //
 //   [ id, state, a, b, c, d, tx, ty, width, height, zIndex, _ ]
-//   state  0 far      no element; the engine draws its picture
+//   state  0 far      no element; the engine draws its picture (away from the screen, or too small to read)
 //          1 near     mounted and asleep (view.awake false), hidden behind its picture
 //          2 shown    awake and visible
 //          3 active   selected or opened (view.active true)
 //
 // Each host is a div in the one layer over the engine's canvas, holding a card's shadow root or an
 // app's iframe, moved by the CSS matrix(a, b, c, d, tx, ty). A host is mounted when its state
-// leaves 0 and taken down when it returns to 0 or it is no longer in the table. `place` runs every
+// leaves 0 and taken down when it returns to 0 or it is no longer in the table; one the person is
+// typing in or listening to stays until they are done, and one woken for a control a while after. `place` runs every
 // frame, so it allocates nothing and writes a style only when that host's numbers differ from the
 // frame before.
 
@@ -21,6 +22,7 @@ import { instanceOpen, instanceSelf } from "../bridge/bridge.ts";
 import { BridgeError } from "../bridge/bridge.ts";
 import { mountCard } from "../bridge/card.ts";
 import type { View } from "../bridge/face.ts";
+import type { Contents } from "../bridge/fit.ts";
 import type { HostDeps, MountApp, MountCard, Mounted } from "../bridge/host-face.ts";
 import { needOf } from "../bridge/refresh.ts";
 import rules from "../../rules/devices.json";
@@ -51,13 +53,20 @@ export interface World {
 	openChanged(open: string, version: string, caller: Caller): void;
 	/** Runs a control on a card or app mounted here; rejects when it is not. */
 	runControl(url: Url, name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void, caller?: Caller): Promise<Json>;
+	/** Starts a card or app of this canvas that is not running, out of sight, for a control to run in: true once it has started. */
+	wake(url: Url): Promise<boolean>;
+	/** Whether the box of a running card is as tall as its contents; undefined for a card that is not running, or an app. */
+	fits(id: string): boolean | undefined;
 	/** True while the person is typing in a card or app here: it owns the keyboard. */
 	holdsFocus(): boolean;
 	destroy(): void;
 }
 
+/** Hears how tall the contents of the card in an item are, when its box is not (D.3). */
+export type HearContents = (item: string, contents: Contents) => void;
+
 /** `layer` is the one element over the engine's canvas; the world puts each host in it. */
-export type CreateWorld = (layer: HTMLElement, deps: HostDeps) => World;
+export type CreateWorld = (layer: HTMLElement, deps: HostDeps, heard?: HearContents) => World;
 
 /** Rounds a card's or app's element by its item's corners, in canvas units like its size, so its
  * matrix scales them with it. They are the corners its frame is drawn with: the item's
@@ -85,11 +94,20 @@ interface Slot {
 	/** The frame it was last in the table. */
 	seen: number;
 	state: number;
+	/** Whether it stays though the engine has let it go, and the frame to find out again. */
+	stays: boolean;
+	asksAgain: number;
 	takesPointer: boolean;
 	/** How large it is drawn now (the length of its matrix's first column: the canvas's zoom), and the scale its view was last told. */
 	scale: number;
 	told: number;
 }
+
+/** How many frames pass between asking a card that the engine let go whether it is still busy. */
+const ASK_EVERY = 30;
+/** How long a card woken for a control keeps running after, for the next one, in milliseconds; and how long it may take to start. */
+const WOKEN_FOR = 60_000;
+const WAKES_WITHIN = 10_000;
 
 export interface WorldParts {
 	mountCard: MountCard;
@@ -101,7 +119,7 @@ export interface WorldParts {
 }
 
 export function createWorldWith(parts: WorldParts): CreateWorld {
-	return (layer, deps) => {
+	return (layer, deps, heard) => {
 		const slots = new Map<number, Slot>();
 		/** The same slots in a list, for the passes that visit every one without making an iterator. */
 		const list: Slot[] = [];
@@ -112,6 +130,8 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 		let letInId: string | null = null;
 		let theme: "light" | "dark" | undefined;
 		let frame = 0;
+		/** Cards and apps woken for a control, by url, and until when. */
+		const woken = new Map<Url, number>();
 		/** Whether a moving host gets a layer of its own in this browser. */
 		const layered = rules.layers[parts.engine].whilePanning;
 
@@ -127,9 +147,10 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 			layer.append(element);
 			const mounted = entry.kind === "card" ? parts.mountCard(element, entry.url, deps) : parts.mountApp(element, entry.url, deps);
 			if (theme) mounted.setView({ theme });
-			const slot: Slot = { number, entry, element, mounted, last: new Float32Array(HOST_NUMBERS).fill(Number.NaN), seen: frame, state: HostState.Far, takesPointer: false, scale: 1, told: 1 };
+			const slot: Slot = { number, entry, element, mounted, last: new Float32Array(HOST_NUMBERS).fill(Number.NaN), seen: frame, state: HostState.Far, stays: false, asksAgain: 0, takesPointer: false, scale: 1, told: 1 };
 			slots.set(number, slot);
 			list.push(slot);
+			if (heard) mounted.onContents?.((contents) => heard(slot.entry.id, contents));
 			return slot;
 		};
 
@@ -167,11 +188,25 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 			slot.mounted.setView({ scale });
 		};
 
-		/** Writes what differs between a row of the table and the row applied last. */
-		const apply = (slot: Slot, table: Float32Array, offset: number) => {
+		const isWoken = (url: Url): boolean => {
+			const until = woken.get(url);
+			if (until === undefined) return false;
+			if (until > performance.now()) return true;
+			woken.delete(url);
+			return false;
+		};
+
+		/** Whether a host the engine let go stays on the page for now. */
+		const stays = (slot: Slot): boolean => {
+			if (frame < slot.asksAgain) return slot.stays;
+			slot.asksAgain = frame + ASK_EVERY;
+			return (slot.stays = isWoken(slot.entry.url) || slot.mounted.busy?.() === true);
+		};
+
+		/** Writes what differs between a row of the table and the row applied last, in the state given. */
+		const apply = (slot: Slot, table: Float32Array, offset: number, state: number) => {
 			const last = slot.last;
 			const style = slot.element.style;
-			const state = table[offset + HostField.State]!;
 			if (last[HostField.State] !== state) {
 				slot.state = state;
 				style.visibility = state >= HostState.Shown ? "visible" : "hidden";
@@ -195,6 +230,7 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 			}
 			if (last[HostField.ZIndex] !== table[offset + HostField.ZIndex]) style.zIndex = String(table[offset + HostField.ZIndex]);
 			for (let index = 0; index < HOST_NUMBERS; index++) last[index] = table[offset + index]!;
+			last[HostField.State] = state;
 		};
 
 		return {
@@ -220,10 +256,15 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 				for (let offset = 0; offset + HOST_NUMBERS <= table.length; offset += HOST_NUMBERS) {
 					const number = table[offset + HostField.Id]!;
 					let slot = slots.get(number);
-					if (table[offset + HostField.State] === HostState.Far) {
-						if (slot) unmount(slot);
-						continue;
-					}
+					let state = table[offset + HostField.State]!;
+					if (state === HostState.Far) {
+						if (slot ? !stays(slot) : woken.size === 0 || !isWoken(entries.get(number)?.url ?? "")) {
+							if (slot) unmount(slot);
+							continue;
+						}
+						// as it was: one in use goes on showing, one only woken stays out of sight
+						state = slot ? Math.max(slot.state, HostState.Near) : HostState.Near;
+					} else if (slot) slot.asksAgain = 0;
 					if (!slot) {
 						const entry = entries.get(number);
 						// Not said yet by setHosts, or not a card or an app (a portal on Home): nothing to mount.
@@ -232,7 +273,7 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 					}
 					slot.seen = frame;
 					seen++;
-					apply(slot, table, offset);
+					apply(slot, table, offset, state);
 				}
 				// A host no longer in the table is taken down as one that went far.
 				if (seen < list.length) for (let index = list.length - 1; index >= 0; index--) if (list[index]!.seen !== frame) unmount(list[index]!);
@@ -286,6 +327,25 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 				for (const slot of list) if (slot.entry.url === url && (!best || slot.state > best.state)) best = slot;
 				if (!best) return Promise.reject(new BridgeError("not-found", `${url} is not open on this canvas, so its controls cannot run.`));
 				return best.mounted.runControl(name, args, report, caller);
+			},
+			async wake(url) {
+				let known = false;
+				for (const entry of entries.values()) if (entry.url === url && (parts.mounts ?? mountable)(entry)) known = true;
+				if (!known) return false;
+				const by = performance.now() + WAKES_WITHIN;
+				woken.set(url, performance.now() + WOKEN_FOR);
+				while (performance.now() < by) {
+					const slot = list.find((one) => one.entry.url === url);
+					if (slot) return (await slot.mounted.started).ok;
+					// the next frame puts it on the page; a canvas that is not drawing has none
+					await new Promise((resolve) => setTimeout(resolve, 30));
+				}
+				return false;
+			},
+			fits(id) {
+				const slot = list.find((one) => one.entry.id === id);
+				const contents = slot?.mounted.contents?.();
+				return contents && Math.abs(contents.height - slot!.last[HostField.Height]!) <= 1;
 			},
 			holdsFocus() {
 				for (let index = 0; index < list.length; index++) if (list[index]!.mounted.holdsFocus()) return true;

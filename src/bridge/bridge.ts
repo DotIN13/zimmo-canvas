@@ -381,7 +381,7 @@ export function retryWaitingState(): void {
 }
 
 /** A control as the inspector and the core read it: an argument given as a list of words is a choice among them. */
-export function describeControl(control: Control): ControlDescription {
+function describeControl(control: Control): ControlDescription {
 	const args: Record<string, ControlArg> = {};
 	for (const [name, arg] of Object.entries(control.args ?? {})) args[name] = Array.isArray(arg) ? { type: "choice", values: [...arg] } : arg;
 	return { label: control.label, args, progress: control.progress === true };

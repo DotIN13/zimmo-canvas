@@ -3,7 +3,7 @@
 // the browser's own copy, cut and paste, so the keys and the menu do the same thing.
 
 import { For, onSettled, Show } from "solid-js";
-import { ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Group, History, Link, Maximize2, Scissors, Trash2, Ungroup } from "lucide";
+import { ArrowDownToLine, ArrowUpToLine, ClipboardPaste, Copy, CopyPlus, Group, History, Link, Maximize2, MoveVertical, Scissors, Trash2, Ungroup } from "lucide";
 import type { IconNode } from "lucide";
 import type { StageHandle } from "../Stage.tsx";
 import { Icon } from "../../look/Icon.tsx";
@@ -35,6 +35,7 @@ export function ItemMenu(props: { stage: StageHandle; at: MenuAt; leaving?: bool
 						...(selected().length > 1 ? ([[Group, "Group", run("group"), "⌘G"]] as Line[]) : ([[Ungroup, "Ungroup", run("ungroup"), "⇧⌘G"]] as Line[])),
 						null,
 						...(offers.pickLink ? ([[Link, "Link to", () => offers.pickLink!({ hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { href, ...how }) })]] as Line[]) : []),
+						...(host()?.kind === "card" && props.stage.holder.measured && props.stage.world.fits(host()!.id) === false ? ([[MoveVertical, "Fit height to contents", () => void props.stage.command("set", { ids: [host()!.id], fields: { grow: true } })]] as Line[]) : []),
 						...(host() && offers.openWindow ? ([[Maximize2, "Open in a window", () => offers.openWindow!(host()!.url)]] as Line[]) : []),
 						null,
 						[Trash2, "Delete", run("delete"), "⌫"],

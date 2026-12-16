@@ -60,7 +60,7 @@ const KEYCHAINS = process.platform === "darwin" ? [join(homedir(), "Library", "K
 const GOOGLE_LEVELS = ["low", "medium", "high", "xhigh"];
 
 /** An email in what a CLI said on signing in ("Logged in as ada@example.com"). */
-export function emailIn(said: string): string | undefined {
+function emailIn(said: string): string | undefined {
 	return /(?:logged|signed) in as\s+([^\s()<>"']+@[^\s()<>"']+?)[.,;:]?(?:\s|\(|$)/i.exec(said)?.[1];
 }
 

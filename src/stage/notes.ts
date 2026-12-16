@@ -30,8 +30,10 @@ export type FromWorker =
 	| { type: "said"; notes: string }
 	/** The worker missed a note and needs the whole document. */
 	| { type: "resend" }
-	/** An image fill's picture, fetched and decoded in the worker, for the page's engine too. */
-	| { type: "image"; url: string; bitmap: ImageBitmap }
+	/** An image fill's picture, fetched and decoded in the worker, for the page's engine too: made as small as it is drawn, with its own size beside it. */
+	| { type: "image"; url: string; bitmap: ImageBitmap; width: number; height: number }
+	/** The image fills' pictures the worker let go of, for the page's engine to let go of too. */
+	| { type: "gone"; urls: string[] }
 	/** An icon's paths, found in the icon file by the worker, for the page's engine too. */
 	| { type: "icon"; key: string; paths: string[] }
 	/** An image fill that is an SVG, which a worker cannot decode: its text, for the page to draw. */

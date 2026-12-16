@@ -58,24 +58,7 @@ impl Mips {
 				},
 			],
 		});
-		let pipeline_layout =
-			device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("halve"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
-		let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-			label: Some("halve"),
-			layout: Some(&pipeline_layout),
-			vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-			fragment: Some(wgpu::FragmentState {
-				module: &module,
-				entry_point: Some("fs"),
-				compilation_options: Default::default(),
-				targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-			}),
-			primitive: Default::default(),
-			depth_stencil: None,
-			multisample: Default::default(),
-			multiview_mask: None,
-			cache: None,
-		});
+		let pipeline = super::pipelines::over_all(device, "halve", &module, &layout);
 		let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
 			label: Some("halve"),
 			mag_filter: wgpu::FilterMode::Linear,

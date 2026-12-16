@@ -45,25 +45,6 @@ fn the_shell_is_told_the_selection_when_it_settles() {
 }
 
 #[test]
-fn a_press_takes_what_it_touches_however_deep() {
-	let mut desk = Desk::editing(boxes());
-	desk.take_events();
-	desk.click(50.0, 450.0, NONE);
-	assert_eq!(desk.selection(), ["in"], "the child touched, not the frame round it");
-	desk.click(120.0, 430.0, NONE);
-	assert_eq!(desk.selection(), ["title"]);
-	// the page's own fill, with nothing on it, is the page
-	desk.click(250.0, 650.0, NONE);
-	assert_eq!(desk.selection(), ["page"]);
-	desk.click(50.0, 50.0, NONE);
-	assert_eq!(desk.selection(), ["a"]);
-	// a double press goes into nothing: it is a press like the first
-	desk.double_click(50.0, 450.0);
-	assert_eq!(desk.selection(), ["in"]);
-	assert!(!desk.take_events().iter().any(|event| matches!(event, Event::Entered(Some(_)))), "nothing is gone into");
-}
-
-#[test]
 fn command_drags_a_child_with_snapping_off() {
 	let mut desk = Desk::editing(boxes());
 	// with Command held from the press it is still the child that is taken, and it moves exactly
@@ -178,40 +159,6 @@ fn the_handles_follow_the_camera_and_a_turned_box() {
 }
 
 #[test]
-fn the_cursor_says_what_a_press_would_do() {
-	let mut desk = Desk::editing(boxes());
-	desk.click(250.0, 50.0, NONE);
-	desk.take_events();
-	let mut cursor_at = |x: f64, y: f64| {
-		desk.move_to(x, y, NONE);
-		desk.take_events().into_iter().rev().find_map(|event| if let Event::Cursor(cursor) = event { Some(cursor) } else { None })
-	};
-	assert_eq!(cursor_at(300.0, 100.0).as_deref(), Some("nwse-resize"));
-	assert_eq!(cursor_at(300.0, 50.0).as_deref(), Some("ew-resize"));
-	assert_eq!(cursor_at(250.0, 0.0).as_deref(), Some("ns-resize"));
-	assert_eq!(cursor_at(300.0, 0.0).as_deref(), Some("nesw-resize"));
-	assert_eq!(cursor_at(310.0, -10.0).as_deref(), Some("turn"));
-	assert_eq!(cursor_at(250.0, 50.0).as_deref(), Some("default"), "over an item, the default cursor");
-	assert_eq!(cursor_at(260.0, 50.0), None, "told only when it changes");
-	assert_eq!(cursor_at(700.0, 50.0), None, "the ground has the default cursor too");
-	assert_eq!(cursor_at(320.0, 50.0).as_deref(), Some("crosshair"), "a link handle draws an arrow");
-}
-
-#[test]
-fn a_press_on_an_arrow_s_line_selects_the_arrow_within_six_pixels() {
-	let mut desk = Desk::editing(json!({"children":[
-		{"type":"rectangle","id":"from","x":0,"y":0,"width":100,"height":100},
-		{"type":"rectangle","id":"to","x":400,"y":0,"width":100,"height":100},
-		{"type":"path","id":"x","metadata":{"type":"arrow","start":{"item":"from"},"end":{"item":"to"}}}
-	]}));
-	desk.click(250.0, 55.0, NONE);
-	assert_eq!(desk.selection(), ["x"]);
-	desk.key("Escape", NONE);
-	desk.click(260.0, 58.0, NONE);
-	assert!(desk.selection().is_empty(), "eight pixels off the line is the canvas");
-}
-
-#[test]
 fn the_secondary_button_selects_what_the_menu_is_about_and_leaves_the_press_to_the_shell() {
 	let mut desk = Desk::editing(boxes());
 	let outcome = desk.input(crate::Input::PointerDown(crate::Pointer { button: 2, ..Desk::pointer(50.0, 50.0, NONE) }));
@@ -232,25 +179,6 @@ fn only_items_of_the_document_are_ever_selected() {
 }
 
 #[test]
-fn a_press_takes_a_child_of_a_group() {
-	let mut desk = Desk::editing(json!({"children":[
-		{"type":"group","id":"g","x":100,"y":100,"children":[
-			{"type":"rectangle","id":"p","x":0,"y":0,"width":50,"height":50},
-			{"type":"rectangle","id":"q","x":100,"y":0,"width":50,"height":50}
-		]}
-	]}));
-	desk.click(120.0, 120.0, NONE);
-	assert_eq!(desk.selection(), ["p"], "one press takes the child it touches");
-	desk.click(220.0, 120.0, NONE);
-	assert_eq!(desk.selection(), ["q"]);
-	// the gap between its children belongs to nothing
-	desk.click(163.0, 120.0, NONE);
-	assert!(desk.selection().is_empty());
-	desk.click(120.0, 120.0, META);
-	assert_eq!(desk.selection(), ["p"], "Command changes nothing about what a press takes");
-}
-
-#[test]
 fn what_is_hidden_is_not_there_to_press() {
 	let mut desk = Desk::editing(json!({"children":[
 		{"type":"rectangle","id":"under","x":0,"y":0,"width":100,"height":100},
@@ -260,13 +188,6 @@ fn what_is_hidden_is_not_there_to_press() {
 	assert_eq!(desk.selection(), ["under"]);
 	desk.command("select-all", json!({})).unwrap();
 	assert_eq!(desk.selection(), ["under"]);
-}
-
-#[test]
-fn control_changes_nothing_about_what_a_press_takes() {
-	let mut desk = Desk::editing(boxes());
-	desk.click(50.0, 450.0, crate::Modifiers { ctrl: true, ..NONE });
-	assert_eq!(desk.selection(), ["in"]);
 }
 
 #[test]

@@ -11,9 +11,7 @@
 //            Codex's second multi-agent runtime tells it (checked against 0.177.4): no thread/started and
 //            no spawn item, only subAgentActivity items on the parent, the last one after its turn ended
 //   spawnlong …  starts a helper that works until its thread's turn is interrupted
-//   quiet …  a helper told only by the parent's items (spawn, then a wait that hears it finished)
-//   quietlong …  a helper told only by the parent's spawn item, working until interrupted, silently
-//   stubborn …  works until interrupted, then goes on 4.5 s more before it ends (outliving a stop)
+//   stubborn …  works until interrupted, then goes on 0.8 s more before it ends (outliving a stop)
 //   reject … turn/start itself is refused, after a moment
 //   slow …   works until it is interrupted (a steer is said back meanwhile)
 //   edit …   a file change that adds cards/a/index.html
@@ -41,7 +39,6 @@
 //   CODEX_STANDIN_LOG   a file every request is written to, one JSON line each, for the checks to read
 //   CODEX_STANDIN_PIDS  a file this process's id is added to when it starts, for the checks to count them
 //   CODEX_STANDIN_SIGNED_OUT   answer account/read as a server with no Codex login
-//   CODEX_STANDIN_NO_COST      refuse account/usage/read, as a server with no Codex account does
 
 import { appendFileSync } from "node:fs";
 import readline from "node:readline";
@@ -192,16 +189,16 @@ async function helperWork(threadId, helper, wake, v2, parentTurn) {
 	notify("thread/status/changed", { threadId, status: { type: "idle" } });
 }
 
-/** A helper that works until its thread's turn is interrupted; `silent`, it never says anything of its thread. */
-async function helperLong(helper, silent) {
+/** A helper that works until its thread's turn is interrupted. */
+async function helperLong(helper) {
 	const turnId = `turn${++turns}`;
 	const run = { id: turnId, threadId: helper, interrupted: false, wake: () => undefined };
 	current.set(helper, run);
-	if (!silent) notify("turn/started", { threadId: helper, turn: { id: turnId, status: "inProgress", items: [] } });
-	if (!silent) item("completed", helper, turnId, { type: "agentMessage", id: "hl1", text: "Still looking." });
+	notify("turn/started", { threadId: helper, turn: { id: turnId, status: "inProgress", items: [] } });
+	item("completed", helper, turnId, { type: "agentMessage", id: "hl1", text: "Still looking." });
 	await untilInterrupted(run);
 	current.delete(helper);
-	if (!silent) notify("turn/completed", { threadId: helper, turn: { id: turnId, status: "interrupted", error: null, items: [], durationMs: 40 } });
+	notify("turn/completed", { threadId: helper, turn: { id: turnId, status: "interrupted", error: null, items: [], durationMs: 40 } });
 }
 
 async function play(threadId, turnId, text) {
@@ -244,22 +241,10 @@ async function play(threadId, turnId, text) {
 		item("completed", threadId, turnId, { type: "subAgentActivity", id: `act-${helper}`, kind: "started", agentPath: v2 ? "/root/counter" : "/root/ramanujan", agentThreadId: helper, model: "gpt-stand", reasoningEffort: null });
 		item("completed", threadId, turnId, { type: "agentMessage", id: "m1", text: "A helper is on it." });
 		// the helper goes on after this turn ends
-		setTimeout(() => void (long ? helperLong(helper, false) : helperWork(threadId, helper, /\bwake\b/i.test(words), v2, turnId)), 30);
-	} else if (/^quiet(long)?\b/i.test(words)) {
-		const helper = `${threadId}-q${turns}`;
-		const long = /^quietlong\b/i.test(words);
-		spawnItems(threadId, turnId, helper, "Check the links")();
-		if (long) setTimeout(() => void helperLong(helper, true), 10);
-		else {
-			const wait = { type: "collabAgentToolCall", id: `wait-${helper}`, tool: "wait", status: "inProgress", senderThreadId: threadId, receiverThreadIds: [helper], prompt: null, model: null, reasoningEffort: null, agentsStates: {} };
-			item("started", threadId, turnId, wait);
-			await sleep(20);
-			item("completed", threadId, turnId, { ...wait, status: "completed", agentsStates: { [helper]: { status: "completed", message: "All 12 links work." } } });
-		}
-		item("completed", threadId, turnId, { type: "agentMessage", id: "m1", text: long ? "Left it running." : "Links checked." });
+		setTimeout(() => void (long ? helperLong(helper) : helperWork(threadId, helper, /\bwake\b/i.test(words), v2, turnId)), 30);
 	} else if (/^stubborn\b/i.test(words)) {
 		while (!run.interrupted) await new Promise((resolve) => ((run.wake = resolve), setTimeout(resolve, 50)));
-		await sleep(4500);
+		await sleep(800);
 		status = "interrupted";
 	} else if (/^slow\b/i.test(words)) {
 		while (!run.interrupted) await new Promise((resolve) => ((run.wake = resolve), setTimeout(resolve, 50)));
@@ -399,8 +384,13 @@ function handle(message) {
 			answer({ turn: { id: turnId, status: "inProgress", items: [] } });
 			return void play(params.threadId, turnId, text);
 		}
+		case "account/rateLimits/read": {
+			if (process.env.CODEX_STANDIN_SIGNED_OUT) return send({ id, error: { code: -32600, message: "codex account authentication required to read rate limits" } });
+			const window = (usedPercent, windowDurationMins) => ({ usedPercent, windowDurationMins, resetsAt: 4_102_444_800 });
+			const plan = { limitId: "codex", limitName: null, planType: "plus", primary: window(12, 300), secondary: window(85, 10080) };
+			return answer({ rateLimits: plan, rateLimitsByLimitId: { codex: plan, spark: { limitId: "spark", limitName: "Spark", primary: window(40, 10080), secondary: null } } });
+		}
 		case "account/usage/read": {
-			if (process.env.CODEX_STANDIN_NO_COST) return send({ id, error: { code: -32600, message: "codex account authentication required to read token usage" } });
 			const usd = params?.threadId ? (costs.get(params.threadId) ?? 0) : null;
 			return answer({ summary: {}, dailyUsageBuckets: null, threadUsage: params?.threadId ? { threadId: params.threadId, estimatedUsageCreditsMicros: 0, estimatedUsageUsdMicros: usd, nativeUsageUsdMicros: null, groups: [] } : null });
 		}

@@ -10,7 +10,7 @@ import { Plus } from "lucide";
 import { instanceUrl } from "../../bridge/bridge.ts";
 import { flight, newCanvas, overlay, setFlight, setOverlay, talkTo } from "../core/actions.ts";
 import { setFrontStage } from "../core/desk.ts";
-import { HOME, attempt, call, canvasUrl, deck, notice, setDeck, socket, type Workspace } from "../core/deck.ts";
+import { HOME, attempt, call, canvasUrl, deck, notice, setDeck, socket, windowsInFront, type Workspace } from "../core/deck.ts";
 import { Icon } from "../../look/Icon.tsx";
 import { lingering } from "../../look/motion.ts";
 import { Find } from "../../stage/bars/Find.tsx";
@@ -23,6 +23,7 @@ import { ItemMenu, type MenuAt } from "../../stage/bars/ItemMenu.tsx";
 import { HomeLayer } from "./Home.tsx";
 import type { Camera, Mode, Tool } from "../../stage/face.ts";
 import { Stage, type StageHandle } from "../../stage/Stage.tsx";
+import { createCardPictures, pageParts, type CardPictures } from "../../stage/pictures.ts";
 import { onTheCanvas, useClipboard } from "../../stage/clipboard.ts";
 import type { Role } from "./journey.ts";
 import { HostBar } from "../chrome/HostBar.tsx";
@@ -87,37 +88,41 @@ export function Desktop(props: DesktopProps) {
 		void call("workspace.update", { set: home ? { home: { camera: rounded } } : { desktops: { [url]: { camera: rounded } } } }).catch(() => undefined);
 	};
 
-	// ---- pictures: Home's tiles, and each card's for while its page element is not shown (C.2, C.3)
+	// ---- what is drawn for a canvas's tile on Home (3.16), and for a card that is not running (C.2, C.3)
 
-	/** Home's tiles: each canvas's title, when it changed and by whom, and its picture (3.16). */
-	const showPictures = async (handle: StageHandle, only?: string) => {
-		if (!handle.alive()) return;
+	/** Home's tiles: each canvas's title, when it changed and by whom. A tile is drawn as coloured boxes from its canvas's outline, never as a picture (C.7). */
+	const captionTiles = () => {
+		const handle = stage();
+		if (!home || !handle?.alive()) return;
 		for (const host of handle.engine.hostInfo()) {
-			if (host.kind === "app" || (only && host.url !== only)) continue;
-			if (host.kind === "portal") {
-				const known = deck.canvases.find((canvas) => canvasUrl(canvas.name) === host.url);
-				if (!handle.alive()) return;
-				handle.engine.setCaption(host.url, known ? { title: known.title, detail: changedWords(known) } : { title: "A canvas that is gone", detail: "Its tile can be removed" });
-				// a tile is drawn as coloured boxes from its canvas's outline, never as a picture (C.7)
-				continue;
-			}
-			const got = await call("picture.get", { url: host.url, width: 512, theme: deck.theme }).catch(() => undefined);
-			if (!got?.url) continue;
-			try {
-				const bitmap = await createImageBitmap(await (await fetch(got.url)).blob());
-				if (!handle.alive()) return;
-				handle.engine.setPicture(host.url, bitmap);
-			} catch {
-				// the tile keeps its title until a picture arrives
-			}
+			if (host.kind !== "portal") continue;
+			const known = deck.canvases.find((canvas) => canvasUrl(canvas.name) === host.url);
+			handle.engine.setCaption(host.url, known ? { title: known.title, detail: changedWords(known) } : { title: "A canvas that is gone", detail: "Its tile can be removed" });
 		}
 	};
 
+	let pictures: CardPictures | undefined;
+	createEffect(stage, (handle) => {
+		if (!handle) return;
+		const made = (pictures = createCardPictures({
+			...pageParts,
+			engine: handle.engine,
+			address: async (card, width) => (await call("picture.get", { url: card, width, theme: deck.theme })).url ?? null,
+		}));
+		made.look();
+		return () => made.stop();
+	});
+	createEffect(() => stage()?.camera(), () => pictures?.look());
+	createEffect(() => deck.theme, () => pictures?.forget());
+
 	onSettled(() => {
 		const stops = [
-			socket.on("picture.changed", (data) => { const changed = data as { url: string }; const handle = stage(); if (handle) void showPictures(handle, changed.url); }),
-			// a tile's words and picture follow its canvas
-			socket.on("canvas.changed", (data) => { const handle = stage(); if (home && handle) setTimeout(() => void showPictures(handle, canvasUrl((data as { canvas: string }).canvas)), 300); }),
+			socket.on("picture.changed", (data) => { const changed = data as { url: string; theme: string }; if (changed.theme === deck.theme) pictures?.ready(changed.url); }),
+			// a card's picture is of its code and its state: either may have moved on
+			socket.on("card.changed", (data) => pictures?.changed((data as { url: string }).url)),
+			socket.on("state.changed", (data) => pictures?.changed((data as { url: string }).url)),
+			// a tile's words follow its canvas
+			socket.on("canvas.changed", () => { if (home) setTimeout(captionTiles, 300); }),
 			// an agent, a card or an app that sets this canvas's camera shows the person what it means
 			// to; the person's own other screens keep their own views
 			socket.on("workspace.changed", (data) => {
@@ -154,14 +159,7 @@ export function Desktop(props: DesktopProps) {
 
 	// Home's tile captions follow the list of canvases: a canvas renamed, trashed or brought back
 	// from the trash says so on its tile as soon as the list knows it
-	createEffect(() => [home ? deck.canvases.map((canvas) => `${canvas.name}\n${canvas.title}\n${canvas.changed}`).join("\n") : "", stage()] as const, ([, handle]) => {
-		if (!home || !handle?.alive()) return;
-		for (const host of handle.engine.hostInfo()) {
-			if (host.kind !== "portal") continue;
-			const known = deck.canvases.find((canvas) => canvasUrl(canvas.name) === host.url);
-			handle.engine.setCaption(host.url, known ? { title: known.title, detail: changedWords(known) } : { title: "A canvas that is gone", detail: "Its tile can be removed" });
-		}
-	});
+	createEffect(() => [home ? deck.canvases.map((canvas) => `${canvas.name}\n${canvas.title}\n${canvas.changed}`).join("\n") : "", stage()] as const, captionTiles);
 
 	// a link to something on this canvas flies the camera to it, with a way back (3.2)
 	createEffect(() => [flight(), stage()] as const, ([to, handle]) => {
@@ -256,12 +254,13 @@ export function Desktop(props: DesktopProps) {
 				asleep={!props.awake}
 				follow={props.follow}
 				{...(startCamera ? { camera: { ...startCamera } } : {})}
-				onReady={(handle) => { setStage(handle); props.onStage(handle); void showPictures(handle); }}
+				onReady={(handle) => { setStage(handle); props.onStage(handle); }}
 				onMode={keepMode}
 				onTool={pickTool}
 				onCamera={keepCamera}
 				onLinkTarget={chooseLinkTarget}
-				onHosts={() => { const handle = stage(); if (handle) void showPictures(handle); props.onHosts?.(); }}
+				onHosts={() => { captionTiles(); pictures?.look(); props.onHosts?.(); }}
+				windowed={(url) => windowsInFront().some((window) => window.url === url)}
 			/>
 			{/* what floats over the canvas is there only for the desktop in front; the stage, once ready, stays */}
 			<Show when={home ? stage() : undefined}>{(handle) => <Show when={front()}><HomeLayer stage={handle()} mode={mode()} /></Show>}</Show>

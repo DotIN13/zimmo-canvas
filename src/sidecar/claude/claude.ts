@@ -26,15 +26,20 @@
 //   ZIMMO_SIDECAR_SDK   another module to load in place of the SDK (the suite's stand-in)
 
 import { randomUUID } from "node:crypto";
+import { asks } from "../asks.ts";
 import { breakdownOf } from "../context.ts";
 import type { Json, Runtime, Wire } from "../contract.ts";
+import { deltas } from "../deltas.ts";
 import { guideFor, isBare, wordsOf } from "../instructions.ts";
 import { picturesOf } from "../pictures.ts";
 import { cut, todosOf } from "../words.ts";
-import { limitOf, mainLoopOf, oneLine, titleOf, totalOf } from "./events.ts";
+import { limitOf, mainLoopOf, modelsOf, titleOf, totalOf } from "./events.ts";
+import { helperRows } from "./helpers.ts";
+import { limitsOfQuery } from "./limits.ts";
 import { CAN, load } from "./listing.ts";
 import { sandboxOptions } from "./sandbox.ts";
-import { bringSession, FORKED, forkedFromOf, LINEAGE, lineageOf, pairOf } from "./sessions.ts";
+import { conversation } from "./rewind.ts";
+import { bringSession } from "./sessions.ts";
 import { ownSkills, PLUGIN, SKILLS } from "./skills.ts";
 
 /** ZimmoCanvas's three permissions, in Claude Code's words. */
@@ -46,8 +51,10 @@ const MODES: Record<string, string> = { ask: "default", edit: "acceptEdits", aut
 /** The tools that write a file, and the field of their input that names it. */
 const WRITERS: Record<string, string> = { Write: "file_path", Edit: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
 
-/** The least time between two lines of streamed words: at most 20 a second. */
-const STREAM_EVERY = 50;
+/** The least time between two askings of how far the plan is used. */
+const LIMITS_EVERY = 5 * 60_000;
+/** When it was last asked: one account pays for every agent of this process, so one answer serves them all. */
+let limitsTold = 0;
 
 /** One Claude Code program running one agent's session: its query, the words waiting for it, and
  *  whether it is still there. A program that ended is never fed again; the next turn starts another. */
@@ -62,22 +69,6 @@ interface Live {
 	/** The tokens its results counted so far (`modelUsage`), or null when a resumed one's earlier total is not known. */
 	total: number | null;
 }
-
-/** A helper the agent's program runs: a subagent of the Agent tool, or a task in the background. */
-interface Helper {
-	/** The Agent tool call's id, or the task's when no call started it: what its steps and asks carry. */
-	id: string;
-	title: string;
-	/** The turn that started it. */
-	turn: string;
-	/** Claude Code's task id, once its task events named it. */
-	task: string | null;
-	/** It runs in the background: its tool call's result is no end of it. */
-	background: boolean;
-}
-
-/** The names the Agent tool has had: Task before Claude Code 2.1, Agent since. */
-const SPAWNERS = new Set(["Agent", "Task"]);
 
 /** Whether a turn's words are one of Claude Code's slash commands, which must go alone to be run as one. */
 const isCommand = (message: string) => message.trimStart().startsWith("/");
@@ -96,91 +87,32 @@ export function claude(wire: Wire): Runtime {
 	let autoUnavailable = false;
 	/** The permission mode to ask Claude Code for. */
 	const modeFor = (permission: string | undefined) => (permission === "auto" && autoUnavailable ? "bypassPermissions" : (MODES[permission ?? "edit"] ?? "acceptEdits"));
-	/** The message that began each turn, by turn: where a rewind or a fork cuts; kept by the core between runs. */
-	const began = new Map<string, string>();
 	/** The last running token total of each session this agent ran here, so a resumed one's first turn is told apart. */
 	const totals = new Map<string, number>();
-	const open = new Set<{ withdraw(): void }>();
-	/** The copies of conversations this agent made here (FORKED, LINEAGE), let go when it ends: each transcript keeps the same. */
-	const copies = new Set<string>();
+	const questions = asks(wire);
 
 	const event = (kind: string, data: Json) => wire.say({ type: "event", turn, kind, data });
 
-	/** The main loop's words heard as they are written and not yet said, gathered so at most 20 lines
-	 *  a second go out (can.stream): the turn they belong to, the words, and the wait before saying them. */
-	const words: { turn: string; text: string; timer: ReturnType<typeof setTimeout> | null } = { turn: "", text: "", timer: null };
-
-	/** Says the gathered words as one `delta`; nothing when there are none. */
-	function sayWords() {
-		if (words.timer) clearTimeout(words.timer);
-		words.timer = null;
-		if (!words.text) return;
-		wire.say({ type: "event", turn: words.turn, kind: "delta", data: { text: words.text } });
-		words.text = "";
-	}
-
-	/** New words of the reply: gathered, and said within STREAM_EVERY. */
-	function heardWords(text: string) {
-		if (words.text && words.turn !== turn) sayWords();
-		words.turn = turn;
-		words.text += text;
-		words.timer ??= setTimeout(sayWords, STREAM_EVERY);
-	}
-
-	/** Forgets gathered words no one will need: their turn ended without its closing message. */
-	function dropWords() {
-		if (words.timer) clearTimeout(words.timer);
-		words.timer = null;
-		words.text = "";
-	}
+	/** The main loop's words as they are written (can.stream). */
+	const words = deltas(wire.say);
 
 	/** The main loop's TodoWrite calls, by id: the `todo` event stands for them, so their results are not said either. */
 	const todoCalls = new Set<string>();
 
-	/** The helpers running now: by their id (the Agent tool call's id, or the task's when no call
-	 *  started it), and by Claude Code's task id once its task events named it. */
-	const helpers = new Map<string, Helper>();
-	const tasks = new Map<string, Helper>();
 	/** The last turn this agent ran, the core's or its own: a helper heard of between turns belongs to it. */
 	let lastTurn = "";
-	/** The helper that ended last and when: what a turn Claude Code begins right after is about. */
-	let lastEnded: { title: string; at: number } | null = null;
-
-	/** A step of a helper, under the turn that started it, also after that turn's done. */
-	const helperEvent = (helper: Helper, kind: string, data: Json) => wire.say({ type: "event", turn: helper.turn, helper: helper.id, kind, data });
-	const sayHelper = (helper: Helper, state: string, summary?: string) => wire.say({ type: "event", turn: helper.turn, kind: "helper", data: { id: helper.id, title: helper.title, state, ...(summary ? { summary } : {}) } });
-
-	/** A helper began: said once, whichever of its tool call and its task event came first. */
-	function startHelper(id: string, title: string, at: string, background = false): Helper {
-		const known = helpers.get(id);
-		if (known) return known;
-		const helper: Helper = { id, title: oneLine(title) || "A helper", turn: at || lastTurn, task: null, background };
-		helpers.set(id, helper);
-		sayHelper(helper, "running");
-		return helper;
-	}
-
-	/** A helper ended: said once, with one line of what it came back with. */
-	function endHelper(helper: Helper, state: "done" | "failed" | "stopped", summary: string) {
-		if (helpers.get(helper.id) !== helper) return;
-		helpers.delete(helper.id);
-		if (helper.task) tasks.delete(helper.task);
-		lastEnded = { title: helper.title, at: Date.now() };
-		sayHelper(helper, state, oneLine(summary) || (state === "done" ? "Finished" : state === "failed" ? "Failed" : "Stopped"));
-	}
-
-	/** Every helper of a program that ended: none of them can go on without it. */
-	function dropHelpers(why: string) {
-		for (const helper of [...helpers.values()]) endHelper(helper, "stopped", why);
-	}
-
-	/** Whose step a message of the session is: a helper's (by the call that started it, or its task id),
-	 *  the main loop's (null), or a helper's never heard of (undefined), which is left out. */
-	const helperOf = (m: Json): Helper | null | undefined => {
-		if (!m.parent_tool_use_id) return null;
-		return helpers.get(String(m.parent_tool_use_id)) ?? (typeof m.agent_id === "string" ? tasks.get(m.agent_id) : undefined);
-	};
-
+	/** The helpers its program runs. */
+	const helpers = helperRows(wire.say, () => lastTurn);
+	/** Where its turns began, and the copies a rewind and a fork make. */
+	const talk = conversation({
+		say: wire.say,
+		options: () => options,
+		session: () => session,
+		async query() {
+			if (!live || live.dead) await begin(session);
+			return live!.query;
+		},
+	});
 	/** The main loop says something with no turn running: Claude Code went on by itself (a helper's
 	 *  result came back), so it is a turn of its own, begun here and ended by its result. */
 	function ensureTurn() {
@@ -189,20 +121,8 @@ export function claude(wire: Wire): Runtime {
 		lastTurn = turn;
 		stopping = false;
 		started = Date.now();
-		const recent = lastEnded && Date.now() - lastEnded.at < 60_000 ? lastEnded : null;
-		wire.say({ type: "begun", turn, why: recent ? `${recent.title}: its result came back` : "Claude Code went on by itself" });
-	}
-
-	/** A task Claude Code tracks (a subagent, or a shell command in the background) began. */
-	function taskStarted(m: Json) {
-		// housekeeping Claude Code itself hides is no helper of the agent's
-		if (m.skip_transcript || m.ambient || typeof m.task_id !== "string") return;
-		const parent = typeof m.parent_task_id === "string" ? tasks.get(m.parent_task_id) : undefined;
-		const id = typeof m.tool_use_id === "string" ? m.tool_use_id : m.task_id;
-		const helper = startHelper(id, String(m.description || m.subagent_type || ""), parent?.turn ?? turn);
-		helper.task = m.task_id;
-		if (m.is_backgrounded === true) helper.background = true;
-		tasks.set(m.task_id, helper);
+		const helper = helpers.cameBack();
+		wire.say({ type: "begun", turn, why: helper ? `${helper}: its result came back` : "Claude Code went on by itself" });
 	}
 
 	/** What a tool wrote, told to the core at once (B.5): a helper's under the turn that started it. */
@@ -210,8 +130,8 @@ export function claude(wire: Wire): Runtime {
 		const field = WRITERS[hook.tool_name];
 		if (!field || !hook.tool_input?.[field]) return;
 		const data = { path: String(hook.tool_input[field]), tool: hook.tool_name };
-		const helper = typeof hook.agent_id === "string" ? tasks.get(hook.agent_id) : undefined;
-		if (helper) return helperEvent(helper, "file.changed", data);
+		const helper = helpers.byTask(hook.agent_id);
+		if (helper) return helpers.step(helper, "file.changed", data);
 		ensureTurn();
 		event("file.changed", data);
 	}
@@ -254,29 +174,21 @@ export function claude(wire: Wire): Runtime {
 	 *  can move between auto and ask while the session runs. A helper's question is asked under the turn
 	 *  that started it and names the helper (`detail.helper`: the wire's ask takes no field of its own). */
 	async function mayUse(name: string, toolInput: Json, extra: Json): Promise<Json> {
-		const helper = typeof extra?.agentID === "string" ? tasks.get(extra.agentID) : undefined;
+		const helper = helpers.byTask(extra?.agentID);
 		if (!helper) ensureTurn();
-		const at = helper ? helper.turn : turn;
-		const whose = helper ? { helper: helper.id } : {};
+		const asker = helper ? helper.turn : turn;
+		const how = { helper: helper?.id, signal: extra?.signal };
 		if (name === "AskUserQuestion") {
 			const answers: Record<string, string> = {};
 			for (const one of toolInput?.questions ?? []) {
-				const asking = wire.ask(at, String(one.question ?? ""), (one.options ?? []).map((option: Json) => String(option.label ?? option)), { header: one.header }, whose);
-				open.add(asking);
-				extra?.signal?.addEventListener("abort", () => asking.withdraw(), { once: true });
-				answers[String(one.question ?? "")] = String((await asking.answer) ?? "");
-				open.delete(asking);
+				answers[String(one.question ?? "")] = String((await questions.ask(asker, String(one.question ?? ""), (one.options ?? []).map((option: Json) => String(option.label ?? option)), { header: one.header }, how)) ?? "");
 			}
 			return { behavior: "allow", updatedInput: { ...toolInput, answers } };
 		}
 		// Auto without its safety check runs every step; with it, a step reaches here only when the check could not decide
 		if (options.permission === "auto" && autoUnavailable) return { behavior: "allow", updatedInput: toolInput };
 		const undecided = options.permission === "auto" ? "Auto's safety check could not decide. " : "";
-		const asking = wire.ask(at, `${undecided}Allow ${titleOf(name, toolInput)}?`, ["Allow", "Always allow", "Deny"], { tool: name, input: toolInput }, whose);
-		open.add(asking);
-		extra?.signal?.addEventListener("abort", () => asking.withdraw(), { once: true });
-		const said = String((await asking.answer) ?? "Deny");
-		open.delete(asking);
+		const said = String((await questions.ask(asker, `${undecided}Allow ${titleOf(name, toolInput)}?`, ["Allow", "Always allow", "Deny"], { tool: name, input: toolInput }, how)) ?? "Deny");
 		if (said === "Deny") return { behavior: "deny", message: "The person said no to this." };
 		return { behavior: "allow", updatedInput: toolInput, ...(said === "Always allow" && extra?.suggestions?.length ? { updatedPermissions: extra.suggestions } : {}) };
 	}
@@ -357,7 +269,7 @@ export function claude(wire: Wire): Runtime {
 		try {
 			const models = await mine.query.supportedModels?.();
 			if (live === mine && Array.isArray(models) && models.length) {
-				wire.say({ type: "models", models: models.map((model: Json) => ({ id: String(model.value), title: model.value === "default" ? "Default" : String(model.displayName ?? model.value), about: String(model.description ?? ""), effort: Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : [] })) });
+				wire.say({ type: "models", models: modelsOf(models) });
 			}
 		} catch {}
 	}
@@ -383,14 +295,13 @@ export function claude(wire: Wire): Runtime {
 				mine.ended = true;
 				mine.wake?.();
 				if (failure) console.error(`[${options.agent ?? "agent"}] Claude Code stopped: ${failure}`);
-				dropHelpers("Claude Code stopped");
-				dropWords();
+				helpers.drop("Claude Code stopped");
+				words.drop();
 				if (turn) {
 					const ended = turn;
 					turn = "";
 					stopping = false;
-					for (const asking of open) asking.withdraw();
-					open.clear();
+					questions.withdraw();
 					wire.say({ type: "done", turn: ended, session, usage: { ms: Date.now() - started }, error: failure ? `Claude Code stopped: ${failure}` : "Claude Code stopped before the turn ended" });
 				}
 			}
@@ -424,33 +335,23 @@ export function claude(wire: Wire): Runtime {
 		} else if (m.type === "rate_limit_event") {
 			const limit = limitOf(m.rate_limit_info);
 			if (limit) wire.say({ type: "usage", turn, limits: [limit] });
-		} else if (m.type === "system" && m.subtype === "task_started") {
-			taskStarted(m);
-		} else if (m.type === "system" && m.subtype === "task_updated") {
-			const helper = typeof m.task_id === "string" ? tasks.get(m.task_id) : undefined;
-			if (helper && m.patch?.is_backgrounded === true) helper.background = true;
-		} else if (m.type === "system" && m.subtype === "task_progress") {
-			// a one-line status for its row, when Claude Code has one (agentProgressSummaries, or an MCP task's own)
-			const helper = typeof m.task_id === "string" ? tasks.get(m.task_id) : undefined;
-			if (helper && typeof m.summary === "string" && m.summary.trim()) sayHelper(helper, "running", oneLine(m.summary));
-		} else if (m.type === "system" && m.subtype === "task_notification") {
-			const helper = (typeof m.task_id === "string" ? tasks.get(m.task_id) : undefined) ?? (typeof m.tool_use_id === "string" ? helpers.get(m.tool_use_id) : undefined);
-			if (helper) endHelper(helper, m.status === "completed" ? "done" : m.status === "failed" ? "failed" : "stopped", String(m.summary ?? ""));
+		} else if (m.type === "system" && helpers.heard(m, turn)) {
+			// a helper's start, progress or end, told on its own row
 		} else if (m.type === "stream_event") {
 			// the main loop's reply text as it is written; its thinking, its tool calls' input and a helper's words are not streamed
 			const e = m.event;
 			if (m.parent_tool_use_id || e?.type !== "content_block_delta" || e.delta?.type !== "text_delta" || typeof e.delta.text !== "string" || !e.delta.text) return;
 			ensureTurn();
-			heardWords(e.delta.text);
+			words.heard(turn, e.delta.text);
 		} else if (m.type === "assistant") {
-			const helper = helperOf(m);
+			const helper = helpers.of(m);
 			if (helper === undefined) return;
 			if (!helper) {
 				ensureTurn();
 				// the words streamed so far go out before the message that holds them whole
-				sayWords();
+				words.tell();
 			}
-			const say = (kind: string, data: Json) => (helper ? helperEvent(helper, kind, data) : event(kind, data));
+			const say = (kind: string, data: Json) => (helper ? helpers.step(helper, kind, data) : event(kind, data));
 			for (const block of m.message?.content ?? []) {
 				if (block.type === "text" && block.text.trim()) say("message", { text: block.text });
 				else if (block.type === "tool_use" && block.name === "TodoWrite" && !helper) {
@@ -460,12 +361,12 @@ export function claude(wire: Wire): Runtime {
 				} else if (block.type === "tool_use" && block.name !== "AskUserQuestion") {
 					// the Agent tool call stays the parent's step as it is; the helper it starts is a row of its own
 					say("tool.call", { id: block.id, name: block.name, title: titleOf(block.name, block.input), input: block.input ?? {} });
-					if (SPAWNERS.has(block.name)) startHelper(String(block.id), String(block.input?.description || block.input?.subagent_type || ""), helper ? helper.turn : turn, block.input?.run_in_background === true);
+					helpers.called(block, helper ? helper.turn : turn);
 				}
 			}
 			if (m.error) say("status", { turn: helper ? helper.turn : turn, failed: String(m.error) });
 		} else if (m.type === "user" && !m.isReplay && Array.isArray(m.message?.content)) {
-			const helper = helperOf(m);
+			const helper = helpers.of(m);
 			if (helper === undefined) return;
 			// a TodoWrite call's result ("Todos have been modified") is left out with its call
 			const results = m.message.content.filter((block: Json) => block.type === "tool_result" && !(!helper && todoCalls.delete(String(block.tool_use_id))));
@@ -474,17 +375,15 @@ export function claude(wire: Wire): Runtime {
 			for (const block of results) {
 				const content = typeof block.content === "string" ? block.content : (block.content ?? []).map((part: Json) => (part.type === "text" ? part.text : part.type === "image" ? "[a picture]" : "")).join("\n");
 				const data = { use: block.tool_use_id, content: cut(content), error: !!block.is_error };
-				if (helper) helperEvent(helper, "tool.result", data);
+				if (helper) helpers.step(helper, "tool.result", data);
 				else event("tool.result", data);
-				// a helper in the foreground ends with its call's result, when Claude Code sent no task events for it
-				const started = helpers.get(String(block.tool_use_id));
-				if (started && !started.task && !started.background) endHelper(started, block.is_error ? "failed" : "done", content);
+				helpers.answered(block, content);
 			}
 		} else if (m.type === "result") {
 			// a result with no turn running answers what Claude Code went on with by itself
 			ensureTurn();
 			// words of a reply cut short (a stop) still go out before the turn ends
-			sayWords();
+			words.tell();
 			todoCalls.clear();
 			let context: Json = null;
 			try {
@@ -517,198 +416,27 @@ export function claude(wire: Wire): Runtime {
 			stopping = false;
 			lastTurn = turn;
 			turn = "";
+			void tellLimits(mine.query);
 		}
 	}
 
-	/** Takes the core's marks for turns this runtime does not know yet. */
-	function takeMarks(marks: Json) {
-		for (const [one, message] of Object.entries(marks && typeof marks === "object" ? marks : {})) if (!began.has(one) && typeof message === "string") began.set(one, message);
-	}
-
-	/** Where to find this agent's sessions: the deck's folder, as Claude Code files them. */
-	const where = () => ({ ...(options.cwd ? { dir: options.cwd } : {}), includeSystemMessages: true });
-
-	/**
-	 * A copy of the session cut at one turn: before its message (a rewind), or after the turn, before the
-	 * next turn's message (a fork). `upToMessageId` keeps the message it names, so the cut is the entry
-	 * before the prompt. The copy's messages have new ids: the kept turns' marks are given with them, so a
-	 * later rewind or fork aims at messages that exist. A cut before the first message is no conversation
-	 * at all: `session` is then null.
-	 */
-	async function copyCut(at: string, including: boolean, marks: Json): Promise<{ session: string | null; kept: Map<string, string> }> {
-		const loaded = await load();
-		takeMarks(marks);
-		if (!loaded?.forkSession || !loaded?.getSessionMessages || !session) throw new Error("This agent has no conversation to go back in yet");
-		const messages: Json[] = await loaded.getSessionMessages(session, where());
-		const place = new Map(messages.map((message, index) => [String(message.uuid), index]));
-		const prompt = place.get(began.get(at) ?? "");
-		if (prompt === undefined) throw new Error(`There is no turn ${at} to go back to in this conversation`);
-		// the turns whose message is in this conversation, in the order they came
-		const turns = [...began].filter(([, id]) => place.has(id)).sort((a, b) => place.get(a[1])! - place.get(b[1])!);
-		let last = prompt - 1;
-		if (including) {
-			const next = turns.find(([, id]) => place.get(id)! > prompt);
-			last = next ? place.get(next[1])! - 1 : messages.length - 1;
-		}
-		if (last < 0) return { session: null, kept: new Map() };
-		const whole = last === messages.length - 1;
-		const forked = await loaded.forkSession(session, { ...(options.cwd ? { dir: options.cwd } : {}), ...(whole ? {} : { upToMessageId: String(messages[last].uuid) }) });
-		const copy: Json[] = await loaded.getSessionMessages(forked.sessionId, where());
-		const pairs = pairOf(messages.slice(0, last + 1), copy);
-		FORKED.set(forked.sessionId, pairs);
-		LINEAGE.set(forked.sessionId, { parent: session, back: new Map([...pairs].map(([old, copy]) => [copy, old])) });
-		copies.add(forked.sessionId);
-		const kept = new Map<string, string>();
-		for (const [one, id] of turns) {
-			const moved = place.get(id)! <= last ? pairs.get(id) : undefined;
-			if (moved) kept.set(one, moved);
-		}
-		return { session: forked.sessionId, kept };
-	}
-
-	/**
-	 * Puts the marks right with the session being resumed. A fork's agent is handed its parent's marks by
-	 * the core, which name the parent's messages; they are moved to the copies' ids (known when the fork was
-	 * made in this process, else read from the transcript's own record of where each entry came from) and
-	 * told to the core, and a mark whose message is in neither is dropped.
-	 */
-	async function healMarks() {
-		if (!session || !began.size) return;
-		const loaded = await load();
-		if (!loaded?.getSessionMessages) return;
-		const messages: Json[] = await loaded.getSessionMessages(session, where());
-		if (!messages.length) return;
-		const here = new Set(messages.map((message) => String(message.uuid)));
-		const stale = [...began].filter(([, id]) => !here.has(id));
-		if (!stale.length) return;
-		let pairs = FORKED.get(session);
-		if (!pairs) pairs = forkedFromOf(session, process.env);
-		for (const [one, id] of stale) {
-			const moved = pairs.get(id);
-			if (moved && here.has(moved)) {
-				began.set(one, moved);
-				wire.say({ type: "mark", turn: one, message: moved });
-			} else began.delete(one);
-		}
-	}
-
-	/**
-	 * Puts back the files Claude Code's own tools changed since a turn began, from the copies it kept
-	 * (enableFileCheckpointing), and says how it went in words. A dry run first names the files, as the
-	 * real one says only whether it could. The copies outlive programs but not conversations: a rewind or
-	 * a fork goes on in a copy of the conversation that holds none. When the turn's message is such a
-	 * copy, this conversation's own changes go back first (to its first own message), then the
-	 * conversation it was copied from is opened in a program of its own and asked for the rest, from the
-	 * message the copy came from, and so on back. When nothing could be put back at all, it fails and
-	 * nothing changed; once a file went back, what could not is said in the note instead.
-	 */
-	async function putFilesBack(toTurn: string, marks: Json): Promise<string> {
-		takeMarks(marks);
-		let message = began.get(toTurn);
-		if (!session || !message) throw new Error(`There is no turn ${toTurn} to go back to in this conversation`);
-		if (!live || live.dead) await begin(session);
-		let query: Json = live!.query;
-		if (typeof query.rewindFiles !== "function") throw new Error("This Claude Agent SDK cannot put files back; rewind without undoing the files");
-		const back = new Set<string>();
-		let skipped = 0;
-		/** Puts back what one conversation changed since one of its messages, when it kept copies from then. */
-		const rewindIn = async (one: Json, at: string): Promise<Json> => {
-			const preview = await one.rewindFiles(at, { dryRun: true });
-			const files: string[] = Array.isArray(preview?.filesChanged) ? preview.filesChanged : [];
-			if (!preview?.canRewind || !files.length) return preview;
-			const done = await one.rewindFiles(at);
-			if (!done?.canRewind) return done;
-			for (const file of files) back.add(file);
-			if (typeof done.skippedLinks === "number") skipped += done.skippedLinks;
-			return done;
-		};
-		const opened: { close(): void }[] = [];
-		let missing = "";
+	/** Says how far the account's plan is used, after a turn and not more often than every few minutes. */
+	async function tellLimits(query: Json) {
+		if (Date.now() - limitsTold < LIMITS_EVERY) return;
+		limitsTold = Date.now();
 		try {
-			let conversation: string = session;
-			for (let depth = 0; depth < 32; depth++) {
-				const tried = await rewindIn(query, message!);
-				if (tried?.canRewind) break;
-				const lineage = lineageOf(conversation);
-				const from: string | undefined = lineage?.back.get(message!);
-				if (!lineage || !from) {
-					missing = String(tried?.error ?? "Claude Code kept no copies of them from then");
-					break;
-				}
-				// the changes this copy made itself go back first, so the disk is as the one it came from left it
-				const own = await firstOwnPrompt(conversation, lineage.back);
-				if (own) {
-					const mine = await rewindIn(query, own);
-					if (!mine?.canRewind) {
-						missing = String(mine?.error ?? "Claude Code kept no copies of them");
-						break;
-					}
-				}
-				conversation = lineage.parent;
-				message = from;
-				const side = await opening(conversation);
-				opened.push(side);
-				query = side.query;
-			}
-		} catch (error) {
-			missing = String((error as Error)?.message ?? error);
-		} finally {
-			for (const side of opened) side.close();
+			const said = await limitsOfQuery(query);
+			if (said.limits.length) wire.say({ type: "limits", ...said });
+		} catch {
+			// an account with no plan, or a Claude Code that does not say: Settings asks for itself and says so there
 		}
-		if (missing && !back.size) throw new Error(`The files could not be put back (${missing.replace(/\.$/, "")}), so nothing went back`);
-		if (!back.size) return "No files had changed since then, so none were put back.";
-		const count = back.size - skipped;
-		const parts = [`Put back ${count} ${count === 1 ? "file" : "files"} the agent changed since then.`];
-		if (skipped) parts.push(`${skipped} ${skipped === 1 ? "was left as it is, as it sits" : "were left as they are, as they sit"} behind a link.`);
-		if (missing) parts.push(`Some changes from before an earlier rewind could not be put back: ${missing.replace(/\.$/, "")}.`);
-		return parts.join(" ");
-	}
-
-	/** The first prompt a copy of a conversation was sent itself, after the messages copied into it; null when it has none. */
-	async function firstOwnPrompt(conversation: string, copies: Map<string, string>): Promise<string | null> {
-		const loaded = await load();
-		const messages: Json[] = (await loaded?.getSessionMessages?.(conversation, where())) ?? [];
-		// a prompt is a user message of words or pictures; one holding a tool's result is part of a reply
-		const prompt = (one: Json) => one.type === "user" && !one.parent_tool_use_id && (typeof one.message?.content === "string" || (Array.isArray(one.message?.content) && !one.message.content.some((part: Json) => part?.type === "tool_result")));
-		const first = messages.find((one) => !copies.has(String(one.uuid)) && prompt(one));
-		return first ? String(first.uuid) : null;
-	}
-
-	/** A program of its own on an earlier conversation, only to put its files back: no prompt, no tools, nothing of the person's. */
-	async function opening(resume: string): Promise<{ query: Json; close(): void }> {
-		const loaded = await load();
-		// a prompt that never says anything: its input stays open until the program is closed
-		let closing: () => void = () => undefined;
-		const shut = new Promise<void>((resolve) => (closing = resolve));
-		const silent = (async function* () {
-			await shut;
-		})();
-		const one = loaded.query({
-			prompt: silent,
-			options: { cwd: options.cwd, resume, enableFileCheckpointing: true, settingSources: [], strictMcpConfig: true, mcpServers: {}, tools: [], permissionMode: "default", stderr: (data: unknown) => console.error(`[${options.agent ?? "agent"}] ${String(data)}`) },
-		});
-		// its messages are read and let go, so its program is never held up by them
-		void (async () => {
-			try {
-				for await (const _ of one) {}
-			} catch {}
-		})();
-		return {
-			query: one,
-			close() {
-				closing();
-				try {
-					one.close();
-				} catch {}
-			},
-		};
 	}
 
 	return {
 		async start(given) {
 			options = given;
 			session = typeof given.session === "string" ? given.session : null;
-			takeMarks(given.marks);
+			talk.take(given.marks);
 			if (session && given.previous && typeof given.previous === "object") {
 				try {
 					bringSession(session, given.previous, process.env);
@@ -717,7 +445,7 @@ export function claude(wire: Wire): Runtime {
 				}
 			}
 			try {
-				await healMarks();
+				await talk.heal();
 			} catch (error) {
 				console.error(`The turns' places in the conversation could not be checked: ${error}`);
 			}
@@ -742,8 +470,7 @@ export function claude(wire: Wire): Runtime {
 				}
 			}
 			const uuid = randomUUID();
-			began.set(id, uuid);
-			wire.say({ type: "mark", turn: id, message: uuid });
+			talk.mark(id, uuid);
 			let content: Json = message;
 			// a slash command goes alone, as typed, or Claude Code would take the canvas's context for its arguments
 			if (!isCommand(message)) {
@@ -795,13 +522,12 @@ export function claude(wire: Wire): Runtime {
 			}
 		},
 		async stop() {
-			const running = [...helpers.values()];
+			const running = helpers.running();
 			if (!turn && !running.length) return;
 			if (turn) {
 				stopping = true;
 				if (live) live.feed.length = 0;
-				for (const asking of open) asking.withdraw();
-				open.clear();
+				questions.withdraw();
 				try {
 					// without perTaskStopAffordance, an interrupt also ends the background tasks
 					await live?.query.interrupt();
@@ -821,25 +547,21 @@ export function claude(wire: Wire): Runtime {
 					}
 				}
 				// one that ended meanwhile needs no word
-				if (why && helpers.get(helper.id) === helper) helperEvent(helper, "status", { failed: `It could not be stopped: ${why}` });
+				if (why && helpers.isRunning(helper)) helpers.step(helper, "status", { failed: `It could not be stopped: ${why}` });
 			}
 		},
 		async rewind(toTurn: string, marks: Json, files = false) {
 			// the files first, while the conversation that changed them is still the one running: when they
 			// cannot be put back, the conversation stays as it is too, and the person is told why
-			const restored = files ? await putFilesBack(toTurn, marks) : null;
+			const restored = files ? await talk.putFilesBack(toTurn, marks) : null;
 			// back to before the turn: the session goes on from a copy cut there, with the kept turns' new marks
-			const cut = await copyCut(toTurn, false, marks);
+			const cut = await talk.cut(toTurn, false, marks);
 			const before = live;
 			live = null;
 			finish(before);
-			dropHelpers("The conversation went back to before it");
+			helpers.drop("The conversation went back to before it");
 			session = cut.session;
-			began.clear();
-			for (const [one, id] of cut.kept) {
-				began.set(one, id);
-				wire.say({ type: "mark", turn: one, message: id });
-			}
+			talk.goOn(cut.kept);
 			// null when the rewind went back to before the first turn, so a restart does not resume the old conversation
 			wire.say({ type: "session", session });
 			await begin(session);
@@ -847,19 +569,14 @@ export function claude(wire: Wire): Runtime {
 		},
 		async fork(fromTurn, agent, marks) {
 			// a copy up to and with the turn, for another agent; this one goes on as it was. The core hands the
-			// new agent this one's marks, which its start moves to the copy's ids (healMarks)
-			const cut = await copyCut(fromTurn, true, marks);
+			// new agent this one's marks, which its start moves to the copy's ids (heal)
+			const cut = await talk.cut(fromTurn, true, marks);
 			wire.say({ type: "forked", agent, session: cut.session });
 		},
 		close() {
 			closed = true;
-			dropWords();
-			// what this process knew of the copies it made goes with it; a later reader takes it from the transcripts
-			for (const copy of copies) {
-				FORKED.delete(copy);
-				LINEAGE.delete(copy);
-			}
-			copies.clear();
+			words.drop();
+			talk.close();
 			const last = live;
 			live = null;
 			finish(last);

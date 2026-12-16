@@ -6,6 +6,7 @@
 import { acpModules } from "./acp/acp.ts";
 import { claude } from "./claude/claude.ts";
 import { CLAUDE_INSTALL, claudeListed, claudeModels } from "./claude/listing.ts";
+import { claudeLimits } from "./claude/limits.ts";
 import { login } from "./claude/login.ts";
 import { codexModule } from "./codex/codex.ts";
 import type { Descriptor, RuntimeModule } from "./contract.ts";
@@ -25,6 +26,7 @@ export const MODULES: RuntimeModule[] = [
 		make: claude,
 		login: (method, folder) => login(method === "api" ? "api" : "subscription", folder),
 		models: claudeModels,
+		limits: claudeLimits,
 	},
 	{
 		id: "echo",
@@ -52,6 +54,7 @@ export async function describe(module: RuntimeModule): Promise<Descriptor> {
 		listed = { runtime: module.id, title: module.title, ready: false, why: String((error as Error)?.message ?? error), models: [], can: {} };
 	}
 	if (module.shared) listed = { ...listed, process: "shared" };
+	if (module.limits) listed = { ...listed, limits: "asked" };
 	if (module.selfInstall) {
 		const versions = module.selfInstall.installed();
 		return { ...listed, install: { managed: true, installed: Object.keys(versions).length > 0, versions } };

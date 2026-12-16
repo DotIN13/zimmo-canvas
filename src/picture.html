@@ -12,6 +12,14 @@
 	</head>
 	<body>
 		<div id="card"></div>
+		<!-- the browser takes the picture when the page has loaded, and the page has not while this image
+		     has not: the core answers it once picture.ts says the card is as it should be pictured -->
+		<script>
+			{
+				const held = new URLSearchParams(location.search).get("held");
+				if (held) document.body.append(Object.assign(new Image(), { hidden: true, src: `/pictures/held/${held}` }));
+			}
+		</script>
 		<script type="module" src="./canvas/picture.ts"></script>
 	</body>
 </html>

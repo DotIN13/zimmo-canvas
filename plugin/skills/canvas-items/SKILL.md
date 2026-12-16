@@ -182,6 +182,7 @@ A card placed on the canvas: its own page, running live in this box.
 | Field | Value | What it does |
 |---|---|---|
 | `url` | string | #card/<name>. |
+| `grow` | boolean | True: this box is always as tall as the card's contents. False: it keeps its height and the contents scroll. Left out, what card.json says. |
 | `cornerRadius` | number \| [tl, tr, br, bl] | Its box's corners, which clip the live page; 12 when left out. A card rounded in its own HTML for when it stands alone gives the same radius here. |
 
 ## browser

@@ -137,12 +137,12 @@ test("a canvas is made, renamed, trashed and brought back from the browser, and 
 	const beside = await me.call("canvas.create", { title: "Untitled canvas" });
 	assert.equal(beside.name, "untitled-canvas-2");
 
-	// trashed: nothing is asked first, Home comes forward, and the machine lets it go
+	// trashed: nothing is asked first, Home comes forward, and Undo, offered for a few seconds, brings it
+	// back whole, with its tile in the group it stood in. A page that had it open loads itself again then
+	// (B.7), so this one does nothing more with it
 	await page.locator(".zc-canvas-more").click();
 	await page.locator(".zc-canvas-menu >> text=Move to the trash").click();
 	await page.locator(".z-home-new").waitFor({ timeout: 10_000 });
-	await until(async () => !(await listed()).some((one) => one.startsWith("untitled-canvas:")), 15_000, "the canvas gone from the machine");
-	// Undo brings it back whole, with its tile in the group it stood in
 	await page.locator(".z-notice:has-text('Moved Made in the browser to the trash') >> text=Undo").click();
 	await until(async () => (await listed()).includes("untitled-canvas: Made in the browser (New)"), 15_000, "the canvas back on the machine");
 	const home = await me.call("home.read");
@@ -152,8 +152,10 @@ test("a canvas is made, renamed, trashed and brought back from the browser, and 
 });
 
 test("what only a machine can do says so, and nothing is offered that the cloud cannot do (C.9)", async () => {
+	// a browser of its own: the one before may be about to load itself again
+	await web.close();
+	web = await openPage(`${cloud.address}/#canvas/launch-plan`, { cookie, width: 1200, height: 760 });
 	const page = web.page;
-	await page.goto(`${cloud.address}/#canvas/launch-plan`);
 	await page.locator(".z-tools").waitFor({ timeout: 20_000 });
 	// no card tool, no file to put in, nobody to ask
 	assert.equal(await page.locator(".z-tools [title*='card' i]").count(), 0, "no card tool where there is nothing to choose a card with");

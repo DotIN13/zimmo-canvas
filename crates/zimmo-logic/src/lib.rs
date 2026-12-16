@@ -9,6 +9,7 @@
 //! - `place`: what each place a canvas opens in may do (rules/places.json).
 //! - `deck`: the names histories go by, and what a pen tree holds: an item by its id, its title,
 //!   its links.
+//! - `share`: which paths the files of a shared copy may have.
 //! - `home`: what a canvas may be named, making, renaming and trashing one, and its tile on Home.
 //!
 //! Nothing here opens a file or a connection. It is handed histories and words and answers
@@ -19,3 +20,4 @@ pub mod deck;
 pub mod home;
 pub mod page;
 pub mod place;
+pub mod share;

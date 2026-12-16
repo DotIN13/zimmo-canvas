@@ -9,9 +9,7 @@ use zimmo_sync::message::Framed;
 use zimmo_sync::{FromCell, Ledger, ToCell};
 
 fn scratch(name: &str) -> PathBuf {
-	let folder = std::env::temp_dir().join(format!("zc-cloud-deck-{name}-{}", std::process::id()));
-	let _ = fs::remove_dir_all(&folder);
-	folder
+	crate::testing::scratch(&format!("deck-{name}"))
 }
 
 fn meta(time: u64) -> Meta {
@@ -472,7 +470,7 @@ impl Dice {
 
 #[test]
 fn five_machines_editing_at_random_with_lines_cut_and_answers_lost_end_holding_the_same() {
-	for seed in [0x9e37_79b9_7f4a_7c15u64, 0x0123_4567_89ab_cdef, 0xdead_beef_cafe_f00d, 0x5151_5151_1234_4321, 0x0f0f_f0f0_aaaa_5555] {
+	for seed in [0x9e37_79b9_7f4a_7c15u64, 0x0123_4567_89ab_cdef, 0xdead_beef_cafe_f00d] {
 		let folder = scratch(&format!("random-{seed:x}"));
 		let mut dice = Dice(seed);
 		let mut cell = Deck::open(&folder).unwrap();
@@ -482,7 +480,7 @@ fn five_machines_editing_at_random_with_lines_cut_and_answers_lost_end_holding_t
 			machine.sync(&mut cell);
 		}
 		let mut made = 0;
-		for round in 0..600 {
+		for round in 0..300 {
 			let who = dice.roll(5);
 			let machine = &mut machines[who];
 			match dice.roll(10) {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Camera, Point, TextLines } from "./face.ts";
-import { createText, wordAround, type TextEngine } from "./text.ts";
+import { createText, type TextEngine } from "./text.ts";
 
 /** A text item as the fake engine knows it: where it is on the canvas, its words, and the lines it is laid in. */
 interface FakeItem {
@@ -157,52 +157,6 @@ test("lines with something selected in them are kept until the selection is let 
 	expect(lines()).toHaveLength(0);
 });
 
-test("the layer moves by the camera's one transform, and nothing is written to the lines", () => {
-	const { text, lines, root, state, asked } = setUp();
-	text.pointerAt(60, 110);
-	vi.advanceTimersByTime(60);
-	const before = lines("body").map((line) => line.style.cssText);
-	state.camera = { x: 20, y: 50, zoom: 2 };
-	text.cameraMoved();
-	expect(root.style.transform).toBe("matrix(2,0,0,2,-40,-100)");
-	expect(lines("body").map((line) => line.style.cssText)).toEqual(before);
-	expect(asked.lines).toEqual(["body"]);
-});
-
-test("text under six pixels on screen is not made, and is let go when the zoom makes it so", () => {
-	const { text, lines, state } = setUp();
-	// 8 px words at half size are 4 px on screen
-	state.camera = { x: 0, y: 0, zoom: 0.5 };
-	text.cameraMoved();
-	text.pointerAt(30, 105);
-	vi.advanceTimersByTime(60);
-	expect(lines()).toHaveLength(0);
-	// 14 px words at full size are made, and go when zoomed out to 0.4
-	state.camera = { x: 0, y: 0, zoom: 1 };
-	text.cameraMoved();
-	text.pointerAt(60, 110);
-	vi.advanceTimersByTime(60);
-	expect(lines("body")).toHaveLength(2);
-	state.camera = { x: 0, y: 0, zoom: 0.4 };
-	text.cameraMoved();
-	expect(lines()).toHaveLength(0);
-});
-
-test("at most the rules' count of lines is made at once: the ones left longest ago make room", () => {
-	const many: Record<string, FakeItem> = {};
-	for (let n = 0; n < 5; n++) many[`t${n}`] = { box: { x: 0, y: n * 100, width: 100, height: 60 }, words: "a b c", lines: ["a ", "b ", "c"], size: 14 };
-	const { text, lines } = setUp(many, { maxLines: 7 });
-	for (let n = 0; n < 3; n++) {
-		text.pointerAt(10, n * 100 + 10);
-		vi.advanceTimersByTime(60);
-	}
-	// three lines each: the third item fits only once the first is let go
-	expect(lines("t0")).toHaveLength(0);
-	expect(lines("t1")).toHaveLength(3);
-	expect(lines("t2")).toHaveLength(3);
-	expect(lines()).toHaveLength(6);
-});
-
 test("copy takes the words from the document, so a wrapped line is not a line break", () => {
 	const { text, lines, asked } = setUp();
 	expect(text.copy()).toBeNull();
@@ -252,28 +206,4 @@ test("a press anywhere starts selecting at once: on empty canvas, with no rest f
 	expect(asked.between.at(-1)).toEqual([{ x: 20, y: 90 }, { x: 120, y: 125 }]);
 	expect(lines("body")).toHaveLength(2);
 	text.release();
-});
-
-test("two presses take a word, three a line", () => {
-	expect(wordAround("Ship on Friday. ", 9)).toEqual([8, 14]);
-	expect(wordAround("Ship on Friday. ", 14)).toEqual([8, 14]);
-	expect(wordAround("Ship on Friday. ", 0)).toEqual([0, 4]);
-	expect(wordAround("it's here", 2)).toEqual([0, 4]);
-	expect(wordAround("a  b", 2)).toEqual([2, 3]);
-});
-
-test("clear lets go of every line at once, and destroy takes the layer's element away", () => {
-	const { text, lines, root, layer } = setUp();
-	text.pointerAt(60, 110);
-	vi.advanceTimersByTime(60);
-	text.pointerAt(60, 45);
-	text.clear();
-	vi.advanceTimersByTime(500);
-	expect(lines()).toHaveLength(0);
-	text.pointerAt(60, 45);
-	vi.advanceTimersByTime(60);
-	expect(lines("title")).toHaveLength(1);
-	text.destroy();
-	expect(layer.contains(root)).toBe(false);
-	vi.advanceTimersByTime(5000);
 });

@@ -8,6 +8,7 @@
 // wanted, inside whatever follows it, so a holder that keeps these in signals keeps the stage current.
 
 import type { Answer, Args, CallName } from "../api/gen/api.ts";
+import type { Contents } from "../bridge/fit.ts";
 import type { HostDeps, MountCard } from "../bridge/host-face.ts";
 import places from "../../rules/places.json";
 import type { Presence } from "./face.ts";
@@ -119,6 +120,8 @@ export interface Holder {
 	 * trusted. Left out, cards are the deck's and run by the card host where the place has them live.
 	 */
 	mounts?: { card: MountCard; shows(entry: { kind: string; url: string }): boolean };
+	/** Hears how tall the contents of a card are when its box is not, to make it as tall (D.3, `grow`); left out, boxes stay as they are. */
+	measured?(canvas: string, item: string, contents: Contents): void;
 	/** Says a line to the person. */
 	notice(text: string): void;
 	offers: Offers;

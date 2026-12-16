@@ -178,14 +178,23 @@ impl Gpu {
 	}
 
 	/// Let a texture go, but keep it among the spares of its size and kind (`texture_from_spare`):
-	/// the page's tiles, made and let go of by the dozen in a zoom.
+	/// the page's tiles, made and let go of by the dozen in a zoom. Only a size spares were made of
+	/// (`make_spares`) has any: a picture's own size may never be asked for again.
 	pub fn forget_to_spare(&mut self, id: u32) {
-		if let Some(tex) = self.textures.remove(&id) {
-			let spare = self.spare_textures.entry((tex.width, tex.height, tex.kind as u8)).or_default();
-			if spare.len() < self.spare_cap {
-				spare.push(tex);
-			}
+		if let Some(tex) = self.textures.remove(&id)
+			&& tex.texture.mip_level_count() == 1
+			&& let Some(spare) = self.spare_textures.get_mut(&(tex.width, tex.height, tex.kind as u8))
+			&& spare.len() < self.spare_cap
+		{
+			spare.push(tex);
 		}
+	}
+
+	/// Let go of what is kept only so the next gesture starts at once: spare textures, and the
+	/// screen-sized ones layers and smoothed edges are drawn in. A draw that needs one makes it.
+	pub fn rest(&mut self) {
+		self.spare_textures.values_mut().for_each(Vec::clear);
+		self.resources.rest();
 	}
 
 	/// A `width` × `height` texture under `id` from the spares (`forget_to_spare`), or a new one;

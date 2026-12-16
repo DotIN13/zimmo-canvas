@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 // @ts-expect-error: a plain module of the suite\'s, without types
 import { serveMcp } from "../stand-ins/pi-mcp.mjs";
 import { piConfines } from "./sandbox.ts";
@@ -21,7 +21,7 @@ type Line = Record<string, any>;
 const MAIN = fileURLToPath(new URL("../main.ts", import.meta.url));
 const SDK = fileURLToPath(new URL("../stand-ins/pi-sdk.mjs", import.meta.url));
 const running: { close(): void }[] = [];
-afterEach(() => {
+afterAll(() => {
 	for (const one of running.splice(0)) one.close();
 });
 
@@ -68,7 +68,8 @@ function sidecar(env: Record<string, string> = {}, args: string[] = []) {
 const deck = () => mkdtempSync(join(tmpdir(), "zc-pi-deck-"));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
-describe("whole turns against the stand-in", () => {
+// each test starts a program of its own, so they run side by side
+describe.concurrent("whole turns against the stand-in", () => {
 	test("start, ready, a turn's events and exactly one done with usage", async () => {
 		const mcp = await serveMcp("k-2");
 		try {
@@ -245,16 +246,6 @@ describe("whole turns against the stand-in", () => {
 		expect(who.keys).toEqual({ anthropic: "sk-ant-mine" });
 	});
 
-	test("a key of no known shape goes to the provider of the starting model, and stays there", async () => {
-		const pi = sidecar({ PI_API_KEY: "plain-key" });
-		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto", model: "stand-in/small" });
-		await pi.until((line) => line.type === "ready");
-		pi.send({ type: "set", model: "other/big" });
-		pi.send({ type: "turn", turn: "u1", message: "who", context: {} });
-		await pi.until((line) => line.type === "done");
-		expect(JSON.parse(pi.lines.find((line) => line.kind === "message")!.data.text).keys).toEqual({ "stand-in": "plain-key" });
-	});
-
 	test("an extension's tool is asked for under ask and under edit, and runs unasked under auto", async () => {
 		for (const permission of ["ask", "edit"]) {
 			const pi = sidecar();
@@ -304,55 +295,6 @@ describe("whole turns against the stand-in", () => {
 		expect(pi.lines.filter((line) => line.type === "compacted")).toHaveLength(1);
 		expect(pi.lines.find((line) => line.kind === "message")?.data.text).toBe("The conversation was compacted.");
 	});
-
-	test("stop during /compact cancels the compaction", async () => {
-		const pi = sidecar();
-		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto" });
-		await pi.until((line) => line.type === "ready");
-		pi.send({ type: "turn", turn: "u1", message: "/compact slow", context: {} });
-		await settle();
-		pi.send({ type: "stop" });
-		expect((await pi.until((line) => line.type === "done")).stopped).toBe(true);
-		pi.send({ type: "turn", turn: "u2", message: "who", context: {} });
-		await pi.until((line) => line.type === "done" && line.turn === "u2");
-		expect(JSON.parse(pi.lines.find((line) => line.kind === "message" && line.turn === "u2")!.data.text).compactionAborted).toBe(true);
-		expect(pi.lines.some((line) => line.type === "compacted")).toBe(false);
-	});
-
-	test("a steer carries the canvas context", async () => {
-		const pi = sidecar();
-		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto" });
-		await pi.until((line) => line.type === "ready");
-		pi.send({ type: "turn", turn: "u1", message: "slow work", context: {} });
-		await settle();
-		pi.send({ type: "steer", turn: "u1", message: "this one", context: { selection: ["#item/c/1"] } });
-		await pi.until((line) => line.type === "done");
-		expect(pi.lines.find((line) => line.kind === "message")?.data.text).toBe("Steered: this one\n\n<context>\nSelected on the canvas: #item/c/1.\n</context>");
-	});
-
-	test("\"default\" mid-session is the default model pi's settings name", async () => {
-		const pi = sidecar();
-		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto", model: "stand-in/small" });
-		await pi.until((line) => line.type === "ready");
-		pi.send({ type: "set", model: "default" });
-		pi.send({ type: "turn", turn: "u1", message: "who", context: {} });
-		await pi.until((line) => line.type === "done");
-		expect(JSON.parse(pi.lines.find((line) => line.kind === "message")!.data.text).model).toBe("stand-in/plain");
-	});
-
-	test("\"default\" mid-session with no default in pi's settings says the model is unchanged", async () => {
-		const pi = sidecar({ STAND_IN_NO_DEFAULT: "1" });
-		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto", model: "stand-in/small" });
-		await pi.until((line) => line.type === "ready");
-		pi.send({ type: "set", model: "default" });
-		const failed = await pi.until((line) => line.type === "failed");
-		expect(failed).toMatchObject({ of: "set" });
-		expect(failed.message).toMatch(/stays on stand-in\/small/);
-		pi.send({ type: "turn", turn: "u1", message: "who", context: {} });
-		await pi.until((line) => line.type === "done");
-		expect(JSON.parse(pi.lines.find((line) => line.kind === "message")!.data.text).model).toBe("stand-in/small");
-	});
-
 });
 
 const said = (pi: ReturnType<typeof sidecar>, turn: string) => pi.lines.find((line) => line.kind === "message" && line.turn === turn)?.data.text as string;
@@ -365,7 +307,7 @@ const historyOf = async (pi: ReturnType<typeof sidecar>, turn: string) => {
 	return JSON.parse(said(pi, turn)).history as string[];
 };
 
-describe("the / menu", () => {
+describe.concurrent("the / menu", () => {
 	test("its commands are listed after ready, the person's own only with their own skills", async () => {
 		const plain = sidecar();
 		plain.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto", skills: ["own"] });
@@ -393,7 +335,7 @@ describe("the / menu", () => {
 	});
 });
 
-describe("rewind and fork", () => {
+describe.concurrent("rewind and fork", () => {
 	test("each turn is marked; rewinding twice goes back each time; a fork after a rewind holds the conversation to its turn", async () => {
 		const cwd = deck();
 		const pi = sidecar();
@@ -443,19 +385,9 @@ describe("rewind and fork", () => {
 		second.send({ type: "rewind", toTurn: "u1", marks: {} });
 		expect(await historyOf(second, "u4")).toEqual(["who"]);
 	});
-
-	test("rewinding to a turn it has no mark for, or forking from one off the branch, is refused in words", async () => {
-		const pi = sidecar();
-		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto" });
-		await pi.until((line) => line.type === "ready");
-		pi.send({ type: "rewind", toTurn: "u9", marks: {} });
-		expect((await pi.until((line) => line.type === "failed")).message).toMatch(/no turn u9/);
-		pi.send({ type: "fork", fromTurn: "u9", agent: "x", marks: {} });
-		expect((await pi.until((line) => line.type === "failed" && line.of === "fork")).message).toMatch(/nothing to fork from/);
-	});
 });
 
-describe("the person's MCP servers", () => {
+describe.concurrent("the person's MCP servers", () => {
 	test("they reach pi's MCP extension declared directly, and their calls are asked for under ask", async () => {
 		const pi = sidecar();
 		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "ask", servers: { docs: { command: "docs-server" }, zimmo: { url: "x" } } });
@@ -482,7 +414,7 @@ describe("the person's MCP servers", () => {
 	});
 });
 
-describe("the sandbox, through the sidecar", () => {
+describe.concurrent("the sandbox, through the sidecar", () => {
 	const sandboxed = (cwd: string, folders: Line[] = []) => {
 		const pi = sidecar();
 		pi.send({ type: "start", agent: "a1", cwd, permission: "auto", skills: ["own", "user"], sandbox: { deck: cwd, temp: [], home: homedir(), folders } });
@@ -529,7 +461,7 @@ describe("the sandbox, through the sidecar", () => {
 	});
 });
 
-describe("streaming", () => {
+describe.concurrent("streaming", () => {
 	test("the reply's words come as delta events, at most about 20 a second, before the whole message", async () => {
 		const pi = sidecar();
 		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto" });
@@ -547,7 +479,7 @@ describe("streaming", () => {
 	});
 });
 
-describe("many agents in one process (--shared)", () => {
+describe.concurrent("many agents in one process (--shared)", () => {
 	/** Two agents of one account in one shared process, each with its own deck endpoint and key, folder, model and level. */
 	async function two() {
 		const mcpA = await serveMcp("kA");

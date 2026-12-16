@@ -13,6 +13,7 @@
 //!   out, which an agent may ask for; `share.export` writes it as a folder, which is the
 //!   person's own act, as every way of sharing is.
 
+mod allowed;
 pub mod cloud;
 pub mod copy;
 pub mod fetch;

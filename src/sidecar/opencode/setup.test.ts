@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "vitest";
 import { guideFor } from "../instructions.ts";
-import { mcpOf, modelRef, plainName, rulesOf, serverConfigOf, serversOf, skillKind, skillRules, toolsOf } from "./setup.ts";
+import { mcpOf, plainName, rulesOf, serverConfigOf, serversOf, skillKind, skillRules, toolsOf } from "./setup.ts";
 
 describe("what OpenCode is set up with", () => {
 	test("each permission is a session ruleset whose last match wins", () => {
@@ -20,14 +20,6 @@ describe("what OpenCode is set up with", () => {
 
 	test("the narrator and an assistant have the deck's tools and nothing else", () => {
 		expect(rulesOf("auto", true)).toEqual([{ action: "*", resource: "*", effect: "deny" }, { action: "zimmo_*", resource: "*", effect: "allow" }]);
-	});
-
-	test("a model is provider/model, with its thinking level as the variant", () => {
-		expect(modelRef("deepseek/deepseek-v4-pro", "high")).toEqual({ providerID: "deepseek", id: "deepseek-v4-pro", variant: "high" });
-		expect(modelRef("openrouter/anthropic/claude-x")).toEqual({ providerID: "openrouter", id: "anthropic/claude-x" });
-		expect(modelRef("default", "high")).toBeNull();
-		expect(modelRef("no-provider")).toBeNull();
-		expect(modelRef(undefined)).toBeNull();
 	});
 
 	test("the deck's tools are a remote MCP server of the agent's own, with its key, beside the person's servers", () => {

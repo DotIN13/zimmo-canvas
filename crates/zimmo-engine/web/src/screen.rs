@@ -78,6 +78,13 @@ impl Screen {
 		texture
 	}
 
+	/// An image fill's picture is let go of.
+	pub fn drop_image(&mut self, url: &str) {
+		if let Some((texture, _, _)) = self.images.remove(url) {
+			self.freed.push(texture);
+		}
+	}
+
 	pub fn image(&self, url: &str) -> Option<Held> {
 		self.images.get(url).copied()
 	}
@@ -126,6 +133,20 @@ impl Screen {
 		old.sort();
 		let excess = self.tiles.len() - self.budget;
 		let gone: Vec<Key> = old.into_iter().take(excess).map(|(_, key)| key).collect();
+		self.forget_tiles(&gone);
+		gone
+	}
+
+	/// Lets go of the tiles kept for a gesture, once there has been none for a while: the levels
+	/// between, and what lies beyond the window's ring. The window's own stay, with the coarsest
+	/// level, which a zoom out shows first. Answers the ones let go.
+	pub fn rest(&mut self, camera: Camera, width: f64, height: f64) -> Vec<Key> {
+		let Some(shown) = self.shown else { return Vec::new() };
+		let coarsest = self.tiles.keys().map(|key| f32::from_bits(key.scale)).fold(f32::INFINITY, f32::min).to_bits();
+		let ring = TILE as f64 / f32::from_bits(shown) as f64;
+		let window = view(camera, width, height);
+		let near = Rect { x: window.x - ring, y: window.y - ring, w: window.w + ring * 2.0, h: window.h + ring * 2.0 };
+		let gone: Vec<Key> = self.tiles.keys().filter(|key| key.scale != coarsest && !(key.scale == shown && key.area().meets(&near))).copied().collect();
 		self.forget_tiles(&gone);
 		gone
 	}
@@ -271,6 +292,20 @@ mod tests {
 		screen.tiles(zoomed, 1.0, 800.0, 800.0, 2.0, false, &mut ops);
 		let drawn: Vec<u32> = pictures(&ops).iter().map(|picture| picture.0).collect();
 		assert!(drawn.contains(&first) && rest.iter().all(|texture| drawn.contains(texture)) && !drawn.contains(&old));
+	}
+
+	#[test]
+	fn at_rest_the_levels_between_and_what_is_far_off_go() {
+		let mut screen = Screen::new();
+		for key in [key(0.1, 0, 0), key(0.5, 0, 0), key(1.0, 0, 0), key(1.0, 1, 0), key(1.0, 9, 0)] {
+			screen.tile_texture(key);
+		}
+		screen.tiles(HOME, 1.0, 400.0, 400.0, 1.0, false, &mut Vec::new());
+		let mut gone = screen.rest(HOME, 400.0, 400.0);
+		gone.sort();
+		assert_eq!(gone, [key(0.5, 0, 0), key(1.0, 9, 0)]);
+		assert_eq!((screen.tile_count(), screen.freed.len()), (3, 2));
+		assert!(screen.rest(HOME, 400.0, 400.0).is_empty());
 	}
 
 	#[test]

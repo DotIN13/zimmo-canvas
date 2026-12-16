@@ -17,6 +17,16 @@ export function titleOf(name: string, input: Json): string {
 	return name;
 }
 
+/** The SDK's models as a menu of them. */
+export function modelsOf(models: unknown): { id: string; title: string; about: string; effort: string[] }[] {
+	return (Array.isArray(models) ? (models as Json[]) : []).map((model) => ({
+		id: String(model.value),
+		title: model.value === "default" ? "Default" : String(model.displayName ?? model.value),
+		about: String(model.description ?? ""),
+		effort: Array.isArray(model.supportedEffortLevels) ? model.supportedEffortLevels : [],
+	}));
+}
+
 /** A plan limit as the SDK tells it, in E.8's words: used from 0 to 1, resets in epoch ms. Claude Code
  *  documents `utilization` as the fraction of the window used (above 1 when usage runs past the cap),
  *  and `resetsAt` in Unix seconds. */

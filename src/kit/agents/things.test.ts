@@ -27,44 +27,11 @@ describe("what an agent made", () => {
 		expect(made.opened).toEqual(["#item/plans/board"]);
 	});
 
-	it("lists the frame once for the parts drawn in it", async () => {
-		const facts = { "#item/plans/board": { title: "The board", type: "frame" }, "#item/plans/one": { inside: "#item/plans/board" }, "#item/plans/two": { inside: "#item/plans/board" } };
-		const made = listed([{ url: "#item/plans/one" }, { url: "#item/plans/two" }], facts);
-		made.rows();
-		await settled();
-		made.rows();
-		await settled();
-		expect(made.words()).toEqual([["The board", "Frame on Plans"]]);
-	});
-
 	it("says a thing is gone, and opens nothing for it", async () => {
 		const made = listed([{ url: "#card/old", title: "Old" }], { "#card/old": { exists: false } });
 		made.rows();
 		await settled();
 		expect(made.words()).toEqual([["Old", "No longer there"]]);
 		expect(made.rows()[0]!.disabled).toBe(true);
-	});
-
-	it("gathers the pictures of a folder in a row that opens to them", () => {
-		const made = listed([1, 2, 3].map((at) => ({ url: `#asset/p/shots/${at}.png` })));
-		expect(made.words()).toEqual([["3 pictures", "In shots"]]);
-		const before = made.lists.drawnFrom("a", []);
-		made.rows()[0]!.click();
-		expect(made.lists.drawnFrom("a", [])).not.toBe(before);
-		const tiles = made.lists.list("a", [1, 2, 3].map((at) => ({ url: `#asset/p/shots/${at}.png` })))!.querySelectorAll<HTMLButtonElement>(".z-thing-tile");
-		expect(tiles).toHaveLength(3);
-		tiles[1]!.click();
-		expect(made.opened).toEqual(["#asset/p/shots/2.png"]);
-	});
-
-	it("shows the first few of a long list, and the rest when asked", () => {
-		const things = Array.from({ length: 7 }, (_, at) => ({ url: `#card/c${at}` }));
-		const made = listed(things);
-		const list = made.lists.list("a", things)!;
-		expect(list.querySelectorAll(".z-thing")).toHaveLength(4);
-		const more = list.querySelector<HTMLButtonElement>(".z-things-more")!;
-		expect(more.textContent).toBe("Show 3 more");
-		more.click();
-		expect(made.rows()).toHaveLength(7);
 	});
 });

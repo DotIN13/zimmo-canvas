@@ -5,10 +5,10 @@
 
 import { createSignal, For, Show } from "solid-js";
 import { render } from "@solidjs/web";
+import { Notices } from "../look/Notices.tsx";
 import { CanvasView } from "./CanvasView.tsx";
-import { HOME, ended, guestOf, hasHome, online, start } from "./deck.ts";
+import { HOME, dismissNotice, ended, guestOf, hasHome, notices, online, start } from "./deck.ts";
 import { DeckList } from "./DeckList.tsx";
-import { Notices } from "./Notices.tsx";
 import type { Guest } from "./TopRow.tsx";
 import { place } from "./where.ts";
 
@@ -29,7 +29,7 @@ function Viewer() {
 				</Show>
 			</Show>
 			<For each={open()}>{(key) => { const [canvas, item] = key.split("\n"); return <CanvasView canvas={canvas!} item={item || undefined} />; }}</For>
-			<Notices />
+			<Notices notices={notices()} onDismiss={dismissNotice} />
 		</>
 	);
 }
@@ -44,7 +44,7 @@ export function openTogether(root: HTMLElement, canvas: string, guest: Guest): v
 				<Show when={!ended()} fallback={<div class="z-stage-hint"><strong>This canvas is no longer shared with you</strong><span>{guest.owner} stopped sharing it, or took your name off it. What you changed until now stays in it.</span></div>}>
 					<CanvasView canvas={canvas} guest={guest} />
 				</Show>
-				<Notices />
+				<Notices notices={notices()} onDismiss={dismissNotice} />
 			</>
 		),
 		root,

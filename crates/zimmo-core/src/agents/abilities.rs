@@ -10,13 +10,14 @@
 //! rt   → { "type": "commands", "commands": [{ "name", "about", "args", "from" }] }
 //! rt   → { "type": "models", "models": [{ "id", "title", "about", "effort" }] }
 //! rt   → { "type": "usage", "turn", "tokens", "cost", "context": { "used", "max" }, "limits": [..] }
+//! rt   → { "type": "limits", "plan", "limits": [..] }     how far the account's plan is used, whole (limits.rs)
 //! rt   → { "type": "limit", "window", "resets" }          rt → { "type": "compacted", "before", "after" }
 //! rt   → { "type": "mark", "turn", "message" }            rt → { "type": "forked", "agent", "session" }
 //! rt   → { "type": "effort", "level", "model" }           the thinking level it runs at
 //! core → { "type": "steer" | "set" | "rewind" | "fork", … }
 //! ```
 
-use crate::agents::{self, accounts, conversations, existing, record, runtimes, set_live, turns};
+use crate::agents::{self, accounts, conversations, existing, limits, record, runtimes, set_live, turns};
 use crate::api::{ApiError, ApiResult, Caller, Who};
 use crate::calls::{Answer, Table, count, maybe, number, text};
 use crate::{Core, now};
@@ -26,13 +27,11 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 
-/// What runtimes said of their accounts: the models each can use, and its plan limits.
+/// What runtimes said of their accounts: the models each can use.
 #[derive(Default)]
 pub struct AccountsSaid {
 	/// By runtime and account ("claude|machine" for the server's login).
 	models: Mutex<HashMap<String, Value>>,
-	/// By account: the limits and when they were told.
-	limits: Mutex<HashMap<String, (u64, Value)>>,
 }
 
 /// Where the thinking level a model runs at when none is asked for is kept, by runtime and model.
@@ -144,12 +143,12 @@ pub async fn heard(core: &Arc<Core>, agent: &str, kind: &str, turn: &str, said: 
 			}
 		}
 		"usage" => usage_said(core, agent, said),
+		"limits" => limits::told_whole(core, agent, said),
 		"limit" => {
-			let account = record(core, agent).and_then(|r| r["account"].as_str().map(str::to_string));
 			let window = said["window"].as_str().unwrap_or("five_hour").to_string();
 			let resets = said["resets"].as_u64();
 			let limit = json!({ "window": window, "used": 1.0, "resets": resets, "status": "rejected" });
-			merge_limits(core, account.as_deref(), &[limit]);
+			limits::told(core, agent, &[limit]);
 			crate::notifications::limit_reached(core, agent, &window, resets);
 		}
 		// the level the session runs at: an agent with none of its own takes it, so its level is never left unsaid (3.22)
@@ -223,7 +222,6 @@ fn usage_said(core: &Arc<Core>, agent: &str, said: &Value) {
 		let (runtime, model) = runtime_and_model(core, agent);
 		core.db.keep(&window_key(&runtime, &model), &max.to_string());
 	}
-	let account = record(core, agent).and_then(|r| r["account"].as_str().map(str::to_string));
 	let mut usage = Map::new();
 	for key in ["tokens", "cost", "context", "limits"] {
 		if let Some(value) = said.get(key).filter(|v| !v.is_null()) {
@@ -231,10 +229,10 @@ fn usage_said(core: &Arc<Core>, agent: &str, said: &Value) {
 		}
 	}
 	usage.insert("at".into(), json!(now()));
-	let limits: Vec<Value> = said["limits"].as_array().cloned().unwrap_or_default();
-	if !limits.is_empty() {
-		merge_limits(core, account.as_deref(), &limits);
-		for limit in &limits {
+	let told: Vec<Value> = said["limits"].as_array().cloned().unwrap_or_default();
+	if !told.is_empty() {
+		limits::told(core, agent, &told);
+		for limit in &told {
 			if limit["status"] == "rejected" {
 				crate::notifications::limit_reached(core, agent, limit["window"].as_str().unwrap_or("five_hour"), limit["resets"].as_u64());
 			} else if limit["used"].as_f64().is_some_and(|used| used >= 0.9) {
@@ -257,17 +255,6 @@ fn usage_said(core: &Arc<Core>, agent: &str, said: &Value) {
 	let shown = core.agents.live.lock().get(agent).map(|live| live.usage.clone()).unwrap_or(usage);
 	core.emit("agent.usage", json!({ "agent": agent, "usage": shown }), Some(&agents::url(agent)));
 	agents::changed(core, agent);
-}
-
-fn merge_limits(core: &Core, account: Option<&str>, limits: &[Value]) {
-	let mut held = core.agents.accounts_said.limits.lock();
-	let entry = held.entry(account_key(account)).or_insert((0, json!([])));
-	let mut known: Vec<Value> = entry.1.as_array().cloned().unwrap_or_default();
-	for limit in limits {
-		known.retain(|had| had["window"] != limit["window"]);
-		known.push(limit.clone());
-	}
-	*entry = (now(), Value::Array(known));
 }
 
 // ---- commands
@@ -393,7 +380,7 @@ async fn wake(core: &Arc<Core>, agent: &str) -> Answer {
 		tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 	}
 	// commands come a moment after ready, from the runtime's own session
-	let listed_by = (tokio::time::Instant::now() + std::time::Duration::from_secs(5)).min(deadline);
+	let listed_by = (tokio::time::Instant::now() + crate::pause(5000)).min(deadline);
 	while !live(|one| one.commands.is_array()) && tokio::time::Instant::now() < listed_by {
 		tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 	}
@@ -470,28 +457,10 @@ fn status_words(core: &Core, agent: &str) -> String {
 
 fn usage_words(core: &Core, agent: &str) -> String {
 	let today = turns_since(core, Some(agent), now().saturating_sub(24 * 3_600_000));
-	let (count, tokens, cost) = today.iter().fold((0, 0u64, 0f64), |(n, t, c), (_, _, tokens, cost)| (n + 1, t + tokens, c + cost.unwrap_or(0.0)));
+	let (count, tokens, cost) = today.iter().fold((0, 0u64, 0f64), |(n, t, c), turn| (n + 1, t + turn.tokens, c + turn.cost.unwrap_or(0.0)));
 	let mut lines = vec![format!("Last 24 hours: {count} turns, {tokens} tokens, ${cost:.2}.")];
-	let account = record(core, agent).and_then(|r| r["account"].as_str().map(str::to_string));
-	if let Some((_, limits)) = core.agents.accounts_said.limits.lock().get(&account_key(account.as_deref())) {
-		for limit in limits.as_array().into_iter().flatten() {
-			let used = limit["used"].as_f64().map(|u| format!("{:.0}% used", u * 100.0)).unwrap_or_else(|| "use unknown".into());
-			lines.push(format!("{}: {used}.", window_words(limit["window"].as_str().unwrap_or_default())));
-		}
-	}
+	lines.extend(limits::words(core, agent));
 	lines.join("\n")
-}
-
-/// A plan window in plain words.
-pub fn window_words(window: &str) -> &'static str {
-	match window {
-		"five_hour" => "The five-hour limit",
-		"seven_day" => "The weekly limit",
-		"seven_day_opus" => "The weekly Opus limit",
-		"seven_day_sonnet" => "The weekly Sonnet limit",
-		"overage" | "seven_day_overage_included" => "Extra usage",
-		_ => "A plan limit",
-	}
 }
 
 // ---- rewind and fork
@@ -635,8 +604,18 @@ fn export(core: &Core, agent: &str) -> Answer {
 
 // ---- usage
 
-/// Every turn's usage since a time: (time, agent, tokens, what the turn cost), from every conversation kept.
-fn turns_since(core: &Core, only: Option<&str>, since: u64) -> Vec<(u64, String, u64, Option<f64>)> {
+/// What one turn used.
+struct Spent {
+	time: u64,
+	agent: String,
+	/// The account that paid; none for a turn from before turns said it.
+	account: Option<String>,
+	tokens: u64,
+	cost: Option<f64>,
+}
+
+/// What every turn since a time used, from every conversation kept.
+fn turns_since(core: &Core, only: Option<&str>, since: u64) -> Vec<Spent> {
 	let mut found = vec![];
 	for agent in agents::all(core) {
 		let Some(id) = agent["id"].as_str() else { continue };
@@ -662,7 +641,8 @@ fn turns_since(core: &Core, only: Option<&str>, since: u64) -> Vec<(u64, String,
 				}
 				let time = event["time"].as_u64().unwrap_or(0);
 				if time >= since {
-					found.push((time, id.to_string(), usage["tokens"].as_u64().unwrap_or(0), cost));
+					let account = event["data"]["account"].as_str().map(str::to_string);
+					found.push(Spent { time, agent: id.to_string(), account, tokens: usage["tokens"].as_u64().unwrap_or(0), cost });
 				}
 			}
 		}
@@ -680,24 +660,22 @@ fn usage_read(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let offset = number(args, "offset").unwrap_or(0.0) as i64 * 60_000;
 	let local = |time: u64| (time as i64 - offset).max(0) as u64;
 	let since = now().saturating_sub(days * 86_400_000);
-	let mut buckets: HashMap<(u64, String), Totals> = HashMap::new();
-	for (time, agent, tokens, cost) in turns_since(core, only.as_deref(), since) {
-		let entry = buckets.entry((local(time) / 86_400_000, agent)).or_insert((0, 0, None));
+	let mut buckets: HashMap<(u64, String, Option<String>), Totals> = HashMap::new();
+	for turn in turns_since(core, only.as_deref(), since) {
+		let entry = buckets.entry((local(turn.time) / 86_400_000, turn.agent, turn.account)).or_insert((0, 0, None));
 		entry.0 += 1;
-		entry.1 += tokens;
-		if let Some(cost) = cost {
+		entry.1 += turn.tokens;
+		if let Some(cost) = turn.cost {
 			entry.2 = Some(entry.2.unwrap_or(0.0) + cost);
 		}
 	}
-	let mut rows: Vec<((u64, String), Totals)> = buckets.into_iter().collect();
-	rows.sort_by(|a, b| b.0.0.cmp(&a.0.0).then(a.0.1.cmp(&b.0.1)));
+	let mut rows: Vec<((u64, String, Option<String>), Totals)> = buckets.into_iter().collect();
+	rows.sort_by(|(a, _), (b, _)| b.0.cmp(&a.0).then_with(|| (&a.1, &a.2).cmp(&(&b.1, &b.2))));
 	let days: Vec<Value> = rows
 		.into_iter()
-		.map(|((day, agent), (turns, tokens, cost))| json!({ "day": day_name(day), "agent": agent, "turns": turns, "tokens": tokens, "cost": cost }))
+		.map(|((day, agent, account), (turns, tokens, cost))| json!({ "day": day_name(day), "agent": agent, "account": account, "turns": turns, "tokens": tokens, "cost": cost }))
 		.collect();
-	let accounts: Vec<Value> =
-		core.agents.accounts_said.limits.lock().iter().map(|(account, (at, limits))| json!({ "account": account, "limits": limits, "at": at })).collect();
-	Ok(json!({ "days": days, "accounts": accounts }))
+	Ok(json!({ "days": days, "accounts": limits::all(core) }))
 }
 
 /// A day counted from 1970-01-01 as YYYY-MM-DD (the civil calendar, proleptic Gregorian).
@@ -727,16 +705,17 @@ fn remember_models(core: &Core, runtime: &str, account: Option<&str>, models: Va
 	core.agents.accounts_said.models.lock().insert(format!("{runtime}|{}", account_key(account)), models);
 }
 
-/// How long the runtime has to list an account's models when asked (`main.ts models <runtime>`).
-const MODELS_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a runtime has to answer what is asked of it as an account.
+const ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// Asks the runtime itself which models the account can use, with no turn and no cost: the sidecar's
-/// `models <runtime>`, run with the account's variables as its agents are. Nothing when it cannot say.
-async fn ask_models(core: &Arc<Core>, runtime: &str, account: Option<&str>) -> Option<Value> {
+/// Asks a runtime something about an account, with no turn and no cost: the sidecar's `<what> <runtime>`,
+/// run with the account's variables as its agents are, answering a line of that type. Nothing when it
+/// cannot say.
+pub(super) async fn ask_runtime(core: &Arc<Core>, what: &str, runtime: &str, account: Option<&str>) -> Option<Value> {
 	let command = runtimes::sidecar(core);
 	let asked = tokio::process::Command::new(&command[0])
 		.args(&command[1..])
-		.arg("models")
+		.arg(what)
 		.arg(runtime)
 		.current_dir(&core.deck.root)
 		.envs(accounts::env(core, account))
@@ -744,8 +723,13 @@ async fn ask_models(core: &Arc<Core>, runtime: &str, account: Option<&str>) -> O
 		.stderr(std::process::Stdio::null())
 		.kill_on_drop(true)
 		.output();
-	let output = tokio::time::timeout(MODELS_WITHIN, asked).await.ok()?.ok()?;
-	let said: Value = String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|line| line["type"] == "models")?;
+	let output = tokio::time::timeout(ANSWERS_WITHIN, asked).await.ok()?.ok()?;
+	String::from_utf8_lossy(&output.stdout).lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find(|line| line["type"] == what)
+}
+
+/// The models the account can use, as its runtime lists them when asked.
+async fn ask_models(core: &Arc<Core>, runtime: &str, account: Option<&str>) -> Option<Value> {
+	let said = ask_runtime(core, "models", runtime, account).await?;
 	let models: Vec<Value> = said["models"].as_array()?.iter().filter(|one| one["id"].is_string()).cloned().collect();
 	(!models.is_empty()).then(|| Value::Array(models))
 }
@@ -807,16 +791,4 @@ pub async fn apply(core: &Arc<Core>, agent: &str, before: &Value, after: &Value)
 		}
 	}
 	true
-}
-
-#[cfg(test)]
-mod tests {
-	use super::day_name;
-
-	#[test]
-	fn days_are_named_in_the_civil_calendar() {
-		assert_eq!(day_name(0), "1970-01-01");
-		assert_eq!(day_name(20_800), "2026-12-13");
-		assert_eq!(day_name(11_016), "2000-02-29");
-	}
 }

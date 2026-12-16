@@ -66,7 +66,7 @@ export function binOf(runtime: string, install: Install): string | undefined {
 }
 
 /** The file `import` of a package's main entry opens: its `exports` "." (import, node, default), else `module`, else `main`. */
-export function entryOf(folder: string, manifest: Json): string {
+function entryOf(folder: string, manifest: Json): string {
 	const pick = (target: unknown): string | undefined => {
 		if (typeof target === "string") return target;
 		if (Array.isArray(target)) return target.map(pick).find(Boolean);

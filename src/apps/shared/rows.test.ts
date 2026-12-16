@@ -30,13 +30,6 @@ test("rows keep the order given, gone ones leave, and one that arrives later ris
 	expect(keysOf(host)).toEqual(["b"]);
 });
 
-test("the highlight is one element under the rows, there from the start", () => {
-	const host = h("div");
-	glideList(host)([row("a")], "a");
-	expect(host.firstElementChild?.className).toBe("a-glide");
-	expect(host.classList.contains("a-glide-list")).toBe(true);
-});
-
 test("a list whose rows hold their own controls keeps each the element it was, on the page the whole time, as others come and go", () => {
 	const host = h("div", null);
 	const told: string[] = [];

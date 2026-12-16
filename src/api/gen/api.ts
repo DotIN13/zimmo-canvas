@@ -555,14 +555,30 @@ export interface Queued {
 
 /** One plan limit of an account. */
 export interface Limit {
-	/** Which window: five_hour, seven_day, and so on. */
+	/** Which window: five_hour, seven_day, monthly; seven_day_<model> for one model's own week. */
 	window: string;
-	/** How much of it is used, 0 to 1. */
+	/** How much of it is used, 0 to 1; null when its runtime has not said. */
 	used?: number;
 	/** When it resets, epoch ms. */
 	resets?: number;
 	/** Whether it still allows turns. */
 	status?: "allowed" | "warning" | "rejected";
+	/** The model a limit of its own is for, as its runtime names it. */
+	title?: string;
+}
+
+/** How far an account's plan is used, as its runtime last said. */
+export interface AccountLimits {
+	/** The account's id. */
+	account: string;
+	/** Its plan, as its runtime names it, when known. */
+	plan?: string;
+	/** Its limits. */
+	limits: Limit[];
+	/** When its runtime said them, epoch ms. */
+	at?: number;
+	/** Its runtime was asked just now and gave no answer: the limits are the last known. */
+	failed?: boolean;
 }
 
 /** What an agent's runtime last said of its usage. */
@@ -821,6 +837,8 @@ export interface Calls {
 			/** Height. */
 			height?: number;
 		};
+		/** Its box on a canvas is always as tall as its contents, so nothing in it scrolls; true when left out. False keeps the size's height, for contents that are meant to scroll. */
+		grow?: boolean;
 	}; answer: Card };
 	/** A card's manifest, parts and state, now or at an earlier version. */
 	"card.read": { args: {
@@ -918,6 +936,23 @@ export interface Calls {
 		ok: boolean;
 		/** Why not. */
 		error?: string;
+	}; answer: void };
+	/** The page says how tall a card's contents are at a width. A placement that grows with them is made as tall: the item named, or with a url every one of that width. */
+	"card.measured": { args: {
+		/** The card, when no one placement of it was looked at. */
+		url?: Url;
+		/** The canvas of the item. */
+		canvas?: string;
+		/** The item showing the card. */
+		item?: string;
+		/** The width the contents are laid out in. */
+		width: number;
+		/** How tall they are. */
+		height: number;
+		/** How wide they would be on their own; more than width when they are too wide for the card. */
+		across?: number;
+		/** They fill whatever box they are given, so it is the box that says how tall they are. */
+		follows?: boolean;
 	}; answer: void };
 	/** A card's or app's state, with its computed values; or, with at, its own state as it stood then. With since (and until), the deltas between two points instead. Nothing is pushed to an agent unless it subscribes (state.subscribe): reading is how an agent catches up to a point in time. */
 	"state.read": { args: {
@@ -1349,7 +1384,7 @@ export interface Calls {
 		/** [{ id, name, tokens, kind: used | free | reserve | deferred, items?: [{ name, tokens }] }], in the order the window holds them. */
 		parts?: (Record<string, unknown>)[];
 	} };
-	/** What agents' turns used: tokens and cost, by agent and by day, and each account's plan limits as last told. */
+	/** What agents' turns used: tokens and cost, by agent, by day and by the account that paid, and each account's plan limits as last known. */
 	"usage.read": { args: {
 		/** Only this agent. */
 		agent?: string;
@@ -1358,12 +1393,14 @@ export interface Calls {
 		/** How many minutes the page's time zone is behind UTC, as getTimezoneOffset says, so days are the page's own; 0 when left out. */
 		offset?: number;
 	}; answer: {
-		/** Totals by day and agent, newest first. */
+		/** Totals by day, agent and account, newest first. */
 		days?: {
 			/** The day, YYYY-MM-DD, in the core's time zone. */
 			day?: string;
 			/** The agent's id. */
 			agent?: string;
+			/** The account that paid; null for turns from before turns said it. */
+			account?: string;
 			/** Turns. */
 			turns?: number;
 			/** Tokens. */
@@ -1372,15 +1409,10 @@ export interface Calls {
 			cost?: number;
 		}[];
 		/** Plan limits by account. */
-		accounts?: {
-			/** The account's id, or null for the server's Claude login. */
-			account?: string;
-			/** Its limits. */
-			limits?: Limit[];
-			/** When they were told. */
-			at?: number;
-		}[];
+		accounts?: AccountLimits[];
 	} };
+	/** Ask each account's runtime how far its plan is used, with no turn and no cost, and answer what is then known. Takes a second or two. */
+	"usage.limits": { args: Record<string, unknown>; answer: AccountLimits[] };
 	/** The models an account can use, as its runtime last listed them, else the runtime's own list. */
 	"models.list": { args: {
 		/** The runtime; claude when left out. */
@@ -1788,6 +1820,15 @@ export interface Calls {
 		version?: string;
 		/** True when a newer one is being made. */
 		stale?: boolean;
+		/** For a card: the size of what is in it, at the width of its card.json. */
+		contents?: {
+			/** How wide it is; more than the card's width when it is too wide for it. */
+			width: number;
+			/** How tall it is. */
+			height: number;
+		};
+		/** What does not fit, and what to do about it. */
+		note?: string;
 	} };
 	/** Every app, built in and the person's own. */
 	"app.list": { args: Record<string, unknown>; answer: App[] };
@@ -2840,6 +2881,7 @@ export const CHANGES: Partial<Record<CallName, "document" | "deck">> = {
 	"card.label": "deck",
 	"card.duplicate": "deck",
 	"card.remove": "deck",
+	"card.measured": "deck",
 	"state.set": "deck",
 	"state.delete": "deck",
 	"state.forget": "deck",

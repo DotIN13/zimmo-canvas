@@ -320,6 +320,10 @@ fn size_edits(item: &ResizedItem, x: f64, y: f64, width: f64, height: f64, handl
 	if upways || (height - item.height).abs() > 1e-6 {
 		edits.push(set(&item.id, "height", height));
 	}
+	// a card is as tall as its contents (D.3) until the person gives it a height of its own, by its top or its bottom
+	if item.kind == "card" && upways && !sideways {
+		edits.push(Edit::Set { id: item.id.clone(), key: "grow".into(), value: Some(json!(false)) });
+	}
 }
 
 #[cfg(test)]

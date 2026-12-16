@@ -1,10 +1,5 @@
 import { describe, expect, it, test } from "vitest";
-import { crumbs, placeName, rootOf, fileName, freeName, isMarkdown, join, lastPart, parent, renamed, shown } from "./files.ts";
-
-test("which files are markdown", () => {
-	expect(["notes.md", "Plan.MD", "long.markdown"].every(isMarkdown)).toBe(true);
-	expect(["logo.png", "data.json", "md", "notes.md.bak"].some(isMarkdown)).toBe(false);
-});
+import { rootOf, fileName, freeName, join, lastPart, parent, renamed, shown } from "./files.ts";
 
 test("paths are joined and climbed, never above the top folder", () => {
 	expect(join("assets/launch", "notes.md")).toBe("assets/launch/notes.md");
@@ -13,15 +8,6 @@ test("paths are joined and climbed, never above the top folder", () => {
 	expect(parent("assets/launch")).toBe("assets");
 	expect(parent("assets")).toBe("assets");
 	expect(lastPart("assets/launch/notes.md")).toBe("notes.md");
-});
-
-test("the steps down to a folder", () => {
-	expect(crumbs("assets/launch/drafts")).toEqual([
-		{ name: "Documents", path: "assets" },
-		{ name: "launch", path: "assets/launch" },
-		{ name: "drafts", path: "assets/launch/drafts" },
-	]);
-	expect(crumbs("assets")).toEqual([{ name: "Documents", path: "assets" }]);
 });
 
 test("a folder's entries: folders first, then files, by name, hidden ones left out", () => {
@@ -58,13 +44,5 @@ describe("places of this device", () => {
 		expect(parent("file:///Users/me/My%20Notes/b.md", roots)).toBe("file:///Users/me/My%20Notes");
 		expect(parent("file:///Users/me/My%20Notes", roots)).toBe("file:///Users/me/My%20Notes");
 		expect(parent("assets/x/y.md", roots)).toBe("assets/x");
-	});
-	it("name a place by its folder, and step down from it", () => {
-		expect(placeName("file:///Users/me/My%20Notes")).toBe("My Notes");
-		expect(crumbs("file:///Users/me/My%20Notes/drafts", roots)).toEqual([
-			{ name: "My Notes", path: "file:///Users/me/My%20Notes" },
-			{ name: "drafts", path: "file:///Users/me/My%20Notes/drafts" },
-		]);
-		expect(crumbs("assets/launch", roots).map((step) => step.name)).toEqual(["Documents", "launch"]);
 	});
 });

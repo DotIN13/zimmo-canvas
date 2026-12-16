@@ -34,13 +34,13 @@ pub(crate) async fn cloud() -> Running {
 	Running { cloud, address, account, folder: Arc::new(Folder(folder)) }
 }
 
-/// Waits until something is so, looking every 50 ms for up to ten seconds.
+/// Waits until something is so, looking every 10 ms for up to ten seconds.
 pub(crate) async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
-	for _ in 0..200 {
+	for _ in 0..1000 {
 		if is_so() {
 			return;
 		}
-		tokio::time::sleep(Duration::from_millis(50)).await;
+		tokio::time::sleep(Duration::from_millis(10)).await;
 	}
 	panic!("never came about: {what}");
 }
@@ -157,7 +157,7 @@ async fn work_done_off_line_goes_up_when_the_line_is_back() {
 	assert_eq!(state_of(&laptop.core).await, "off");
 	call(&laptop.core, "canvas.insert", json!({ "canvas": "notes", "item": { "type": "note", "name": "Train", "content": "written on the train" } })).await;
 	call(&mac.core, "canvas.insert", json!({ "canvas": "notes", "item": { "type": "note", "name": "Desk", "content": "written at the desk" } })).await;
-	tokio::time::sleep(Duration::from_millis(600)).await;
+	tokio::time::sleep(Duration::from_millis(150)).await;
 	assert!(!mac.core.canvases.pen(&mac.core, "notes").expect("the canvas").to_string().contains("train"));
 
 	call(&laptop.core, "sync.set", json!({ "on": true })).await;

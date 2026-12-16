@@ -19,6 +19,7 @@
 pub mod camera;
 pub mod canvas;
 pub mod events;
+pub mod fills;
 pub mod hosts;
 pub mod mirror;
 pub mod painter;

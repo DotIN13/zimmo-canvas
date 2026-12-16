@@ -3,13 +3,13 @@
 // wrong lately. Every part of the top row is one height (--z-bar) with controls of one size
 // inside (--z-control), so the row reads as a line.
 
-import { createSignal, For, onSettled, Show } from "solid-js";
-import { ChevronDown, GitFork, History, House, LayoutGrid, Moon, MousePointerClick, PenLine, Plus, Search, Settings, Share2, Sun, TextCursorInput, Trash2, UserPlus, Users, WifiOff, X } from "lucide";
+import { createSignal, onSettled, Show } from "solid-js";
+import { ChevronDown, GitFork, History, House, LayoutGrid, Moon, MousePointerClick, PenLine, Plus, Search, Settings, Share2, Sun, TextCursorInput, Trash2, UserPlus, Users, WifiOff } from "lucide";
 import type { IconNode } from "lucide";
 import { Face } from "../agents/Face.tsx";
 import type { Mode } from "../../stage/face.ts";
 import { goHome, newAgent, newCanvas, openApp, overlay, renameCanvas, renaming, setOverlay, setRenaming, toggleTheme, trashCanvas } from "../core/actions.ts";
-import { HOME, agentById, deck, dismissNotice, socket, titleOfCanvas, wasOwnChange } from "../core/deck.ts";
+import { HOME, agentById, deck, socket, titleOfCanvas, wasOwnChange } from "../core/deck.ts";
 import { focusWhenShown } from "../../look/focus.ts";
 import { Icon } from "../../look/Icon.tsx";
 import { Kbd } from "../../look/Kbd.tsx";
@@ -150,23 +150,6 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 			<Show when={props.canvas !== HOME}>{item(Trash2, "Move this canvas to the trash", () => void trashCanvas(props.canvas))}</Show>
 			{item(History, "History of this canvas", () => void openApp("history", { subject: `#canvas/${props.canvas}` }))}
 			{item(Plus, "New canvas", () => void newCanvas())}
-		</div>
-	);
-}
-
-/** What went wrong lately, where the person will see it. A press takes one away. */
-export function Notices() {
-	return (
-		<div class="z-notices" role="status">
-			<For each={deck.notices}>
-				{(one) => (
-					<div class={["z-glass z-notice", { "z-notice-error": one.kind === "error", "z-leaving": one.leaving }]}>
-						<span>{one.text}</span>
-						<Show when={one.action}>{(action) => <button class="z-notice-action" onClick={() => { action().run(); dismissNotice(one.id); }}>{action().label}</button>}</Show>
-						<button class="z-chip-x" title="Dismiss" onClick={() => dismissNotice(one.id)}><Icon icon={X} size={12} /></button>
-					</div>
-				)}
-			</For>
 		</div>
 	);
 }

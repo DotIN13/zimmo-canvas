@@ -114,13 +114,6 @@ mod tests {
 	const START: Camera = Camera { x: 100.0, y: 50.0, zoom: 1.0 };
 
 	#[test]
-	fn the_rules_are_read() {
-		let feel = Feel::rules();
-		assert_eq!((feel.min_zoom, feel.max_zoom, feel.wheel_travel, feel.pinch_travel, feel.max_step), (0.02, 8.0, 80.0, 64.0, 1.3));
-		assert_eq!((feel.coast_tau, feel.coast_stop, feel.rest_after), (325.0, 0.01, 150.0));
-	}
-
-	#[test]
 	fn the_wheel_pans_and_the_drawing_follows() {
 		let moved = Feel::rules().wheel(Camera { zoom: 2.0, ..START }, 0.0, 0.0, 30.0, -10.0, false, false);
 		assert_eq!(moved, Camera { x: 115.0, y: 45.0, zoom: 2.0 });

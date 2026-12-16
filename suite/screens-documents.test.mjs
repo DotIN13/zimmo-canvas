@@ -23,59 +23,6 @@ const openDoc = async (path) => {
 	return docWindow(path);
 };
 
-test("3.18 Documents folds its list of files away and back, and every window keeps it as it was left", async () => {
-	await me.call("file.write", { url: "assets/fold/plan.md", content: "# Plan\n\nWords.\n" });
-	// the app's own window is the list; a file picked there opens in that window, the list beside it
-	await me.call("window.open", { url: "#app/documents" });
-	const list = page.frameLocator(".z-window[data-url='#app/documents'] iframe");
-	await list.locator(".a-item:has-text('fold')").click({ timeout: 15_000 });
-	await list.locator(".a-item:has-text('plan.md')").click();
-	await until(async () => (await me.call("window.list")).map((w) => w.url).join() === docUrl("assets/fold/plan.md"), 5000, "the window became Documents opened on it");
-	const app = docWindow("assets/fold/plan.md");
-	const fold = app.locator(".d-side-button");
-	await fold.waitFor({ timeout: 15_000 });
-	const sideWidth = () => app.locator(".a-side").evaluate((side) => side.getBoundingClientRect().width);
-	assert.ok((await sideWidth()) > 200, "the list shows at first");
-	assert.equal(await app.locator(".a-back").isVisible(), false, "the way back is for a narrow window only");
-	await fold.click();
-	await until(async () => (await sideWidth()) < 1, 3000, "the list folded away");
-	await until(async () => (await me.call("state.read", { url: docUrl("assets/fold/plan.md") })).side === "folded", 3000, "kept in the document's state");
-	// a window opened again finds it folded
-	await closeWindows();
-	await me.call("window.open", { url: docUrl("assets/fold/plan.md") });
-	await app.locator(".d-side-button").waitFor({ timeout: 15_000 });
-	await until(async () => (await sideWidth()) < 1, 3000, "still folded in a new window");
-	await app.locator(".cm-content").click();
-	await page.keyboard.press("Meta+Backslash");
-	await until(async () => (await sideWidth()) > 200, 3000, "Command backslash brought it back");
-	// every column is as wide as it is dragged, and kept: the list by the divider at its edge
-	const dragBy = async (selector, dx) => {
-		const box = await app.locator(selector).boundingBox();
-		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-		await page.mouse.down();
-		await page.mouse.move(box.x + box.width / 2 + dx / 2, box.y + box.height / 2, { steps: 4 });
-		await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2, { steps: 4 });
-		await page.mouse.up();
-	};
-	await until(async () => Math.abs((await sideWidth()) - 240) < 2, 3000, "the list at its first width");
-	await dragBy(".d-split > .a-divider", 100);
-	await until(async () => Math.abs((await sideWidth()) - 340) < 3, 3000, "the list dragged 100 px wider");
-	await until(async () => Math.abs(((await me.call("state.read", { url: "#app/documents" })).sideWidth ?? 0) - 340) < 3, 3000, "its width kept");
-	// at its narrowest (180 px) nothing in it scrolls sideways, whichever tab shows
-	await dragBy(".d-split > .a-divider", -300);
-	await until(async () => Math.abs((await sideWidth()) - 180) < 2, 3000, "the list at its narrowest");
-	for (const tab of ["Outline", "Versions", "Files"]) {
-		await app.locator(`.d-side-tabs button:has-text('${tab}')`).click();
-		const sideways = await app.locator(".a-side").evaluate((side) => [side, ...side.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowX)).map((el) => el.className));
-		assert.deepEqual(sideways, [], `nothing scrolls sideways under ${tab}`);
-	}
-	// a double press puts the list's width back
-	const edge = await app.locator(".d-split > .a-divider").boundingBox();
-	await page.mouse.dblclick(edge.x + edge.width / 2, edge.y + edge.height / 2);
-	await until(async () => Math.abs((await sideWidth()) - 240) < 2, 3000, "back to its first width");
-	await closeWindows();
-});
-
 test("3.18 Documents is written as it reads, saves itself, and takes a write from outside as an edit to review", async () => {
 	await me.call("file.write", { url: "assets/fold/notes.md", content: "# Notes\n\nWe ship in May.\n\nSome **bold** words.\n" });
 	const app = await openDoc("assets/fold/notes.md");

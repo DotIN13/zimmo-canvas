@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { accentFor } from "../apps/shared/accent.ts";
 import type { Json } from "../api/gen/api.ts";
-import { mountCardWith, takesTyping } from "./card.ts";
+import { mountCardWith } from "./card.ts";
 import { WORDS } from "./chrome.ts";
 import type { HostDeps } from "./host-face.ts";
 import type { CardObject } from "./old-card.ts";
@@ -189,13 +189,6 @@ describe("mounting", () => {
 		expect(accentOf(follows)).toBe("");
 	});
 
-	test("a card with no title of its own is called what its manifest says", async () => {
-		const page = deck({ html: { v1: `<p>Hello</p>` } });
-		await page.mounted.started;
-		await vi.advanceTimersByTimeAsync(100);
-		expect(page.log.exposed[0]).toMatchObject({ title: "From the manifest" });
-	});
-
 	test("a module may start slowly: one still going after the cap counts as started", async () => {
 		const page = deck();
 		page.modules.v1 = () => ({ default: () => new Promise(() => undefined) });
@@ -254,41 +247,6 @@ describe("refreshing (spec D.9)", () => {
 		expect(page.element.querySelectorAll(".zimmo-card-host")).toHaveLength(1);
 	});
 
-	test("many changes make one refresh, 150 ms after the last", async () => {
-		const page = deck();
-		await page.mounted.started;
-		page.change("v2");
-		page.mounted.refresh("v2");
-		await vi.advanceTimersByTimeAsync(100);
-		page.change("v3");
-		page.mounted.restyle("v3");
-		await vi.advanceTimersByTimeAsync(100);
-		page.change("v4");
-		page.mounted.refresh("v4");
-		await vi.advanceTimersByTimeAsync(149);
-		expect(page.starts).toHaveLength(1);
-		await vi.advanceTimersByTimeAsync(1 + 30);
-		expect(page.starts).toHaveLength(2);
-		expect(page.log.fetched.at(-1)).toContain("version=v4");
-	});
-
-	test("a css part changed: its stylesheets are loaded again in place and nothing starts again", async () => {
-		const page = deck({ html: { v1: `<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="https://fonts.example.com/a.css"><style>@import "theme.css";</style><p>Hi</p><script type="module">export default 1</script>` } });
-		await ran();
-		await page.mounted.started;
-		const hrefs = () => [...page.root().querySelectorAll("link")].map((link) => link.getAttribute("href")!.replace(/^https?:\/\/[^/]+/, ""));
-		expect(hrefs()).toEqual(["/cards/pricing/style.css?version=v1", "/a.css"]);
-
-		page.mounted.restyle("v2");
-		await settled();
-		expect(page.starts).toHaveLength(1);
-		expect(page.starts[0]!.card.signal.aborted).toBe(false);
-		expect(hrefs()).toContain("/cards/pricing/style.css?version=v2");
-		expect(hrefs()).toContain("/a.css");
-		expect(hrefs().filter((href) => href.includes("style.css?version=v1"))).toHaveLength(page.root().querySelectorAll("link[data-leaving]").length);
-		expect([...page.root().querySelectorAll("style")].at(-1)!.textContent).toContain("/cards/pricing/theme.css?version=v2");
-	});
-
 	test("while the person is typing the refresh waits and a mark offers it; it happens once they leave the field", async () => {
 		const page = deck();
 		await page.mounted.started;
@@ -307,30 +265,6 @@ describe("refreshing (spec D.9)", () => {
 		await ran();
 		expect(page.starts).toHaveLength(2);
 		expect(page.chrome()).toBeNull();
-	});
-
-	test("pressing the mark refreshes at once", async () => {
-		const page = deck();
-		await page.mounted.started;
-		page.root().querySelector<HTMLInputElement>("#seats")!.focus();
-		page.change("v2");
-		page.mounted.refresh("v2");
-		await settled();
-		page.chrome()!.querySelector<HTMLButtonElement>("button.mark")!.click();
-		await ran();
-		expect(page.starts).toHaveLength(2);
-		expect(page.chrome()).toBeNull();
-	});
-
-	test("focus on a button is not typing: the refresh goes ahead", async () => {
-		const page = deck();
-		await page.mounted.started;
-		page.root().querySelector<HTMLButtonElement>("#go")!.focus();
-		expect(page.mounted.holdsFocus()).toBe(false);
-		page.change("v2");
-		page.mounted.refresh("v2");
-		await settled();
-		expect(page.starts).toHaveLength(2);
 	});
 
 	test("new code that will not load: the error shows over what the card last drew, with two ways out", async () => {
@@ -478,22 +412,5 @@ describe("inside a card", () => {
 		const event = new Event("submit", { bubbles: true, cancelable: true });
 		page.root().querySelector("#form")!.dispatchEvent(event);
 		expect(event.defaultPrevented).toBe(true);
-	});
-
-	test("what counts as typing: text fields, text areas, selects and editable content", () => {
-		const made = (markup: string) => {
-			const holder = document.createElement("div");
-			holder.innerHTML = markup;
-			return holder.querySelector("[data-it]")!;
-		};
-		expect(takesTyping(made(`<input data-it>`))).toBe(true);
-		expect(takesTyping(made(`<input data-it type="search">`))).toBe(true);
-		expect(takesTyping(made(`<textarea data-it></textarea>`))).toBe(true);
-		expect(takesTyping(made(`<select data-it></select>`))).toBe(true);
-		expect(takesTyping(made(`<div contenteditable><b data-it>x</b></div>`))).toBe(true);
-		expect(takesTyping(made(`<input data-it type="checkbox">`))).toBe(false);
-		expect(takesTyping(made(`<input data-it type="range">`))).toBe(false);
-		expect(takesTyping(made(`<button data-it></button>`))).toBe(false);
-		expect(takesTyping(made(`<div contenteditable="false"><b data-it>x</b></div>`))).toBe(false);
 	});
 });

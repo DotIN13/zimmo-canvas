@@ -56,6 +56,8 @@ export interface StageProps {
 	asleep?: boolean;
 	/** While another canvas is in front: the camera that shows what that one shows, each frame (C.7). */
 	follow?(): Camera | null;
+	/** Whether a window of this page has a card or an app open: a control asked of it runs there. */
+	windowed?(url: string): boolean;
 	/** Where the camera starts; left out, the canvas is fitted. */
 	camera?: Camera;
 	onReady(handle: StageHandle): void;
@@ -169,7 +171,7 @@ export function Stage(props: StageProps) {
 			made.setMode(props.mode);
 			made.setTool(props.tool);
 			// a place whose cards are not the deck's own mounts them itself: still, or live once trusted (B.10)
-			world = (holder.mounts ? createWorldOf(holder.mounts) : createWorld)(layer, holder.hosts ?? noHosts);
+			world = (holder.mounts ? createWorldOf(holder.mounts) : createWorld)(layer, holder.hosts ?? noHosts, holder.measured && ((item, contents) => holder.measured!(canvas, item, contents)));
 			// an app on the canvas asked to be opened on another file, or on nothing, where it is
 			// (D.10): its item takes the instance's URL, one change the person can undo
 			layer.addEventListener(OPEN_HERE, (event) => {
@@ -424,7 +426,10 @@ export function Stage(props: StageProps) {
 			holder.on("control.request", (data) => {
 				const { request, url, control, args, page, caller } = data as { request: string; url: string; control: string; args: Record<string, never>; page?: number; caller?: never };
 				if (page !== holder.page() || !world) return;
-				world.runControl(url, control, args ?? {}, (fraction, message) => void holder.call("control.report", { request, fraction, ...(message ? { message } : {}) }).catch(() => undefined), caller).then(
+				const here = world;
+				const run = () => here.runControl(url, control, args ?? {}, (fraction, message) => void holder.call("control.report", { request, fraction, ...(message ? { message } : {}) }).catch(() => undefined), caller);
+				// a card that shows as its picture is woken to run it, unless a window of this page has it
+				run().catch(async (error) => { if ((error as { code?: string }).code !== "not-found" || props.windowed?.(url) || !(await here.wake(url))) throw error; return run(); }).then(
 					(value) => void holder.call("control.done", { request, ok: true, value: (value ?? null) as never }),
 					// not mounted on this canvas: a window of this page may have it, and answers instead
 					(error) => { if ((error as { code?: string }).code !== "not-found") void holder.call("control.done", { request, ok: false, error: said(error) }); },

@@ -452,8 +452,7 @@ mod tests {
 	use super::*;
 
 	fn accounts(name: &str) -> Accounts {
-		let folder = std::env::temp_dir().join(format!("zc-cloud-accounts-{name}-{}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&folder);
+		let folder = crate::testing::scratch(&format!("accounts-{name}"));
 		std::fs::create_dir_all(&folder).unwrap();
 		Accounts::open(&folder.join("accounts.sqlite"), 1_000).unwrap()
 	}

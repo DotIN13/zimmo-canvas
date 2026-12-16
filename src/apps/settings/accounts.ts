@@ -16,7 +16,7 @@ import { count } from "../shared/values.ts";
 import { accountTag } from "../../kit/agents/paying.ts";
 import { accountGroups, accountWords, type Account, type Runtime } from "./account-words.ts";
 import { addAccount } from "./add-account.ts";
-import { meter, tightest, windowWords, type Limit } from "./usage.ts";
+import { meter, tightest, windowWords, type Limit } from "./limits.ts";
 
 /** What the list is drawn from: drawn again only when one of these changes. */
 interface Shown {
@@ -48,8 +48,8 @@ export function accountsPane(zimmo: Bridge): { element: HTMLElement; read(): Pro
 	const limitOf = (limit: Limit | undefined): Child => {
 		if (typeof limit?.used !== "number") return null;
 		const percent = Math.round(limit.used * 100);
-		const window = windowWords(limit.window);
-		return h("span", { class: "s-account-limit", title: `${window}: ${percent}% used` }, meter(limit.used, limit.status !== "allowed" || limit.used >= 0.8), h("span", null, `${percent}% used`));
+		const window = windowWords(limit);
+		return h("span", { class: "s-account-limit", title: `${window}: ${percent}% used` }, meter(limit.used, { tone: limit.used >= 1 ? "out" : limit.used >= 0.9 ? "warn" : "calm", label: window }), h("span", null, `${percent}% used`));
 	};
 	const row = (account: Account, limit: Limit | undefined) => {
 		const used = users(account.agents);
@@ -89,7 +89,7 @@ export function accountsPane(zimmo: Bridge): { element: HTMLElement; read(): Pro
 				zimmo.call("agent.list", {}),
 				zimmo.call("runtime.list", {}),
 				// a plan's limits are told only once an agent on it has run: the rows are drawn without them until then
-				(zimmo.call("usage.read", { days: 1 }) as Promise<{ accounts?: { account: string; limits: Limit[] }[] }>).catch(() => ({ accounts: [] })),
+				zimmo.call("usage.read", { days: 1 }).catch(() => ({ accounts: [] })),
 			]);
 			agents = known;
 			runtimes = listed;

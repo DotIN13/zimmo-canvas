@@ -12,6 +12,7 @@
 //! blinks out between the two.
 
 use crate::camera::{Camera, view};
+use crate::fills::Fills;
 use crate::wire;
 use engine_doc::Document;
 use engine_paint::hosts::Caption;
@@ -70,9 +71,8 @@ pub struct TilePainter {
 	grid: Grid,
 	dark: bool,
 	looking: Option<Looking>,
-	/// Image fills by address, and the addresses asked for that have not come.
-	images: HashMap<String, (u32, u32, u32)>,
-	wanted: Vec<String>,
+	/// The pictures image fills name.
+	fills: Fills,
 	/// Icons by key, and the keys asked for that have not come.
 	icons: HashMap<String, IconShape>,
 	wanted_icons: Vec<String>,
@@ -112,8 +112,7 @@ impl TilePainter {
 			grid: Grid::new(4096, 1),
 			dark,
 			looking: None,
-			images: HashMap::new(),
-			wanted: Vec::new(),
+			fills: Fills::default(),
 			icons: HashMap::new(),
 			wanted_icons: Vec::new(),
 			captions: HashMap::new(),
@@ -220,6 +219,15 @@ impl TilePainter {
 				}
 				Ok(())
 			}
+			"images" => {
+				// what a drag lifted is drawn by the page, which has no copy of these pictures
+				for image in note.get("images").and_then(Value::as_array).into_iter().flatten() {
+					if let (Some(url), Some(longer)) = (image.get("url").and_then(Value::as_str), image.get("longer").and_then(Value::as_f64)) {
+						self.fills.page_asks(url, longer);
+					}
+				}
+				Ok(())
+			}
 			"dropped" => {
 				for key in note.get("tiles").and_then(Value::as_array).into_iter().flatten().filter_map(key_of) {
 					self.grid.forget(&key);
@@ -253,11 +261,11 @@ impl TilePainter {
 		}
 	}
 
-	/// A picture for an image fill arrived, already in `texture`.
-	pub fn put_image(&mut self, url: &str, texture: u32, width: u32, height: u32) {
-		self.images.insert(url.to_owned(), (texture, width, height));
-		self.wanted.retain(|wanted| wanted != url);
-		// only the tiles painted without it are painted again
+	/// A picture for an image fill arrived, already in `texture`: its own size, and the longer side
+	/// of what is kept of it.
+	pub fn put_image(&mut self, url: &str, texture: u32, size: (u32, u32), longer: u32) {
+		self.fills.put(url, texture, size, longer);
+		// only the tiles painted without it, or with a smaller one, are painted again
 		for key in self.missing.remove(url).unwrap_or_default() {
 			if let Some(tile) = self.grid.tiles.get_mut(&key) {
 				tile.dirty = true;
@@ -271,11 +279,19 @@ impl TilePainter {
 		self.next_texture
 	}
 
-	/// The image fills' addresses asked for since the last call that have not come.
-	pub fn take_wanted(&mut self) -> Vec<String> {
-		let mut seen = HashSet::new();
-		let wanted: Vec<String> = self.wanted.drain(..).filter(|url| !self.images.contains_key(url) && seen.insert(url.clone())).collect();
-		wanted
+	/// The pictures to fetch, each with the longer side to keep of it: asked for since the last call.
+	pub fn take_wanted(&mut self) -> Vec<(String, u32)> {
+		self.fills.take_wanted()
+	}
+
+	/// The pictures let go of since the last call, for the page to let go of too.
+	pub fn take_gone(&mut self) -> Vec<String> {
+		self.fills.take_gone()
+	}
+
+	/// The textures pictures no longer use since the last call.
+	pub fn take_freed(&mut self) -> Vec<u32> {
+		self.fills.take_freed()
 	}
 
 	/// The icons asked for since the last call that have not come, by key (`library|name|weight`).
@@ -441,26 +457,29 @@ impl TilePainter {
 			let overview: Vec<Key> = Grid::covering(&extent, overview_scale(&extent), 0).into_iter().filter(|key| !keys.contains(key)).collect();
 			keys.extend(self.grid.to_paint(&overview, limit - keys.len()));
 		}
-		let images = &self.images;
-		let image = |url: &str| images.get(url).copied();
+		let fills = &self.fills;
+		let image = |url: &str| fills.get(url);
 		// the tiles lie under the cards: what must show above one is the overlays canvas's to draw
 		let ctx = self.context(&self.lifted, &image, LinkLayer::Under);
 		let mut missing: Vec<(String, Key)> = Vec::new();
+		let mut shown: Vec<(String, f64, Key)> = Vec::new();
 		let count = keys.len();
 		for key in keys {
-			let asked = ctx.wanted.borrow().len();
 			let list = built(&self.atlas, || paint_area(&ctx, key.area(), key.scale(), Color::TRANSPARENT));
-			// The pictures this tile was painted without: it is painted again when they come.
-			missing.extend(ctx.wanted.borrow()[asked..].iter().map(|url| (url.clone(), key)));
+			// The icons this tile was painted without: it is painted again when they come.
+			missing.extend(ctx.wanted.borrow_mut().drain(..).filter(|wanted| wanted.starts_with("icon:")).map(|icon| (icon, key)));
+			shown.extend(ctx.drawn.borrow_mut().drain(..).map(|(url, pixels)| (url, pixels, key)));
 			draw(key, list, &mut self.atlas.borrow_mut());
 		}
-		let wanted_now: Vec<String> = ctx.wanted.borrow_mut().drain(..).collect();
 		drop(ctx);
-		for wanted in wanted_now {
-			match wanted.strip_prefix("icon:") {
-				Some(key) => self.wanted_icons.push(key.to_owned()),
-				None => self.wanted.push(wanted),
-			}
+		self.wanted_icons.extend(missing.iter().filter_map(|(icon, _)| icon.strip_prefix("icon:")).map(str::to_owned));
+		// The pictures it was painted without, or with one too small for it: again when they come.
+		missing.extend(shown.into_iter().filter(|(url, pixels, _)| self.fills.drawn(url, *pixels)).map(|(url, _, key)| (url, key)));
+		// With the tiles painted, what is kept is gone through; while a drag holds items the page draws
+		// them from its own copies, and none goes.
+		if count < limit && !holding {
+			let near = Rect { x: window.x - window.w, y: window.y - window.h, w: window.w * 3.0, h: window.h * 3.0 };
+			self.fills.trim(&self.scene, &near, f64::from(scale));
 		}
 		for (url, key) in missing {
 			let keys = self.missing.entry(url).or_default();
@@ -514,8 +533,8 @@ impl TilePainter {
 	/// them side by side. Everything is in it, lifted or not.
 	pub fn paint_picture(&mut self, plan: &PicturePlan, draw: &mut dyn FnMut(u32, u32, DrawList, &mut Atlas)) {
 		self.settle();
-		let images = &self.images;
-		let image = |url: &str| images.get(url).copied();
+		let fills = &self.fills;
+		let image = |url: &str| fills.get(url);
 		let none = HashSet::new();
 		let ctx = self.context(&none, &image, LinkLayer::All);
 		let side = TILE as f64 / plan.scale;
@@ -711,10 +730,10 @@ mod tests {
 		let mut painter = TilePainter::new("plan", &json!({ "children": [{ "type": "rectangle", "id": "r", "x": 100, "y": 100, "width": 100, "height": 100, "fill": { "type": "image", "url": "#asset/launch/logo.png" } }] }), false).unwrap();
 		painter.take(&json!({ "type": "camera", "x": 0, "y": 0, "zoom": 1, "dpr": 1, "width": 400, "height": 400 })).unwrap();
 		paint_all(&mut painter);
-		assert_eq!(painter.take_wanted(), ["#asset/launch/logo.png"]);
+		assert_eq!(painter.take_wanted(), [("#asset/launch/logo.png".to_string(), 256)]);
 		assert!(painter.take_wanted().is_empty(), "asked for once");
 		let texture = painter.new_texture();
-		painter.put_image("#asset/launch/logo.png", texture, 64, 64);
+		painter.put_image("#asset/launch/logo.png", texture, (64, 64), 64);
 		let again = paint_all(&mut painter);
 		assert_eq!(window_tiles(&again), [(0, 0)]);
 		assert!(again[0].1.ops.iter().any(|op| matches!(op, Op::Shape { paint: engine_paint::Paint::Image { texture: drawn, .. }, .. } if *drawn == texture)));

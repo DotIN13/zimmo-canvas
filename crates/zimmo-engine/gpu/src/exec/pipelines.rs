@@ -134,3 +134,26 @@ impl Pipelines {
 		Set { shape, erase, mesh }
 	}
 }
+
+/// A pipeline that fills a whole colour texture from one bind group, with no blending: `module`'s
+/// `vs` draws one triangle over the target and its `fs` says each pixel.
+pub fn over_all(device: &wgpu::Device, label: &str, module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+	let pipeline_layout =
+		device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
+	device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+		label: Some(label),
+		layout: Some(&pipeline_layout),
+		vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+		fragment: Some(wgpu::FragmentState {
+			module,
+			entry_point: Some("fs"),
+			compilation_options: Default::default(),
+			targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+		}),
+		primitive: Default::default(),
+		depth_stencil: None,
+		multisample: Default::default(),
+		multiview_mask: None,
+		cache: None,
+	})
+}

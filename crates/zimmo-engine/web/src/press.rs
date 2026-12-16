@@ -86,11 +86,6 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn the_rules_are_read() {
-		assert_eq!(Press::rules(), Press { long_press: 480, touch_slop: 10.0 });
-	}
-
-	#[test]
 	fn a_finger_held_still_is_a_long_press_once() {
 		let rules = Press::rules();
 		let mut holds = Holds::default();

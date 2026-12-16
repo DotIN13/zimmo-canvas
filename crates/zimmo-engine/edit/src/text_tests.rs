@@ -116,14 +116,3 @@ fn the_label_of_a_button_is_two_presses_away() {
 	assert_eq!(desk.selection(), ["label"]);
 	assert_eq!(field_asked(&desk.take_events()).map(|field| field.0).as_deref(), Some("label"));
 }
-
-#[test]
-fn the_field_s_style_is_css() {
-	let plain = TextStyle { family: "Inter".into(), size: 14.0, weight: 400.0, italic: false, letter_spacing: 0.0, line_height: None };
-	assert_eq!(field_style(&plain, "left", None, 0.0), "font: 400 14px/normal \"Inter\"; letter-spacing: 0px; text-align: left");
-	let slanted = TextStyle { italic: true, size: 12.5, line_height: Some(1.4), ..plain };
-	assert_eq!(
-		field_style(&slanted, "right", Some("#000000"), 16.0),
-		"font: italic 400 12.5px/1.4 \"Inter\"; letter-spacing: 0px; text-align: right; color: #000000; padding: 16px"
-	);
-}

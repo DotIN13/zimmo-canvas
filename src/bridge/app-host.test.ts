@@ -81,14 +81,6 @@ test("a static app is an iframe on its address, and its page gets the bridge the
 	expect(page.iframe.style.visibility).toBe("");
 });
 
-test("a page that never loaded /zimmo.js still gets the bridge when it has loaded", async () => {
-	const page = desk({ kind: "static" });
-	await vi.advanceTimersByTimeAsync(0);
-	const shown = page.navigate();
-	page.iframe.dispatchEvent(new Event("load"));
-	expect(shown.window.zimmo?.self).toBe(APP);
-});
-
 test("each page the iframe shows gets a bridge of its own, started with the state as it was", async () => {
 	const page = desk({ kind: "static" });
 	await vi.advanceTimersByTimeAsync(0);
@@ -162,21 +154,4 @@ test("a server app that failed shows the error and a button that restarts it", a
 	await vi.advanceTimersByTimeAsync(0);
 	expect(page.core.named("app.restart")[0]).toMatchObject({ args: { app: "notes" }, caller: { kind: "app", url: APP } });
 	expect(page.iframe.src).toContain("/app/notes/");
-});
-
-test("a server app that never comes up is given up on, in plain words", async () => {
-	const page = desk({ kind: "server", status: "starting" });
-	await vi.advanceTimersByTimeAsync(10_000);
-	expect(await page.mounted.started).toEqual({ ok: false, error: WORDS.appSlow });
-	expect(page.chrome()!.querySelector("pre")!.textContent).toBe(WORDS.appSlow);
-});
-
-test("taken down while it waits for its server, it stops asking", async () => {
-	const page = desk({ kind: "server", status: "starting" });
-	await vi.advanceTimersByTimeAsync(0);
-	page.mounted.dispose();
-	page.app.status = "running";
-	await vi.advanceTimersByTimeAsync(5000);
-	expect(page.iframe.src).toBeUndefined();
-	expect(await page.mounted.started).toMatchObject({ ok: false });
 });

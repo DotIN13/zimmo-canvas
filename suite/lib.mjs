@@ -45,7 +45,7 @@ export async function startCore() {
 		async stop() {
 			child.kill("SIGTERM");
 			await new Promise((done) => child.once("exit", done));
-			rmSync(deck, { recursive: true, force: true });
+			rmSync(deck, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 		},
 	};
 }

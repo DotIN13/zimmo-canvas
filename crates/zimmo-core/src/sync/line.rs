@@ -133,7 +133,7 @@ async fn follow(core: &Arc<Core>, cloud: &str, key: &str, deck: &str, wait: &mut
 	}
 
 	let rule = rules();
-	let mut tick = tokio::time::interval(Duration::from_millis(100));
+	let mut tick = tokio::time::interval(crate::pause(100));
 	let mut ticks: u64 = 0;
 	let mut quiet_since = now();
 	let mut caught = false;
@@ -291,7 +291,7 @@ async fn send_waiting(core: &Arc<Core>, socket: &mut Socket, ticks: u64) -> Resu
 			}
 		}
 	}
-	let rested = core.sync.rested(rules().push.settle);
+	let rested = core.sync.rested(crate::pause(rules().push.settle).as_millis() as u64);
 	let any = !rested.is_empty();
 	for history in rested {
 		if !histories::exists(core, &history) {

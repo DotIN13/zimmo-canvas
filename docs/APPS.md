@@ -33,8 +33,9 @@ src/apps/
                          layer.html, layer.ts, layer.css: its layer, the agents' faces over the
                          canvas (3.6); spots.ts: where each face stands; panel.ts: where the
                          chat stands, and how large; grips.ts: pulling it
-  settings/              main.ts, accounts.ts and add-account.ts (3.10), usage.ts, layers.ts (On the
-                         canvas), folders.ts, sync.ts, shortcuts.ts (the list to read)
+  settings/              main.ts, accounts.ts and add-account.ts (3.10), usage.ts with limits.ts (a plan's
+                         limits and pace in words), plans.ts (a box an account) and activity.ts (the
+                         days summed), layers.ts (On the canvas), folders.ts, sync.ts, shortcuts.ts (the list to read)
   documents/             main.ts, files.ts (paths and names), shared-text.ts (Loro), outside.ts,
                          panel.ts (the sidebar's tabs), find.ts, editor/ (CodeMirror 6)
   preview/               main.ts, library.ts, engine.ts (pdf.js), view.ts, model.ts, marks.ts, links.ts,

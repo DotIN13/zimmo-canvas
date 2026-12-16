@@ -11,6 +11,7 @@ import { addressOf } from "./addresses.ts";
 import { start, type EngineModule } from "./backend.ts";
 import { iconPaths } from "./icons.ts";
 import type { FromWorker, ToWorker } from "./notes.ts";
+import { smaller } from "./sizes.ts";
 import { isSvg } from "./svg.ts";
 
 type Painter = InstanceType<EngineModule["TilePainter"]>;
@@ -31,8 +32,13 @@ const early: Exclude<ToWorker, { type: "start" }>[] = [];
 let painting = false;
 /** When the page last sent notes: while they keep coming (a gesture), tiles are painted one at a time. */
 let notedAt = -Infinity;
-/** Addresses fetched or being fetched, so none is fetched twice: one that failed is not asked for at every paint. */
+/** Image fills' pictures to fetch, each with the longer side to keep of it in pixels: the newest size asked for, whatever was asked before. */
+const toFetch = new Map<string, number>();
+/** The ones being fetched now. A decoded screenshot is some 16 MB before it is made smaller, so only a few are held at once. */
 const fetching = new Set<string>();
+const MOST_FETCHES = 4;
+/** The size each SVG given to the page to draw is wanted at. */
+const svgSizes = new Map<string, number>();
 
 /** Tiles painted in one turn: one while the page is busy sending notes, so each is painted for the newest camera; then a dozen. */
 const BUSY_MS = 400;
@@ -92,7 +98,8 @@ function take(message: Exclude<ToWorker, { type: "start" }>): void {
 		return;
 	}
 	if (message.type === "svg") {
-		if (message.bitmap) hold(message.url, message.bitmap);
+		if (message.bitmap) void hold(message.url, message.bitmap, svgSizes.get(message.url) ?? Infinity);
+		svgSizes.delete(message.url);
 		return;
 	}
 	void picture(message);
@@ -111,7 +118,13 @@ function paint(): void {
 		if (tiles.length) scope.postMessage({ type: "tiles", tiles }, tiles.map((tile) => tile.bitmap));
 		const said = painter.said();
 		if (said) scope.postMessage({ type: "said", notes: said });
-		for (const url of painter.wanted()) void fetchImage(url);
+		for (const asked of painter.wanted()) {
+			const space = asked.indexOf(" ");
+			toFetch.set(asked.slice(space + 1), Number(asked.slice(0, space)));
+		}
+		fetchNext();
+		const gone = painter.letGo();
+		if (gone.length) scope.postMessage({ type: "gone", urls: gone });
 		for (const key of painter.wantedIcons()) void findIcon(key);
 		if (tiles.length) paintNext();
 	} catch (error) {
@@ -131,30 +144,45 @@ async function findIcon(key: string): Promise<void> {
 	paintNext();
 }
 
+/** Starts on the pictures waiting to be fetched, a few at a time, and never the same one twice at once. */
+function fetchNext(): void {
+	for (const [url, longer] of toFetch) {
+		if (fetching.size >= MOST_FETCHES) return;
+		if (fetching.has(url)) continue;
+		toFetch.delete(url);
+		fetching.add(url);
+		void fetchImage(url, longer).finally(() => {
+			fetching.delete(url);
+			fetchNext();
+		});
+	}
+}
+
 /** Fetches and decodes one picture here, off the page's thread, and hands it to both halves of the engine. */
-async function fetchImage(url: string): Promise<void> {
-	if (fetching.has(url)) return;
-	fetching.add(url);
+async function fetchImage(url: string, longer: number): Promise<void> {
 	try {
 		const response = await fetch(addressOf(url, canvasName, filesBase));
 		if (!response.ok) return;
 		const blob = await response.blob();
 		// an SVG cannot be decoded here: the page draws it and sends it back (svg.ts)
 		if (isSvg(blob.type, url, await blob.slice(0, 512).text())) {
+			svgSizes.set(url, longer);
 			scope.postMessage({ type: "svg", url, text: await blob.text() });
 			return;
 		}
-		hold(url, await createImageBitmap(blob, { premultiplyAlpha: "premultiply" }));
+		await hold(url, await createImageBitmap(blob, { premultiplyAlpha: "premultiply" }), longer);
 	} catch {
 		// a picture that cannot be fetched or decoded is left undrawn; the fill's other layers still show
 	}
 }
 
-/** A decoded picture: to this worker's painter, then to the page's engine, and the tiles that show it are painted again. */
-function hold(url: string, bitmap: ImageBitmap): void {
+/** A decoded picture, made as small as it is wanted: to this worker's painter, then to the page's engine, and the tiles that show it are painted again. */
+async function hold(url: string, whole: ImageBitmap, longer: number): Promise<void> {
+	const { width, height } = whole;
+	const bitmap = await smaller(whole, longer);
 	if (!painter) return bitmap.close();
-	painter.putImage(url, bitmap);
-	scope.postMessage({ type: "image", url, bitmap }, [bitmap]);
+	painter.putImage(url, bitmap, width, height);
+	scope.postMessage({ type: "image", url, bitmap, width, height }, [bitmap]);
 	paintNext();
 }
 

@@ -38,7 +38,8 @@ impl Tex {
 			TextureKind::Color => wgpu::TextureFormat::Rgba8Unorm,
 			TextureKind::Mask => wgpu::TextureFormat::R8Unorm,
 		};
-		let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT;
+		let usage =
+			wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT;
 		let texture = device.create_texture(&wgpu::TextureDescriptor {
 			label: Some("canvas texture"),
 			size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
@@ -57,6 +58,23 @@ impl Tex {
 		});
 		let (width, height) = (texture.width(), texture.height());
 		Tex { texture, view, kind, width, height, picture }
+	}
+}
+
+/// Its memory goes back at once. In a browser a texture only let go of is freed when the page's
+/// garbage is next collected, which a few hundred megabytes of them do not bring about.
+impl Drop for Tex {
+	fn drop(&mut self) {
+		self.texture.destroy();
+	}
+}
+
+/// A multisampled texture, by its view, whose memory goes back at once too.
+struct Multisampled(wgpu::TextureView);
+
+impl Drop for Multisampled {
+	fn drop(&mut self) {
+		self.0.texture().destroy();
 	}
 }
 
@@ -114,7 +132,7 @@ pub struct Resources {
 	pub vertices: Growable,
 	pub indices: Growable,
 	/// Multisampled textures, one for each size, format and layer depth drawn into.
-	msaa: HashMap<(u32, u32, wgpu::TextureFormat, usize), wgpu::TextureView>,
+	msaa: HashMap<(u32, u32, wgpu::TextureFormat, usize), Multisampled>,
 	/// Layer textures not in use, by size; a draw borrows them into `lent` and gives them back.
 	spare: HashMap<(u32, u32), Vec<Tex>>,
 	/// The layer textures of the draw under way, by the ids its passes and commands know them by.
@@ -298,19 +316,19 @@ impl Resources {
 		self.msaa
 			.entry((width, height, format, depth))
 			.or_insert_with(|| {
-				device
-					.create_texture(&wgpu::TextureDescriptor {
-						label: Some("multisampled"),
-						size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-						mip_level_count: 1,
-						sample_count: samples,
-						dimension: wgpu::TextureDimension::D2,
-						format,
-						usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-						view_formats: &[],
-					})
-					.create_view(&Default::default())
+				let texture = device.create_texture(&wgpu::TextureDescriptor {
+					label: Some("multisampled"),
+					size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+					mip_level_count: 1,
+					sample_count: samples,
+					dimension: wgpu::TextureDimension::D2,
+					format,
+					usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+					view_formats: &[],
+				});
+				Multisampled(texture.create_view(&Default::default()))
 			})
+			.0
 			.clone()
 	}
 
@@ -353,5 +371,12 @@ impl Resources {
 	pub fn forget_size(&mut self, width: u32, height: u32) {
 		self.msaa.retain(|(w, h, _, _), _| (*w, *h) != (width, height));
 		self.spare.remove(&(width, height));
+	}
+
+	/// Let go of every texture kept for a next draw.
+	pub fn rest(&mut self) {
+		self.msaa.clear();
+		self.spare.clear();
+		self.odd.clear();
 	}
 }

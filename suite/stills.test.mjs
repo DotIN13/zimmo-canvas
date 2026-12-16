@@ -1,0 +1,132 @@
+// Cards that show as their picture (spec C.2), in this machine's Chrome: which cards of a canvas
+// have page elements as the person zooms and pans, and that a card that is its picture still
+// answers, changes and comes back as it was.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { connect, openPage, startCore, until } from "./lib.mjs";
+
+/** A card of one colour, which its state sets, with the count of its presses and a control. */
+const CARD = `<title>Panel</title>
+<style>.doc { padding: 0; height: 100cqb; } #more { width: 100%; height: 300px; border: 0; }</style>
+<div class="doc"><button id="more"></button></div>
+<script type="module">
+export default function (zimmo) {
+	const button = zimmo.root.getElementById("more");
+	const draw = () => {
+		button.textContent = "Pressed " + (zimmo.state.get("presses") ?? 0);
+		button.style.background = zimmo.state.get("colour") ?? "rgb(200, 30, 30)";
+	};
+	button.onclick = () => { zimmo.state.set("presses", (zimmo.state.get("presses") ?? 0) + 1); draw(); };
+	zimmo.on("state", draw);
+	zimmo.expose({ controls: { double: { label: "Double", run: () => { const now = (zimmo.state.get("presses") ?? 0) * 2; zimmo.state.set("presses", now); draw(); return now; } } } });
+	draw();
+}
+</script>
+`;
+/** Twelve cards in a row, each 400 by 300 and 500 from the next. */
+const COUNT = 12;
+/** Where the first one's corner is on the screen as the checks begin. */
+const [LEFT, TOP] = [40, 200];
+
+let core;
+let me;
+let browser;
+let page;
+before(async () => {
+	core = await startCore();
+	me = await connect(core.port);
+	await me.call("settings.update", { set: { firstRun: { done: true } } });
+	await me.call("canvas.create", { title: "Wall" });
+	for (let n = 0; n < COUNT; n++) {
+		await me.call("card.create", { title: `Panel ${n}`, name: `panel-${n}`, html: CARD, size: { width: 400, height: 300 } });
+		await me.call("canvas.insert", { canvas: "wall", item: { type: "card", id: `p${n}`, url: `#card/panel-${n}`, x: n * 500, y: 0, width: 400, height: 300 } });
+	}
+	browser = await openPage(core.address, { width: 1200, height: 800 });
+	page = browser.page;
+	await page.waitForSelector(".z-desktop-name");
+	await me.call("workspace.update", { set: { desktops: { "#canvas/wall": { camera: { x: -LEFT, y: -TOP, zoom: 1 } } } } });
+	await me.call("desktop.show", { canvas: "wall" });
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Wall"));
+	await page.click(".z-seg button:nth-child(1)");
+});
+after(async () => {
+	await browser?.close();
+	me?.close();
+	await core?.stop();
+});
+
+const zoomNow = async () => Number.parseInt(await page.textContent(".z-corner"), 10) / 100;
+/** Turns the wheel with Control held, over the first card's corner, until the canvas is at a zoom: that corner stays where it is. Answers the zoom. */
+const zoomTo = async (zoom) => {
+	await page.mouse.move(LEFT, TOP);
+	await page.keyboard.down("Control");
+	const closer = (await zoomNow()) < zoom;
+	for (let turns = 0; turns < 200 && (closer ? (await zoomNow()) < zoom : (await zoomNow()) > zoom); turns++) {
+		await page.mouse.wheel(0, closer ? -20 : 20);
+		await page.waitForTimeout(20);
+	}
+	await page.keyboard.up("Control");
+	return zoomNow();
+};
+const panBy = async (x) => {
+	await page.mouse.move(600, 700);
+	for (let part = 0; part < 10; part++) (await page.mouse.wheel(x / 10, 0), await page.waitForTimeout(20));
+};
+/** A point above the words of a card on the screen, the canvas at a zoom and the first card's corner where it began. */
+const ground = (n, zoom) => [LEFT + (n * 500 + 200) * zoom, TOP + 60 * zoom];
+/** The cards with a page element, by item id. */
+const live = () => page.locator(".z-desktop-front .z-stage-hosts .zimmo-host").evaluateAll((hosts) => hosts.map((host) => host.dataset.item).sort());
+const isLive = (ids, within = 20_000) => until(async () => JSON.stringify(await live()) === JSON.stringify([...ids].sort()), within, `only ${ids.join(", ") || "none"} live`);
+/** The colour on the screen at a point, read from a picture of the page. */
+const colourAt = async (x, y) => {
+	const shot = (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString("base64");
+	return page.evaluate(async (shot) => {
+		const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+		const pen = new OffscreenCanvas(1, 1).getContext("2d");
+		pen.drawImage(bitmap, 0, 0);
+		return [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3);
+	}, shot);
+};
+const isRed = ([r, g, b]) => r > 150 && g < 90 && b < 90;
+const isGreen = ([r, g, b]) => g > 110 && r < 90 && b < 90;
+
+test("at its own size, only the cards on the screen and just off it are live", async () => {
+	await isLive(["p0", "p1", "p2", "p3"]);
+});
+
+test("a card left behind is taken down, and the ones come to are started", async () => {
+	await panBy(4000);
+	await until(async () => { const on = await live(); return on.includes("p8") && !on.includes("p0") && !on.includes("p3"); }, 10_000, "the far end live, the near end not");
+	await panBy(-4000);
+	await until(async () => { const on = await live(); return on.includes("p0") && !on.includes("p8"); }, 10_000, "the near end live again, the far end not");
+});
+
+test("zoomed out, no card is live, and each shows as its picture", async () => {
+	const zoom = await zoomTo(0.25);
+	await isLive([]);
+	for (const n of [0, 5, 8]) await until(async () => isRed(await colourAt(...ground(n, zoom))), 20_000, `panel ${n} drawn`);
+});
+
+test("a change to a card that is its picture shows in the picture", async () => {
+	await me.call("state.set", { url: "#card/panel-5", key: "colour", value: "rgb(20, 140, 40)" });
+	await until(async () => isGreen(await colourAt(...ground(5, await zoomNow()))), 20_000, "panel 5 green");
+	assert.deepEqual(await live(), []);
+});
+
+test("a control of a card that is its picture runs, out of sight", async () => {
+	await me.call("state.set", { url: "#card/panel-1", key: "presses", value: 4 });
+	assert.deepEqual(await me.call("control.run", { url: "#card/panel-1", control: "double" }), { ok: true, value: 8 });
+	assert.deepEqual(await live(), ["p1"], "it was started for that, alone");
+	assert.equal(await page.locator(".zimmo-host[data-item=p1]").evaluate((host) => host.style.visibility), "hidden");
+});
+
+test("zoomed in again, a card is live, as it was left, and takes a press", async () => {
+	await zoomTo(1);
+	const button = page.locator(".z-desktop-front .zimmo-host[data-item=p1]").locator("#more");
+	await until(async () => (await button.textContent().catch(() => "")) === "Pressed 8", 15_000, "its state shown");
+	await button.click();
+	await until(async () => (await button.textContent()) === "Pressed 9", 3000, "the press counted");
+});
+
+test("nothing went wrong on the page", () => assert.deepEqual(browser.errors, []));

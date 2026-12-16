@@ -19,8 +19,7 @@ pub(crate) struct Running {
 }
 
 pub(crate) async fn running(name: &str) -> Running {
-	let folder = std::env::temp_dir().join(format!("zc-cloud-web-{name}-{}", std::process::id()));
-	let _ = std::fs::remove_dir_all(&folder);
+	let folder = crate::testing::scratch(&format!("web-{name}"));
 	let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
 	let port = listener.local_addr().unwrap().port();
 	let cloud = Cloud::open_with(&folder, &format!("http://127.0.0.1:{port}"), 1_000).unwrap();
@@ -95,6 +94,15 @@ pub(crate) async fn hear(socket: &mut Socket) -> Option<FromCell> {
 			Ok(_) => continue,
 		}
 	}
+}
+
+/// Everything the cell says until it has been quiet for a moment.
+pub(crate) async fn all_heard(socket: &mut Socket) -> Vec<FromCell> {
+	let mut all = vec![];
+	while let Ok(Some(heard)) = tokio::time::timeout(Duration::from_millis(300), hear(socket)).await {
+		all.push(heard);
+	}
+	all
 }
 
 fn canvas() -> CanvasHistory {

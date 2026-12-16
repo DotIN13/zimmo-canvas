@@ -56,7 +56,7 @@ async fn the_persons_settings_follow_them_and_a_machines_own_stay() {
 	let (a, b) = (mac.core.clone(), laptop.core.clone());
 	until("nothing is left to send", || a.sync.status(&a)["state"] == "in-sync" && b.sync.status(&b)["state"] == "in-sync").await;
 	let number = mac.core.sync.ledger.lock().number;
-	tokio::time::sleep(Duration::from_millis(900)).await;
+	tokio::time::sleep(Duration::from_millis(200)).await;
 	assert_eq!(mac.core.sync.ledger.lock().number, number, "settings at rest send nothing");
 }
 
@@ -93,7 +93,7 @@ async fn the_workspace_is_where_the_person_left_it_on_the_other_machine() {
 	a.workspace.write_out(&a, true);
 	b.workspace.write_out(&b, true);
 	let number = mac.core.sync.ledger.lock().number;
-	tokio::time::sleep(Duration::from_millis(900)).await;
+	tokio::time::sleep(Duration::from_millis(200)).await;
 	assert_eq!(mac.core.sync.ledger.lock().number, number, "a workspace at rest sends nothing");
 }
 

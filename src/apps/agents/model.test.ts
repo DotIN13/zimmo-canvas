@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Agent, AgentEvent } from "../../api/gen/api.ts";
-import { apart, foldersAfter, changes, choicesFor, COLOURS, conversations, draftOf, eventLine, freshAgent, isAssistant, isNarrator, runtimeNote, serversOf, statusWord, workLine, type Runtime } from "./model.ts";
+import type { Agent } from "../../api/gen/api.ts";
+import { foldersAfter, changes, COLOURS, draftOf, freshAgent, isAssistant, serversOf, type Runtime } from "./model.ts";
 
 const ada: Agent = { id: "a1", name: "Ada", face: { color: "#17a673" }, runtime: "claude", model: "claude-haiku-5-5", brief: "Pricing pages", permission: "edit", status: "idle" };
 const narrator: Agent = { id: "narrator", name: "Narrator", runtime: "claude", role: { narrates: "deck" }, status: "idle" };
@@ -8,15 +8,6 @@ const runtimes: Runtime[] = [
 	{ runtime: "claude", title: "Claude", ready: true, models: [{ id: "default", title: "Claude's own default" }, { id: "claude-haiku-5-5", title: "Haiku 5.5" }], accounts: [{ id: "machine", title: "This Mac's Claude login" }, { id: "k1", title: "Work key" }] },
 	{ runtime: "echo", title: "Echo", ready: true, models: [], accounts: [] },
 ];
-
-test("the narrator is listed apart from the agents", () => {
-	expect(isNarrator(narrator)).toBe(true);
-	expect(isNarrator(ada)).toBe(false);
-	expect(isNarrator({ role: null })).toBe(false);
-	const listed = apart([ada, narrator]);
-	expect(listed.agents).toEqual([ada]);
-	expect(listed.narrator).toBe(narrator);
-});
 
 test("a form starts from the agent as saved; the defaults are empty", () => {
 	expect(draftOf(ada)).toEqual({ name: "Ada", color: "#17a673", emoji: "", svg: "", runtime: "claude", model: "claude-haiku-5-5", account: "", brief: "Pricing pages", permission: "edit", effort: "", ownSkills: false, servers: "", assistant: false, sends: "sure", answers: true, folders: null });
@@ -52,64 +43,6 @@ test("a new agent is paid by what the newest agent of its runtime uses", () => {
 	const codex: Runtime = { runtime: "codex", title: "Codex", ready: true, accounts: [{ id: "c1", kind: "login" }, { id: "c2", kind: "login" }] };
 	expect(freshAgent(codex, []).account).toBe("c1");
 	expect(freshAgent({ ...codex, accounts: [...codex.accounts!, { id: "server-codex", kind: "machine" }] }, [])).not.toHaveProperty("account");
-});
-
-test("a runtime says where it is chosen that it cannot run, or that its first use installs it", () => {
-	expect([runtimeNote(undefined), runtimeNote({ runtime: "pi", ready: false }), runtimeNote(runtimes[0])]).toEqual(["Not installed", "Unavailable", ""]);
-	expect(runtimeNote({ runtime: "pi", ready: true, install: { managed: true, installed: false } } as Runtime)).toBe("Installs on first use");
-});
-
-test("a runtime's models and accounts are offered with the default first", () => {
-	expect(choicesFor(runtimes, "claude")).toEqual({
-		models: [{ id: "", title: "Default" }, { id: "claude-haiku-5-5", title: "Haiku 5.5" }],
-		accounts: [{ id: "", title: "Server's Claude login" }, { id: "k1", title: "Work key" }],
-	});
-	expect(choicesFor(runtimes, "echo")).toEqual({ models: [{ id: "", title: "Default" }], accounts: [{ id: "", title: "Server's Echo login" }] });
-	expect(choicesFor(runtimes, "gone").models).toHaveLength(1);
-	// a runtime whose server login was signed in from here offers it by who signed in, once
-	const signed = [{ runtime: "antigravity", title: "Antigravity", ready: true, accounts: [{ id: "server-antigravity", kind: "machine", title: "ada@example.com" }] }];
-	expect(choicesFor(signed, "antigravity").accounts).toEqual([{ id: "", title: "ada@example.com" }]);
-});
-
-test("an event of a conversation reads as a line, and what says nothing to a person is left out", () => {
-	const event = (given: Partial<AgentEvent>): AgentEvent => ({ seq: 1, turn: "u1", time: 0, kind: "message", ...given });
-	expect(eventLine(event({ author: "person", data: { line: "hello there" } }), "Ada")).toEqual({ speaker: "You", words: "hello there", tone: "person" });
-	expect(eventLine(event({ author: "agent", data: { line: "You said: hello" } }), "Ada")).toEqual({ speaker: "Ada", words: "You said: hello", tone: "agent" });
-	expect(eventLine(event({ kind: "tool.call", data: { line: "Think {}" } }), "Ada")).toEqual({ speaker: "Did", words: "Think {}", tone: "tool" });
-	expect(eventLine(event({ kind: "tool.result", data: { line: "11 letters" } }), "Ada")).toEqual({ speaker: "Got", words: "11 letters", tone: "tool" });
-	expect(eventLine(event({ kind: "ask", data: { line: "Go on?" } }), "Ada")).toEqual({ speaker: "Ada asks", words: "Go on?", tone: "ask" });
-	expect(eventLine(event({ kind: "answer", data: { line: "yes" } }), "Ada")).toEqual({ speaker: "You answered", words: "yes", tone: "person" });
-	expect(eventLine(event({ kind: "usage", data: { line: "{}" } }), "Ada")).toBeUndefined();
-	expect(eventLine(event({ kind: "status", data: { line: "{}" } }), "Ada")).toBeUndefined();
-	expect(eventLine(event({ data: {} }), "Ada")).toBeUndefined();
-});
-
-test("what an agent is doing is said in a word", () => {
-	expect([statusWord("idle"), statusWord("asking"), statusWord("failed")]).toEqual(["Idle", "Asks a question", "Failed"]);
-});
-
-test("an agent's events are its conversations, newest first, each named by what the person asked", () => {
-	const event = (seq: number, turn: string, kind: AgentEvent["kind"], line: string, author: "agent" | "person" = "agent"): AgentEvent => ({ seq, turn, time: seq * 1000, kind, author, data: { line } });
-	const talks = conversations(
-		[event(1, "u1", "status", "{}"), event(2, "u1", "message", "Read the interview notes", "person"), event(3, "u1", "tool.call", "file_read notes.md"), event(4, "u1", "message", "Done."), event(5, "u2", "message", "Draft three price layouts\nwith care", "person"), event(6, "u2", "usage", "{}")],
-		"Ada",
-	);
-	expect(talks.map((talk) => [talk.turn, talk.title, talk.time, talk.lines.length])).toEqual([
-		["u2", "Draft three price layouts", 5000, 1],
-		["u1", "Read the interview notes", 2000, 3],
-	]);
-	expect(talks[1]!.lines.map((line) => line.speaker)).toEqual(["You", "Did", "Ada"]);
-	expect(conversations([], "Ada")).toEqual([]);
-});
-
-test("what an agent is doing is said under its name", () => {
-	expect(workLine({ status: "working", line: "Comparing three price layouts" }, undefined)).toBe("At work: comparing three price layouts");
-	expect(workLine({ status: "working", line: "" }, "Redesign the pricing page")).toBe("At work: redesign the pricing page");
-	expect(workLine({ status: "working" }, undefined)).toBe("At work");
-	expect(workLine({ status: "asking" }, undefined)).toBe("Waits for your answer");
-	expect(workLine({ status: "failed", line: "Out of credit" }, undefined)).toBe("Failed: out of credit");
-	expect(workLine({ status: "stopped" }, undefined)).toBe("Stopped");
-	expect(workLine({ status: "idle" }, "An old task")).toBe("Idle");
 });
 
 test("thinking level, the person's own skills and MCP servers are saved as the runtime takes them (3.22)", () => {

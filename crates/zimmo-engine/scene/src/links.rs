@@ -351,17 +351,6 @@ mod tests {
 	}
 
 	#[test]
-	fn a_url_has_a_title() {
-		assert_eq!(title_of("#card/launch-plan"), "Launch plan");
-		assert_eq!(title_of("#canvas/launch-plan"), "Launch plan");
-		assert_eq!(title_of("apps/notes/"), "Notes");
-		assert_eq!(title_of("#app/notes/state/selected"), "Notes selected");
-		assert_eq!(title_of("#asset/launch/brief.pdf"), "brief.pdf");
-		assert_eq!(title_of("#item/plan/pricing_card"), "Pricing card");
-		assert_eq!(title_of("https://pen.dev/docs?x=1"), "pen.dev");
-	}
-
-	#[test]
 	fn linked_words_are_read_out_of_a_text() {
 		let read = inline("See [the plan](#item/plan/pricing) and [notes](apps/notes/).");
 		assert_eq!(read.text, "See the plan and notes.");

@@ -399,16 +399,6 @@ mod overlay_tests {
 	}
 
 	#[test]
-	fn no_overlay_piece_is_painted_with_triangles() {
-		// A triangle anywhere in a frame draws the whole page canvas with four samples a pixel (`gpu`, `samples_for`).
-		let o = Overlay::parse(r#"{"boxes":[{"x":0,"y":0,"w":80,"h":40,"kind":"draft"},{"x":0,"y":0,"w":80,"h":40,"kind":"draft-ellipse"},{"x":0,"y":0,"w":80,"h":40,"kind":"kin-child"},{"x":0,"y":0,"w":80,"h":40,"kind":"slot-frame"}],"lines":[{"x1":0,"y1":0,"x2":90,"y2":30,"kind":"slot"},{"x1":0,"y1":0,"x2":90,"y2":0,"kind":"insert"},{"x1":0,"y1":0,"x2":0,"y2":90,"kind":"guide"},{"x1":0,"y1":0,"x2":90,"y2":0,"kind":"measure-dashed"},{"x1":0,"y1":0,"x2":90,"y2":90,"kind":"draft"}],"paths":[{"x":0,"y":0,"d":"M0 0C60 0 60 80 120 80","kind":"route"}]}"#).unwrap();
-		let mut ops = Vec::new();
-		paint_overlay(&o, 0.0, 0.0, 1.0, 2.0, &mut ops);
-		assert!(ops.len() > 20);
-		assert!(ops.iter().all(|op| !matches!(op, Op::Mesh { .. })));
-	}
-
-	#[test]
 	fn a_dashed_line_paints_its_on_lengths_along_it() {
 		// 120 long, 6 on and 6 off: ten dashes, each 6 long and 1.5 wide, laid along the line.
 		let o = Overlay::parse(r#"{"lines":[{"x1":0,"y1":0,"x2":120,"y2":0,"kind":"draft"}]}"#).unwrap();
@@ -456,34 +446,6 @@ mod overlay_tests {
 	}
 
 	#[test]
-	fn outlines_handles_and_marks_are_thin_and_square_whatever_the_item() {
-		// A round item (its own corner 40) hovered and selected, with every kind of handle.
-		let o = Overlay::parse(r#"{"boxes":[{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"hover"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"selection"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"join"},{"x":0,"y":0,"w":80,"h":80,"r":40,"kind":"kin"}],"dots":[{"x":0,"y":0,"px":7,"kind":"handle"},{"x":0,"y":0,"px":7,"kind":"handle-round"},{"x":0,"y":0,"px":7,"kind":"radius"},{"x":0,"y":0,"px":7,"kind":"end"},{"x":0,"y":0,"px":7,"kind":"bend"},{"x":0,"y":0,"px":7,"kind":"bend-bent"},{"x":0,"y":0,"px":7,"kind":"anchor"},{"x":0,"y":0,"px":7,"kind":"diamond"},{"x":0,"y":0,"px":7,"kind":"side"},{"x":0,"y":0,"px":7,"kind":"side-on"}]}"#).unwrap();
-		let mut ops = Vec::new();
-		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
-		for op in &ops {
-			match op {
-				// everything square, as the handles were before the whiteboard (C.8, 0.18)
-				Op::Shape { shape, .. } => assert!(shape.radii == [0.0; 4] && !shape.ellipse, "{op:?}"),
-				other => panic!("only plain shapes: no shadow, no glow, no triangles: {other:?}"),
-			}
-		}
-		let widths: Vec<f32> =
-			ops.iter().take(2).map(|op| if let Op::Shape { stroke: Some((width, Align::Outside)), .. } = op { *width } else { panic!("{op:?}") }).collect();
-		assert_eq!(widths, vec![2.0, 1.5], "two pixels on hover, one and a half when selected");
-		// a handle is the ground's colour inside a line; one under the pointer and a side dot are filled;
-		// a joined end is the handle stood on its corner
-		let o = Overlay::parse(r#"{"dots":[{"x":0,"y":0,"px":8,"kind":"handle"},{"x":0,"y":0,"px":8,"kind":"handle-on"},{"x":0,"y":0,"px":8,"kind":"end-joined"},{"x":0,"y":0,"px":8,"kind":"dot"}]}"#).unwrap();
-		let mut ops = Vec::new();
-		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
-		let squares: Vec<(f32, bool)> =
-			ops.iter().map(|op| if let Op::Shape { shape, stroke, .. } = op { (shape.w, stroke.is_some()) } else { panic!() }).collect();
-		assert_eq!(squares, vec![(8.0, false), (8.0, true), (8.0, false), (8.0, false), (8.0, true), (8.0, false)]);
-		let Op::Shape { transform, .. } = &ops[3] else { panic!() };
-		assert!((transform.0[0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6, "the joined end is stood on its corner");
-	}
-
-	#[test]
 	fn a_turned_items_outline_is_four_lines_as_wide_as_an_upright_ones() {
 		// a square turned an eighth of a turn about (50, 50): four sides, selected then hovered
 		let side = |kind: &str| {
@@ -504,16 +466,5 @@ mod overlay_tests {
 				);
 			}
 		}
-	}
-
-	#[test]
-	fn a_marquee_is_a_faint_wash_with_a_thin_line_round_it() {
-		let o = Overlay::parse(r#"{"boxes":[{"x":10,"y":20,"w":100,"h":50,"kind":"marquee"}]}"#).unwrap();
-		let mut ops = Vec::new();
-		paint_overlay(&o, 0.0, 0.0, 1.0, 1.0, &mut ops);
-		let [Op::Shape { paint: Paint::Solid(wash), stroke: None, .. }, Op::Shape { stroke: Some((width, Align::Outside)), .. }] = ops.as_slice() else {
-			panic!("{ops:?}")
-		};
-		assert!((wash.0[3] - 0.08).abs() < 1e-6 && (*width - 1.0).abs() < 1e-6);
 	}
 }

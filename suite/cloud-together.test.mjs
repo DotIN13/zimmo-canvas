@@ -152,9 +152,9 @@ test("when its owner stops sharing, the guest's page says so and changes nothing
 	// the guest's page says where it is every few seconds: at the next word it is let go
 	await his.page.mouse.move(640, 400);
 	await his.page.locator(".z-stage-hint:has-text('no longer shared with you')").waitFor({ timeout: 25_000 });
-	assert.equal(await his.page.locator(".z-tools").count(), 0);
+	await his.page.locator(".z-tools").waitFor({ state: "detached" });
 	assert.equal((await fetch(link, { headers: { cookie: bo } })).status, 404, "its link opens nothing");
 	// the owner's canvas is as it was, the guest's text included
 	assert.ok((await words()).includes("Written by Bo"));
-	assert.equal(await page.locator(".zc-here-face").count(), 0, "nobody else is here any more");
+	await until(async () => (await page.locator(".zc-here-face").count()) === 0, 5000, "nobody else here any more");
 });

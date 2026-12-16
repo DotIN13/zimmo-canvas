@@ -493,34 +493,3 @@ fn a_region_with_no_stroke_is_drawn_faintly_in_edit_mode() {
 	let desk = whiteboard();
 	assert!(desk.overlay().boxes.iter().any(|piece| piece.kind == "kin-child" && piece.x == 450.0), "the region ideas");
 }
-
-/// Not a check but a measure: hover and a drag step over a big canvas. Run with
-/// `cargo test -p engine-edit --release -- --ignored --nocapture big_canvas`.
-#[test]
-#[ignore]
-fn big_canvas_hover_and_drag_time() {
-	let mut children = Vec::new();
-	for i in 0..6000 {
-		children.push(json!({"type":"rectangle","id":format!("r{i}"),"x":(i % 100) * 140,"y":(i / 100) * 120,"width":100,"height":80}));
-	}
-	for i in 0..60 {
-		children.push(
-			json!({"type":"path","id":format!("a{i}"),"metadata":{"type":"arrow","start":{"item":format!("r{}", i * 7)},"end":{"item":format!("r{}", i * 7 + 1)}}}),
-		);
-	}
-	children.push(json!({"type":"frame","id":"region","layout":"none","x":0,"y":0,"width":3000,"height":3000,"children":[]}));
-	let mut desk = Desk::editing(json!({ "children": children }));
-	let started = std::time::Instant::now();
-	for step in 0..200 {
-		desk.move_to(50.0 + f64::from(step % 50), 40.0, NONE);
-	}
-	let hover = started.elapsed().as_secs_f64() * 1000.0 / 200.0;
-	desk.down(50.0, 40.0, META);
-	let started = std::time::Instant::now();
-	for step in 0..60 {
-		desk.move_to(60.0 + f64::from(step) * 3.0, 40.0, META);
-	}
-	let drag = started.elapsed().as_secs_f64() * 1000.0 / 60.0;
-	desk.up(240.0, 40.0, META);
-	println!("6,000 items: a hover {hover:.2} ms, a drag step {drag:.2} ms (with the desk's own layout)");
-}

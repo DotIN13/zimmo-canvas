@@ -200,13 +200,9 @@ fn page_of(cloud: &Cloud, title: &str, fonts: &str, body: &str) -> String {
 	)
 }
 
-/// What a link that opens nothing shows a person: said as a page, since a person followed it here.
-fn gone(cloud: &Cloud) -> Response {
-	let body = format!(
-		"<main class=\"c-main c-main-narrow\"><section class=\"c-window c-center c-rise\"><span class=\"c-tile\">{}</span><h1>Nothing is shared here</h1><p class=\"c-muted\">The link may be mistyped, or its owner stopped sharing.</p></section></main>",
-		icon("link", 18)
-	);
-	let mut response = (StatusCode::NOT_FOUND, page_of(cloud, "Nothing is shared here", "/s/font/", &body)).into_response();
+/// A page of words alone, which runs nothing and is not kept.
+fn words(cloud: &Cloud, status: StatusCode, title: &str, body: &str) -> Response {
+	let mut response = (status, page_of(cloud, title, "/s/font/", body)).into_response();
 	let headers = response.headers_mut();
 	headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
 	headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(ALONE));
@@ -214,6 +210,15 @@ fn gone(cloud: &Cloud) -> Response {
 	headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
 	headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
 	response
+}
+
+/// What a link that opens nothing shows a person: said as a page, since a person followed it here.
+fn gone(cloud: &Cloud) -> Response {
+	let body = format!(
+		"<main class=\"c-main c-main-narrow\"><section class=\"c-window c-center c-rise\"><span class=\"c-tile\">{}</span><h1>Nothing is shared here</h1><p class=\"c-muted\">The link may be mistyped, or its owner stopped sharing.</p></section></main>",
+		icon("link", 18)
+	);
+	words(cloud, StatusCode::NOT_FOUND, "Nothing is shared here", &body)
 }
 
 fn nothing() -> Response {
@@ -290,14 +295,7 @@ fn sign_in_first(cloud: &Cloud) -> Response {
 		icon("lock", 18),
 		escaped(&cloud.address)
 	);
-	let mut response = (StatusCode::UNAUTHORIZED, page_of(cloud, "Sign in to look", "/s/font/", &body)).into_response();
-	let headers = response.headers_mut();
-	headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-	headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(ALONE));
-	headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-	headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-	headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
-	response
+	words(cloud, StatusCode::UNAUTHORIZED, "Sign in to look", &body)
 }
 
 /// What a share's link opens in a browser: the viewer, which draws the canvas with the engine

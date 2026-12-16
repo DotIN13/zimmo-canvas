@@ -1,6 +1,7 @@
-// Editing on the canvas (spec C.8), row by row, in this machine's Chrome against the real core and
+// Editing on the canvas (spec C.8), in this machine's Chrome against the real core and
 // the built page: each check does with the mouse what the row says and reads the canvas from the
-// core afterwards. One check per row of rules/editing.json's two tables, and the rules under them.
+// core afterwards. These are the rows a person meets first and the rules under them; every row of
+// rules/editing.json's two tables is checked beside the editor, in Rust.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -47,7 +48,7 @@ before(async () => {
 	await me.call("settings.update", { set: { firstRun: { done: true } } });
 	await me.call("canvas.create", { title: "Elsewhere" });
 	await me.call("canvas.create", { title: "Board" });
-	await me.call("card.create", { title: "Counter", name: "counter", html: CARD, size: { width: 220, height: 150 } });
+	await me.call("card.create", { title: "Counter", name: "counter", html: CARD, size: { width: 220, height: 150 }, grow: false });
 	for (const item of BOARD) await me.call("canvas.insert", { canvas: "board", item });
 	browser = await openPage(core.address, { width: 1280, height: 800 });
 	page = browser.page;
@@ -113,30 +114,11 @@ test("solid: a press selects it and the same press, moved, drags it", async () =
 	assert.ok(arrow.width > 0);
 });
 
-test("solid: a press takes what it touches, however deep; Command drags it with snapping off", async () => {
-	// p1 sits on a filled frame: a drag on it moves p1 alone, inside the frame
-	await drag([300, 540], [360, 540]);
-	await until(async () => (await item("p1")).x > 50, 4000, "the child moved, not the frame round it");
-	assert.equal((await item("panel")).x, 260);
-	const child = await item("p1");
-	// with Command held from the press it is still the child, moved exactly: nothing snaps
-	await drag([260 + child.x + 30, 500 + child.y + 30], [260 + child.x + 37, 500 + child.y + 33], ["Meta"]);
-	await until(async () => (await item("p1")).x === child.x + 7, 4000, "the child moved 7 with snapping off");
-	assert.equal((await item("p1")).y, child.y + 3);
-	assert.deepEqual([(await item("panel")).x, (await item("panel")).y], [260, 500]);
-});
-
-test("corner: a corner handle resizes", async () => {
-	await press(115, 125);
-	await drag([190, 170], [220, 190], ["Meta"]);
-	await until(async () => (await item("box")).width === 180, 4000, "the box resized");
-});
-
 test("side: an edge of the selection resizes that side, and so does the handle in its middle", async () => {
 	{
 		await press(115, 125);
-		await drag([223, 135], [243, 135], ["Meta"]);
-		await until(async () => (await item("box")).width === 200, 4000, "its right edge moved");
+		await drag([193, 135], [213, 135], ["Meta"]);
+		await until(async () => (await item("box")).width === 170, 4000, "its right edge moved");
 	}
 	// the handle in the middle of the top edge moves that side alone; taken back, so the box is as the checks after expect
 	{
@@ -152,15 +134,6 @@ test("side: an edge of the selection resizes that side, and so does the handle i
 	}
 });
 
-test("turn: just outside a corner turns", async () => {
-	await press(115, 125);
-	const right = 40 + (await item("box")).width;
-	await drag([right + 10, 70], [right + 10, 200]);
-	await until(async () => Math.abs((await item("box")).rotation ?? 0) > 20, 4000, "the box turned");
-	await page.keyboard.press("Meta+z");
-	await until(async () => !(await item("box")).rotation, 4000, "and undo takes it back");
-});
-
 test("dot: a drag from a side dot draws an arrow out of that side", async () => {
 	// the note's left side: its bottom side has an arrow leaving it, so no dot shows there
 	await press(610, 120);
@@ -170,54 +143,12 @@ test("dot: a drag from a side dot draws an arrow out of that side", async () => 
 	await page.keyboard.press("Escape");
 });
 
-test("arrow: a drag on the line of an arrow with a free end moves that end and leaves the joined one", async () => {
-	await ground();
-	await drag([610, 200], [640, 200], ["Meta"]);
-	await until(async () => (await item("a-free")).metadata.end.x === 640, 4000, "the free end moved");
-	assert.deepEqual((await item("a-free")).metadata.start, { item: "note", side: "bottom" });
-});
-
 test("end: an end dropped near an item's edge joins that side, and elsewhere goes free", async () => {
 	await ground();
-	await press(625, 200);
-	await drag([640, 220], [520, 296]);
+	await press(610, 200);
+	await drag([610, 220], [520, 296]);
 	await until(async () => (await item("a-free")).metadata.end.item === "i1", 4000, "joined i1");
 	assert.equal((await item("a-free")).metadata.end.side, "top");
-});
-
-test("middle: the middle handle bends the line, and a double press takes the bend away", async () => {
-	await ground();
-	// the oval further off, so the line is long enough for its middle to stand clear of its ends
-	const oval = await item("oval");
-	await drag([oval.x + 75, oval.y + 45], [oval.x + 275, oval.y + 45], ["Meta"]);
-	await until(async () => (await item("oval")).x === oval.x + 200, 4000, "the oval moved away");
-	await ground();
-	const arrow = await item("a-auto");
-	const middle = [arrow.x + arrow.width / 2, arrow.y + arrow.height / 2];
-	await press(...middle);
-	// a second press in the same place within 400 ms would be a double press (C.8): a person's pause
-	await page.waitForTimeout(rules.doublePress.ms + 100);
-	await drag(middle, [middle[0], middle[1] - 40]);
-	await until(async () => (await item("a-auto")).metadata.route === "curved", 4000, "curved");
-	const bent = await item("a-auto");
-	assert.ok(Array.isArray(bent.metadata.bend));
-	const [x, y] = await screen(middle[0], middle[1] - 40);
-	await page.mouse.dblclick(x, y);
-	await until(async () => (await item("a-auto")).metadata.bend === undefined, 4000, "straightened");
-});
-
-test("region: picked up by its edge with what is on it; its ground starts a marquee", async () => {
-	await ground();
-	await drag([453, 400], [473, 410], ["Meta"]);
-	await until(async () => (await item("ideas")).x === 470, 4000, "the region moved");
-	assert.equal((await item("i1")).x, 15, "what is on it went with it, keeping its place in it");
-	// a marquee from its ground takes the notes on it, and Delete removes them
-	await drag([700, 425], [600, 300]);
-	await page.keyboard.press("Backspace");
-	await until(async () => !(await item("i2")), 4000, "i2 removed");
-	assert.ok(await item("ideas"), "not the region, which did not lie wholly inside");
-	await page.keyboard.press("Meta+z");
-	await until(async () => Boolean(await item("i2")), 4000, "back");
 });
 
 test("ground: a double press on empty canvas starts a text there", async () => {
@@ -267,20 +198,6 @@ test("card: in edit mode a drag inside it moves it, its side resizes it, a right
 		await drag([live.x + 10, live.y - 14], [live.x - 10, live.y - 34], ["Meta"]);
 		await until(async () => (await item("live")).x === live.x - 20, 4000, "the card moved by its tab");
 	}
-});
-
-test("chip: a double press follows it", async () => {
-	await ground();
-	const [x, y] = await screen(100, 537);
-	await page.mouse.dblclick(x, y);
-	await until(async () => (await me.call("workspace.read")).desktop === "#canvas/elsewhere", 6000, "followed to the other canvas");
-	await page.keyboard.press("Meta+[");
-	await page.keyboard.press("Meta+k");
-	await page.waitForSelector(".z-launcher input");
-	await page.keyboard.type("board");
-	await page.waitForSelector(".z-launcher-row.z-on strong:text('Board')");
-	await page.keyboard.press("Enter");
-	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Board"));
 });
 
 test("Escape never leaves edit mode; E does, in browse mode nothing moves, and the canvas keeps the mode it was left in", async () => {

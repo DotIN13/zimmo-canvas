@@ -186,8 +186,7 @@ mod tests {
 	use super::*;
 
 	fn blobs(name: &str) -> Blobs {
-		let folder = std::env::temp_dir().join(format!("zc-cloud-blobs-{name}-{}", std::process::id()));
-		let _ = fs::remove_dir_all(&folder);
+		let folder = crate::testing::scratch(&format!("blobs-{name}"));
 		Blobs::new(folder)
 	}
 

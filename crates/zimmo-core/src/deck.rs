@@ -130,6 +130,14 @@ pub fn is_name(name: &str) -> bool {
 	!name.is_empty() && name.len() <= 64 && name.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') && !name.starts_with('-')
 }
 
+/// The names of the folders in a folder, in order; none when it is not there.
+pub fn folders_in(folder: &Path) -> Vec<String> {
+	let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+	let mut names: Vec<String> = entries.filter(|entry| entry.path().is_dir()).filter_map(|entry| entry.file_name().into_string().ok()).collect();
+	names.sort();
+	names
+}
+
 /// A short hash of some bytes, to tell whether a file changed.
 pub fn hash(bytes: &[u8]) -> String {
 	let digest = Sha256::digest(bytes);

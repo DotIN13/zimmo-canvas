@@ -300,6 +300,15 @@ export function query({ prompt, options }) {
 		async supportedModels() {
 			return [];
 		},
+		// a plan with a week for everything and one for a single model; STAND_IN_PLAN=none answers as an API key
+		// does, and "silent" as a version that no longer says
+		async usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET() {
+			const plan = process.env.STAND_IN_PLAN;
+			if (plan === "none") return { subscription_type: null, rate_limits_available: false, rate_limits: null };
+			if (plan === "silent") return { subscription_type: "max", rate_limits_available: true, rate_limits: null };
+			const resets_at = new Date(Date.now() + 5 * 86_400_000).toISOString();
+			return { subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour: null, seven_day: { utilization: 43, resets_at }, model_scoped: [{ display_name: "Big Model", utilization: 100, resets_at }] } };
+		},
 		async getContextUsage(opts) {
 			// the summary and the full detail answer differently, so a check can see which was asked
 			const detail = opts?.detail ?? "full";

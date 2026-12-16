@@ -2,7 +2,7 @@
 //! a machine on its line, over a real server.
 
 use super::*;
-use crate::web::tests::{Socket, account, ask, hear, join, machine, say};
+use crate::web::tests::{Socket, account, all_heard, ask, hear, join, machine, say};
 use crate::web_shares::tests::raw;
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
@@ -16,8 +16,7 @@ use zimmo_sync::{FromCell, Kind, ToCell};
 
 /// A cloud with the viewer installed: a folder holding a page and one script.
 async fn running(name: &str) -> (Arc<Cloud>, u16) {
-	let folder = std::env::temp_dir().join(format!("zc-cloud-page-{name}-{}", std::process::id()));
-	let _ = std::fs::remove_dir_all(&folder);
+	let folder = crate::testing::scratch(&format!("page-{name}"));
 	let viewer = folder.join("viewer");
 	std::fs::create_dir_all(viewer.join("assets")).unwrap();
 	std::fs::write(viewer.join("index.html"), "<!doctype html><title>Zimmo</title><script type=module src=/view/assets/main.js></script>").unwrap();
@@ -411,7 +410,7 @@ async fn a_page_makes_renames_and_trashes_a_canvas_and_the_machines_have_it() {
 	assert_eq!(asked(&mut page, "c9", "canvas.remove", json!({ "canvas": "q3-numbers" })).await["error"]["code"], "not-found");
 	assert_eq!(asked(&mut page, "c10", "canvas.remove", json!({ "canvas": "launch", "item": "t0" })).await["error"]["code"], "bad-args");
 	let mut went = false;
-	while let Some(heard) = hear(&mut mac).await {
+	for heard in all_heard(&mut mac).await {
 		if let FromCell::Change(change) = heard {
 			if change.history == "home" {
 				home.import(&change.update).unwrap();
@@ -432,7 +431,7 @@ async fn a_page_makes_renames_and_trashes_a_canvas_and_the_machines_have_it() {
 	let back = asked(&mut page, "c14", "canvas.untrash", json!({ "canvas": "q3-numbers" })).await;
 	assert_eq!((back["value"]["title"].as_str(), back["value"]["group"].as_str()), (Some("Third quarter"), Some("Work")));
 	let mut came = false;
-	while let Some(heard) = hear(&mut mac).await {
+	for heard in all_heard(&mut mac).await {
 		if let FromCell::Change(change) = heard {
 			if change.history == "home" {
 				home.import(&change.update).unwrap();

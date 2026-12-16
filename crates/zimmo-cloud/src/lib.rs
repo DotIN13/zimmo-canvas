@@ -34,6 +34,8 @@ pub mod line;
 pub mod page;
 pub mod rooms;
 pub mod shares;
+#[cfg(test)]
+mod testing;
 pub mod view;
 pub mod web;
 mod web_shares;

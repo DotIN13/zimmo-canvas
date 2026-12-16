@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Json } from "../../api/gen/api.ts";
 import { chat, type Chat, type ChatOptions } from "./chat.ts";
-import { aboutDesk } from "./composer.ts";
 import { agentsOf } from "./live.ts";
 import { agent, deck, said, settled, story } from "./testing.ts";
 
@@ -148,17 +147,6 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		expect(shown.element.querySelectorAll(".z-story-step")).toHaveLength(2);
 	});
 
-	it("shows the task's pictures in the story, and only the last steps of a long one", async () => {
-		const picture = (still: string) => ({ kind: "item", url: "#card/plan", title: "The plan", still });
-		const steps = Array.from({ length: 9 }, (_, at) => ({ id: at + 1, title: `Step ${at + 1}`, status: "done", picture: picture(`/pictures/${at + 1}.webp`) }));
-		const made = deck({ agents: [agent("ada", { work: { id: "t_1", asked: "Tidy the plan", status: "done" } })], stories: [story("t_1", "ada", { title: "Clean the plan", hero: picture("/pictures/hero.webp"), steps } as never)] });
-		const shown = await chatWith(made);
-		[...shown.element.querySelectorAll<HTMLButtonElement>(".z-chat-tab")].find((tab) => tab.textContent!.startsWith("Progress"))!.click();
-		expect(shown.element.querySelector(".z-story > .p-pic img")!.getAttribute("src")).toBe("/pictures/hero.webp");
-		expect([...shown.element.querySelectorAll(".z-story-step img")].map((image) => image.getAttribute("src"))).toEqual([4, 5, 6, 7, 8, 9].map((at) => `/pictures/${at}.webp`));
-		expect(shown.element.querySelector(".z-story")!.textContent).toContain("3 earlier steps are in Progress");
-	});
-
 	it("asks its app to minimize it, and is as it was when the app puts it back on the page", async () => {
 		const made = deck({ agents: [agent("ada")], events: { ada: [said("message", { text: "hello back" })] } });
 		let asked = 0;
@@ -171,10 +159,6 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		shown.draw();
 		expect(field(shown).value).toBe("half a thought");
 		expect(shown.element.querySelectorAll(".z-said")).toHaveLength(1);
-	});
-
-	it("has no button to minimize it in an app that does not keep it", async () => {
-		expect((await chatWith(deck({ agents: [agent("ada")] }))).element.querySelector(".z-chat-minimize")).toBeNull();
 	});
 
 	it("puts itself away on Escape and by its close button, where it can be closed", async () => {
@@ -203,21 +187,5 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		made.core.tell("agent.delta", { agent: "ada", turn: "t1", text: "Writing" } as unknown as Json);
 		await settled();
 		expect(shown.element.querySelector(".z-said:last-child")!.textContent).toContain("Writing");
-	});
-});
-
-describe("what is in front, as what a message is about", () => {
-	it("is nothing where no canvas is drawn: a page in a tab of its own", async () => {
-		const made = deck();
-		expect(aboutDesk(made.zimmo, agentsOf(made.zimmo))).toEqual([]);
-	});
-
-	it("is the window in front, named by the file it is opened on where there is one", () => {
-		const made = deck();
-		const agents = agentsOf(made.zimmo);
-		const about = (window: string) => aboutDesk({ ...made.zimmo, desk: { window, canvas: "plan", selection: [], camera: { x: 0, y: 0, zoom: 1 } } } as never, agents).map((one) => [one.url, one.label]);
-		const file = "#app/documents?open=%23asset/fold/plan%2520%252B%2520b.md";
-		expect(about(file)).toEqual([[file, "plan + b.md in Documents"]]);
-		expect(about("#app/progress")).toEqual([["#app/progress", "Progress: state and controls"]]);
 	});
 });

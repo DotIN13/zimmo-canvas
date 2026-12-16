@@ -18,6 +18,7 @@
 //! A card goes as its picture (the one the core last drew of it) and its still page. A link to
 //! anything that is not in the copy stays as words that say it is not shared.
 
+use super::allowed::{self, NEVER, NOT_SHARED, arrow, descendants, ids_from};
 use super::{rule, still, strip};
 use crate::api::{ApiError, ApiResult};
 use crate::canvas::cards;
@@ -27,18 +28,6 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
-use std::sync::LazyLock;
-
-/// The items and fields the engine draws: the allowlist.
-pub(super) static SCHEMA: LazyLock<Value> =
-	LazyLock::new(|| serde_json::from_str(include_str!("../../../../api/canvas.schema.json")).expect("api/canvas.schema.json is JSON"));
-
-/// Item types that are never shared: words meant for a model, and what only the deck's own
-/// programs read.
-pub(super) const NEVER: &[&str] = &["prompt", "context", "script", "connection"];
-
-/// What a link that leads to something outside the copy becomes.
-pub const NOT_SHARED: &str = "not-shared:";
 
 /// How the owner wants a copy made.
 #[derive(Clone, Debug, Default)]
@@ -156,21 +145,6 @@ impl Making<'_> {
 		}
 	}
 
-	/// Words with their [links](like this) made to go only where the copy may.
-	fn words(&mut self, content: &str) -> String {
-		let mut out = String::with_capacity(content.len());
-		let mut rest = content;
-		while let Some(at) = rest.find("](") {
-			let Some(end) = rest[at + 2..].find(')') else { break };
-			out.push_str(&rest[..at + 2]);
-			let target = &rest[at + 2..at + 2 + end];
-			out.push_str(&self.href(target));
-			rest = &rest[at + 2 + end..];
-		}
-		out.push_str(rest);
-		out
-	}
-
 	/// A fill or a stroke: a colour as it is; a picture's bytes are put in the copy.
 	fn fill(&mut self, fill: &Value) -> ApiResult<Option<Value>> {
 		match fill {
@@ -199,15 +173,7 @@ impl Making<'_> {
 					self.leave("pictures whose file is missing");
 					return Ok(None);
 				};
-				let mut kept = Map::new();
-				kept.insert("type".into(), json!("image"));
-				kept.insert("url".into(), json!(self.picture(&bytes, &ending)?));
-				for key in ["mode", "opacity", "enabled"] {
-					if let Some(value) = fields.get(key) {
-						kept.insert(key.into(), value.clone());
-					}
-				}
-				Ok(Some(Value::Object(kept)))
+				Ok(Some(allowed::picture(fields, self.picture(&bytes, &ending)?)))
 			}
 			other => Ok(Some(other.clone())),
 		}
@@ -222,10 +188,9 @@ impl Making<'_> {
 			self.leave(if NEVER.contains(&kind) { "prompts and what only the deck reads" } else { "items of a kind the engine does not draw" });
 			return Ok(None);
 		}
-		let own = &SCHEMA["types"][kind]["fields"];
 		let mut out = Map::new();
 		for (key, value) in fields {
-			if SCHEMA["common"].get(key).is_none() && own.get(key).is_none() {
+			if !allowed::is_drawn(kind, key) {
 				continue;
 			}
 			let kept = match key.as_str() {
@@ -239,26 +204,9 @@ impl Making<'_> {
 					Some(Value::Array(children))
 				}
 				"fill" | "stroke" => self.fill(value)?,
-				"links" => Some(Value::Array(
-					value
-						.as_array()
-						.into_iter()
-						.flatten()
-						.filter_map(Value::as_object)
-						.map(|link| {
-							let mut kept = Map::new();
-							kept.insert("href".into(), json!(self.href(link.get("href").and_then(Value::as_str).unwrap_or_default())));
-							for key in ["show", "label"] {
-								if let Some(value) = link.get(key).filter(|value| value.is_string()) {
-									kept.insert(key.into(), value.clone());
-								}
-							}
-							Value::Object(kept)
-						})
-						.collect(),
-				)),
+				"links" => Some(allowed::links(value, |target| self.href(target))),
 				"href" => Some(json!(self.href(value.as_str().unwrap_or_default()))),
-				"content" => Some(json!(self.words(value.as_str().unwrap_or_default()))),
+				"content" => Some(json!(allowed::words(value.as_str().unwrap_or_default(), |target| self.href(target)))),
 				// an arrow: what it joins and how it runs, and nothing else that may sit there
 				"metadata" => arrow(value),
 				// changes to the insides of a reusable item: the same fields, by the same rules
@@ -361,62 +309,6 @@ impl Making<'_> {
 	}
 }
 
-/// An arrow's metadata as a copy may hold it: what it joins and how it runs, and nothing else
-/// that may sit there. None for metadata of any other kind.
-pub(super) fn arrow(value: &Value) -> Option<Value> {
-	(value["type"] == "arrow").then(|| {
-		let end = |end: &Value| {
-			Value::Object(["item", "side", "along", "x", "y"].iter().filter_map(|key| Some(((*key).to_string(), end.get(*key)?.clone()))).collect())
-		};
-		let mut kept = Map::new();
-		kept.insert("type".into(), json!("arrow"));
-		kept.insert("start".into(), end(&value["start"]));
-		kept.insert("end".into(), end(&value["end"]));
-		for key in ["route", "bend", "heads", "label"] {
-			if let Some(value) = value.get(key) {
-				kept.insert(key.into(), value.clone());
-			}
-		}
-		Value::Object(kept)
-	})
-}
-
-/// Changes to the insides of a reusable item, as a copy may hold them: fields the engine draws,
-/// and none that holds a link, an address or a picture.
-pub(super) fn descendants(value: &Value) -> Value {
-	Value::Object(
-		value
-			.as_object()
-			.into_iter()
-			.flatten()
-			.map(|(path, changes)| {
-				let changes = changes.as_object().cloned().unwrap_or_default();
-				let known = changes.into_iter().filter(|(key, value)| {
-					!matches!(key.as_str(), "children" | "links" | "href" | "url" | "metadata" | "descendants")
-						&& (SCHEMA["common"].get(key).is_some()
-							|| SCHEMA["types"].as_object().is_some_and(|types| types.values().any(|kind| kind["fields"].get(key).is_some())))
-						&& !(matches!(key.as_str(), "fill" | "stroke") && value.to_string().contains("\"image\""))
-				});
-				(path.clone(), Value::Object(known.collect()))
-			})
-			.collect(),
-	)
-}
-
-/// The ids of the items that may go in a copy, from one item down.
-fn ids_from(node: &Value, into: &mut HashSet<String>) {
-	let kind = node["type"].as_str().unwrap_or_default();
-	if NEVER.contains(&kind) || SCHEMA["types"].get(kind).is_none() {
-		return;
-	}
-	if let Some(id) = node["id"].as_str() {
-		into.insert(id.to_string());
-	}
-	for child in node["children"].as_array().into_iter().flatten() {
-		ids_from(child, into);
-	}
-}
-
 fn find<'a>(node: &'a Value, id: &str) -> Option<&'a Value> {
 	if node["id"] == id {
 		return Some(node);
@@ -442,7 +334,7 @@ pub fn make(core: &Core, canvas: &str, wanted: &Wanted) -> ApiResult<Copy> {
 	};
 	let mut ids = HashSet::new();
 	for root in &roots {
-		ids_from(root, &mut ids);
+		ids_from(root, |_| true, &mut ids);
 	}
 	let mut making = Making { core, canvas, wanted, ids, files: BTreeMap::new(), cards: Map::new(), left: BTreeMap::new(), items: 0 };
 	let mut children = vec![];

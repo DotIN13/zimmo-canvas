@@ -81,16 +81,7 @@ impl Canvases {
 
 	/// The names of every canvas, by their folders.
 	pub fn names(&self, core: &Core) -> Vec<String> {
-		let mut names: Vec<String> = fs::read_dir(core.deck.canvases())
-			.into_iter()
-			.flatten()
-			.flatten()
-			.filter(|e| e.path().is_dir())
-			.filter_map(|e| e.file_name().to_str().map(str::to_string))
-			.filter(|n| deck::is_name(n))
-			.collect();
-		names.sort();
-		names
+		deck::folders_in(&core.deck.canvases()).into_iter().filter(|name| deck::is_name(name)).collect()
 	}
 
 	/// Reads a canvas into memory: from its history, or from its pen file when it has none yet (a
@@ -178,6 +169,7 @@ impl Canvases {
 		})?;
 		if !edits.is_empty() {
 			changed(core, name, caller, &version, &summary, &edits, &pen);
+			super::fit::canvas_changed(core, name, caller, &edits, &pen);
 		}
 		Ok(edits)
 	}
@@ -208,6 +200,10 @@ impl Canvases {
 			let mut caller: Caller = serde_json::from_value(by).unwrap_or_else(|_| core.person());
 			caller.page = page;
 			changed(core, name, &caller, &version, &summary, &edits, &pen);
+			// what came over the line is fitted already, by the machine that made it
+			if page.is_some() {
+				super::fit::canvas_changed(core, name, &caller, &edits, &pen);
+			}
 		}
 		Ok(())
 	}
@@ -412,6 +408,7 @@ struct TakenIn {
 impl TakenIn {
 	fn tell(self, core: &Core, name: &str) {
 		changed(core, name, &self.caller, &self.version, &self.summary, &self.edits, &self.pen);
+		super::fit::canvas_changed(core, name, &self.caller, &self.edits, &self.pen);
 	}
 }
 
@@ -763,6 +760,7 @@ fn insert(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	check_names(&item)?;
 	pen::normalize(&mut item);
 	keep_places(&mut item);
+	super::fit::size_new(core, &mut item);
 	let parent = maybe(args, "parent");
 	core.canvases.change(core, name, caller, "", |pen| {
 		if let Some(parent) = parent {

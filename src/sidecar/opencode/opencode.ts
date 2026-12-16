@@ -65,41 +65,17 @@
 import { randomBytes } from "node:crypto";
 import { isAbsolute, join, resolve } from "node:path";
 import type { Json, Runtime, RuntimeModule, Wire } from "../contract.ts";
+import { deltas } from "../deltas.ts";
 import { guideFor, isBare, wordsOf } from "../instructions.ts";
+import { takeMarks } from "../marks.ts";
 import type { Rules } from "../sandbox.ts";
-import { backgroundOf, commandOf, contentOf, decisionOf, filesOf, formQuestions, formValue, helperTitle, modelsOf, permissionAsk, summaryOf, titleOf, todoItems, tokensOf, wokenBy, writtenBy } from "./events.ts";
+import { backgroundOf, commandOf, contentOf, decisionOf, filesOf, formQuestions, formValue, modelsOf, permissionAsk, titleOf, todoItems, tokensOf, wokenBy, writtenBy } from "./events.ts";
+import { type Helper, helperSessions } from "./helpers.ts";
 import { CAN, opencodeListed, opencodeModels } from "./listing.ts";
 import { SANDBOX, UNCONFINED } from "./sandbox.ts";
 import { addServers, at, hub, INSTALL, leave, type Member, othersServers, request, type Server, serverFor, sessionOf, stopServer } from "./server.ts";
 import { mcpOf, modelRef, plainName, type Rule, rulesOf, skillFolders, skillRules, toolsOf } from "./setup.ts";
 import { contextOf, limitHit, limitsOf } from "./usage.ts";
-
-/** A helper session the agent's session (or one of its helpers) started, as the core is told of it. */
-interface Helper {
-	/** Its session's id, which is also its id on the wire and its background job's. */
-	id: string;
-	title: string;
-	/** The turn that started it (or last set it working again), whose conversation its steps belong to. */
-	turn: string;
-	state: "running" | "done" | "failed" | "stopped";
-	/** Its last words, the summary when it ends. */
-	last: string;
-	/** Its tool calls by id, so its permission requests name the tool and its input. */
-	tools: Map<string, { name: string; input?: Json }>;
-	/** The files it was said to change, each said once. */
-	changed: Set<string>;
-	/** Says it stopped when OpenCode, asked to cancel it, did not say so itself. */
-	stopTimer?: ReturnType<typeof setTimeout>;
-}
-
-/** A helper's summary when it ended without a word. */
-const ENDED = { done: "Finished", failed: "Failed", stopped: "Stopped" };
-
-/** The tools that hand work to a helper session. */
-const HANDOFF = new Set(["subagent", "task"]);
-
-/** The least time between two `delta`s of a turn's words: at most 20 a second. */
-const STREAM_EVERY = 50;
 
 export function opencode(wire: Wire): Runtime {
 	let options: Json = {};
@@ -124,21 +100,15 @@ export function opencode(wire: Wire): Runtime {
 	let tokens = 0;
 	let cost = 0;
 	let tokensAt = 0;
-	/** The running totals of each of its helper sessions, which are the agent's too. */
-	const helperUsage = new Map<string, { tokens: number; cost: number }>();
 	/** All its tokens (its session's and its helpers') when the last turn ended: the next turn counts from there, with what helpers used between. */
 	let counted = 0;
-	/** The reply's words heard as they are written and not yet said, gathered so at most 20 `delta`s a second go out. */
-	const words: { text: string; timer: ReturnType<typeof setTimeout> | null } = { text: "", timer: null };
+	/** The reply's words as they are written. */
+	const words = deltas(wire.say);
 	let commands: string[] = [];
 	/** The message that began each turn, by turn: where a rewind or a fork cuts; kept by the core between runs. */
 	const began = new Map<string, string>();
 	/** Tool calls of the turn by id: their name (said when the model starts writing the call) and input. */
 	const tools = new Map<string, { name: string; input?: Json }>();
-	/** The helper sessions it started, by session id, from the moment each is made; ended ones are kept, as OpenCode may wake them again. */
-	const helperList = new Map<string, Helper>();
-	/** The subagent calls made but whose session is not yet made, by the session that called: what each was handed. */
-	const handoffs = new Map<string, Json[]>();
 	/** Questions waiting for the person, by the permission request's or form's id; a helper's names it, and outlives the turn. */
 	const open = new Map<string, { withdraw(): void; helper?: string }>();
 	const changed = new Set<string>();
@@ -158,8 +128,6 @@ export function opencode(wire: Wire): Runtime {
 	let begun: { ended: Promise<void>; end(): void } | null = null;
 	/** The <background-result>s OpenCode handed its session since its last run began: what wakes it when idle. */
 	let woken: (NonNullable<ReturnType<typeof backgroundOf>> & { inbox: string })[] = [];
-	/** Helpers the person stopped, whose cancelled result OpenCode still hands the session (2.5.1 does, and wakes it). */
-	const stoppedHelpers = new Set<string>();
 	/** A run woken only by helpers the person stopped, being interrupted unseen; a turn of the core's waits for it to end. */
 	let quiet: { ended: Promise<void>; end(): void } | null = null;
 	/** The prompt the running turn of the core's sent, and the prompts its session holds not yet taken into a run. */
@@ -168,10 +136,8 @@ export function opencode(wire: Wire): Runtime {
 
 	const event = (kind: string, data: Json) => wire.say({ type: "event", turn, kind, data });
 	/** Every token and the cost it has used: its session's running totals and its helpers'. */
-	const allTokens = () => tokens + [...helperUsage.values()].reduce((sum, one) => sum + one.tokens, 0);
-	const allCost = () => cost + [...helperUsage.values()].reduce((sum, one) => sum + one.cost, 0);
-	/** One step of a helper: under the turn that started it, tagged with its id, also after that turn ended. */
-	const helperEvent = (helper: Helper, kind: string, data: Json) => wire.say({ type: "event", turn: helper.turn, helper: helper.id, kind, data });
+	const allTokens = () => tokens + helpers.used().tokens;
+	const allCost = () => cost + helpers.used().cost;
 	/** A question for the person, of the turn's or of a helper's (under the turn that started it, tagged with its id). */
 	const askOf = (helper: Helper | undefined, question: string, choices: string[], detail?: Json) =>
 		helper ? wire.ask(helper.turn, question, choices, detail, { helper: helper.id }) : wire.ask(turn, question, choices, detail);
@@ -185,7 +151,7 @@ export function opencode(wire: Wire): Runtime {
 		},
 		lost(code) {
 			server = null;
-			for (const helper of helperList.values()) endHelper(helper, "failed", `OpenCode's server stopped (${code})`);
+			for (const helper of helpers.all()) helpers.end(helper, "failed", `OpenCode's server stopped (${code})`);
 			void finish({ error: `OpenCode's server stopped (${code}) during the turn` });
 		},
 		async refresh() {
@@ -193,13 +159,30 @@ export function opencode(wire: Wire): Runtime {
 		},
 	};
 
+	/** The helper sessions it started. */
+	const helpers = helperSessions({
+		say: wire.say,
+		turn: () => turn,
+		lastTurn: () => lastTurn,
+		cwd,
+		deck: () => deck,
+		member,
+		server: () => server,
+		// OpenCode made it with a copy of its owner's rules, which may since have changed
+		made: (id) => void layHelperRules(id),
+		ended(id) {
+			for (const [one, asking] of [...open]) if (asking.helper === id) withdraw(one);
+		},
+		used: sayUsage,
+	});
+
 	async function call(method: string, path: string, body?: Json): Promise<Json> {
 		if (!server) throw new Error("OpenCode's server is not running");
 		return request(server, method, path, body);
 	}
 
 	/** The helper sessions its session started, which OpenCode still routes to it. */
-	function helpers(): string[] {
+	function theirSessions(): string[] {
 		return [...hub.owners].filter(([id, owner]) => owner === member && id !== session).map(([id]) => id);
 	}
 
@@ -212,7 +195,7 @@ export function opencode(wire: Wire): Runtime {
 		if (!server || !session) return;
 		const now = rules();
 		await call("PATCH", `/api/session/${session}`, { permissions: now });
-		await Promise.all(helpers().map((id) => layHelperRules(id, now)));
+		await Promise.all(theirSessions().map((id) => layHelperRules(id, now)));
 	}
 
 	/** Lays its rules on one helper session; one already gone is let be. */
@@ -290,8 +273,8 @@ export function opencode(wire: Wire): Runtime {
 		if (e.type === "permission.replied") return withdraw(String(data.requestID));
 		if (e.type === "form.created") return void askForm(data.form);
 		if (e.type === "form.cancelled" || e.type === "form.replied") return withdraw(String(data.id));
-		if (e.type === "experimental.job.updated") return heardJob(data.info);
-		if (from !== session) return heardHelper(e, from);
+		if (e.type === "experimental.job.updated") return helpers.heardJob(data.info);
+		if (from !== session) return helpers.heard(e, from);
 		if (e.type === "session.usage.updated") {
 			tokens = tokensOf(data.tokens);
 			cost = Number(data.cost) || 0;
@@ -309,7 +292,7 @@ export function opencode(wire: Wire): Runtime {
 			// a result taken into a running turn wakes nothing; a stopped helper's taken in is done with
 			const id = String(data.inboxID);
 			queued.delete(id);
-			for (const result of woken.filter((one) => one.inbox === id)) stoppedHelpers.delete(result.session);
+			for (const result of woken.filter((one) => one.inbox === id)) helpers.stopped.delete(result.session);
 			woken = woken.filter((one) => one.inbox !== id);
 			return;
 		}
@@ -325,8 +308,8 @@ export function opencode(wire: Wire): Runtime {
 			const tool = tools.get(String(data.id)) ?? { name: "tool" };
 			tool.input = data.input ?? {};
 			tools.set(String(data.id), tool);
-			if (HANDOFF.has(tool.name)) handedOff(session, tool.input);
-			sayWords();
+			helpers.called(session, tool.name, tool.input);
+			words.tell();
 			// the to-do list is a checklist, not a tool call
 			if (tool.name === "todowrite") return event("todo", { items: todoItems(tool.input) });
 			// the agent's own questions are asks, not tool calls
@@ -338,10 +321,10 @@ export function opencode(wire: Wire): Runtime {
 			event("tool.result", { use: String(data.id), content: failed ? String(data.error?.message ?? contentOf(data.content)) : contentOf(data.content), error: failed });
 			if (!failed && tool) for (const path of writtenBy(tool.name, tool.input, cwd())) fileChanged(path, tool.name);
 		} else if (e.type === "session.text.delta") {
-			if (typeof data.delta === "string" && data.delta) heardWords(data.delta);
+			if (typeof data.delta === "string") words.heard(turn, data.delta);
 		} else if (e.type === "session.text.ended") {
 			// the words still gathered go first; the message holds them all
-			sayWords();
+			words.tell();
 			if (String(data.text ?? "").trim()) event("message", { text: String(data.text) });
 		} else if (e.type === "session.step.ended" || e.type === "session.step.failed") {
 			if (typeof data.snapshot === "string" && data.snapshot) snapshotIn.add(turn);
@@ -372,8 +355,8 @@ export function opencode(wire: Wire): Runtime {
 	function wake() {
 		const results = woken;
 		woken = [];
-		if (results.length && results.every((result) => stoppedHelpers.has(result.session))) {
-			for (const result of results) stoppedHelpers.delete(result.session);
+		if (results.length && results.every((result) => helpers.stopped.has(result.session))) {
+			for (const result of results) helpers.stopped.delete(result.session);
 			let end = () => undefined as void;
 			const ended = new Promise<void>((resolve) => (end = resolve));
 			const timer = setTimeout(() => quiet?.end(), 5000);
@@ -388,8 +371,8 @@ export function opencode(wire: Wire): Runtime {
 			call("POST", `/api/session/${session}/interrupt`).catch(() => quiet?.end());
 			return;
 		}
-		const first = results.find((result) => !stoppedHelpers.has(result.session)) ?? null;
-		begin(wokenBy(first, first?.session ? helperList.get(first.session)?.title : undefined));
+		const first = results.find((result) => !helpers.stopped.has(result.session)) ?? null;
+		begin(wokenBy(first, first?.session ? helpers.get(first.session)?.title : undefined));
 	}
 
 	/** Begins a turn of its own for a run OpenCode started by itself, which goes on as any turn and ends with one `done`. */
@@ -411,132 +394,9 @@ export function opencode(wire: Wire): Runtime {
 		wire.say({ type: "begun", turn: id, why });
 	}
 
-	/** A subagent call: what it hands over names the helper session it is about to make. */
-	function handedOff(by: string, input: Json) {
-		const waiting = handoffs.get(by) ?? [];
-		waiting.push(input ?? {});
-		handoffs.set(by, waiting);
-	}
-
-	/** A helper session made: told to the core under the turn that started it, with what it was handed as its title. */
-	function meet(id: string, parent: string, title?: string): Helper {
-		const known = helperList.get(id);
-		if (known) return known;
-		const handed = handoffs.get(parent)?.shift();
-		const helper: Helper = {
-			id,
-			title: title || helperTitle(handed),
-			// a helper of a helper belongs to the turn its parent does, even after that turn ended
-			turn: turn || helperList.get(parent)?.turn || lastTurn,
-			state: "running",
-			last: "",
-			tools: new Map(),
-			changed: new Set(),
-		};
-		helperList.set(id, helper);
-		wire.say({ type: "event", turn: helper.turn, kind: "helper", data: { id, title: helper.title, state: "running" } });
-		return helper;
-	}
-
-	/** A helper ended, once per run of it: told with its last words as the summary; its questions are taken back. */
-	function endHelper(helper: Helper, state: "done" | "failed" | "stopped", summary = helper.last) {
-		if (helper.stopTimer) clearTimeout(helper.stopTimer);
-		helper.stopTimer = undefined;
-		if (helper.state !== "running") return;
-		helper.state = state;
-		for (const [id, asking] of [...open]) if (asking.helper === helper.id) withdraw(id);
-		helper.tools.clear();
-		wire.say({ type: "event", turn: helper.turn, kind: "helper", data: { id: helper.id, title: helper.title, state, summary: summaryOf(summary || helper.last) || ENDED[state] } });
-	}
-
-	/**
-	 * OpenCode's background job for a subagent, which says what the helper was handed when it starts and how it
-	 * ended (also when it was cancelled, which its session may not say). Other jobs (commands, pictures) are not helpers.
-	 */
-	function heardJob(info: Json) {
-		if (info?.kind !== "subagent" || !info.childSessionID) return;
-		const id = String(info.childSessionID);
-		if (hub.owners.get(id) !== member && hub.owners.get(String(info.sessionID)) === member) hub.owners.set(id, member);
-		const title = helperTitle({ description: info.description ?? info.title, agent: info.agent });
-		const helper = helperList.get(id) ?? meet(id, String(info.sessionID ?? ""), title);
-		if (info.status === "completed") endHelper(helper, "done");
-		else if (info.status === "error") endHelper(helper, "failed");
-		else if (info.status === "cancelled") endHelper(helper, "stopped");
-	}
-
-	/**
-	 * An event of a helper session its session started. A new helper is given the agent's rules as they are now
-	 * (OpenCode made it with a copy of its owner's, which may since have changed) and told to the core; each of
-	 * its steps is said as the turn's would be, tagged with it, also after the turn that started it ended.
-	 */
-	function heardHelper(e: Json, from: string) {
-		const data = e?.data ?? {};
-		if (e.type === "session.created") {
-			void layHelperRules(from);
-			meet(from, String(data.parentID ?? ""));
-			return;
-		}
-		const helper = helperList.get(from);
-		if (!helper) return;
-		if (e.type === "session.usage.updated") {
-			// a helper's tokens and cost are the agent's
-			helperUsage.set(from, { tokens: tokensOf(data.tokens), cost: Number(data.cost) || 0 });
-			sayUsage();
-			return;
-		}
-		if (e.type === "session.execution.started") {
-			if (helper.state === "running") return;
-			// woken again (the agent sent it more work): it works for the turn that did so, when one runs
-			helper.state = "running";
-			helper.turn = turn || helper.turn;
-			helper.last = "";
-			helper.changed.clear();
-			wire.say({ type: "event", turn: helper.turn, kind: "helper", data: { id: helper.id, title: helper.title, state: "running" } });
-		} else if (e.type === "session.tool.input.started") helper.tools.set(String(data.id), { name: plainName(String(data.name), deck) });
-		else if (e.type === "session.tool.called") {
-			const tool = helper.tools.get(String(data.id)) ?? { name: "tool" };
-			tool.input = data.input ?? {};
-			helper.tools.set(String(data.id), tool);
-			if (HANDOFF.has(tool.name)) handedOff(from, tool.input);
-			if (tool.name !== "question") helperEvent(helper, "tool.call", { id: String(data.id), name: tool.name, title: titleOf(tool.name, tool.input), input: tool.input });
-		} else if (e.type === "session.tool.success" || e.type === "session.tool.failed") {
-			const tool = helper.tools.get(String(data.id));
-			helper.tools.delete(String(data.id));
-			if (tool?.name === "question") return;
-			const failed = e.type === "session.tool.failed";
-			helperEvent(helper, "tool.result", { use: String(data.id), content: failed ? String(data.error?.message ?? contentOf(data.content)) : contentOf(data.content), error: failed });
-			if (!failed && tool) for (const path of writtenBy(tool.name, tool.input, cwd())) helperFileChanged(helper, path, tool.name);
-		} else if (e.type === "session.text.ended") {
-			const text = String(data.text ?? "");
-			if (!text.trim()) return;
-			helper.last = text;
-			helperEvent(helper, "message", { text });
-		} else if (e.type === "session.step.ended" || e.type === "session.step.failed") {
-			for (const path of Array.isArray(data.files) ? data.files : []) helperFileChanged(helper, isAbsolute(String(path)) ? String(path) : resolve(cwd(), String(path)), "opencode");
-		} else if (e.type === "session.retry.scheduled") {
-			helperEvent(helper, "status", { retry: data.attempt, message: String(data.error?.message ?? "") });
-		} else if (e.type === "session.execution.succeeded") endHelper(helper, "done");
-		else if (e.type === "session.execution.failed") endHelper(helper, "failed", String(data.error?.message ?? "") || helper.last);
-		else if (e.type === "session.execution.interrupted") endHelper(helper, "stopped");
-	}
-
 	/** The running turn's figures so far: what it used (with its helpers'), and the running cost. */
 	function sayUsage() {
 		if (turn) wire.say({ type: "usage", turn, tokens: Math.max(0, allTokens() - tokensAt), cost: allCost() });
-	}
-
-	/** Says the gathered words as one `delta`; nothing when there are none. */
-	function sayWords() {
-		if (words.timer) clearTimeout(words.timer);
-		words.timer = null;
-		if (words.text && turn) event("delta", { text: words.text });
-		words.text = "";
-	}
-
-	/** New words of the reply: gathered, and said within STREAM_EVERY. */
-	function heardWords(text: string) {
-		words.text += text;
-		words.timer ??= setTimeout(sayWords, STREAM_EVERY);
 	}
 
 	function fileChanged(path: string, tool: string) {
@@ -546,13 +406,6 @@ export function opencode(wire: Wire): Runtime {
 		event("file.changed", { path, tool });
 	}
 
-	/** A file a helper changed: the agent's change, under the turn that started the helper. */
-	function helperFileChanged(helper: Helper, path: string, tool: string) {
-		if (helper.changed.has(path)) return;
-		helper.changed.add(path);
-		helperEvent(helper, "file.changed", { path, tool });
-	}
-
 	function withdraw(id: string) {
 		const asking = open.get(id);
 		open.delete(id);
@@ -560,7 +413,7 @@ export function opencode(wire: Wire): Runtime {
 	}
 
 	/** The helper a session is, when it is one of the agent's helpers rather than its own session. */
-	const helperAt = (id: unknown) => (String(id ?? "") !== session ? helperList.get(String(id ?? "")) : undefined);
+	const helperAt = (id: unknown) => (String(id ?? "") !== session ? helpers.get(String(id ?? "")) : undefined);
 
 	async function askPermission(request: Json) {
 		const id = String(request.id);
@@ -594,23 +447,6 @@ export function opencode(wire: Wire): Runtime {
 		await call("POST", `/api/session/${form.sessionID}/form/${id}/reply`, { answer: answers }).catch((error) => console.error(error));
 	}
 
-	/**
-	 * Stops a running helper: its background job is cancelled (so it hands the agent no result that would wake
-	 * it), or, when OpenCode does not take that, its session is interrupted. Said as stopped when OpenCode does not.
-	 */
-	async function stopHelper(helper: Helper) {
-		// the server as it is now: an agent ending lets go of it while its helpers are still being stopped
-		const on = server;
-		if (helper.state !== "running" || !on) return;
-		stoppedHelpers.add(helper.id);
-		helper.stopTimer ??= setTimeout(() => endHelper(helper, "stopped"), 4000);
-		try {
-			await request(on, "POST", `/api/experimental/job/${helper.id}/cancel?${at(member.cwd)}`);
-		} catch {
-			await request(on, "POST", `/api/session/${helper.id}/interrupt`).catch((error) => console.error(`OpenCode did not stop the helper ${helper.id}: ${(error as Error)?.message ?? error}`));
-		}
-	}
-
 	/** Ends the running turn, once: its figures, then `done`. */
 	async function finish(extra: Json) {
 		if (!turn) return;
@@ -625,11 +461,7 @@ export function opencode(wire: Wire): Runtime {
 		// a helper's questions outlive the turn, as the helper does
 		for (const [id, asking] of [...open]) if (!asking.helper) withdraw(id);
 		// words still gathered belong to this turn, said before its end
-		if (words.text) {
-			turn = ending;
-			sayWords();
-			turn = "";
-		}
+		words.tell();
 		const [usage, limits] = server && session ? await Promise.all([briefly(`/api/experimental/session/${session}/context/usage`), briefly(`/api/experimental/usage/limits?${at(member.cwd)}`)]) : [null, null];
 		const window = usage?.data?.window;
 		// measured is 0 until the session's first step has run; the estimate stands in for it till then
@@ -691,7 +523,7 @@ export function opencode(wire: Wire): Runtime {
 	function useSession(id: string, totals: { tokens: number; cost: number } = { tokens: 0, cost: 0 }) {
 		for (const [one, owner] of hub.owners) if (owner === member) hub.owners.delete(one);
 		// the helpers of another session were that conversation's, and their figures with it
-		if (id !== session) helperUsage.clear();
+		if (id !== session) helpers.forgetUse();
 		session = id;
 		hub.owners.set(id, member);
 		tokens = totals.tokens;
@@ -702,7 +534,7 @@ export function opencode(wire: Wire): Runtime {
 
 	/** A copy of the session cut at one turn (before its message, or including the turn), with the totals OpenCode gives the copy. */
 	async function copyCut(cutAt: string, including: boolean, marks: Json): Promise<{ id: string; tokens: number; cost: number }> {
-		for (const [one, message] of Object.entries(marks && typeof marks === "object" ? marks : {})) if (!began.has(one) && typeof message === "string") began.set(one, message);
+		takeMarks(began, marks);
 		const cut = began.get(cutAt);
 		if (!session || !cut) throw new Error(`There is no turn ${cutAt} to go back to in this session`);
 		const turns = [...began.keys()].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
@@ -776,7 +608,7 @@ export function opencode(wire: Wire): Runtime {
 	return {
 		async start(given) {
 			options = given ?? {};
-			for (const [one, message] of Object.entries(options.marks && typeof options.marks === "object" ? options.marks : {})) if (typeof message === "string") began.set(one, message);
+			takeMarks(began, options.marks);
 			if (options.sandbox && typeof options.sandbox === "object") {
 				// never run unconfined: where the server cannot be started inside the system's sandbox, its turns are refused
 				if (!SANDBOX) {
@@ -857,7 +689,7 @@ export function opencode(wire: Wire): Runtime {
 		},
 		async stop() {
 			// its helpers stop with it, also those working on after their turn ended
-			const helpersStopped = Promise.all([...helperList.values()].map((helper) => stopHelper(helper)));
+			const helpersStopped = Promise.all(helpers.all().map((helper) => helpers.stop(helper)));
 			if (!turn) return void (await helpersStopped);
 			stopping = true;
 			for (const id of [...open.keys()]) withdraw(id);
@@ -910,8 +742,8 @@ export function opencode(wire: Wire): Runtime {
 			closed = true;
 			for (const id of [...open.keys()]) withdraw(id);
 			// helpers still working would go on unwatched on the shared server: they are cancelled, as far as it takes it
-			for (const helper of helperList.values()) {
-				void stopHelper(helper).catch(() => undefined);
+			for (const helper of helpers.all()) {
+				void helpers.stop(helper).catch(() => undefined);
 				if (helper.stopTimer) clearTimeout(helper.stopTimer);
 			}
 			const was = server;

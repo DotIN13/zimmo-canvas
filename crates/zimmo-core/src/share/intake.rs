@@ -8,11 +8,12 @@
 //! arrives as its picture, with its still page to look inside: its code is not put where
 //! anything runs it (that is trusting it, in `trust`).
 
-use super::copy::{NEVER, NOT_SHARED, SCHEMA, arrow, descendants};
-use super::fetch::{Received, is_path};
+use super::allowed::{self, NOT_SHARED, arrow, descendants, ids_from};
+use super::fetch::Received;
 use super::{still, strip};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
+use zimmo_logic::share::is_path;
 
 /// A copy as the deck may hold it.
 pub struct Taken {
@@ -49,20 +50,6 @@ fn is_id(id: &str) -> bool {
 	!id.is_empty() && id.len() <= 120 && !id.contains(['/', '#', ':', '"', '\\']) && !id.chars().any(char::is_control)
 }
 
-/// The ids of the items that may be taken, from one item down.
-fn ids_from(node: &Value, into: &mut HashSet<String>) {
-	let kind = node["type"].as_str().unwrap_or_default();
-	if NEVER.contains(&kind) || SCHEMA["types"].get(kind).is_none() {
-		return;
-	}
-	if let Some(id) = node["id"].as_str().filter(|id| is_id(id)) {
-		into.insert(id.to_string());
-	}
-	for child in node["children"].as_array().into_iter().flatten() {
-		ids_from(child, into);
-	}
-}
-
 impl Taking<'_> {
 	fn asset(&self, path: &str) -> String {
 		format!("#asset/{}/shared/{path}", self.canvas)
@@ -94,33 +81,12 @@ impl Taking<'_> {
 		NOT_SHARED.to_string()
 	}
 
-	fn words(&self, content: &str) -> String {
-		let mut out = String::with_capacity(content.len());
-		let mut rest = content;
-		while let Some(at) = rest.find("](") {
-			let Some(end) = rest[at + 2..].find(')') else { break };
-			out.push_str(&rest[..at + 2]);
-			out.push_str(&self.href(&rest[at + 2..at + 2 + end]));
-			rest = &rest[at + 2 + end..];
-		}
-		out.push_str(rest);
-		out
-	}
-
 	fn fill(&mut self, fill: &Value) -> Option<Value> {
 		match fill {
 			Value::Array(many) => Some(Value::Array(many.iter().filter_map(|one| self.fill(one)).collect())),
 			Value::Object(fields) if fields.get("type").and_then(Value::as_str) == Some("image") => {
 				let url = self.picture(fields.get("url").and_then(Value::as_str).unwrap_or_default())?;
-				let mut kept = Map::new();
-				kept.insert("type".into(), json!("image"));
-				kept.insert("url".into(), json!(url));
-				for key in ["mode", "opacity", "enabled"] {
-					if let Some(value) = fields.get(key) {
-						kept.insert(key.into(), value.clone());
-					}
-				}
-				Some(Value::Object(kept))
+				Some(allowed::picture(fields, url))
 			}
 			Value::Object(fields) if matches!(fields.get("type").and_then(Value::as_str), Some("color" | "gradient")) => Some(fill.clone()),
 			Value::String(_) => Some(fill.clone()),
@@ -136,35 +102,17 @@ impl Taking<'_> {
 		if !self.ids.contains(id) || !self.seen.insert(id.to_string()) {
 			return None;
 		}
-		let own = &SCHEMA["types"][kind]["fields"];
 		let mut out = Map::new();
 		for (key, value) in fields {
-			if SCHEMA["common"].get(key).is_none() && own.get(key).is_none() {
+			if !allowed::is_drawn(kind, key) {
 				continue;
 			}
 			let kept = match key.as_str() {
 				"children" => Some(Value::Array(value.as_array().into_iter().flatten().filter_map(|child| self.item(child)).collect())),
 				"fill" | "stroke" => self.fill(value),
-				"links" => Some(Value::Array(
-					value
-						.as_array()
-						.into_iter()
-						.flatten()
-						.filter_map(Value::as_object)
-						.map(|link| {
-							let mut kept = Map::new();
-							kept.insert("href".into(), json!(self.href(link.get("href").and_then(Value::as_str).unwrap_or_default())));
-							for key in ["show", "label"] {
-								if let Some(value) = link.get(key).filter(|value| value.is_string()) {
-									kept.insert(key.into(), value.clone());
-								}
-							}
-							Value::Object(kept)
-						})
-						.collect(),
-				)),
+				"links" => Some(allowed::links(value, |target| self.href(target))),
 				"href" => Some(json!(self.href(value.as_str().unwrap_or_default()))),
-				"content" => Some(json!(self.words(value.as_str().unwrap_or_default()))),
+				"content" => Some(json!(allowed::words(value.as_str().unwrap_or_default(), |target| self.href(target)))),
 				"metadata" => arrow(value),
 				"descendants" => Some(descendants(value)),
 				"ref" => value.as_str().filter(|of| self.ids.contains(*of)).map(|of| json!(of)),
@@ -232,7 +180,7 @@ impl Taking<'_> {
 pub fn take(canvas: &str, received: &Received) -> Taken {
 	let mut ids = HashSet::new();
 	for root in received.pen["children"].as_array().into_iter().flatten() {
-		ids_from(root, &mut ids);
+		ids_from(root, is_id, &mut ids);
 	}
 	let mut taking = Taking { canvas, received, ids, seen: HashSet::new(), assets: BTreeMap::new(), items: 0, cards: vec![] };
 	let children: Vec<Value> = received.pen["children"].as_array().into_iter().flatten().filter_map(|root| taking.item(root)).collect();

@@ -26,6 +26,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+pub use zimmo_logic::share::is_path;
 
 static RULES: LazyLock<Value> = LazyLock::new(|| serde_json::from_str(include_str!("../../../rules/share.json")).expect("rules/share.json is JSON"));
 
@@ -60,19 +61,6 @@ pub struct Shares {
 /// True for an id a share may have: letters and digits, as long as the rules say.
 pub fn is_id(id: &str) -> bool {
 	id.len() as u64 == rule("/id/letters") && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-}
-
-/// True for a path a file of a copy may have: plain parts between slashes, no way up or out.
-pub fn is_path(path: &str) -> bool {
-	!path.is_empty()
-		&& path.len() <= 300
-		&& path.split('/').all(|part| {
-			!part.is_empty()
-				&& part != "."
-				&& part != ".."
-				&& !part.starts_with('.')
-				&& part.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ' | '(' | ')'))
-		})
 }
 
 fn made_id() -> String {
@@ -567,8 +555,7 @@ mod tests {
 	use super::*;
 
 	fn shares(name: &str) -> Shares {
-		let folder = std::env::temp_dir().join(format!("zc-cloud-shares-{name}-{}", std::process::id()));
-		let _ = fs::remove_dir_all(&folder);
+		let folder = crate::testing::scratch(&format!("shares-{name}"));
 		Shares::new(folder)
 	}
 

@@ -289,6 +289,10 @@ world.destroy()
 | `started(url, version, ok, error?)` | Passes it to the core (`card.started`) |
 | `goBack(url)`, `tellAgent(url, error)` | The two ways out of a failed start |
 
+A card on a canvas says how tall its contents are whenever its box is another height (`src/bridge/fit.ts`,
+through `Mounted.onContents`). The world passes it, with the item, to whoever made it; a machine's holder
+sends it on as `card.measured`, and the core makes the box as tall when the card grows (D.3).
+
 And the shell passes these on:
 
 - `card.changed` to `world.cardChanged`, and to `Mounted.refresh` or `restyle` (by `needOf(files)`
@@ -331,8 +335,8 @@ three, gsap and chart.js are not vendored: Decks has no single file of them.
 ## What it costs
 
 - A card at rest: one frame element, one host element with a shadow root, one small style
-  element, and two listeners on its root (presses on links, forms sent). No observer, no timer,
-  no frame. Its stylesheet is one object shared by every card.
+  element, two listeners on its root (presses on links, forms sent) and one observer of its
+  size. No timer, no frame. Its stylesheet is one object shared by every card.
 - A sleeping card runs nothing: its frame loops are stopped and its CSS animations paused.
 - Everything a start made goes when it ends: its bridge, its listeners on the root (they are tied
   to the bridge's signal), its host element.

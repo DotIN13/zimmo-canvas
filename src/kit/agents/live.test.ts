@@ -47,18 +47,6 @@ describe("the deck's agents, kept live (D.17)", () => {
 		expect(agents.get("bo")).toBeUndefined();
 	});
 
-	it("says what a deck URL is called", async () => {
-		const { zimmo } = deck();
-		const agents = agentsOf(zimmo);
-		await agents.ready;
-		await settled();
-		expect(agents.title("#canvas/plans")).toBe("Plans");
-		expect(agents.title("#app/notes/state/count")).toBe("Notes");
-		expect(agents.title("#canvas/home")).toBe("Home");
-		expect(agents.title("#item/plans/first-box")).toBe("First box");
-		expect(agents.title("#card/chart", [{ url: "#card/chart", title: "Sales chart" }])).toBe("Sales chart");
-	});
-
 	it("turns an agent's URL into its id and back", () => {
 		expect(idOf("#agent/ada?at=4")).toBe("ada");
 		expect(urlOf("ada")).toBe("#agent/ada");

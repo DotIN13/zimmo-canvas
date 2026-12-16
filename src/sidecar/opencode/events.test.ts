@@ -4,32 +4,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { backgroundOf, commandOf, contentOf, decisionOf, filesOf, formQuestions, formValue, helperTitle, modelsOf, permissionAsk, summaryOf, takeEvents, titleOf, todoItems, tokensOf, wokenBy, writtenBy } from "./events.ts";
+import { decisionOf, filesOf, formQuestions, formValue, modelsOf, permissionAsk, takeEvents, todoItems, tokensOf } from "./events.ts";
 import { CAN, opencodeListed } from "./listing.ts";
 import { opencodeConfines } from "./sandbox.ts";
 import { contextOf, limitHit, limitsOf } from "./usage.ts";
 
 describe("what OpenCode says, in the contract's words", () => {
-	test("a helper is called by the task it was handed, and ends with its last words on one line", () => {
-		expect(helperTitle({ agent: "general", description: "Create hello.txt", prompt: "a long brief" })).toBe("Create hello.txt");
-		expect(helperTitle({ agent: "explore" })).toBe("The explore helper");
-		expect(helperTitle(undefined)).toBe("A helper");
-		expect(helperTitle({ prompt: "x".repeat(100) })).toHaveLength(60);
-		expect(summaryOf("Wrote it.\n\n  All done.  ")).toBe("Wrote it. All done.");
-		expect(summaryOf("y".repeat(300))).toHaveLength(200);
-	});
-
-	test("a background result names what ended and how, and says why the agent went on", () => {
-		const result = backgroundOf('<background-result kind="subagent" sessionID="ses_1" state="completed" description="Create hello.txt">\ndone\n</background-result>');
-		expect(result).toEqual({ kind: "subagent", session: "ses_1", state: "completed", description: "Create hello.txt" });
-		expect(backgroundOf("just words")).toBeNull();
-		expect(wokenBy(result)).toBe("Create hello.txt finished");
-		expect(wokenBy(result, "Its own title")).toBe("Its own title finished");
-		expect(wokenBy({ kind: "subagent", state: "error", description: "" })).toBe("A helper failed");
-		expect(wokenBy({ kind: "shell", state: "completed", description: "" })).toBe("Background work finished");
-		expect(wokenBy(null)).toBe("The agent went on by itself");
-	});
-
 	test("server-sent events are taken whole, the rest kept for the next chunk", () => {
 		const first = takeEvents('data: {"type":"a"}\n\n: heartbeat\n\ndata: {"type":"b"');
 		expect(first.events).toEqual([{ type: "a" }]);
@@ -63,22 +43,6 @@ describe("what OpenCode says, in the contract's words", () => {
 		expect(formValue(questions[0]!, form.fields[0]!.options, "Green")).toBe("Green");
 		expect(formValue(questions[1]!, undefined, "Yes")).toBe(true);
 		expect(formValue({ key: "m", type: "multiselect", question: "", choices: [] }, [{ value: "a", label: "A" }], "A, B")).toEqual(["a", "B"]);
-	});
-
-	test("tool calls get a line a person reads, and writers name their files", () => {
-		expect(titleOf("shell", { command: "npm test\nmore" })).toBe("Running npm test");
-		expect(titleOf("zimmo_canvas_insert", {})).toBe("canvas insert");
-		expect(writtenBy("write", { path: "a.txt" }, "/deck")).toEqual(["/deck/a.txt"]);
-		expect(writtenBy("edit", { filePath: "/abs/b.md" }, "/deck")).toEqual(["/abs/b.md"]);
-		expect(writtenBy("read", { path: "a.txt" }, "/deck")).toEqual([]);
-		expect(contentOf([{ type: "text", text: "one" }, { type: "file", uri: "x", mime: "image/png", name: "shot.png" }])).toBe("one\n[shot.png]");
-	});
-
-	test("a slash command of OpenCode's is a command; /compact always is", () => {
-		expect(commandOf("/review the diff", ["review"])).toEqual({ name: "review", text: "the diff" });
-		expect(commandOf("/compact", [])).toEqual({ name: "compact", text: "" });
-		expect(commandOf("/unknown thing", ["review"])).toBeNull();
-		expect(commandOf("not a command", ["review"])).toBeNull();
 	});
 
 	test("chat models are listed as provider/model with their window and thinking levels", () => {

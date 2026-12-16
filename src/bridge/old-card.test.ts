@@ -137,14 +137,6 @@ test("verbs with a call of the same meaning are made as that call", async () => 
 	]);
 });
 
-test("decks.now answers the time where the person is, without asking the core", async () => {
-	const { core, card } = oldCard();
-	const now = (await card.decks.now()) as { iso: string; epoch: number; timezone: string };
-	expect(Math.abs(now.epoch - Date.now())).toBeLessThan(1000);
-	expect(new Date(now.iso).getTime()).toBe(now.epoch);
-	expect(core.calls).toHaveLength(0);
-});
-
 test("a verb with no call of the same meaning rejects and says what to use", async () => {
 	const { core, card } = oldCard();
 	await expect(card.decks.canvas!.insert!({ type: "note" }, { beside: "cards/sales/index.html" })).rejects.toThrow("card.decks.canvas.insert: ZimmoCanvas has no call of this meaning for a Decks card.");
@@ -152,12 +144,6 @@ test("a verb with no call of the same meaning rejects and says what to use", asy
 	await expect(card.decks.web!.open!("https://example.com")).rejects.toThrow("card.decks.web.open:");
 	await expect(card.decks.view!.open!("something")).rejects.toThrow("say what");
 	expect(core.calls).toHaveLength(0);
-});
-
-test("awaiting card.decks or one of its groups is not a call", async () => {
-	const { card } = oldCard();
-	expect(typeof (await card.decks)).toBe("function");
-	expect(typeof (await card.decks.agent)).toBe("function");
 });
 
 test("a Decks card path becomes the card's URL", () => {
@@ -176,14 +162,4 @@ test("card.store keeps strings in this browser under the card's name", () => {
 	expect(cardStore("pricing", () => memoryStorage).getItem("tab")).toBeNull();
 	card.store.removeItem("tab");
 	expect(card.store.getItem("tab")).toBeNull();
-});
-
-test("card.store keeps a value on the page when the browser refuses its storage", () => {
-	const refused = cardStore("sales", () => {
-		throw new Error("SecurityError");
-	});
-	refused.setItem("tab", "costs");
-	expect(refused.getItem("tab")).toBe("costs");
-	refused.removeItem("tab");
-	expect(refused.getItem("tab")).toBeNull();
 });

@@ -8,14 +8,14 @@ import "../look/tokens.css";
 import "../look/kit.css";
 import "../stage/stage.css";
 import "./shell.css";
-import { Notices } from "./chrome/Chrome.tsx";
 import { NotificationBanners, NotificationCenter } from "./chrome/Notifications.tsx";
 import { Launcher } from "./chrome/Launcher.tsx";
 import { PictureLook } from "./chrome/Picture.tsx";
 import { ForkSheet, ShareSheet } from "./chrome/Share.tsx";
 import { overlay } from "./core/actions.ts";
-import { deck } from "./core/deck.ts";
+import { deck, dismissNotice } from "./core/deck.ts";
 import { lingering } from "../look/motion.ts";
+import { Notices } from "../look/Notices.tsx";
 import { Journey } from "./desk/Journey.tsx";
 import { FirstRun } from "./desk/FirstRun.tsx";
 import { Layers } from "./desk/Layers.tsx";
@@ -36,7 +36,7 @@ function Shell() {
 			<Windows />
 			{/* each app's layer: the agents' faces and their chat, over the windows */}
 			<Layers />
-			<Notices />
+			<Notices notices={deck.notices} onDismiss={dismissNotice} />
 			<NotificationCenter />
 			<NotificationBanners />
 			{/* keyed by the request: asking for another thing while one is open opens a new one */}

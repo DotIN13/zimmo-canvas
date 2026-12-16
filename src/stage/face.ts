@@ -119,7 +119,7 @@ export const enum HostField {
 	Height = 9,
 	ZIndex = 10,
 }
-/** 0 far: no DOM, the engine draws the picture. 1 near: mounted, asleep, hidden behind its picture. 2 shown: awake and visible. 3 active: selected or opened. */
+/** 0 far, or a card drawn too small to read: no DOM, the engine draws the picture. 1 near: mounted, asleep, hidden behind its picture. 2 shown: awake and visible. 3 active: selected or opened. */
 export const enum HostState {
 	Far = 0,
 	Near = 1,
@@ -208,7 +208,7 @@ export interface Engine {
 	command(name: string, args: string): string;
 	/** What each host number in the table stands for. Read again after a hostsChanged event. */
 	hostInfo(): HostInfo[];
-	/** A picture to draw in a host's box while its page element is not shown; null takes it away. A portal shows no picture: one given for a #canvas/ URL is not kept. */
+	/** A picture to draw in a host's box while its page element is not shown; it is copied, and is the caller's to close. Null takes it away and says the host has none, so it is shown live however small it is drawn. A portal shows no picture: one given for a #canvas/ URL is not kept. */
 	setPicture(url: string, picture: ImageBitmap | null): void;
 	/** Words the engine draws with a host, by its URL: a portal's title and when its canvas changed. null takes them away. */
 	setCaption(url: string, caption: { title?: string; detail?: string } | null): void;

@@ -79,7 +79,9 @@
 .z-conversation-rows { display: flex; flex-direction: column; gap: 12px; padding: 6px 18px 16px; overflow-y: auto; min-height: 0; user-select: text; -webkit-user-select: text; }
 .z-said { display: flex; gap: 10px; align-items: flex-start; animation: z-rise var(--z-calm) var(--z-ease) both; }
 .z-said .z-face-wrap { margin-top: -2px; }
-.z-said-words { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+/* narrower than what it holds if it must be: a wide table or a long line of code scrolls in its own
+   box, and the chat never sideways */
+.z-said-words { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .z-said-mine { justify-content: flex-end; }
 .z-said-mine .z-said-words { padding: 8px 13px; border-radius: 14px 14px 4px 14px; background: var(--z-accent); color: var(--z-on-accent); max-width: 80%; }
 .z-said-mine .z-link { color: inherit; text-decoration: underline; }

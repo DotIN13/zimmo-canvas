@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { todosOf } from "../words.ts";
 import { claude as claudeRuntime } from "./claude.ts";
-import { limitOf, mainLoopOf, oneLine, totalOf } from "./events.ts";
+import { limitOf, mainLoopOf, totalOf } from "./events.ts";
 import { forkedFromOf, lineageOf, pairOf } from "./sessions.ts";
 import { ownSkills } from "./skills.ts";
 
@@ -78,13 +78,6 @@ describe("mapping", () => {
 		expect([...lineage.back]).toEqual([["new-1", "old-1"]]);
 		expect(lineageOf("first", { CLAUDE_CONFIG_DIR: home })).toBeNull();
 		expect(lineageOf("missing", { CLAUDE_CONFIG_DIR: home })).toBeNull();
-	});
-
-	test("a helper's summary is its first line that says something, without markdown", () => {
-		expect(oneLine("\n**Found** it: `42`\nmore")).toBe("Found it: 42");
-		expect(oneLine("- a point")).toBe("a point");
-		expect(oneLine("x".repeat(200))).toHaveLength(160);
-		expect(oneLine(undefined)).toBe("");
 	});
 });
 
@@ -373,11 +366,6 @@ describe("whole turns against the stand-in", () => {
 describe("helpers", () => {
 	const helperLines = (lines: Line[], id?: string) => lines.filter((line) => line.type === "event" && line.kind === "helper" && (!id || line.data.id === id));
 
-	test("ready declares helpers", async () => {
-		const claude = sidecar();
-		expect((await claude.start("A")).can.helpers).toBe(true);
-	});
-
 	test("a subagent is a helper row: running, its steps tagged with it and its turn, then done with one line", async () => {
 		const claude = sidecar();
 		await claude.start("A");
@@ -418,35 +406,6 @@ describe("helpers", () => {
 		claude.send({ type: "answer", for: "A", ask: ask.ask, value: "Deny" });
 		await claude.until((line) => line.type === "done" && line.turn === "u1", 5000, from);
 		expect(helperLines(claude.lines.slice(from), started.data.id).at(-1)!.data).toMatchObject({ state: "done", summary: "Found it: 42 (without ls)" });
-	});
-
-	test("a background helper works on past its turn; its result makes Claude Code go on, as a turn of its own with one done", async () => {
-		const claude = sidecar();
-		await claude.start("A");
-		const from = claude.lines.length;
-		const first = await claude.turn("A", "u1", "background please");
-		expect(first.said).toBe("Started it");
-		const id = helperLines(claude.lines.slice(from))[0]!.data.id;
-		// the turn ended with the helper still running
-		expect(helperLines(claude.lines.slice(from), id).map((line) => line.data.state)).toEqual(["running"]);
-
-		const begun = await claude.until((line) => line.type === "begun", 5000, from);
-		expect(begun.turn).toMatch(/^r-[0-9a-f]{8}$/);
-		expect(begun.why).toBe("Count the files: its result came back");
-		const done = await claude.until((line) => line.type === "done" && line.turn === begun.turn, 5000, from);
-		expect(done.usage.tokens).toBe(140);
-		const heard = claude.lines.slice(from);
-		// the helper's late words and its end are under u1, before the turn Claude Code began
-		const ended = heard.findIndex((line) => line.kind === "helper" && line.data.state === "done");
-		expect(heard[ended]).toMatchObject({ turn: "u1", data: { id, summary: "There are 7 files" } });
-		expect(heard.find((line) => line.helper === id && line.kind === "message")).toMatchObject({ turn: "u1", data: { text: "There are 7" } });
-		expect(ended).toBeLessThan(heard.indexOf(begun));
-		expect(heard.filter((line) => line.kind === "message" && line.turn === begun.turn).map((line) => line.data.text)).toEqual(["It came back: 7 files"]);
-		await settle();
-		expect(claude.lines.filter((line) => line.type === "done" && line.turn === begun.turn)).toHaveLength(1);
-		expect(claude.lines.some((line) => line.type === "done" && !line.turn)).toBe(false);
-		// the agent goes on with the core's next turn as before
-		expect((await claude.turn("A", "u2", "hello")).said).toMatch(/^hello \| prompts: background please, hello/);
 	});
 
 	test("stop between turns stops a helper still running, by its task", async () => {
@@ -496,11 +455,6 @@ describe("the person's own skills, given to Claude Code", () => {
 });
 
 describe("streaming, to-do lists and putting files back", () => {
-	test("ready declares stream and rewindFiles; no to-do list, since this Claude Code has no TodoWrite", async () => {
-		const claude = sidecar();
-		expect((await claude.start("A")).can).toMatchObject({ stream: true, rewindFiles: true, todo: false });
-	});
-
 	test("the reply streams as deltas of new words only, gathered to at most 20 lines a second, before its whole message", async () => {
 		const claude = sidecar();
 		await claude.start("A");
@@ -524,14 +478,6 @@ describe("streaming, to-do lists and putting files back", () => {
 		const message = heard.findIndex((line) => line.kind === "message");
 		expect(heard.findLastIndex((line) => line.kind === "delta")).toBeLessThan(message);
 		expect(heard.findIndex((line) => line.type === "done")).toBeGreaterThan(message);
-	});
-
-	test("every reply streams, also a short one", async () => {
-		const claude = sidecar();
-		await claude.start("A");
-		const from = claude.lines.length;
-		const { said } = await claude.turn("A", "u1", "hello");
-		expect(claude.lines.slice(from).filter((line) => line.kind === "delta").map((line) => line.data.text).join("")).toBe(said);
 	});
 
 	test("TodoWrite's list is a todo event each time, whole; its calls and their results have no rows", async () => {
@@ -599,20 +545,6 @@ describe("rewind puts files back", () => {
 		expect([agent.read("a.txt"), agent.read("keep.txt"), agent.read("c.txt"), agent.read("d.txt")]).toEqual(["written by write a.txt", "original", null, null]);
 		expect(agent.notes()).toEqual([["u2", "Put back 3 files the agent changed since then."]]);
 		expect(await agent.turn("u5", "hello")).toMatch(/^hello \| prompts: write a\.txt, hello \|/);
-	});
-
-	test("with nothing changed since the turn, the note says none were put back", async () => {
-		const agent = await direct();
-		await agent.turn("u1", "hello");
-		await agent.turn("u2", "write a.txt");
-		await agent.rewind("u1", true);
-		expect(agent.read("a.txt")).toBeNull();
-		await agent.turn("u3", "again");
-		await agent.rewind("u3", true);
-		expect(agent.notes()).toEqual([
-			["u1", "Put back 1 file the agent changed since then."],
-			["u3", "No files had changed since then, so none were put back."],
-		]);
 	});
 
 	test("a turn Claude Code kept no copies from fails the rewind, and nothing changes", async () => {

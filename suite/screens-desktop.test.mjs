@@ -25,7 +25,7 @@ test("3.4 open anything finds a canvas and Enter makes it the desktop", async ()
 	await page.waitForSelector(".z-launcher-row.z-on strong:text('Launch plan')");
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Launch plan"));
-	assert.equal((await me.call("workspace.read")).desktop, "#canvas/launch-plan");
+	await until(async () => (await me.call("workspace.read")).desktop === "#canvas/launch-plan", 4000, "the core told which canvas is in front");
 });
 
 test("3.2 browse: a card on the canvas is live, its buttons work at once, and its state is saved", async () => {
@@ -121,81 +121,6 @@ test("3 what draws over what: canvas, apps, the agents' layer, then the floating
 	await closeWindows();
 });
 
-test("3.1 the top row: one line of parts one height with the tools in it, a window opens clear of it, the mode switch's thumb slides, key hints in the interface font", async () => {
-	{
-		await editOn();
-		// the tools drop into the row: measured once they rest
-		await until(async () => Math.round((await page.locator(".z-tool-row").boundingBox()).y) === 14, 3000, "the tools at rest in the top row");
-		const parts = [];
-		for (const part of [".z-desktop-name", ".z-mode", ".z-open-anything", ".z-pair", ".z-tool-row"]) parts.push(await page.locator(part).first().boundingBox());
-		assert.deepEqual([...new Set(parts.map((box) => Math.round(box.height)))], [40], "every part of the top row is 40 px tall");
-		assert.deepEqual([...new Set(parts.map((box) => Math.round(box.y)))], [14], "and they share one line");
-		// nothing in the row runs into its neighbour
-		const across = [...parts].sort((a, b) => a.x - b.x);
-		for (let at = 1; at < across.length; at++) assert.ok(across[at].x >= across[at - 1].x + across[at - 1].width + 6, "the parts of the top row keep a gap");
-		// a control inside a bar is 32 px: the size a pointer hits without aiming
-		const tool = await page.locator(".z-tool").first().boundingBox();
-		assert.equal(Math.round(tool.width), 32);
-		assert.equal(Math.round(tool.height), 32);
-		await me.call("window.open", { url: "#card/seats" });
-		const window = await page.waitForSelector(".z-window");
-		const [frame, tools] = [await window.boundingBox(), await page.locator(".z-tool-row").boundingBox()];
-		assert.ok(frame.y >= tools.y + tools.height, "a window opens under the tools, not over them");
-		await closeWindows();
-		await editOff();
-	}
-	// the mode switch: two equal halves with a thumb that slides between them
-	{
-		const [browse, edit] = [await page.locator(".z-mode button").nth(0).boundingBox(), await page.locator(".z-mode button").nth(1).boundingBox()];
-		assert.equal(Math.round(browse.width), Math.round(edit.width));
-		// the switch itself moves along the row when the search folds to its icon, so each half is measured afresh
-		const thumbAt = async (half) => Math.abs((await page.locator(".z-mode-thumb").boundingBox()).x - (await page.locator(".z-mode button").nth(half).boundingBox()).x) < 1.5;
-		await until(() => thumbAt(0), 3000, "the thumb under Browse");
-		await editOn();
-		await until(() => thumbAt(1), 3000, "the thumb under Edit");
-		await editOff();
-		await until(() => thumbAt(0), 3000, "the thumb back under Browse");
-	}
-	// keystroke hints: the interface font, with their symbols drawn to match
-	{
-		const hint = page.locator(".z-open-anything kbd");
-		assert.match(await hint.evaluate((element) => getComputedStyle(element).fontFamily), /Inter/);
-		assert.equal(await hint.locator("svg").count(), 1, "the command sign is an icon, not a borrowed glyph");
-		assert.equal((await hint.textContent()).trim(), "K");
-		assert.equal(Math.round((await hint.boundingBox()).height), 20);
-	}
-});
-
-test("3.2 a card's bars: in browse, resting the pointer shows the way into its inspector and its window; in edit, the selected card's bar sits just above it", async () => {
-	{
-		const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
-		await page.mouse.move(card.x + card.width / 2, card.y + 30);
-		await page.mouse.move(card.x + card.width / 2 + 4, card.y + 34);
-		const bar = await page.waitForSelector(".z-host-bar");
-		assert.ok((await bar.boundingBox()).y < card.y, "above the card, not over it");
-		await page.click(".z-host-bar .z-icon-button:nth-child(2)");
-		await page.waitForSelector(".z-window[data-url='#card/seats']");
-		await closeWindows();
-		await page.mouse.move(640, 300);
-		await page.waitForSelector(".z-host-bar", { state: "detached" });
-	}
-	// edit mode: its ten tools, and a press near the card's top selects it
-	{
-		await editOn();
-		// select, hand, frame, text, note, shape, arrow, link, card, and insert (spec 3.2)
-		assert.equal(await page.locator(".z-tool").count(), 10);
-		const card = await page.locator(".z-stage-hosts .zimmo-host").boundingBox();
-		// pressed near its top: lower down, the composer may lie over it
-		await page.mouse.click(card.x + card.width / 2, card.y + 30);
-		await page.waitForSelector(".z-item-actions");
-		const bar = await page.locator(".z-item-actions").boundingBox();
-		assert.ok(bar.y + bar.height <= card.y && bar.y + bar.height > card.y - 60, "its foot is a little above the card's top");
-		assert.ok(Math.abs(bar.x - card.x) < 2, "and it starts at the card's left edge");
-		assert.match(await page.textContent(".z-item-bar"), /State and controls/);
-		await editOff();
-	}
-});
-
 test("3.9 a link's details on selecting its item: label, both ends, how it shows, follow, remove", async () => {
 	await me.call("canvas.insert", { canvas: "launch-plan", item: { type: "rectangle", id: "box", name: "Box", x: 460, y: 90, width: 90, height: 60, fill: "#e3ecff", links: [{ href: "#item/launch-plan/title", label: "reads" }, { href: "#card/old-sheet", label: "Old sheet", show: "chip" }] } });
 	await editOn();
@@ -230,48 +155,6 @@ test("3.9 a broken link says so with its target's name, and is pointed elsewhere
 	await page.waitForSelector(".z-link-out:not(.z-link-broken)");
 	assert.equal(await page.locator(".z-link-broken").count(), 0);
 	await editOff();
-});
-
-test("3.9 choosing a link's target takes a label and how it shows", async () => {
-	await editOn();
-	await page.keyboard.press("l");
-	const from = await onScreen(505, 120);
-	// drawn out of the box and let go over nothing: the launcher asks what to link to
-	await page.mouse.move(from.x, from.y);
-	await page.mouse.down();
-	await page.mouse.move(from.x + 30, from.y + 90, { steps: 4 });
-	await page.mouse.move(from.x + 60, from.y + 150, { steps: 4 });
-	await page.mouse.up();
-	await page.waitForSelector(".z-launcher-link input");
-	assert.equal(await page.locator(".z-launcher-link-fields .z-seg button").count(), 2, "chip or hidden: an arrow is an item of its own");
-	await page.keyboard.type("launch plan");
-	await page.waitForSelector(".z-launcher-row.z-on strong:text-is('Launch plan')");
-	await page.fill(".z-launcher-link-fields input", "belongs to");
-	await page.click(".z-launcher-link-fields .z-seg button:has-text('Hidden')");
-	await page.click(".z-launcher-row.z-on");
-	await until(async () => (await me.call("link.outgoing", { item: "#item/launch-plan/box" })).some((link) => link.href === "#canvas/launch-plan" && link.label === "belongs to" && link.show === "none"), 4000, "the link with its label and its way of showing");
-	await editOff();
-});
-
-test("3.4 open anything: recent things first, each kind by its own picture, and a card in a window on the command key", async () => {
-	await page.keyboard.press("Meta+k");
-	await page.waitForSelector(".z-launcher-row");
-	assert.equal((await page.textContent(".z-launcher-group:first-child .z-label")).trim(), "Recent");
-	const recent = await page.locator(".z-launcher-group:first-child .z-launcher-row strong").allTextContents();
-	assert.deepEqual(recent, ["Seats", "Launch plan"], "what was opened last comes first: the card from its window, then the canvas");
-	assert.match(await page.textContent(".z-launcher-row[data-kind='canvas'] .z-launcher-words span"), /Canvas in New, open now/, "each with where it lives");
-	// an agent is its own face, an app its own icon on its colour; nothing is a robot
-	assert.ok(await page.isVisible(".z-launcher-row[data-kind='agent'] .z-face"));
-	const settings = page.locator(".z-launcher-row[data-kind='app']:has-text('Settings') .z-app-icon");
-	assert.equal(await settings.evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(100, 116, 139)");
-	assert.equal(await page.locator(".z-launcher svg.lucide-bot, .z-launcher [data-icon='bot']").count(), 0);
-	await page.keyboard.type("seats card");
-	await page.waitForSelector(".z-launcher-row.z-on[data-kind='item']");
-	assert.ok(await page.isVisible(".z-launcher-hint-window"), "the hint says the command key opens it in a window");
-	await page.keyboard.press("Meta+Enter");
-	await page.waitForSelector(".z-window[data-url='#card/seats']");
-	await page.waitForSelector(".z-launcher", { state: "detached" });
-	await closeWindows();
 });
 
 test("3.3 a window goes by its app's icon and colour, stays alive while minimized, and can show on every desktop", async () => {

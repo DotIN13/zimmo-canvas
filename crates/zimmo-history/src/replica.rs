@@ -21,6 +21,26 @@ pub trait Synced {
 	fn state(&self) -> Value;
 }
 
+/// What the line asks, answered by the Loro document a history keeps as `doc`.
+macro_rules! synced {
+	($history:ty) => {
+		impl $crate::Synced for $history {
+			fn have(&self) -> Vec<u8> {
+				self.doc.oplog_vv().encode()
+			}
+
+			fn state(&self) -> serde_json::Value {
+				loro::ToJson::to_json_value(&self.doc.get_deep_value())
+			}
+
+			fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, $crate::HistoryError> {
+				$crate::log::updates_since(&self.doc, have)
+			}
+		}
+	};
+}
+pub(crate) use synced;
+
 pub struct Replica {
 	doc: LoroDoc,
 	saved: Saved,
@@ -81,19 +101,7 @@ impl Replica {
 	}
 }
 
-impl Synced for Replica {
-	fn have(&self) -> Vec<u8> {
-		self.doc.oplog_vv().encode()
-	}
-
-	fn state(&self) -> Value {
-		self.doc.get_deep_value().to_json_value()
-	}
-
-	fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, HistoryError> {
-		log::updates_since(&self.doc, have)
-	}
-}
+synced!(Replica);
 
 fn vector(have: &[u8]) -> Result<VersionVector, HistoryError> {
 	if have.is_empty() {

@@ -20,7 +20,7 @@ export interface Listed {
 }
 
 /** What a runtime's row says: its state in words, and what its button does, if it has one. */
-export function runtimeWords(one: Listed): { says: string; action?: "install" | "update"; bad?: boolean } {
+function runtimeWords(one: Listed): { says: string; action?: "install" | "update"; bad?: boolean } {
 	if (!one.install?.managed) return one.ready ? { says: "Comes with ZimmoCanvas" } : { says: one.why ?? "Cannot run on this server", bad: true };
 	if (!one.install.installed) return { says: "Installs on first use", action: "install" };
 	const versions = Object.values(one.install.versions);

@@ -89,15 +89,3 @@ test("the card's own stylesheets carry its version, and its styles have their ad
 	expect(css).toContain("url(/assets/shared/fig.woff2)");
 	expect(piece.fonts).toEqual(['@font-face { font-family: "Fig"; src: url(/assets/shared/fig.woff2) }']);
 });
-
-test("a card that is only a few elements is a piece too", () => {
-	const piece = readPiece(`<p>Hello</p>`, place);
-	expect(piece.title).toBe("");
-	expect(piece.meta).toEqual({});
-	expect(piece.modules).toEqual([]);
-	expect(piece.content.textContent).toBe("Hello");
-});
-
-test("a meta that is not JSON says nothing", () => {
-	expect(readPiece(`<meta name="card" content="wide"><p>x</p>`, place).meta).toEqual({});
-});

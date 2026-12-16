@@ -529,19 +529,7 @@ fn item(tree: &LoroTree, node: TreeID) -> Option<Value> {
 	Some(Value::Object(out))
 }
 
-impl crate::Synced for CanvasHistory {
-	fn have(&self) -> Vec<u8> {
-		CanvasHistory::have(self)
-	}
-
-	fn state(&self) -> Value {
-		loro::ToJson::to_json_value(&self.doc.get_deep_value())
-	}
-
-	fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, HistoryError> {
-		CanvasHistory::updates_since(self, have)
-	}
-}
+crate::replica::synced!(CanvasHistory);
 
 #[cfg(test)]
 #[path = "canvas_tests.rs"]

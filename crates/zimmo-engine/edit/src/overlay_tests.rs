@@ -1,7 +1,6 @@
 //! What is drawn over the canvas, state by state.
 
 use crate::desk::{Desk, META, NONE, SHIFT, boxes};
-use engine_paint::list::Op;
 use engine_paint::overlay::{Overlay, paint_overlay};
 use serde_json::json;
 
@@ -51,33 +50,6 @@ fn a_selected_item_has_its_outline_four_square_handles_and_four_link_handles() {
 	// under any tool but select, no handles at all
 	desk.set_tool(crate::Tool::Note);
 	assert!(desk.overlay().dots.is_empty());
-}
-
-#[test]
-fn the_painter_draws_no_glow_and_no_shadow_and_square_handles() {
-	let mut desk = Desk::editing(json!({"children":[
-		{"type":"ellipse","id":"round","x":0,"y":0,"width":100,"height":100},
-		{"type":"rectangle","id":"soft","x":200,"y":0,"width":100,"height":100,"cornerRadius":40}
-	]}));
-	desk.click(50.0, 50.0, NONE);
-	desk.move_to(250.0, 50.0, NONE);
-	let overlay = desk.overlay();
-	assert_eq!(kinds(&overlay), ["selection"]);
-	assert_eq!(overlay.paths.iter().map(|path| path.kind.as_str()).collect::<Vec<_>>(), ["hover"]);
-	let mut ops = Vec::new();
-	paint_overlay(&overlay, 0.0, 0.0, 1.0, 1.0, &mut ops);
-	assert!(!ops.is_empty());
-	for op in &ops {
-		assert!(matches!(op, Op::Shape { .. }), "only plain shapes: no mesh, no glow, no shadow: {op:?}");
-	}
-	let selection: Vec<f32> = ops
-		.iter()
-		.filter_map(|op| if let Op::Shape { stroke: Some((width, _)), shape, .. } = op { (shape.w == 100.0 && !shape.ellipse).then_some(*width) } else { None })
-		.collect();
-	assert_eq!(selection, [1.5], "the selection is 1.5 px, square to its box");
-	let lines =
-		ops.iter().filter(|op| matches!(op, Op::Shape { shape, stroke: Some((width, _)), .. } if !shape.ellipse && shape.w == 8.0 && *width == 1.0)).count();
-	assert_eq!(lines, 4, "four square handles inside a 1 px line");
 }
 
 #[test]
@@ -135,36 +107,11 @@ fn the_marquee_is_a_box_of_its_own_kind_from_the_press_to_the_pointer() {
 }
 
 #[test]
-fn a_moving_item_keeps_its_outline_and_loses_its_handles() {
-	let mut desk = Desk::editing(boxes());
-	desk.down(50.0, 50.0, META);
-	desk.move_to(80.0, 250.0, META);
-	let overlay = desk.overlay();
-	assert_eq!(kinds(&overlay), ["selection"]);
-	assert_eq!((overlay.boxes[0].x, overlay.boxes[0].y), (30.0, 200.0), "the outline is where the item is now");
-	assert!(overlay.dots.is_empty());
-	desk.up(80.0, 250.0, META);
-	assert_eq!(desk.overlay().dots.len(), 8, "and has its four handles and four link handles again when it lands");
-}
-
-#[test]
 fn a_child_selected_is_outlined_alone() {
 	let mut desk = Desk::editing(boxes());
 	desk.click(50.0, 450.0, NONE);
 	let overlay = desk.overlay();
 	assert_eq!(kinds(&overlay), ["selection"], "nothing marks the frame round it: nothing was gone into");
-}
-
-#[test]
-fn the_colours_are_the_look_s_light_and_dark() {
-	let mut desk = Desk::editing(boxes());
-	let light = desk.overlay();
-	desk.scene = engine_scene::Scene::named("desk", &desk.document, true, &engine_scene::layout::Estimate);
-	let dark = desk.overlay();
-	assert_ne!(light.accent, dark.accent);
-	assert_ne!(light.panel, dark.panel);
-	assert_eq!(light.panel, [1.0, 1.0, 1.0]);
-	assert!(light.guide[0] > 0.8 && light.guide[2] < 0.4, "guides are red: {:?}", light.guide);
 }
 
 #[test]

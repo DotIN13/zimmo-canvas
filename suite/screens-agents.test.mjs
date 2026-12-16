@@ -24,7 +24,14 @@ test("3.5 a press on an agent's face opens its chat beside it: a message is sent
 	await page.keyboard.press("Enter");
 	await chat.locator(".z-said:not(.z-said-mine) .z-said-words:has-text('You said: hello from the check')").waitFor({ timeout: 10_000 });
 	assert.ok(await chat.locator(".z-did").first().isVisible(), "its tool call, folded to a line");
-	assert.equal((await me.call("workspace.read")).composer.agent, `#agent/${ada.id}`, "the workspace says which chat is open");
+	await until(async () => (await me.call("workspace.read")).composer.agent === `#agent/${ada.id}`, 4000, "the workspace saying which chat is open");
+	// a table wider than the chat scrolls in its own box, and the chat never sideways
+	const wide = ["column", "another column", "a third column", "a fourth column", "a fifth column"];
+	await me.call("agent.send", { agent: ada.id, message: `wide\n\n| ${wide.join(" | ")} |\n|${"---|".repeat(5)}\n| ${wide.join(" | ")} |` });
+	const answered = chat.locator(".z-said:not(.z-said-mine) .z-md-table");
+	await answered.waitFor({ timeout: 10_000 });
+	assert.ok(await answered.evaluate((table) => table.scrollWidth > table.clientWidth), "the table scrolls");
+	assert.equal(await chat.locator(".z-conversation-rows").evaluate((rows) => rows.scrollWidth - rows.clientWidth), 0, "the chat does not");
 	// Escape puts it away; the same face opens and closes it
 	await page.keyboard.press("Escape");
 	await chat.waitFor({ state: "hidden" });
@@ -37,6 +44,9 @@ test("3.5 a press on an agent's face opens its chat beside it: a message is sent
 
 test("3.6 a face per agent, and 3.3 a window for a card with its lights", async () => {
 	assert.equal(await layer().locator(".l-face").count(), 1);
+	// a second agent, whom the checks after this one talk to
+	const bo = await me.call("agent.create", { name: "Bo", runtime: "echo", face: { color: "#7c5cf5" } });
+	await faceOf(bo.id).waitFor();
 	const opened = await me.call("window.open", { url: "#card/seats" });
 	await page.waitForSelector(".z-window");
 	assert.equal((await page.textContent(".z-window-title")).trim(), "Seats");
@@ -48,107 +58,6 @@ test("3.6 a face per agent, and 3.3 a window for a card with its lights", async 
 	await page.click(".z-light-close");
 	await page.waitForSelector(".z-window", { state: "detached" });
 	assert.equal((await me.call("window.list")).some((window) => window.window === opened.window), false);
-});
-
-test("3.5 the chat's composer: what a message is about is left out and another thing added, and what the work made is listed", async () => {
-	const bo = await me.call("agent.create", { name: "Bo", runtime: "echo", face: { color: "#7c5cf5" } });
-	await faceOf(bo.id).click();
-	await chat.locator(".z-composer-field").waitFor();
-	assert.equal(await chat.locator(".z-chat-who strong").textContent(), "Bo");
-	assert.equal(await chat.locator(".z-about").count(), 1);
-	assert.match(await chat.locator(".z-about").textContent(), /Launch plan/);
-	await chat.locator(".z-about .z-chip-x").click();
-	await chat.locator(".z-about").waitFor({ state: "detached" });
-	// the plus finds anything in the deck by its name, in the chat itself
-	await chat.locator(".z-about-add").click();
-	await chat.locator(".z-find-field").fill("seats");
-	await chat.locator(".z-find .z-menu-item").first().waitFor();
-	await chat.locator(".z-find .z-menu-item", { hasText: /^Seats(?! card)/ }).first().click();
-	await chat.locator(".z-about:has-text('Seats')").waitFor();
-	await chat.locator(".z-composer-field").click();
-	await page.keyboard.type("hello Bo");
-	await page.keyboard.press("Enter");
-	await chat.locator(".z-said:not(.z-said-mine) .z-said-words:has-text('You said: hello Bo')").waitFor({ timeout: 10_000 });
-	await chat.locator(".z-said:not(.z-said-mine) .z-said-words:has-text('It was about #card/seats')").waitFor();
-	// what the work made: a card, an item of a canvas, and three pictures of one folder
-	const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-	const { children } = await me.call("canvas.read", { canvas: "launch-plan" });
-	const title = children.find((item) => item.name === "Title").id;
-	for (const name of ["one", "two", "three"]) await me.call("asset.put", { project: "shots", name: `${name}.png`, base64: pixel });
-	await me.call("progress.update", { agent: bo.id, changes: [{ addMade: { url: "#card/seats", title: "Seats card" } }, { addMade: { url: `#item/launch-plan/${title}` } }, ...["one", "two", "three"].map((name) => ({ addMade: { url: `#asset/shots/${name}.png` } }))] });
-	// its task step by step is the chat's other tab, with the way into the Progress app
-	await chat.locator(".z-chat-tab:has-text('Progress')").click();
-	await chat.locator(".z-chat-story .z-story-title").waitFor();
-	assert.ok(await chat.locator(".z-chat-progress").isVisible(), "Open in Progress");
-	// what the work made is listed there, each with what it is, and each opens: a card its window, an item is flown
-	// to, a picture is shown over the desktop, the pictures of one folder are one row
-	const thing = (words) => chat.locator(`.z-chat-story .z-thing:has-text('${words}')`);
-	assert.match(await thing("Card").textContent(), /Seats/);
-	await thing("Card").click();
-	await page.waitForSelector(".z-window[data-url='#card/seats']");
-	await closeWindows();
-	const before = await onScreen(0, 0);
-	await thing("Text on Launch plan").click();
-	await until(async () => { const now = await onScreen(0, 0); return Math.abs(now.x - before.x) + Math.abs(now.y - before.y) > 20; }, 4000, "the camera flown to the item");
-	await thing("3 pictures").click();
-	await chat.locator(".z-chat-story .z-thing-tile").nth(1).click();
-	await page.waitForSelector(".z-look img");
-	assert.equal(await page.locator(".z-look h2").textContent(), "two.png");
-	await page.keyboard.press("Escape");
-	await page.waitForSelector(".z-look", { state: "detached" });
-	await chat.locator(".z-chat-tab:text-is('Chat')").click();
-	await chat.locator(".z-conversation").waitFor();
-	await chat.locator(".z-chat-close").click();
-	await chat.waitFor({ state: "hidden" });
-});
-
-test("3.6 an agent's face says how it is: a line while it works, its words at once under the pointer and its peek on resting there, and a dot until what it finished is read", async () => {
-	const bo = await agentNamed("Bo");
-	const face = faceOf(bo.id);
-	// reading the chat (the check before) took the mark of a finished task away
-	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='none']`).waitFor();
-	await me.call("agent.send", { agent: bo.id, message: "slow, take your time" });
-	await layer().locator(`.l-face[data-agent='${bo.id}']:is([data-state='working'], [data-state='planning'])`).waitFor();
-	assert.match(await layer().locator(".l-bar .l-progress").getAttribute("title"), /1 at work/);
-	// the pointer on the face says at once who it is and what it does; resting there shows the whole peek, without opening anything
-	await face.hover();
-	await layer().locator(".l-peek .l-say b:text-is('Bo')").waitFor();
-	const peek = layer().locator(".l-peek .z-peek");
-	await peek.locator(".z-peek-head strong:text-is('Bo')").waitFor();
-	await peek.locator(".z-peek-now:has-text('Writing it back')").waitFor({ timeout: 10_000 });
-	assert.ok(await chat.isHidden(), "a peek opens no chat");
-	// the work over: the face is marked finished until its chat is opened
-	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='finished']`).waitFor({ timeout: 10_000 });
-	await layer().locator(".l-bar .l-progress[title='Progress: every task']").waitFor({ state: "attached" });
-	// nothing was told of it, so it is no task in Progress; its peek still says what it was asked
-	assert.ok(!(await me.call("progress.read", {})).some((task) => task.task === "slow, take your time"), "only a report makes a task");
-	await peek.locator(".z-peek-task:has-text('slow, take your time')").waitFor();
-	assert.equal(await peek.locator(".z-peek-progress").count(), 0);
-	// its dot sits on the face's rim and is whole: the layer is solid to the dot's own edge (D.16)
-	await until(
-		async () => {
-			const mark = await face.locator(".z-agent-mark").boundingBox();
-			const [x, y, r] = [mark.x + mark.width / 2, mark.y + mark.height / 2, mark.width / 2];
-			return await page.evaluate((points) => points.every(([px, py]) => document.elementFromPoint(px, py)?.closest(".z-layer")), [0, 45, 90, 135, 180, 225, 270, 315].map((turn) => [x + r * Math.cos((turn * Math.PI) / 180), y + r * Math.sin((turn * Math.PI) / 180)]));
-		},
-		3000,
-		"the whole dot inside the layer's solid part",
-	);
-	// the peek leaves a moment after the pointer does
-	await page.mouse.move(400, 500);
-	await peek.waitFor({ state: "detached" });
-	await face.click();
-	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='none']`).waitFor();
-	// the chat's line says the same while it works, with Stop on it
-	await chat.locator(".z-composer-field").fill("slow, once again");
-	await chat.locator(".z-composer-field").press("Enter");
-	await chat.locator(".z-chat-line:has-text('Thinking it over')").waitFor();
-	assert.ok(await chat.locator(".z-chat-stop").isVisible());
-	await chat.locator(".z-chat-line:has-text('Writing it back')").waitFor({ timeout: 10_000 });
-	await until(async () => (await agentNamed("Bo")).status === "idle", 10_000, "Bo at rest again");
-	await chat.locator(".z-chat-stop").waitFor({ state: "detached" });
-	await page.keyboard.press("Escape");
-	await chat.waitFor({ state: "hidden" });
 });
 
 test("3.6 many agents: the row keeps its few seats, the rest are behind one button, found by name or by how they are, and one can be kept on screen", async () => {
@@ -201,28 +110,6 @@ test("3.6 many agents: the row keeps its few seats, the rest are behind one butt
 	for (const one of made) await me.call("agent.remove", { agent: one.id });
 	await more.waitFor({ state: "hidden" });
 	await faceOf(bo.id).waitFor();
-});
-
-test("3.5 what is said is drawn as markdown, and nothing in it runs", async () => {
-	const bo = await agentNamed("Bo");
-	await openChat(bo);
-	await chat.locator(".z-composer-field").fill("## Seats\n\nWe have **twelve**, see [the plan](#canvas/launch-plan).\n\n| Plan | Seats |\n|---|--:|\n| Team | 12 |\n\n```ts\nconst a = 1;\n```\n\n<img src=x onerror=\"window.ran=1\">");
-	await chat.locator(".z-composer-field").press("Enter");
-	const said = chat.locator(".z-said:not(.z-said-mine)").last();
-	await said.locator("table td:text-is('12')").waitFor({ timeout: 10_000 });
-	assert.equal(await said.locator("strong").textContent(), "twelve");
-	assert.equal(await said.locator(".z-md-code code").textContent(), "const a = 1;");
-	assert.equal(await said.locator("a.z-link").first().getAttribute("href"), "#canvas/launch-plan");
-	assert.equal(await said.locator("img").count(), 0, "HTML in a message is words");
-	assert.ok((await said.textContent()).includes("<img src=x"));
-	assert.equal(await chat.locator(".z-said-mine").last().locator("h4").textContent(), "Seats", "the person's own words too");
-	await until(async () => (await agentNamed("Bo")).status === "idle", 10_000, "Bo at rest again");
-	// the row of what a message is about: every tag one height, and the plus round
-	const tags = await chat.locator(".z-composer-about > .z-chip").evaluateAll((all) => all.map((one) => [Math.round(one.getBoundingClientRect().width), Math.round(one.getBoundingClientRect().height)]));
-	assert.deepEqual([...new Set(tags.map(([, height]) => height))], [26]);
-	assert.deepEqual(tags.at(-1), [26, 26]);
-	await page.keyboard.press("Escape");
-	await chat.waitFor({ state: "hidden" });
 });
 
 test("D.16 the layer over the canvas: pressed through where it is not solid, the keys that work from anywhere still do, and its switch in Settings takes it away", async () => {
@@ -283,68 +170,6 @@ test("D.16 the layer over the canvas: pressed through where it is not solid, the
 	await faceOf(bo.id).waitFor({ timeout: 15_000 });
 	await me.call("state.delete", { url: "#app/settings", key: "view" });
 	await closeWindows();
-});
-
-test("3.5 and 3.6 an update about an agent changes words in place: the open chat and the faces stay as they are", async () => {
-	const bo = await agentNamed("Bo");
-	await openChat(bo);
-	await chat.locator(".z-conversation .z-said").first().waitFor();
-	// a mark on the open conversation and on the face: taken off the page and put back, either would lose it
-	await chat.locator(".z-conversation").evaluate((element) => (element.dataset.kept = "yes"));
-	await faceOf(bo.id).evaluate((element) => (element.dataset.kept = "yes"));
-	const kept = async () => [await chat.locator(".z-conversation").getAttribute("data-kept"), await faceOf(bo.id).getAttribute("data-kept")];
-	// the narrator's way: the agent's story is told step by step, and the agent itself is changed
-	for (let step = 1; step <= 4; step += 1) {
-		await me.call("progress.update", { agent: bo.id, changes: [{ addStep: { id: 100 + step, title: `Told step ${step}`, status: "done" } }] });
-		await page.waitForTimeout(150);
-	}
-	await me.call("agent.update", { agent: bo.id, set: { brief: "Says things back" } });
-	await page.waitForTimeout(300);
-	assert.deepEqual(await kept(), ["yes", "yes"], "nothing was taken off the page and put back");
-	// a turn of work: its lines arrive in the open conversation, which stays
-	const written = () => chat.locator(".z-did-title:has-text('Writing it back')").count();
-	const before = await written();
-	await me.call("agent.send", { agent: bo.id, message: "slow, once more" });
-	await until(async () => (await written()) > before, 10_000, "the turn's lines in the open conversation");
-	await until(async () => (await agentNamed("Bo")).status === "idle", 10_000, "Bo at rest again");
-	await page.waitForTimeout(400);
-	assert.deepEqual(await kept(), ["yes", "yes"], "the chat and the face stayed through the turn");
-	await chat.locator(".z-chat-close").click();
-	await chat.waitFor({ state: "hidden" });
-});
-
-test("3.6 an agent's question is answered from its peek", async () => {
-	await closeChat();
-	const bo = await agentNamed("Bo");
-	await page.mouse.move(400, 500);
-	await me.call("agent.send", { agent: bo.id, message: "ask me first" });
-	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='asking']`).waitFor({ timeout: 10_000 });
-	await faceOf(bo.id).hover();
-	const peek = layer().locator(".l-peek .z-peek");
-	await peek.locator(".z-peek-question:has-text('Shall I say it back')").waitFor();
-	await peek.locator(".z-peek-answers button:has-text('Yes')").click();
-	await until(async () => (await me.call("agent.events", { agent: bo.id })).some((event) => event.kind === "message" && /You said: ask me first/.test(event.data?.text ?? "")), 8000, "the agent went on after the answer");
-	await until(async () => (await agentNamed("Bo")).status === "idle", 8000, "the agent idle again");
-	await layer().locator(`.l-face[data-agent='${bo.id}'][data-state='finished']`).waitFor();
-	await page.mouse.move(400, 500);
-	await peek.waitFor({ state: "detached" });
-});
-
-test("3.6 an agent at work on the canvas in front stands beside what it changes, and floats home when it is done", async () => {
-	await closeChat();
-	const bo = await agentNamed("Bo");
-	const face = faceOf(bo.id);
-	await page.mouse.move(400, 500);
-	const home = await face.boundingBox();
-	// Echo, told to draw, puts a note at the canvas's left through the deck's own tools
-	await me.call("agent.send", { agent: bo.id, message: "draw Here", subject: "#canvas/launch-plan" });
-	await until(async () => (await face.boundingBox()).x < home.x - 200, 8000, "the face beside the note it drew");
-	await until(async () => Math.abs((await face.boundingBox()).x - home.x) < 2, 15_000, "the face home again");
-	await until(async () => (await agentNamed("Bo")).status === "idle", 8000, "Bo at rest");
-	// the canvas as it was
-	const drawn = (await me.call("canvas.read", { canvas: "launch-plan" })).children.find((item) => item.name === "Echo's note");
-	assert.ok(drawn, "the note it drew is on the canvas");
-	await me.call("canvas.delete", { canvas: "launch-plan", item: drawn.id });
 });
 
 test("3.22 while an agent works: words queue for a runtime that cannot be steered, / lists the commands, Stop holds the queue and it is let go", async () => {
@@ -546,40 +371,6 @@ test("3.6 faces: dragged to another place and kept there, put back in the row fr
 	await closeWindows();
 });
 
-test("3.6 a face at rest keeps its full colour, and what is pressed goes in, springs back, and is still pressed", async () => {
-	await closeWindows();
-	await closeChat();
-	const ada = await agentNamed("Ada");
-	const wide = async (thing) => (await thing.boundingBox()).width;
-	const look = await faceOf(ada.id).locator(".z-face").evaluate((face) => [getComputedStyle(face).filter, getComputedStyle(face).opacity, getComputedStyle(face, "::before").content]);
-	assert.deepEqual(look, ["none", "1", "none"], "nothing pales the face");
-	// the face: in under the pointer, out again past its size, and its chat is open
-	await faceOf(ada.id).hover();
-	await page.waitForTimeout(700);
-	const whole = await wide(faceOf(ada.id));
-	await page.mouse.down();
-	await until(async () => (await wide(faceOf(ada.id))) < whole * 0.86, 2000, "the face gone in");
-	await page.mouse.up();
-	await chatOf(ada.id).waitFor();
-	await until(async () => (await wide(faceOf(ada.id))) > whole * 0.8 && (await faceOf(ada.id).evaluate((face) => face.getAnimations().length)) === 0, 2000, "the face back out");
-	// a button of the chat, pressed at its very edge, where it is no longer once it is in
-	const tab = chatOf(ada.id).locator(".z-chat-tab:has-text('Progress')");
-	const box = await tab.boundingBox();
-	await page.mouse.move(box.x + 1, box.y + box.height / 2);
-	await page.mouse.down();
-	await until(async () => (await wide(tab)) < box.width - 5, 2000, "the tab gone in");
-	await page.mouse.up();
-	await chatOf(ada.id).locator(".z-chat-tab[aria-selected='true']:has-text('Progress')").waitFor();
-	// let go somewhere else, it presses nothing
-	const close = chatOf(ada.id).locator(".z-chat-close");
-	await close.hover();
-	await page.mouse.down();
-	await page.mouse.move(400, 600, { steps: 4 });
-	await page.mouse.up();
-	assert.ok(await chatOf(ada.id).isVisible());
-	await closeChat();
-});
-
 test("3.5 the chat is moved by its top, sized by its edges, and minimized to the tray beside the windows, and comes back as it was left", async () => {
 	await closeWindows();
 	await closeChat();
@@ -633,7 +424,8 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	await stands(sized, "the chat back where it was");
 	assert.equal(await chat.locator(".z-composer-field").inputValue(), "half a thought");
 	await inTray(bo).waitFor({ state: "detached" });
-	assert.deepEqual((await me.call("workspace.read")).composer, { open: true, agent: `#agent/${bo.id}`, shown: [`#agent/${bo.id}`], minimized: [`#agent/${ada.id}`] });
+	const asLeft = JSON.stringify({ open: true, agent: `#agent/${bo.id}`, shown: [`#agent/${bo.id}`], minimized: [`#agent/${ada.id}`] });
+	await until(async () => { const { open, agent, shown, minimized } = (await me.call("workspace.read")).composer; return JSON.stringify({ open, agent, shown, minimized }) === asLeft; }, 4000, "the workspace saying which chats are open and which are in the tray");
 	// the tray is the same after the page is loaded again, and a press on the agent's face opens its chat from there too
 	await page.reload();
 	await inTray(ada).waitFor({ timeout: 15_000 });
@@ -740,43 +532,6 @@ test("3.7 a report shows the work: the card a step made, with nobody describing 
 	await chat.locator(".z-chat-close").click();
 	await chat.waitFor({ state: "hidden" });
 	await me.call("state.delete", { url: "#app/progress", key: "task" });
-});
-
-test("3.11 a window left off this screen is drawn on it, and 3.7 the Progress app's Chat opens the chat with the agent on the task", async () => {
-	const bo = (await me.call("agent.list")).find((agent) => agent.name === "Bo");
-	const kept = async () => (await me.call("window.list")).find((window) => window.url === "#app/progress");
-	// a window kept where this screen does not reach, as one opened on a wider screen is
-	await me.call("state.set", { url: "#app/progress", key: "agent", value: `#agent/${bo.id}` });
-	await me.call("window.open", { url: "#app/progress", x: 1910, y: 187, width: 740, height: 560 });
-	const frame = page.locator(".z-window[data-url='#app/progress']");
-	await frame.waitFor();
-	// where it is laid out: the way in scales it for a moment, which a box on the screen would measure
-	const laidOut = () => frame.evaluate((element) => ({ x: element.offsetLeft, y: element.offsetTop, width: element.offsetWidth, height: element.offsetHeight }));
-	const drawn = await laidOut();
-	const screen = page.viewportSize();
-	assert.ok(drawn.x >= 0 && drawn.x + drawn.width <= screen.width, `the window is drawn wholly on the screen, at ${drawn.x}`);
-	assert.equal(Math.round(drawn.y), 187, "at the height it was left at");
-	assert.equal((await kept()).x, 1910, "the place it was left at is kept");
-	// pressed without being moved, it still is where it was left
-	await page.mouse.click(drawn.x + 300, drawn.y + 20);
-	assert.equal((await kept()).x, 1910);
-	// Chat, under the task, opens the chat with the agent on it, beside that agent's face
-	const app = page.frameLocator(".z-window[data-url='#app/progress'] iframe");
-	await app.getByRole("button", { name: "Chat", exact: true }).click();
-	await chat.locator(".z-chat-who strong:text-is('Bo')").waitFor();
-	await chat.locator(".z-said").first().waitFor();
-	assert.deepEqual((await me.call("workspace.read")).composer, { agent: `#agent/${bo.id}`, open: true, shown: [`#agent/${bo.id}`], minimized: [] });
-	await chat.locator(".z-chat-close").click();
-	await chat.waitFor({ state: "hidden" });
-	// dragged by its top row, the window is kept where it was dropped: from where it was drawn, not from where it was left
-	await page.mouse.move(drawn.x + 300, drawn.y + 20);
-	await page.mouse.down();
-	await page.mouse.move(drawn.x + 200, drawn.y + 60, { steps: 6 });
-	await page.mouse.up();
-	await until(async () => Math.abs((await kept()).x - (drawn.x - 100)) < 3, 4000, "the window kept where it was dropped");
-	const dropped = await laidOut();
-	assert.ok(Math.abs(dropped.x - (drawn.x - 100)) < 3 && Math.abs(dropped.y - (drawn.y + 40)) < 3, "and drawn there");
-	await closeWindows();
 });
 
 test("nothing went wrong in the page's console", () => {

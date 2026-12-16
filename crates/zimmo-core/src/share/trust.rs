@@ -11,7 +11,7 @@
 //! and it is given to one version: when the owner's newer version is taken, the cards keep
 //! running the code that was trusted, until the person trusts the newer one.
 
-use super::fetch::{self, is_path};
+use super::fetch;
 use super::intake;
 use crate::api::{ApiError, ApiResult, Caller};
 use crate::calls::{Answer, Table};
@@ -19,6 +19,7 @@ use crate::{Core, deck, now};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::sync::Arc;
+use zimmo_logic::share::is_path;
 
 pub fn bind(table: &mut Table) {
 	table.waits("canvas.trust", |core, args, caller| async move {

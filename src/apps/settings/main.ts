@@ -1,7 +1,7 @@
 // Settings (spec 3.13): the theme, the language, the deck's folder, sync, the keyboard shortcuts as
 // a list to read, screen reader support, whether agents work in a sandbox and the folders they may
 // use (3.23, folders.ts, chosen with the shared folder chooser), the accounts agents are paid by
-// (3.10, accounts.ts), what agents used and their accounts' plan limits (3.22, usage.ts), the filesystem: folders on the server apps may open files from
+// (3.10, accounts.ts), what is left of their plans and what agents used (3.22, usage.ts), the filesystem: folders on the server apps may open files from
 // (Documents, Preview), the apps that draw on the canvas (D.16, layers.ts), and experimental features. Read with
 // settings.read and changed the moment it is set: one setting with settings.update, and one entry
 // of a list (the agents' sandbox, the filesystem) with sandbox.update and filesystem.update, which the
@@ -218,11 +218,11 @@ async function addPlace(): Promise<void> {
 }
 const shortcutRow = (does: string, ways: string[], own: boolean) => h("div", { class: "a-field-row s-shortcut" }, h("span", { class: "a-field-name" }, does, own && h("span", { class: "z-muted" }, " (your own keys)")), h("div", { class: "a-field-value s-keys" }, ways.map((one) => keys(one))));
 const general = h("div", { class: "a-fields" });
-const usage = usagePane();
+const usage = usagePane(zimmo);
 const accounts = accountsPane(zimmo);
 const layers = layersPane(zimmo, set);
 
-const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
+const SECTIONS: { id: string; title: string; icon: IconNode; body: Child; aside?: HTMLElement }[] = [
 	{
 		id: "general",
 		title: "General",
@@ -270,7 +270,8 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 		id: "usage",
 		title: "Usage",
 		icon: Gauge,
-		body: [h("p", { class: "a-hint" }, "Usage and plan limits, as last reported by each agent."), usage.element],
+		body: [usage.element],
+		aside: usage.aside,
 	},
 	{
 		id: "layers",
@@ -308,10 +309,17 @@ const SECTIONS: { id: string; title: string; icon: IconNode; body: Child }[] = [
 const rows = h("div", { class: "s-rows" });
 const side = h("nav", { class: "a-side s-side", "aria-label": "Sections" }, rows);
 const failed = h("p", { class: "a-error", hidden: true });
-const sections = SECTIONS.map((section) => h("section", { class: "s-section", "data-id": section.id }, h("header", { class: "a-title" }, h("h1", null, section.title)), section.body));
+const sections = SECTIONS.map((section) => h("section", { class: "s-section", "data-id": section.id }, h("header", { class: "a-title" }, h("h1", null, section.title), section.aside), section.body));
 const page = h("main", { class: "a-page" }, failed, sections);
 root.append(h("div", { class: "a-split s-split" }, side, h("div", { class: "a-main" }, page)));
 
+/** With no room for the list, the sections stand under one another and all of them show. */
+const narrow = () => !side.offsetParent;
+/** Brings the sections that read more than the settings up to date, those that show. */
+async function readShown(): Promise<void> {
+	const reads: Record<string, { read(): Promise<void> }> = { deck: sync, accounts, usage, layers };
+	for (const [id, section] of Object.entries(reads)) if (narrow() || chosen === id) await section.read();
+}
 /** The section the window was opened on (state "view"), else General. */
 const asked = () => (SECTIONS.some((section) => section.id === stateText(zimmo, "view")) ? stateText(zimmo, "view") : "");
 let chosen = asked() || "general";
@@ -324,12 +332,10 @@ function showSection(id: string): void {
 	);
 	for (const section of sections) section.dataset.on = String(section.dataset.id === chosen);
 	page.scrollTop = 0;
-	// with no room for the list the sections stand under one another: the one asked for is gone to
-	if (!side.offsetParent && id !== "general") sections.find((section) => section.dataset.id === id)?.scrollIntoView({ block: "start" });
-	if (id === "accounts") void accounts.read();
-	if (id === "usage") void usage.read(zimmo);
-	if (id === "deck") void sync.read();
-	if (id === "layers") void layers.read();
+	// the one asked for is gone to, by this page's own scroll: scrollIntoView would move the canvas page round the window too
+	const gone = sections.find((section) => section.dataset.id === id);
+	if (narrow() && id !== "general" && gone) page.scrollTop += gone.getBoundingClientRect().top - page.getBoundingClientRect().top - 16;
+	void readShown();
 }
 showSection(chosen);
 zimmo.on("state", () => {
@@ -380,10 +386,7 @@ whileAwake(zimmo, 4000, async () => {
 	try {
 		apply((await zimmo.call("settings.read", {})) as unknown as Settings);
 		failed.hidden = true;
-		if (chosen === "accounts") await accounts.read();
-		if (chosen === "usage") await usage.read(zimmo);
-		if (chosen === "deck") await sync.read();
-		if (chosen === "layers") await layers.read();
+		await readShown();
 	} catch (error) {
 		failed.textContent = said(error);
 		failed.hidden = false;

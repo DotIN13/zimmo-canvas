@@ -14,7 +14,7 @@
 
 use crate::api::{ApiError, ApiResult, Caller};
 use crate::calls::{Answer, Table, count, maybe, text};
-use crate::canvas::cards;
+use crate::canvas::{cards, fit};
 use crate::urls::Url;
 use crate::{Core, deck, now};
 use engine_shot::{Ask, Format, Shooter};
@@ -25,6 +25,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
+use tokio::sync::Notify;
 
 const BUCKETS: &[u32] = &[128, 256, 512, 1024, 2048];
 
@@ -41,7 +43,8 @@ const CARD_SETTLES_IN: u32 = 6000;
 struct Job {
 	core: Arc<Core>,
 	url: String,
-	key: String,
+	/// What it is kept under; none to measure a card without keeping its picture.
+	key: Option<String>,
 	width: u32,
 	dark: bool,
 }
@@ -52,6 +55,8 @@ pub struct Pictures {
 	asked: Mutex<HashMap<String, u64>>,
 	/// The worker that draws, started with the first picture.
 	worker: Mutex<Option<mpsc::Sender<Job>>>,
+	/// The pages open to take a card's picture, each by a word of its own, until they are ready for it.
+	open: Mutex<HashMap<String, Arc<Notify>>>,
 }
 
 pub fn folder(core: &Core) -> PathBuf {
@@ -137,7 +142,16 @@ fn get(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let theme = maybe(args, "theme").unwrap_or("light");
 	let wanted = key(written, &version, bucket, theme);
 	if folder(core).join(format!("{wanted}.webp")).is_file() {
-		return Ok(json!({ "url": format!("/pictures/{wanted}.webp"), "version": version, "stale": false }));
+		let mut answer = json!({ "url": format!("/pictures/{wanted}.webp"), "version": version, "stale": false });
+		if let Url::Card { name, .. } = &url
+			&& let Some((contents, note)) = fit::told(core, name)
+		{
+			answer["contents"] = contents;
+			if let Some(note) = note {
+				answer["note"] = json!(note);
+			}
+		}
+		return Ok(answer);
 	}
 	// none for this version yet: it is drawn, and whoever asked hears picture.changed when it is ready
 	let due = {
@@ -150,13 +164,33 @@ fn get(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 		due
 	};
 	if due {
-		core.pictures.draw(Job { core: core.clone(), url: written.to_string(), key: wanted, width: bucket, dark: theme == "dark" });
+		core.pictures.draw(Job { core: core.clone(), url: written.to_string(), key: Some(wanted), width: bucket, dark: theme == "dark" });
 	}
 	let old = core.db.kept(&newest(written, bucket, theme)).filter(|old| folder(core).join(format!("{old}.webp")).is_file());
 	Ok(json!({ "url": old.map(|old| format!("/pictures/{old}.webp")), "version": version, "stale": true }))
 }
 
 impl Pictures {
+	/// Has the browser lay a card out as it is now and say how tall its contents are (D.3).
+	pub fn measure(&self, core: &Arc<Core>, name: &str) {
+		self.draw(Job { core: core.clone(), url: cards::card_url(name), key: None, width: BUCKETS[0], dark: false });
+	}
+
+	/// Waits until the page opened under a word is ready to be pictured, or has had its time.
+	pub async fn held(&self, word: &str) {
+		let page = self.open.lock().get(word).cloned();
+		if let Some(page) = page {
+			let _ = tokio::time::timeout(Duration::from_millis(CARD_SETTLES_IN.into()), page.notified()).await;
+		}
+	}
+
+	/// That page is ready.
+	pub fn release(&self, word: &str) {
+		if let Some(page) = self.open.lock().get(word) {
+			page.notify_one();
+		}
+	}
+
 	/// Hands a picture to the worker, starting it when this is the first.
 	fn draw(&self, job: Job) {
 		let mut worker = self.worker.lock();
@@ -176,14 +210,22 @@ fn work(jobs: mpsc::Receiver<Job>) {
 	let mut icons: Option<Value> = None;
 	while let Ok(job) = jobs.recv() {
 		let core = &job.core;
+		let Some(key) = &job.key else {
+			if let Url::Card { name, .. } = Url::parse(&job.url)
+				&& let Err(why) = card_picture(core, &name, None, false)
+			{
+				eprintln!("zimmod: {} was not measured: {why}", job.url);
+			}
+			continue;
+		};
 		let drawn = match Url::parse(&job.url) {
-			Url::Card { name, .. } => card_picture(core, &name, job.width, job.dark),
+			Url::Card { name, .. } => card_picture(core, &name, Some(job.width), job.dark),
 			Url::Canvas(_) | Url::Item { .. } => {
 				if shooter.is_none() {
 					shooter = Shooter::open(&fonts(core));
 				}
 				match shooter.as_mut() {
-					Some(shooter) => canvas_picture(core, shooter, icons.get_or_insert_with(|| icon_file(core)), &job),
+					Some(shooter) => canvas_picture(core, shooter, icons.get_or_insert_with(|| icon_file(&core.options.install)), &job),
 					None => Err("the server has no graphics device to draw on".to_string()),
 				}
 			}
@@ -191,13 +233,13 @@ fn work(jobs: mpsc::Receiver<Job>) {
 		};
 		match drawn {
 			Ok(bytes) => {
-				let file = folder(core).join(format!("{}.webp", job.key));
+				let file = folder(core).join(format!("{key}.webp"));
 				let theme = if job.dark { "dark" } else { "light" };
 				if fs::create_dir_all(folder(core)).and_then(|_| fs::write(&file, bytes)).is_ok() {
-					core.db.keep(&newest(&job.url, job.width, theme), &job.key);
+					core.db.keep(&newest(&job.url, job.width, theme), key);
 					core.emit(
 						"picture.changed",
-						json!({ "url": job.url, "theme": theme, "width": job.width, "picture": format!("/pictures/{}.webp", job.key) }),
+						json!({ "url": job.url, "theme": theme, "width": job.width, "picture": format!("/pictures/{key}.webp") }),
 						Some(&job.url),
 					);
 					// a card that names no colour takes its box's hue from its picture (C.7)
@@ -235,8 +277,8 @@ pub(crate) fn fonts(core: &Core) -> Vec<Vec<u8>> {
 }
 
 /// The icons' paths, from the file the page's engine reads.
-fn icon_file(core: &Core) -> Value {
-	let file = core.options.install.join("src").join("canvas").join("stage").join("icons").join("lucide.json");
+fn icon_file(install: &Path) -> Value {
+	let file = install.join("src").join("stage").join("icons").join("lucide.json");
 	fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null)
 }
 
@@ -313,42 +355,59 @@ fn browser() -> Option<PathBuf> {
 	std::env::var_os("ZIMMO_BROWSER").map(PathBuf::from).into_iter().chain(known).chain(on_path).find(|path| path.is_file())
 }
 
-/// A card drawn by a headless browser, on the page that shows one card alone.
-fn card_picture(core: &Core, name: &str, width: u32, dark: bool) -> Result<Vec<u8>, String> {
+/// A card drawn by a headless browser, on the page that shows one card alone. One that is not
+/// measured as it is now is first opened to say how tall its contents are (D.3): at its own size,
+/// since a browser showing a page smaller rounds its lines up and makes it taller.
+fn card_picture(core: &Core, name: &str, width: Option<u32>, dark: bool) -> Result<Vec<u8>, String> {
 	let browser = browser().ok_or("no Chrome, Edge, Chromium or Brave was found on the server to draw cards with (set ZIMMO_BROWSER to one)")?;
-	let manifest = cards::manifest(core, name);
-	let size = |key: &str, fallback: f64| manifest["size"][key].as_f64().filter(|n| *n >= 40.0).unwrap_or(fallback);
-	let (card_width, card_height) = (size("width", 1000.0), size("height", 625.0));
-	let scale = f64::from(width) / card_width;
-	let shot = std::env::temp_dir().join(format!("zimmo-card-{}.png", crate::new_id(10)));
+	let widths = fit::to_measure(core, name);
+	if !widths.is_empty() {
+		let size = fit::own_size(core, name);
+		shoot(core, &browser, name, size, size.0, false, &widths)?;
+	}
+	match width {
+		Some(width) => to_webp(&shoot(core, &browser, name, fit::own_size(core, name), width.into(), dark, &[])?),
+		None => Ok(vec![]),
+	}
+}
+
+/// The browser, once: a card laid out at a size, as a PNG so many pixels wide, after its contents
+/// were measured at `widths`.
+fn shoot(core: &Core, browser: &Path, name: &str, (card_width, card_height): (f64, f64), width: f64, dark: bool, widths: &[f64]) -> Result<Vec<u8>, String> {
+	let scale = width / card_width;
+	let word = crate::new_id(10);
+	let shot = std::env::temp_dir().join(format!("zimmo-card-{word}.png"));
 	let profile = core.deck.own().join("browser");
+	let widths: Vec<String> = widths.iter().map(f64::to_string).collect();
 	let address = format!(
-		"http://127.0.0.1:{}/shell/picture.html?url={}&theme={}&width={}&height={}",
+		"http://127.0.0.1:{}/shell/picture.html?url={}&theme={}&width={}&height={}&widths={}&held={word}",
 		core.port(),
 		crate::urls::encode(&cards::card_url(name)),
 		if dark { "dark" } else { "light" },
 		card_width.round(),
-		card_height.round()
+		card_height.round(),
+		widths.join(",")
 	);
-	let ran = Command::new(&browser)
+	core.pictures.open.lock().insert(word.clone(), Default::default());
+	let ran = Command::new(browser)
 		.args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--mute-audio"])
 		.arg(format!("--user-data-dir={}", profile.display()))
 		.arg(format!("--window-size={},{}", card_width.round(), card_height.round()))
 		.arg(format!("--force-device-scale-factor={scale:.4}"))
-		// the picture is taken when the page has loaded, which the page holds back until the card has
-		// started; a card that never starts is pictured as it is when the time runs out
+		// the picture is taken when the page has loaded, which an image it waits for holds back until the
+		// card has started; a card that never starts is pictured as it is when the time runs out
 		.arg(format!("--timeout={CARD_SETTLES_IN}"))
 		.arg(format!("--screenshot={}", shot.display()))
 		.arg(&address)
 		.stdin(std::process::Stdio::null())
 		.stdout(std::process::Stdio::null())
 		.stderr(std::process::Stdio::null())
-		.status()
-		.map_err(|e| format!("{} did not start: {e}", browser.display()))?;
+		.status();
+	core.pictures.open.lock().remove(&word);
+	let ran = ran.map_err(|e| format!("{} did not start: {e}", browser.display()))?;
 	let png = fs::read(&shot);
 	let _ = fs::remove_file(&shot);
-	let png = png.map_err(|_| format!("the browser took no picture ({ran})"))?;
-	to_webp(&png)
+	png.map_err(|_| format!("the browser took no picture ({ran})"))
 }
 
 /// A PNG as lossless WebP, the format pictures are kept in.
@@ -401,6 +460,13 @@ mod tests {
 		assert_eq!(bucket(128), 128);
 		assert_eq!(bucket(300), 512);
 		assert_eq!(bucket(5000), 2048);
+	}
+
+	#[test]
+	fn the_icons_are_where_the_page_keeps_them() {
+		// a missing file draws every icon as nothing and says nothing, so the place is checked here
+		let icons = icon_file(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."));
+		assert!(icons["icons"]["check"].is_array());
 	}
 
 	#[tokio::test]

@@ -56,7 +56,11 @@ pub fn build_spec(manifest: &Value) -> Option<BuildSpec> {
 	let build = manifest.get("build").filter(|b| b.is_object())?;
 	let run = build.get("run").and_then(Value::as_str).filter(|r| !r.trim().is_empty())?.to_string();
 	let out = build.get("out").and_then(Value::as_str).unwrap_or("dist").trim_matches('/').to_string();
-	let watch = build.get("watch").and_then(Value::as_array).map(|w| w.iter().filter_map(Value::as_str).map(|p| p.trim_matches('/').to_string()).collect()).unwrap_or_default();
+	let watch = build
+		.get("watch")
+		.and_then(Value::as_array)
+		.map(|w| w.iter().filter_map(Value::as_str).map(|p| p.trim_matches('/').to_string()).collect())
+		.unwrap_or_default();
 	Some(BuildSpec { run, out, watch })
 }
 
@@ -179,24 +183,9 @@ pub(crate) fn app_json(core: &Core, name: &str) -> Value {
 
 /// Every app: the person's own first, then the built-in ones they have not replaced.
 pub fn all(core: &Core) -> Vec<Value> {
-	let mut names: Vec<String> = fs::read_dir(core.deck.apps())
-		.into_iter()
-		.flatten()
-		.flatten()
-		.filter(|e| e.path().is_dir())
-		.filter_map(|e| e.file_name().to_str().map(str::to_string))
-		.filter(|n| deck::is_name(n))
-		.collect();
-	names.sort();
-	let mut built_in: Vec<String> = fs::read_dir(built_in_folder(core))
-		.into_iter()
-		.flatten()
-		.flatten()
-		.filter(|e| e.path().join("app.json").is_file())
-		.filter_map(|e| e.file_name().to_str().map(str::to_string))
-		.collect();
-	built_in.sort();
-	for name in built_in {
+	let mut names: Vec<String> = deck::folders_in(&core.deck.apps()).into_iter().filter(|name| deck::is_name(name)).collect();
+	let built_in = built_in_folder(core);
+	for name in deck::folders_in(&built_in).into_iter().filter(|name| built_in.join(name).join("app.json").is_file()) {
 		if !names.contains(&name) {
 			names.push(name);
 		}
@@ -398,15 +387,22 @@ impl Apps {
 		let (Ok(mut stdout), Ok(stderr)) = (out(), out()) else { return Err(format!("{name}'s log could not be written")) };
 		// added at the end, as the app's own lines are, so nothing written meanwhile is lost
 		let _ = std::io::Write::write_all(&mut stdout, format!("\n-- build: {}\n", spec.run).as_bytes());
-		let done = shell(&spec.run).current_dir(folder(core, name)).stdin(Stdio::null()).stdout(stdout).stderr(stderr).kill_on_drop(true).status().await.map_err(|e| e.to_string())?;
+		let done = shell(&spec.run)
+			.current_dir(folder(core, name))
+			.stdin(Stdio::null())
+			.stdout(stdout)
+			.stderr(stderr)
+			.kill_on_drop(true)
+			.status()
+			.await
+			.map_err(|e| e.to_string())?;
 		if done.success() {
 			return Ok(());
 		}
 		let whole = fs::read_to_string(&log).unwrap_or_default();
 		let since = whole.rfind("-- build: ").map(|at| &whole[at..]).unwrap_or(&whole);
 		let last: Vec<&str> = since.lines().skip(1).filter(|l| !l.trim().is_empty()).collect();
-		Err(format!("The build failed ({done}): {}", last[last.len().saturating_sub(6)..].join("
-")))
+		Err(format!("The build failed ({done}): {}", last[last.len().saturating_sub(6)..].join("\n")))
 	}
 
 	/// The app's sources changed: build it again (D.14). Settled changes arrive from the watcher.

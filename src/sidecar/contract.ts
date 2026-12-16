@@ -45,6 +45,8 @@ export interface Descriptor {
 	 *  login: the sign-ins ZimmoCanvas can run for it (the module's `login`), each into a folder of the account's own;
 	 *  folderEnv: the variables that point the runtime at such an account's folder when an agent of it runs. */
 	auth?: { key?: string; keyTitle?: string; login?: LoginMethod[]; folderEnv?: string[] };
+	/** "asked": its plan limits can be asked for at any time (the module's `limits`); else they are known only as its agents tell them. */
+	limits?: "asked";
 	/** "shared": one sidecar process runs every agent of this runtime paid by one account under one set of
 	 *  sandbox rules (the module's `shared`), each line naming its agent; else, left out, one process an agent. */
 	process?: "shared";
@@ -102,4 +104,16 @@ export interface RuntimeModule {
 	 * or key) when it knows no list for that account yet, so the model menu is the account's own from the start.
 	 */
 	models?(): Promise<Descriptor["models"]>;
+	/**
+	 * How far the plan of the account in this process's environment is used, asked of the runtime itself with
+	 * no turn and no cost, for `node main.ts limits <runtime>` (3.22). Throws when the runtime gives no answer.
+	 */
+	limits?(): Promise<PlanLimits>;
+}
+
+/** A plan by its name and every limit it has; no limits for an account that has no plan (a key, say). */
+export interface PlanLimits {
+	plan: string | null;
+	/** Each with its window, `used` from 0 to 1, `resets` in epoch ms, `status`, and `title` for a limit on one model. */
+	limits: Json[];
 }

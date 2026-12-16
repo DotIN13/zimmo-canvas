@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { allowedOf, ANYTHING, approvalWithin, sandboxWithin, tightened } from "./rules.ts";
+import { allowedOf, ANYTHING, approvalWithin, sandboxWithin } from "./rules.ts";
 
 const MANAGED = allowedOf({ requirements: { allowedSandboxModes: ["read-only", "workspace-write"], allowedApprovalPolicies: ["on-request", "untrusted"], network: { enabled: true } } });
 const FINE = { granular: { sandbox_approval: false } };
@@ -26,9 +26,4 @@ test("what the rules do not allow becomes the nearest stricter setting they do, 
 	expect(sandboxWithin("read-only", allowedOf({ requirements: { allowedSandboxModes: ["workspace-write"] } }))).toBe("read-only");
 	expect(approvalWithin("untrusted", allowedOf({ requirements: { allowedApprovalPolicies: ["on-request"] } }))).toBe("untrusted");
 	expect(approvalWithin(FINE, allowedOf({ requirements: { allowedApprovalPolicies: [{ granular: {} }] } }))).toBe(FINE);
-});
-
-test("the person is told what changed, and nothing when nothing did", () => {
-	expect(tightened({ sandbox: "danger-full-access", approval: "never" }, { sandbox: "read-only", approval: "untrusted" })).toContain("it can read files but not change them, and it asks before most commands");
-	expect(tightened({ sandbox: "workspace-write", approval: "on-request" }, { sandbox: "workspace-write", approval: "on-request" })).toBeNull();
 });

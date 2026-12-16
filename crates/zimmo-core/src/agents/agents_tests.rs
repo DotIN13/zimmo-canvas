@@ -303,6 +303,8 @@ async fn own_commands_usage_limits_rewind_fork_export_and_search_work_for_a_runt
 	assert_eq!(crate::agents::agent_json(core, &id).expect("the agent")["usage"]["tokens"], 40);
 	let used = call(core, "usage.read", json!({ "agent": id })).await;
 	assert_eq!((&used["days"][0]["turns"], &used["days"][0]["tokens"], &used["days"][0]["cost"]), (&json!(1), &json!(40), &json!(0.5)));
+	// the runtime's own login on the server paid, and the limit is that account's, not Claude's
+	assert_eq!((&used["days"][0]["account"], &used["accounts"][0]["account"]), (&json!("server-echo"), &json!("server-echo")));
 	assert_eq!(used["accounts"][0]["limits"][0]["status"], "rejected");
 	let listed = call(core, "notify.list", json!({})).await;
 	let limit =

@@ -202,6 +202,15 @@ impl Engine {
 				}
 			}
 		}
+		if let (true, Some(devices)) = (frame.rests, &mut self.devices) {
+			for texture in self.canvas.screen.freed.drain(..) {
+				devices.drawing.forget(texture);
+			}
+			devices.drawing.rest();
+			if let Some(overlays) = &mut devices.overlays {
+				overlays.rest();
+			}
+		}
 		for warning in self.canvas.warnings.drain(..) {
 			warn(&warning);
 		}
@@ -466,14 +475,21 @@ impl Engine {
 	}
 
 	/// An image fill's picture, which the worker fetched: the page draws it in what a drag lifts.
+	/// `width` and `height` are the picture's own size, whatever size the bitmap was made at.
 	#[wasm_bindgen(js_name = putImage)]
-	pub fn put_image(&mut self, url: &str, bitmap: web_sys::ImageBitmap) {
+	pub fn put_image(&mut self, url: &str, bitmap: web_sys::ImageBitmap, width: u32, height: u32) {
 		let Some(devices) = &mut self.devices else { return };
-		if let Some((width, height)) = kept_size(&devices.drawing, &bitmap) {
+		if let Some((wide, high)) = kept_size(&devices.drawing, &bitmap) {
 			let texture = self.canvas.put_image(url, width, height);
-			copy_in(&mut devices.drawing, texture, &bitmap, width, height, false, true);
+			copy_in(&mut devices.drawing, texture, &bitmap, wide, high, false, true);
 		}
 		bitmap.close();
+	}
+
+	/// The worker let go of an image fill's picture.
+	#[wasm_bindgen(js_name = dropImage)]
+	pub fn drop_image(&mut self, url: &str) {
+		self.canvas.drop_image(url);
 	}
 
 	/// An icon's paths, which the worker found, by its key.
@@ -625,9 +641,22 @@ impl TilePainter {
 		if notes.is_empty() { String::new() } else { Value::Array(notes).to_string() }
 	}
 
-	/// The image fills' addresses asked for that have not come: the worker fetches and decodes them.
+	/// The image fills' pictures asked for that have not come, each as the longer side to keep of it
+	/// in pixels, a space, and its address: the worker fetches and decodes them.
 	pub fn wanted(&mut self) -> Vec<String> {
-		self.painter.take_wanted()
+		self.painter.take_wanted().into_iter().map(|(url, longer)| format!("{longer} {url}")).collect()
+	}
+
+	/// The addresses of the pictures let go of since the last call, for the page to let go of too.
+	/// Their textures are let go of here, with those that larger or smaller ones took the place of.
+	#[wasm_bindgen(js_name = letGo)]
+	pub fn let_go(&mut self) -> Vec<String> {
+		if let Some(device) = &mut self.device {
+			for texture in self.painter.take_freed() {
+				device.gpu.forget(texture);
+			}
+		}
+		self.painter.take_gone()
 	}
 
 	/// The icons asked for that have not come, by key (`library|name|weight`): the worker looks
@@ -643,14 +672,15 @@ impl TilePainter {
 		self.painter.put_icon(key, &paths);
 	}
 
-	/// A picture for an image fill, decoded. It is copied, and is the caller's to hand on or close.
+	/// A picture for an image fill, decoded, at its own size (`width` by `height`) or made smaller.
+	/// It is copied, and is the caller's to hand on or close.
 	#[wasm_bindgen(js_name = putImage)]
-	pub fn put_image(&mut self, url: &str, bitmap: &web_sys::ImageBitmap) {
+	pub fn put_image(&mut self, url: &str, bitmap: &web_sys::ImageBitmap, width: u32, height: u32) {
 		let Some(device) = &mut self.device else { return };
-		let Some((width, height)) = kept_size(&device.gpu, bitmap) else { return };
+		let Some((wide, high)) = kept_size(&device.gpu, bitmap) else { return };
 		let texture = self.painter.new_texture();
-		copy_in(&mut device.gpu, texture, bitmap, width, height, false, true);
-		self.painter.put_image(url, texture, width, height);
+		copy_in(&mut device.gpu, texture, bitmap, wide, high, false, true);
+		self.painter.put_image(url, texture, (width, height), wide.max(high));
 	}
 
 	/// A picture of what a URL names (`#canvas/<this canvas>`, `#item/<this canvas>/<id>`), to fit

@@ -34,6 +34,7 @@ on the box the arrow starts from. It follows both boxes when either moves.
 
 1. Read the canvas once (`canvas_read` with `depth: 1`) to find empty room beside what is there.
 2. Put the whole drawing in one `canvas_insert`: one frame holding everything, at an empty place.
+   A card is made as tall as its contents, whatever `height` you give: place what goes under it by the height answered.
 3. `picture_get` on `#item/<canvas>/<id>` gives you the picture itself. Look at it, and fix what
    overlaps, is cut off or crowded with `canvas_update` on the item that is wrong.
 4. Show the person: `workspace_update { set: { camera: { canvas, x, y, zoom } } }`, where `x`, `y`

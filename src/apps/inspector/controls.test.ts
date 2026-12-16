@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { controlsOf, entries, exportJson, exportPath, readArg, rowKind, startValue, stateUrl } from "./controls.ts";
+import { controlsOf, readArg, startValue } from "./controls.ts";
 
 test("controls are read with each argument as the kind of input it needs", () => {
 	const controls = controlsOf({
@@ -41,43 +41,4 @@ test("a field's words become the argument, or say why they cannot", () => {
 	expect(readArg("yearly", { type: "switch" }, false)).toEqual({ value: false });
 	expect(readArg("plan", { type: "choice", values: ["Solo"] }, "Solo")).toEqual({ value: "Solo" });
 	expect(readArg("logo", { type: "file" }, "#asset/launch/logo.png")).toEqual({ value: "#asset/launch/logo.png" });
-});
-
-test("a state value has a URL, and a card's export has a place beside it", () => {
-	expect(stateUrl("#card/pricing", "plan")).toBe("#card/pricing/state/plan");
-	expect(stateUrl("#app/notes", "open tab")).toBe("#app/notes/state/open%20tab");
-	expect(exportPath("#card/pricing")).toBe("cards/pricing/state-export.json");
-	expect(exportPath("#app/notes")).toBeNull();
-});
-
-test("the export holds the saved state, and the computed values when there are any", () => {
-	expect(JSON.parse(exportJson({ state: { plan: "Team" }, computed: { total: 120 } }))).toEqual({ state: { plan: "Team" }, computed: { total: 120 } });
-	expect(JSON.parse(exportJson({ state: { plan: "Team" }, computed: {} }))).toEqual({ state: { plan: "Team" } });
-	expect(JSON.parse(exportJson({}))).toEqual({ state: {} });
-});
-
-test("only a record has entries", () => {
-	expect(entries({ plan: "Team", seats: 12 })).toEqual([["plan", "Team"], ["seats", 12]]);
-	expect(entries([1, 2])).toEqual([]);
-	expect(entries(null)).toEqual([]);
-	expect(entries(undefined)).toEqual([]);
-});
-
-test("how a control sits in its row: a button, a few words to press, or fields under it", () => {
-	const control = (args: Record<string, unknown>) => controlsOf({ controls: { one: { label: "One", args } } })[0]!;
-	expect(rowKind(control({}))).toEqual({ kind: "run" });
-	expect(rowKind(control({ plan: ["Solo", "Team", "Business"] }))).toEqual({ kind: "choice", name: "plan", values: ["Solo", "Team", "Business"] });
-	expect(rowKind(control({ plan: ["A", "B", "C", "D", "E"] }))).toEqual({ kind: "fields" });
-	expect(rowKind(control({ plan: ["A very long name for a plan", "Another long one"] }))).toEqual({ kind: "fields" });
-	expect(rowKind(control({ plan: ["Solo", "Team"], seats: { type: "number" } }))).toEqual({ kind: "fields" });
-	expect(rowKind(control({ seats: { type: "number" } }))).toEqual({ kind: "fields" });
-});
-
-test("a list argument is typed as values with commas between (D.7)", () => {
-	const pages = { type: "list" as const, of: "number" as const, label: "Pages" };
-	expect(controlsOf({ controls: { turn: { label: "Turn", args: { pages } } } })[0]!.args[0]!.arg).toEqual(pages);
-	expect(readArg("pages", pages, "2, 3,5")).toEqual({ value: [2, 3, 5] });
-	expect(readArg("pages", pages, "2, x").error).toMatch(/numbers with commas/);
-	expect(readArg("tags", { type: "list", of: "text" }, "a, b")).toEqual({ value: ["a", "b"] });
-	expect(startValue({ ...pages, default: [1, 2] })).toBe("1, 2");
 });

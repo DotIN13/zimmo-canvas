@@ -18,7 +18,6 @@
 
 use crate::json::{from_loro, to_loro};
 use crate::log::{self, HistoryError, Meta, Saved, broken};
-use crate::replica::Synced;
 use loro::{LoroDoc, LoroValue};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -164,23 +163,12 @@ impl TreeHistory {
 	}
 }
 
-impl Synced for TreeHistory {
-	fn have(&self) -> Vec<u8> {
-		self.doc.oplog_vv().encode()
-	}
-
-	fn state(&self) -> Value {
-		loro::ToJson::to_json_value(&self.doc.get_deep_value())
-	}
-
-	fn updates_since(&self, have: Option<&[u8]>) -> Result<Vec<u8>, HistoryError> {
-		log::updates_since(&self.doc, have)
-	}
-}
+crate::replica::synced!(TreeHistory);
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::Synced;
 	use serde_json::json;
 
 	fn meta(time: u64) -> Meta {

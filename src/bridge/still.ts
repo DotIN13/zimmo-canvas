@@ -198,7 +198,6 @@ export function mountStill(element: HTMLElement, url: Url, still: Still, theme: 
 		stateChanged() {},
 		runControl: () => Promise.reject(new BridgeError("not-found", "This card runs nothing here, so it has no controls to run.")),
 		holdsFocus: () => false,
-		contentHeight: () => 0,
 		dispose() {
 			disposed = true;
 			frame.remove();

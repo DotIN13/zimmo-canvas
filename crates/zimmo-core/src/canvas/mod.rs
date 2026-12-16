@@ -6,6 +6,7 @@ pub mod canvases;
 pub mod cards;
 pub mod controls;
 pub mod exposures;
+pub mod fit;
 pub mod links;
 pub mod outlines;
 pub mod state;

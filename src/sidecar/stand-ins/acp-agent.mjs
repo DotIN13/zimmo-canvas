@@ -20,13 +20,12 @@
 // process can load them.
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import readline from "node:readline";
 
 const log = process.env.ACP_STANDIN_LOG;
 const http = process.env.ACP_STANDIN_HTTP !== "0";
 const older = process.env.ACP_STANDIN_OLDER === "1";
-const store = log ? join(dirname(log), "acp-standin-sessions.json") : null;
+const store = log ? `${log}.sessions.json` : null;
 const sessions = store && existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : {};
 const keep = () => store && writeFileSync(store, JSON.stringify(sessions));
 

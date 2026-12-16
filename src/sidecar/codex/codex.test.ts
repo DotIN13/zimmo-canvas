@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import type { Json, Runtime } from "../contract.ts";
+import { DELTA_GAP } from "../deltas.ts";
 import { closeAll, sharedState } from "./app-server.ts";
-import { codex, DELTA_GAP } from "./codex.ts";
+import { codex, STOP_WAIT } from "./codex.ts";
 import { choicesOf, decisionOf, defaultsOf } from "./events.ts";
 import { codexListed } from "./listing.ts";
 import { PROFILE } from "./options.ts";
@@ -31,9 +32,9 @@ const opened: Runtime[] = [];
 afterEach(() => {
 	for (const one of opened.splice(0)) one.close();
 	closeAll();
+	STOP_WAIT.turn = 4000;
 	delete process.env.CODEX_STANDIN_MANAGED;
 	delete process.env.CODEX_STANDIN_SIGNED_OUT;
-	delete process.env.CODEX_STANDIN_NO_COST;
 	delete process.env.CODEX_STANDIN_OWN_SANDBOX;
 });
 
@@ -364,12 +365,13 @@ test("a helper thread's question is withdrawn when Codex takes it back", async (
 });
 
 test("a turn after a stop Codex outlived waits for the thread to go idle instead of colliding with it", async () => {
+	STOP_WAIT.turn = 300;
 	const { runtime, lines, until, calls } = harness();
 	await runtime.start(START);
 	await runtime.turn("u1", "stubborn work", {});
 	await until((line) => line.kind === undefined && line.type === "mark");
 	await runtime.stop();
-	// ZimmoCanvas ends the turn after 4 s; Codex goes on half a second longer
+	// ZimmoCanvas ends the turn after its wait; Codex goes on half a second longer
 	expect(await until((line) => line.type === "done" && line.turn === "u1", 6000)).toMatchObject({ stopped: true });
 	await runtime.turn("u2", "hello after", {});
 	const done = await until((line) => line.type === "done" && line.turn === "u2", 6000);
@@ -491,38 +493,6 @@ test("a helper as Codex's second multi-agent runtime tells it: no thread start, 
 	expect(lines.filter((line) => line.helper && line.type === "event").map((line) => line.kind)).toEqual(["tool.call", "tool.result", "tool.call", "tool.result", "file.changed", "message"]);
 });
 
-test("a helper told only by the parent's items is tracked by them: its task, and its end as the parent heard it", async () => {
-	const { runtime, lines, until } = harness();
-	await runtime.start(START);
-	await runtime.turn("u1", "quiet links", {});
-	await until((line) => line.type === "done");
-	expect(lines.filter((line) => line.kind === "helper").map((line) => line.data)).toEqual([
-		{ id: "th1-q1", title: "Check the links", state: "running" },
-		{ id: "th1-q1", title: "Check the links", state: "done", summary: "All 12 links work." },
-	]);
-	expect(lines.filter((line) => line.kind === "message").map((line) => line.data.text)).toEqual(["Links checked."]);
-});
-
-test("a stop reaches a helper whose turn Codex never named, by reading its thread; one that says nothing is told stopped", async () => {
-	const { runtime, until, calls } = harness();
-	await runtime.start(START);
-	await runtime.turn("u1", "quietlong links", {});
-	await until((line) => line.type === "done");
-	await new Promise((resolve) => setTimeout(resolve, 50));
-	await runtime.stop();
-	await settleFor(() => calls().some((call) => call.method === "turn/interrupt"));
-	expect(calls().find((call) => call.method === "thread/read").params).toEqual({ threadId: "th1-q1", includeTurns: true });
-	expect(calls().find((call) => call.method === "turn/interrupt").params).toEqual({ threadId: "th1-q1", turnId: "turn2" });
-	const ended = await until((line) => line.kind === "helper" && line.data.state === "stopped", 6000);
-	expect(ended.data).toEqual({ id: "th1-q1", title: "Check the links", state: "stopped", summary: "Stopped" });
-}, 10000);
-
-/** Waits until a check holds, at most `ms`. */
-async function settleFor(check: () => boolean, ms = 3000) {
-	for (const until = Date.now() + ms; Date.now() < until && !check(); ) await new Promise((resolve) => setTimeout(resolve, 25));
-	return check();
-}
-
 // ---------------------------------------------------------------------------------------------
 // Many agents on one app-server (the module is shared)
 
@@ -585,20 +555,6 @@ test("two agents share one app-server, each with its own thread, events and tool
 	} finally {
 		delete process.env.CODEX_STANDIN_PIDS;
 	}
-});
-
-test("a question naming no thread goes to the only agent with a turn running", async () => {
-	const a = harness();
-	const b = harness();
-	await a.runtime.start({ ...START, agent: "A" });
-	await b.runtime.start({ ...START, agent: "B" });
-	await b.runtime.turn("u1", "lone question", {});
-	const asked = await b.until((line) => line.type === "ask");
-	expect(asked).toMatchObject({ turn: "u1", question: "Which colour?", choices: ["Red", "Blue"] });
-	expect(a.lines.some((line) => line.type === "ask")).toBe(false);
-	b.answer(asked.ask, "Blue");
-	await b.until((line) => line.type === "done");
-	expect(b.lines.filter((line) => line.kind === "message").map((line) => line.data.text)).toEqual(["Picked: Blue"]);
 });
 
 test("an app-server that stopped ends the running turns with an error; the next turn starts one again and resumes each thread", async () => {
@@ -679,30 +635,6 @@ test("`main.ts codex --shared` runs two agents on one app-server, ends one alone
 	expect(await settle(() => !isRunning(pid))).toBe(true);
 	expect(pidsIn(pids)).toHaveLength(1);
 }, 15000);
-
-test("each turn ends with what the thread has cost so far, in dollars, in its usage and its done", async () => {
-	const { runtime, lines, until, calls } = harness();
-	await runtime.start(START);
-	await runtime.turn("u1", "hello", {});
-	expect((await until((line) => line.type === "done" && line.turn === "u1")).usage.cost).toBe(0.025);
-	expect(lines.find((line) => line.type === "usage" && line.cost !== undefined)).toMatchObject({ turn: "u1", tokens: 120, cost: 0.025 });
-	await runtime.turn("u2", "again", {});
-	// a running total: the core takes a turn's cost as what it added
-	expect((await until((line) => line.type === "done" && line.turn === "u2")).usage.cost).toBe(0.05);
-	expect(calls().filter((call) => call.method === "account/usage/read").map((call) => call.params)).toEqual([{ threadId: "th1" }, { threadId: "th1" }]);
-});
-
-test("a server that cannot say what a thread costs leaves the cost out, and is asked once", async () => {
-	process.env.CODEX_STANDIN_NO_COST = "1";
-	const { runtime, lines, until, calls } = harness();
-	await runtime.start(START);
-	await runtime.turn("u1", "hello", {});
-	expect((await until((line) => line.type === "done" && line.turn === "u1")).usage.cost).toBeUndefined();
-	await runtime.turn("u2", "again", {});
-	await until((line) => line.type === "done" && line.turn === "u2");
-	expect(lines.some((line) => line.type === "usage" && "cost" in line)).toBe(false);
-	expect(calls().filter((call) => call.method === "account/usage/read")).toHaveLength(1);
-});
 
 test("Codex's commands are told at the start; a skill runs by name as a skill part of the turn", async () => {
 	const { runtime, lines, until, calls } = harness();

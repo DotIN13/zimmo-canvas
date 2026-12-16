@@ -164,7 +164,7 @@ Beside a card's index.html in cards/<name>/. card.create writes it; edit it to c
 | `version` | 1 | The manifest's own version. |
 | `title` | string | Its title, said as a finding. |
 | `size` | { width, height } | Its size when placed, in canvas units; 1000 by 625 by default. |
-| `grow` | boolean | True: as tall as its content, instead of its size's height. |
+| `grow` | boolean | True, and what card.create writes: its box on a canvas is always as tall as its contents, so nothing in it scrolls. False: its box keeps the height it is given, and longer contents scroll. One placement can say otherwise with `grow` on its item. |
 | `files` | string[] | Its parts (index.html, its css, js, jsx and json, kept in its history and refreshed when changed), assets it uses, and outside files it may load. |
 | `accent` | "#rrggbb" \| "app" | Optional. The card's accent colour (--z-accent and its shades): a hex colour that suits its content, or app to follow the accent the person chose in Settings. Left out, the theme's own blue. |
 | `color` | string | Optional. A hex colour: the hue of the card's box on its canvas's tile on Home. Left out, its accent when that is a hex colour, else the main colour of the card's picture is taken; with neither, the box is grey. |

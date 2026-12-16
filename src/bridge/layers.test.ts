@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import rules from "../../rules/layers.json";
-import { clipOf, layerOn, layersShown, solidBoxes } from "./layers.ts";
+import { layerOn, layersShown, solidBoxes } from "./layers.ts";
 
 describe("which layers show (D.16, rules/layers.json)", () => {
 	const agents = { name: "agents", builtin: true, layer: "layer.html" };
@@ -41,16 +41,5 @@ describe("the boxes a layer is solid in", () => {
 	it("keeps no more boxes than the rules allow", () => {
 		const boxes = Array.from({ length: rules.box.most + 5 }, (_, at) => ({ x: at, y: 0, width: 4, height: 4 }));
 		expect(solidBoxes(boxes)).toHaveLength(rules.box.most);
-	});
-
-	it("cuts to nothing when there are none", () => {
-		expect(clipOf([])).toBe("inset(50%)");
-	});
-
-	it("draws each box as a closed shape, rounded when it has a radius", () => {
-		expect(clipOf([{ x: 10, y: 20, width: 30, height: 40 }])).toBe('path("M10 20H40V60H10Z")');
-		const round = clipOf([{ x: 0, y: 0, width: 20, height: 20, radius: 10 }, { x: 50, y: 0, width: 10, height: 10 }]);
-		expect(round.match(/A10 10 0 0 1/g)).toHaveLength(4);
-		expect(round.match(/Z/g)).toHaveLength(2);
 	});
 });

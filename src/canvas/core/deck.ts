@@ -3,6 +3,7 @@
 // settings). The store is filled once and then kept current by the core's events, so no screen
 // asks for a list of its own.
 
+import type { Notice } from "../../look/Notices.tsx";
 import { switchTheme } from "../../look/theme.ts";
 import { createStore, reconcile } from "solid-js";
 import type { Agent, Answer, App, Args, CallName, Canvas, Card, Notification, Window } from "../../api/gen/api.ts";
@@ -91,7 +92,7 @@ export interface Deck {
 	marks: Record<string, Mark>;
 	theme: "light" | "dark";
 	/** What went wrong lately, for the person to see and dismiss. One that is `leaving` is on its way out. */
-	notices: { id: number; text: string; kind: "error" | "info"; leaving?: boolean; action?: { label: string; run(): void } }[];
+	notices: Notice[];
 }
 
 const emptyWorkspace: Workspace = { desktop: "#canvas/home", desktops: {}, everywhere: [], home: {}, composer: { open: false, agent: null } };

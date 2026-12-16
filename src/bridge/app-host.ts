@@ -16,6 +16,7 @@ import { makeReporter } from "./report.ts";
 import { readState } from "./state.ts";
 import { makeChrome, WORDS } from "./chrome.ts";
 import type { MountApp, Mounted } from "./host-face.ts";
+import { playsAloud } from "./playing.ts";
 
 /** The event an app's /zimmo.js sends to its iframe element to get the bridge at once (app.ts). */
 export const WANTED = "zimmo-wanted";
@@ -211,11 +212,11 @@ export function mountAppWith(parts: AppParts): MountApp {
 				return current.control.runControl(controlName, args, report, asker);
 			},
 			holdsFocus: () => document.activeElement === iframe,
-			contentHeight() {
+			busy() {
 				try {
-					return Math.ceil(iframe.contentDocument?.documentElement.scrollHeight ?? 0);
+					return document.activeElement === iframe || playsAloud(iframe.contentDocument);
 				} catch {
-					return 0;
+					return false;
 				}
 			},
 			dispose() {

@@ -1,10 +1,10 @@
 // What ZimmoCanvas says of Codex before any agent runs: what it can do, what the server can confine,
 // the keys and sign-ins it takes, and the models an account can use.
 
-import type { Json } from "../contract.ts";
+import type { Json, PlanLimits } from "../contract.ts";
 import type { Confines } from "../sandbox.ts";
-import { open, quit } from "./app-server.ts";
-import { EFFORTS, modelsOf } from "./events.ts";
+import { open, type Peer, quit } from "./app-server.ts";
+import { EFFORTS, limitsOf, modelsOf } from "./events.ts";
 import { FOLDER_ENV, LOGINS } from "./login.ts";
 import { KEY } from "./options.ts";
 
@@ -63,16 +63,34 @@ export async function codexListed(): Promise<Json> {
 	};
 }
 
-/** The models the account in this environment (its CODEX_HOME, or a key) can use, from an app-server of its own: model/list, no turn. */
-export async function codexModels(): Promise<Json[]> {
+/** Asks Codex something as the account in this environment (its CODEX_HOME, or a key), from an app-server of its own, with no turn. */
+async function silently<T>(ask: (peer: Peer) => Promise<T>): Promise<T> {
 	const peer = open({ ...process.env }, async () => null, () => undefined, () => undefined);
 	try {
 		await peer.call("initialize", { clientInfo: { name: "zimmocanvas", title: "ZimmoCanvas", version: "0.1.0" }, capabilities: { experimentalApi: true } });
 		peer.notify("initialized");
-		const listed = await peer.call("model/list", { limit: 100 });
-		const models = modelsOf(listed?.data);
-		return models.length ? [{ id: "default", title: "Default" }, ...models] : [];
+		return await ask(peer);
 	} finally {
 		quit(peer);
 	}
+}
+
+/** The models the account in this environment can use. */
+export async function codexModels(): Promise<Json[]> {
+	const listed = await silently((peer) => peer.call("model/list", { limit: 100 }));
+	const models = modelsOf(listed?.data);
+	return models.length ? [{ id: "default", title: "Default" }, ...models] : [];
+}
+
+/** How far the plan of the account in this environment is used. */
+export async function codexLimits(): Promise<PlanLimits> {
+	const said = await silently((peer) => peer.call("account/rateLimits/read"));
+	if (!said?.rateLimits) throw new Error("Codex did not say how much of the plan is used");
+	const { planType, limitId } = said.rateLimits;
+	// a model with limits of its own has them beside the plan's, under a name
+	const named = Object.entries((said.rateLimitsByLimitId ?? {}) as Record<string, Json>).filter(([id, one]) => id !== limitId && one?.limitName);
+	return {
+		plan: typeof planType === "string" ? planType : null,
+		limits: [...limitsOf(said.rateLimits), ...named.flatMap(([id, one]) => limitsOf(one).map((limit) => ({ ...limit, window: `${limit.window}_${id}`, title: String(one.limitName) })))],
+	};
 }

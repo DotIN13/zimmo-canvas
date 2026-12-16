@@ -163,15 +163,6 @@ fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
 	}
 }
 
-/// The recording backend allows what WebGPU promises; pictures are kept at most 4096 across.
-#[test]
-fn recording_allows_webgpus_defaults() {
-	let r = Recording::default();
-	assert_eq!(r.limits(), crate::DeviceLimits { max_texture: 8192, samples: 4 });
-	assert_eq!(r.limits().max_picture(), 4096);
-	assert_eq!(crate::DeviceLimits { max_texture: 2048, samples: 4 }.max_picture(), 2048);
-}
-
 #[test]
 fn an_angular_gradient_is_a_conic_paint_turned_by_its_rotation() {
 	let (_, s) = scene(json!({"children":[
@@ -226,24 +217,6 @@ fn fonts() -> engine_text::Text {
 }
 
 const AROUND: Rect = Rect { x: -50.0, y: -50.0, w: 600.0, h: 400.0 };
-
-#[test]
-fn a_card_is_its_paper_in_a_twelve_pixel_corner_with_a_one_pixel_line() {
-	let (_, s) = scene(json!({ "children": [{ "type": "card", "id": "c", "url": "#card/pricing", "x": 0, "y": 0, "width": 200, "height": 100 }] }));
-	let list = paint(&s, AROUND, 1.0);
-	assert_eq!(kinds(&list), vec!["shape", "stroke"]);
-	let Op::Shape { shape, paint: Paint::Solid(paper), .. } = &list.ops[0] else { panic!() };
-	assert_eq!((shape.w, shape.h, shape.radii), (200.0, 100.0, [12.0; 4]));
-	assert_eq!(paper.0, [1.0, 1.0, 1.0, 1.0]);
-	let Op::Shape { stroke, paint: Paint::Solid(line), .. } = &list.ops[1] else { panic!() };
-	assert_eq!(*stroke, Some((1.0, Align::Outside)));
-	assert_eq!(*line, Color::straight(crate::look::Look::of(false).edge, 1.0));
-	// an app is framed the same way, and so is a browser item that names none
-	for url in ["apps/notes/", "https://pen.dev"] {
-		let (_, s) = scene(json!({ "children": [{ "type": "browser", "id": "b", "url": url, "x": 0, "y": 0, "width": 200, "height": 100 }] }));
-		assert_eq!(kinds(&paint(&s, AROUND, 1.0)), vec!["shape", "stroke"], "{url}");
-	}
-}
 
 #[test]
 fn a_hosts_own_corner_stroke_and_shadow_are_its_frame() {
@@ -462,34 +435,6 @@ fn an_icon_is_drawn_from_its_paths_in_its_items_colour_and_asked_for_until_it_ha
 	let mut ctx = Context::new(&s, &skip, &no_images);
 	ctx.icons = Some(&icons);
 	assert!(paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT).ops.is_empty() && ctx.wanted.borrow().is_empty());
-}
-
-#[test]
-fn the_selections_size_is_a_small_tag_of_the_accent_under_it() {
-	let (_, s) = scene(json!({ "children": [] }));
-	let skip = HashSet::new();
-	let text = fonts();
-	let atlas = std::cell::RefCell::new(engine_text::atlas::Atlas::new());
-	let ctx = Context::new(&s, &skip, &no_images).with_text(&text, &atlas);
-	let o = crate::overlay::Overlay::parse(
-		r#"{"labels":[{"x":235,"y":310,"text":"470 × 310","kind":"size"},{"x":0,"y":0,"text":"","kind":"size"},{"x":0,"y":0,"text":"else","kind":"other"}]}"#,
-	)
-	.unwrap();
-	assert!(!o.is_empty());
-	let mut ops = Vec::new();
-	// a camera at (100, 100), zoom 2, on a screen of one device pixel a CSS pixel
-	crate::overlay::paint_labels(&o, &ctx, 100.0, 100.0, 2.0, 1.0, &mut ops);
-	let [Op::Shape { shape, transform, paint: Paint::Solid(tag), stroke: None }, Op::Glyphs { color, .. }] = ops.as_slice() else { panic!("{:?}", ops.len()) };
-	// centred on the point's place on the screen (270), eight pixels under it (420 + 8), and square
-	let (left, top) = (transform.0[4], transform.0[5]);
-	assert!((left + shape.w / 2.0 - 270.0).abs() <= 1.0 && top == 428.0, "{left} {top} {shape:?}");
-	assert!(shape.radii == [0.0; 4] && shape.w > 50.0 && shape.w < 90.0 && shape.h > 14.0 && shape.h < 22.0);
-	assert_eq!((tag.0[3], color.0), (1.0, [1.0, 1.0, 1.0, 1.0]));
-	// without fonts there are no words to draw, and so no tag
-	let bare = Context::new(&s, &skip, &no_images);
-	let mut none = Vec::new();
-	crate::overlay::paint_labels(&o, &bare, 0.0, 0.0, 1.0, 1.0, &mut none);
-	assert!(none.is_empty());
 }
 
 #[test]

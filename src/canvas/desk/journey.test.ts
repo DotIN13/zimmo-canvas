@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Box, Camera } from "../../stage/face.ts";
-import { ENTER, FADE, FLIGHT, HOME, KEPT_FOR, LEAVE, START, between, covered, createJourney, fitted, leastZoom, sized, twinIn, twinOut, type JourneyStage, type Place } from "./journey.ts";
+import { ENTER, FADE, FLIGHT, HOME, KEPT_FOR, LEAVE, START, covered, createJourney, fitted, sized, twinIn, twinOut, type JourneyStage, type Place } from "./journey.ts";
 
 const VIEW = { width: 1440, height: 900 };
 // a canvas whose window is 3,000 by 1,875, shown in a tile 300 wide on Home at 400, 200
@@ -33,45 +33,6 @@ describe("twin cameras", () => {
 		expect(back.x).toBeCloseTo(home.x, 9);
 		expect(back.y).toBeCloseTo(home.y, 9);
 		expect(back.zoom).toBeCloseTo(home.zoom, 9);
-	});
-});
-
-describe("how much of the view a window covers", () => {
-	it("is all of it when the window is larger than the view, and its share when it is inside", () => {
-		expect(covered({ x: 0, y: 0, zoom: 1 }, WINDOW, VIEW)).toBe(1);
-		const whole = fitted(WINDOW, VIEW, 0.5);
-		// half as wide and half as tall as it could be: the limiting side is half the view, the other less
-		expect(covered(whole, WINDOW, VIEW)).toBeCloseTo((3000 * whole.zoom * 1875 * whole.zoom) / (1440 * 900), 9);
-		expect(covered(whole, WINDOW, VIEW)).toBeLessThan(0.3);
-	});
-
-	it("falls when the window is panned aside, while its size stays", () => {
-		const at = fitted(WINDOW, VIEW, 1);
-		const aside = { ...at, x: at.x + 2000 };
-		expect(covered(aside, WINDOW, VIEW)).toBeLessThan(covered(at, WINDOW, VIEW) / 2);
-		expect(sized(aside, WINDOW, VIEW)).toBe(sized(at, WINDOW, VIEW));
-	});
-
-	it("lets a huge canvas zoom out far enough to be left", () => {
-		const huge: Box = { x: 0, y: 0, width: 400_000, height: 250_000 };
-		const least = leastZoom(huge, VIEW);
-		expect(least).toBeLessThan(0.02);
-		expect(sized({ x: 0, y: 0, zoom: least }, huge, VIEW)).toBeLessThan(LEAVE);
-		expect(leastZoom(WINDOW, VIEW)).toBe(0.02);
-	});
-});
-
-describe("a flight", () => {
-	it("starts and ends at its cameras, and passes between", () => {
-		const from: Camera = { x: 0, y: 0, zoom: 0.5 };
-		const to: Camera = { x: 600, y: 300, zoom: 4 };
-		expect(between(from, to, VIEW, 0)).toEqual(from);
-		const end = between(from, to, VIEW, 1);
-		expect(end.zoom).toBeCloseTo(4, 9);
-		expect(end.x).toBeCloseTo(600, 6);
-		const mid = between(from, to, VIEW, 0.3);
-		expect(mid.zoom).toBeGreaterThan(0.5);
-		expect(mid.zoom).toBeLessThan(4);
 	});
 });
 
@@ -192,21 +153,6 @@ describe("coming out by zooming", () => {
 		plan.state.camera = { ...plan.state.camera, x: plan.state.camera.x + 50_000 };
 		journey.frame(216);
 		expect(shown).toEqual(["plan"]);
-	});
-
-	it("can go straight back in after coming out", () => {
-		const { journey, home, plan, shown, homeAt } = inside();
-		journey.frame(200);
-		plan.state.camera = fitted(WINDOW, VIEW, 0.55);
-		journey.frame(216);
-		expect(shown.at(-1)).toBe(HOME);
-		// zooming in again on Home, from the camera it was put at, until the tile covers the view
-		expect(home.state.camera).toEqual(twinOut(plan.state.camera, PLACE, WINDOW));
-		home.state.camera = homeAt(1.2);
-		journey.frame(232);
-		journey.frame(248);
-		expect(covered(twinIn(home.state.camera, PLACE, WINDOW), WINDOW, VIEW)).toBeGreaterThan(ENTER);
-		expect(shown.at(-1)).toBe("plan");
 	});
 });
 

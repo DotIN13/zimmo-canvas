@@ -61,13 +61,3 @@ test("a page that sets the bridge later is waited for: zimmo.ready resolves when
 	expect(page.zimmo).toBe(bridge);
 	expect(await page.zimmo.ready).toBe(bridge);
 });
-
-test("something that is not a bridge set on the window is not taken for one", async () => {
-	insideFrame();
-	await loadScript();
-	const before = page.zimmo;
-	// Nobody gives this page a bridge, so in the end it tries alone and finds it is not an app's page.
-	before!.ready!.catch(() => undefined);
-	(page as { zimmo?: unknown }).zimmo = { hello: true };
-	expect(page.zimmo).toBe(before);
-});

@@ -92,6 +92,7 @@ pub struct Core {
 	pub agents: agents::Agents,
 	pub pictures: pictures::Pictures,
 	pub outlines: canvas::outlines::Outlines,
+	pub fits: canvas::fit::Fits,
 	pub documents: documents::Documents,
 	pub notifications: notifications::Notifications,
 	pub compile: compile::Compile,
@@ -114,6 +115,7 @@ impl Core {
 		canvas::cards::bind(&mut table);
 		canvas::state::bind(&mut table);
 		canvas::exposures::bind(&mut table);
+		canvas::fit::bind(&mut table);
 		canvas::controls::bind(&mut table);
 		canvas::links::bind(&mut table);
 		canvas::outlines::bind(&mut table);
@@ -154,6 +156,7 @@ impl Core {
 			agents: Default::default(),
 			pictures: Default::default(),
 			outlines: Default::default(),
+			fits: Default::default(),
 			documents: Default::default(),
 			notifications: Default::default(),
 			compile: Default::default(),
@@ -223,6 +226,7 @@ impl Core {
 				ticks += 1;
 				core.canvases.write_out(&core, false);
 				core.outlines.remake_waiting(&core);
+				canvas::fit::measure_waiting(&core);
 				core.workspace.write_out(&core, false);
 				core.states.tell_editors(&core);
 				if ticks.is_multiple_of(4) && core.options.narrate {
@@ -272,6 +276,12 @@ impl Core {
 			self.db.log_event(event.seq, event.time, event.name, event.about.as_deref(), &event.data.to_string());
 		}
 	}
+}
+
+/// How long the core waits before it looks again or goes on, in milliseconds. A test waits a tenth
+/// of it: what happens is the same, sooner.
+pub(crate) const fn pause(ms: u64) -> Duration {
+	Duration::from_millis(if cfg!(test) { ms / 10 } else { ms })
 }
 
 /// Now, in epoch milliseconds.

@@ -408,7 +408,7 @@ function caretNear(elements: HTMLElement[], x: number, y: number): Caret | null 
 }
 
 /** The word around a letter of some words: where it starts and ends; the letter alone when it is not part of a word. */
-export function wordAround(words: string, at: number): [number, number] {
+function wordAround(words: string, at: number): [number, number] {
 	const part = /[\p{L}\p{N}_'’-]/u;
 	let start = Math.min(at, words.length);
 	let end = start;

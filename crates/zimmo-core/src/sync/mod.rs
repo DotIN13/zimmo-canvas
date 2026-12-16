@@ -418,7 +418,7 @@ async fn signin(core: Arc<Core>, args: Value, _: Caller) -> Answer {
 	tokio::spawn(async move {
 		let core = waiting;
 		let gave_up = loop {
-			tokio::time::sleep(Duration::from_secs(2)).await;
+			tokio::time::sleep(crate::pause(2000)).await;
 			if now() > until {
 				break Some("The code was not typed in time. Sign in again".to_string());
 			}

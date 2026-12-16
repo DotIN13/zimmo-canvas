@@ -125,15 +125,17 @@ The engine decides the state each frame (`web/src/hosts.rs`):
 
 | State | When |
 |---|---|
-| 0 far | not mounted: more than a screen from the view, or put out by the limits; a portal, always |
+| 0 far | not mounted: away from the view, a card drawn too small to read, or put out by the limits; a portal, always |
 | 1 near | mounted, off the screen |
 | 2 shown | mounted, on the screen |
 | 3 active | selected, or entered; wherever it is |
 
-A host is mounted when its box comes within one screen of the view on any side, and stays mounted
-until it is more than three screens away. At most 40 cards and 6 apps are mounted: past that, the
-ones seen on screen longest ago go first, and an active one never does. The four figures are read
-from `rules/devices.json`, under "hosts". The engine draws the
+A host is mounted when its box comes within half a screen of the view on any side, and stays mounted
+until it is more than one screen away. At most 40 cards and 6 apps are mounted: past that, the
+ones seen on screen longest ago go first, and an active one never does. A card is mounted when it
+is drawn at 0.4 of its own size or more and let go under 0.3, unless the person went into it or
+the page said it has no picture. The six figures are read from `rules/devices.json`, under
+"hosts". The engine draws the
 picture of every host that has one, whatever its state, under the page's own element, so a host
 the shell has not woken yet is never an empty box.
 

@@ -11,7 +11,7 @@
 //   fork    → `session/fork` of the whole session, so only from the newest turn (`can.fork: "latest"`);
 //             the copy is let go here and said as `forked`, for the new agent to resume
 //
-// While a turn runs its words are streamed as `delta`s, at most DELTA_EVERY apart, and kept whole for
+// While a turn runs its words are streamed as `delta`s, at least DELTA_GAP apart, and kept whole for
 // its closing `message`; the agent's plan is the turn's to-do list (`todo`), sent whole each time.
 //
 // The agent asks back while a prompt runs: `session/request_permission` becomes an ask (or is
@@ -30,9 +30,12 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type Asks, asks } from "../asks.ts";
 import type { Json, Runtime, RuntimeModule, Wire } from "../contract.ts";
+import { DELTA_GAP } from "../deltas.ts";
 import { binOf, folderOf, installRuntime } from "../installs.ts";
 import { guideFor, type GuideHow, wordsOf } from "../instructions.ts";
+import { takeMarks } from "../marks.ts";
 import { picturesOf } from "../pictures.ts";
 import type { Rules } from "../sandbox.ts";
 import { confined } from "../seatbelt.ts";
@@ -55,9 +58,6 @@ const STOP_WAIT = 4000;
 /** How long closing waits for the agent to answer `session/close` before its process is ended. */
 const CLOSE_WAIT = 1000;
 
-/** The least time between two `delta`s of a turn's words: at most 20 a second. */
-const DELTA_EVERY = 50;
-
 /** A turn's number ("u7" is 7), or null for a turn the person did not start. */
 const turnNumber = (turn: string): number | null => {
 	const found = /^u(\d+)$/.exec(turn);
@@ -73,7 +73,7 @@ export interface Heard {
 }
 
 /** What an ACP runtime can do, before its agent is asked (the Descriptor's `can`). */
-export function staticCan(agent: AcpAgent): Json {
+function staticCan(agent: AcpAgent): Json {
 	const effort = [...new Set(agent.models.flatMap((model) => model.effort ?? []))];
 	return {
 		steer: "none",
@@ -247,7 +247,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 	let stderrTail = "";
 	let effortSaid = "";
 	/** A turn; `sent` once its prompt has gone to the agent, so what a stopped prompt still says is not taken as its. */
-	type Turn = { id: string; started: number; tracker: Tracker; stopped: boolean; done: boolean; sent: boolean; asks: Set<{ withdraw(): void }>; streaming: ReturnType<typeof setTimeout> | null };
+	type Turn = { id: string; started: number; tracker: Tracker; stopped: boolean; done: boolean; sent: boolean; asks: Asks; streaming: ReturnType<typeof setTimeout> | null };
 	let current: Turn | null = null;
 	/** Settles when the last prompt sent has been answered, however it ended. */
 	let prompting: Promise<void> = Promise.resolve();
@@ -256,11 +256,6 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 	let canSaid = "";
 	/** The session each turn's prompt went to, by turn (the `mark`s, also the core's from earlier runs). */
 	const marks = new Map<string, string>();
-
-	/** Takes the core's marks for turns this runtime has not seen itself. */
-	function takeMarks(given: Json) {
-		for (const [turn, mark] of Object.entries(given && typeof given === "object" ? given : {})) if (!marks.has(turn) && typeof mark === "string") marks.set(turn, mark);
-	}
 
 	/** The newest turn whose prompt reached this session, by number, or 0 when none did. */
 	function newestTurn(): number {
@@ -302,7 +297,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 		turn.streaming = setTimeout(() => {
 			turn.streaming = null;
 			if (!turn.done) out(turn, takeDelta(turn.tracker));
-		}, DELTA_EVERY);
+		}, DELTA_GAP);
 	}
 
 	/** Ends a turn once: what is left of its words, its figures, then its `done`. */
@@ -311,8 +306,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 		turn.done = true;
 		if (turn.streaming) clearTimeout(turn.streaming);
 		turn.streaming = null;
-		for (const asking of turn.asks) asking.withdraw();
-		turn.asks.clear();
+		turn.asks.withdraw();
 		out(turn, flushText(turn.tracker));
 		const usage: Json = { tokens: Number(extra.tokens) || 0, ms: Date.now() - turn.started };
 		if (extra.tokens) wire.say({ type: "usage", turn: turn.id, tokens: usage.tokens });
@@ -331,10 +325,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 			const auto = autoAnswer(String(options.permission ?? "edit"), params, writable);
 			if (auto) return { outcome: { outcome: "selected", optionId: auto } };
 			const { question, choices, detail } = permissionAsk(params);
-			const asking = wire.ask(turn.id, question, choices, detail);
-			turn.asks.add(asking);
-			const value = await asking.answer;
-			turn.asks.delete(asking);
+			const value = await turn.asks.ask(turn.id, question, choices, detail);
 			return outcomeOf(params, turn.stopped ? null : value);
 		}
 		if (method === "elicitation/create") {
@@ -343,10 +334,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 			if (params?.mode !== "form") return { action: "decline" };
 			const content: Json = {};
 			for (const field of formQuestions(params)) {
-				const asking = wire.ask(turn.id, field.question, field.choices);
-				turn.asks.add(asking);
-				const value = await asking.answer;
-				turn.asks.delete(asking);
+				const value = await turn.asks.ask(turn.id, field.question, field.choices);
 				if (value === null || turn.stopped) return { action: "cancel" };
 				content[field.key] = formValue(field, value);
 			}
@@ -587,7 +575,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 			options = given ?? {};
 			rules = options.sandbox && typeof options.sandbox === "object" ? (options.sandbox as Rules) : null;
 			session = typeof options.session === "string" && options.session ? options.session : null;
-			takeMarks(options.marks);
+			takeMarks(marks, options.marks);
 			// an agent that is there is started at once, so `ready` says what it can really do; one that is not installs at its first turn
 			if (programOf(agent) && !(rules && !acpConfines().files)) {
 				try {
@@ -603,7 +591,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 				wire.say({ type: "done", turn: id, usage: {}, error: "Another turn is still running" });
 				return;
 			}
-			const turn: Turn = { id, started: Date.now(), tracker: newTracker(), stopped: false, done: false, sent: false, asks: new Set(), streaming: null };
+			const turn: Turn = { id, started: Date.now(), tracker: newTracker(), stopped: false, done: false, sent: false, asks: asks(wire), streaming: null };
 			current = turn;
 			// the turn runs on its own, so settings, stops and answers are taken while it does; an agent started
 			// by it says what it really can once its session is open
@@ -616,7 +604,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 			await apply(changes);
 		},
 		async fork(fromTurn, made, given) {
-			takeMarks(given);
+			takeMarks(marks, given);
 			if (current && !current.done) throw new Error("A turn is running: fork from it once it has ended");
 			await ensure();
 			if (!conn || !session) throw new Error(`${agent.title} has no conversation to fork`);
@@ -641,8 +629,7 @@ function acpRuntime(agent: AcpAgent, wire: Wire): Runtime {
 			const turn = current;
 			if (!turn || turn.done) return;
 			turn.stopped = true;
-			for (const asking of turn.asks) asking.withdraw();
-			turn.asks.clear();
+			turn.asks.withdraw();
 			if (conn && session && turn.sent) conn.notify("session/cancel", { sessionId: session });
 			// the turn ends here and now, so a new one may start at once; it waits for this prompt's answer (run)
 			finish(turn, { stopped: true });

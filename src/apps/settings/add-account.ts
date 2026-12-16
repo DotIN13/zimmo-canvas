@@ -48,7 +48,7 @@ const CLAUDE: Kind[] = [
 
 /** The choices, two words each: "<provider> subscription" for each sign-in a runtime offers, and "<provider> API"
  *  for its key (the provider named by its key's title: "OpenAI API key" is OpenAI). Runtime by runtime, Claude's first. */
-export function kindsOf(listed: Signable[]): Kind[] {
+function kindsOf(listed: Signable[]): Kind[] {
 	const kinds = listed.flatMap((one): Kind[] => {
 		const ways = one.auth?.login ?? [];
 		const runtimeTitle = one.title ?? one.runtime;

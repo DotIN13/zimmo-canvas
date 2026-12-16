@@ -12,13 +12,14 @@
 // start left on its root (a listener, a style) reaches the next. A start that fails leaves what
 // the last good start drew, with the failure shown over it.
 //
-// A card at rest costs one host element, one small style element and two listeners on its root
-// (presses on links, forms sent). It has no observer and no timer; its frame loops stop while it
-// is asleep (bridge.ts). docs/HOSTS.md has the whole of it.
+// A card at rest costs one host element, one small style element, two listeners on its root
+// (presses on links, forms sent) and one observer of its size (fit.ts). It has no timer; its frame
+// loops stop while it is asleep (bridge.ts). docs/HOSTS.md has the whole of it.
 
 import type { Json, Url } from "../api/gen/api.ts";
 import { BridgeError, makeBridge, messageOf, waitingStateRead, type BridgeHost } from "./bridge.ts";
 import type { Bridge, BridgeControl, BridgeDeps, View } from "./face.ts";
+import { keepFitting, layOut, type Contents } from "./fit.ts";
 import { makeReporter } from "./report.ts";
 import { accentFor } from "../apps/shared/accent.ts";
 import { switchTheme } from "../look/theme.ts";
@@ -30,6 +31,7 @@ import { makeChrome, WORDS } from "./chrome.ts";
 import type { CardManifest, MountCard, Mounted } from "./host-face.ts";
 import { asOldCard, type CardObject } from "./old-card.ts";
 import { readPiece, type Piece } from "./piece.ts";
+import { playsAloud } from "./playing.ts";
 import { IDLE, refreshStep, type RefreshEvent } from "./refresh.ts";
 import { sharedStyles } from "./styles.ts";
 
@@ -92,6 +94,8 @@ export function mountCardWith(parts: CardParts): MountCard {
 		let machine = IDLE;
 		let settleTimer: ReturnType<typeof setTimeout> | undefined;
 		let leaving: AbortController | undefined;
+		/** Who hears how tall its contents are. */
+		let hearContents: ((contents: Contents) => void) | undefined;
 
 		let settleFirst!: (result: { ok: boolean; error?: string }) => void;
 		const started = new Promise<{ ok: boolean; error?: string }>((resolve) => (settleFirst = resolve));
@@ -155,6 +159,8 @@ export function mountCardWith(parts: CardParts): MountCard {
 				picture?.remove();
 				next.host.style.visibility = "";
 				run = next;
+				const fitting = keepFitting(next.host, next.body, (contents) => hearContents?.(contents));
+				next.cleanups.push(fitting.stop);
 				version = startVersion;
 				chrome.clearPanel();
 				for (const module of modules) {
@@ -168,6 +174,7 @@ export function mountCardWith(parts: CardParts): MountCard {
 					if (stale()) return;
 				}
 				picture = undefined;
+				fitting.look();
 				settled({ ok: true }, startVersion);
 			} catch (error) {
 				if (stale()) return;
@@ -391,7 +398,9 @@ export function mountCardWith(parts: CardParts): MountCard {
 				return run.control.runControl(name, args, report);
 			},
 			holdsFocus,
-			contentHeight: () => (run ? Math.ceil(run.body.scrollHeight) : 0),
+			busy: () => holdsFocus() || playsAloud(run?.root),
+			contents: () => run && layOut(run.body),
+			onContents: (hear) => void (hearContents = hear),
 			dispose() {
 				if (disposed) return;
 				disposed = true;

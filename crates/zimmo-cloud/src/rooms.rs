@@ -393,8 +393,7 @@ mod tests {
 	use zimmo_history::{CanvasHistory, Meta};
 
 	fn rooms(name: &str) -> Rooms {
-		let folder = std::env::temp_dir().join(format!("zc-cloud-rooms-{name}-{}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&folder);
+		let folder = crate::testing::scratch(&format!("rooms-{name}"));
 		Rooms::new(folder)
 	}
 

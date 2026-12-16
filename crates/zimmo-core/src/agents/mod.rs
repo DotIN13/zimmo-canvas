@@ -10,6 +10,7 @@ pub mod accounts;
 pub mod assistants;
 pub mod conversations;
 pub mod installs;
+pub mod limits;
 pub mod narrator;
 pub mod presence;
 pub mod progress;
@@ -67,8 +68,10 @@ pub struct Agents {
 	pub(crate) narrator: narrator::Narrator,
 	/// The files agents' runtimes said they wrote, each with who, in which turn and when (B.5).
 	pub(crate) wrote: Mutex<HashMap<String, (String, Option<String>, u64)>>,
-	/// What runtimes said of their accounts (E.8): the models each lists, and its plan limits.
+	/// The models runtimes listed for their accounts (E.8).
 	pub(crate) accounts_said: abilities::AccountsSaid,
+	/// How far accounts' plans are used (3.22).
+	pub(crate) limits: limits::Limits,
 	/// Questions to runtimes about what fills their context window, waiting for the answer, by id (3.22).
 	pub(crate) context_asks: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
 	/// Worker turns followed for personal assistants (3.21): what comes back goes to them.
@@ -248,6 +251,7 @@ pub fn bind(table: &mut Table) {
 	});
 	runtimes::bind(table);
 	abilities::bind(table);
+	limits::bind(table);
 	assistants::bind(table);
 	accounts::bind(table);
 	signin::bind(table);

@@ -70,8 +70,7 @@ async fn a_backup_opens_as_a_cloud_a_damaged_one_is_found_out_and_only_unnamed_f
 	assert_eq!(ask(run.port, "POST", &format!("/api/shares/{id}/publish"), &[("Authorization", &bearer)], Some(json!({ "files": files }))).await.0, 200);
 
 	// the backup is made while the machine is still on the line, and reads whole
-	let to = std::env::temp_dir().join(format!("zc-cloud-backup-{}", std::process::id()));
-	let _ = fs::remove_dir_all(&to);
+	let to = crate::testing::scratch("backup");
 	let cloud = run.cloud.clone();
 	let target = to.clone();
 	let kept = tokio::task::spawn_blocking(move || backup(&cloud, &target)).await.unwrap().unwrap();

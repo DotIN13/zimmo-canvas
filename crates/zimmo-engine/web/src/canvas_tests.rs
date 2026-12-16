@@ -316,6 +316,20 @@ fn a_frame_lays_the_tiles_then_the_hosts_pictures() {
 }
 
 #[test]
+fn a_card_told_to_have_no_picture_is_live_however_small_it_is_drawn() {
+	let mut canvas = open(&core());
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 0.1 });
+	canvas.frame(0.0);
+	assert_eq!(canvas.hosts()[1], FAR, "a picture is on its way: the card is not started for the meantime");
+	canvas.drop_picture("#card/pricing");
+	canvas.frame(16.0);
+	assert_eq!(canvas.hosts()[1], SHOWN);
+	canvas.put_picture("#card/pricing", 640, 400);
+	canvas.frame(32.0);
+	assert_eq!(canvas.hosts()[1], FAR);
+}
+
+#[test]
 fn what_a_drag_carries_is_drawn_live_until_its_tiles_come_back() {
 	let mut canvas = open(&core());
 	let mut painter = TilePainter::new("plan", &json!({ "children": [] }), false).unwrap();

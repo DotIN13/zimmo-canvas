@@ -102,7 +102,7 @@ pub fn manifest(core: &Core, name: &str) -> Value {
 		"version": 1,
 		"title": title_in(&html).unwrap_or_else(|| name.replace('-', " ")),
 		"size": { "width": 1000, "height": 625 },
-		"grow": false,
+		"grow": true,
 		"files": ["index.html"],
 	});
 	let _ = fs::write(&file, pretty(&made));
@@ -175,15 +175,7 @@ impl Cards {
 	}
 
 	pub fn names(&self, core: &Core) -> Vec<String> {
-		let mut names: Vec<String> = fs::read_dir(core.deck.cards())
-			.into_iter()
-			.flatten()
-			.flatten()
-			.filter_map(|e| e.file_name().to_str().map(str::to_string))
-			.filter(|name| self.exists(core, name))
-			.collect();
-		names.sort();
-		names
+		deck::folders_in(&core.deck.cards()).into_iter().filter(|name| self.exists(core, name)).collect()
 	}
 
 	fn load(core: &Core, holder: &Url) -> ApiResult<Open> {
@@ -383,6 +375,9 @@ fn code_changed(core: &Core, holder: &Url, changes: &[FileChange], version: &str
 	if let (Url::Card { name, .. }, true) = (holder, files.contains(&"card.json")) {
 		crate::canvas::outlines::card_changed(core, name);
 	}
+	if let Url::Card { name, .. } = holder {
+		crate::canvas::fit::measure_soon(core, name);
+	}
 	core.emit("card.changed", json!({ "url": url, "files": files, "version": version, "caller": caller.to_json() }), Some(&url));
 }
 
@@ -406,7 +401,8 @@ pub fn card_json(core: &Core, name: &str) -> Value {
 	let manifest = manifest(core, name);
 	let url = card_url(name);
 	let placements = core.db.links_to(&url).iter().filter(|row| row.show == "placed").count();
-	json!({ "url": url, "name": name, "title": manifest.get("title").and_then(Value::as_str).unwrap_or(name), "size": manifest.get("size").cloned().unwrap_or(json!({ "width": 1000, "height": 625 })), "placements": placements })
+	let (width, height) = crate::canvas::fit::own_size(core, name);
+	json!({ "url": url, "name": name, "title": manifest.get("title").and_then(Value::as_str).unwrap_or(name), "size": { "width": width, "height": height }, "placements": placements })
 }
 
 /// The first index.html of a card made without one.
@@ -433,7 +429,7 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	let size = json!({ "width": args["size"]["width"].as_f64().unwrap_or(1000.0), "height": args["size"]["height"].as_f64().unwrap_or(625.0) });
 	fs::write(
 		folder.join("card.json"),
-		pretty(&json!({ "version": 1, "title": title, "size": size, "grow": false, "files": ["index.html"] })),
+		pretty(&json!({ "version": 1, "title": title, "size": size, "grow": args["grow"].as_bool().unwrap_or(true), "files": ["index.html"] })),
 	)?;
 	fs::write(folder.join("index.html"), maybe(args, "html").map(str::to_string).unwrap_or_else(|| first_html(title, &name)))?;
 	// its history starts here, by whoever made it
@@ -449,6 +445,7 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		core.db.keep(&format!("editor:{holder}"), agent);
 	}
 	core.emit("deck.changed", json!({ "what": "cards" }), None);
+	crate::canvas::fit::measure_soon(core, &name);
 	Ok(card_json(core, &name))
 }
 

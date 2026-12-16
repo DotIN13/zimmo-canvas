@@ -167,7 +167,7 @@
 				},
 				"grow": {
 					"type": "boolean",
-					"description": "True: as tall as its content, instead of its size's height."
+					"description": "True, and what card.create writes: its box on a canvas is always as tall as its contents, so nothing in it scrolls. False: its box keeps the height it is given, and longer contents scroll. One placement can say otherwise with `grow` on its item."
 				},
 				"files": {
 					"type": "string[]",

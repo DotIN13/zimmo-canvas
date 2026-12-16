@@ -296,7 +296,7 @@ export function helperWords(row: HelperRow): string {
 }
 
 /** A plan in one line, for the status. */
-export function planWords(plan: Plan): string {
+function planWords(plan: Plan): string {
 	const kept = plan.tasks.filter((task) => task.state !== "dropped");
 	const count = `${kept.length} task${kept.length === 1 ? "" : "s"}`;
 	if (plan.state === "waiting") return `A plan of ${count} waits for you`;

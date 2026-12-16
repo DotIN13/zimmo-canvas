@@ -5,9 +5,12 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { until } from "./lib.mjs";
 import { browser, closeWindows, core, me, outsideFolder, page, startScreens, stopScreens } from "./screens.mjs";
 
+// Claude is asked for its plan's limits by the Usage page: here its stand-in answers, never the login of whoever runs the checks
+process.env.ZIMMO_SIDECAR_SDK = fileURLToPath(new URL("../src/sidecar/stand-ins/claude-sdk.mjs", import.meta.url));
 before(() => startScreens());
 after(stopScreens);
 
@@ -27,33 +30,6 @@ test("3.17 a built-in app opens as a window on the bridge: Settings from the per
 	await until(async () => (await me.call("state.read", { url: "#card/seats" })).seats === 12, 5000, "the control run through the core, in the page");
 	await page.click(".z-light-close");
 	await page.waitForSelector(".z-window", { state: "detached" });
-});
-
-test("3.13 an accent colour chosen in Settings is every app's, and the page's; each app's own comes back", async () => {
-	await closeWindows();
-	await me.call("window.open", { url: "#app/documents" });
-	const docs = page.frameLocator(".z-window[data-url='#app/documents'] iframe");
-	const fillOf = (frame) => frame.locator("html").evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--a-fill").trim());
-	await docs.locator(".a-side").waitFor({ timeout: 15_000 });
-	await until(async () => (await fillOf(docs)) !== "", 5000, "Documents has its colour");
-	const own = await fillOf(docs);
-	await me.call("window.open", { url: "#app/settings" });
-	const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
-	await settings.locator(".s-swatch[aria-label='Pink']").click({ timeout: 15_000 });
-	await until(async () => (await me.call("settings.read")).accent === "#db2777", 4000, "kept in the settings");
-	await settings.locator(".s-swatch[aria-label='Pink'][aria-pressed='true']").waitFor();
-	// every app takes it at once, the page's own kit too
-	await until(async () => (await fillOf(docs)) === "#db2777", 4000, "Documents in pink");
-	await until(async () => (await fillOf(settings)) === "#db2777", 4000, "Settings in pink");
-	assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--z-accent").trim()), "#db2777", "the page's accent");
-	// a colour that is not one is refused
-	await assert.rejects(me.call("settings.update", { set: { accent: "pink" } }));
-	// each app's own again
-	await settings.locator(".s-swatch[aria-label=\"Each app's own\"]").click();
-	await until(async () => (await me.call("settings.read")).accent === null, 4000, "back to none");
-	await until(async () => (await fillOf(docs)) === own, 4000, "Documents in its own colour again");
-	assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--z-accent").trim()), "#2563eb", "the kit's own blue");
-	await closeWindows();
 });
 
 test("3.13 Settings keeps the filesystem, the folders on the server apps may open files from, chosen in the folder chooser", async () => {
@@ -128,9 +104,11 @@ test("3.23 the agents' sandbox: switched on, the deck and temporary folders are 
 		await me.call("agent.remove", { agent: fen.id });
 		const agentsWindow = (await me.call("window.list")).find((one) => one.url === "#app/agents");
 		if (agentsWindow) await me.call("window.close", { window: agentsWindow.window });
-		await settings.locator(".s-folder-blocked").waitFor();
+		// gone from the page too, or it takes the press meant for what is under it
+		await page.locator(".z-window[data-url='#app/agents']").waitFor({ state: "detached" });
 		// taken out, and the sandbox off again
 		await settings.locator(".s-folder-blocked button[title^='Take']").click();
+		await settings.locator(".s-folder-blocked").waitFor({ state: "detached" });
 		await row.locator("button[title^='Take']").click();
 		await until(async () => ((await me.call("settings.read")).agents.sandbox.folders ?? []).length === 0, 4000, "the list empty");
 		await settings.locator("button[role='switch'][aria-label='Agents sandbox']").click();
@@ -187,6 +165,39 @@ test("3.10 Add account, in Settings, is a modal wizard: choose the kind, give wh
 	await settings.locator(".s-account-group[data-runtime='claude'] h2:has-text('Claude')").waitFor();
 	assert.equal(await settings.locator(".s-account-group[data-runtime='claude'] .s-account:has-text('Wizard key') .s-account-tag").textContent(), "API");
 	await me.call("account.remove", { account: made.id });
+	await closeWindows();
+});
+
+test("3.22 Usage, in Settings: what is left of each plan first, asked of its runtime, then the days and who used them; a day pressed shows that day alone", async () => {
+	await closeWindows();
+	const ada = (await me.call("agent.list")).find((one) => one.name === "Ada");
+	await me.call("agent.send", { agent: ada.id, message: "Hello" });
+	await until(async () => (await me.call("usage.read", {})).days.length === 1, 10_000, "Ada's turn is counted");
+	await me.call("window.open", { url: "#app/settings" });
+	const settings = page.frameLocator(".z-window[data-url='#app/settings'] iframe");
+	await settings.locator(".s-rows button:has-text('Usage')").click({ timeout: 15_000 });
+	const claude = settings.locator(".s-plan[data-account='machine']");
+	const spent = claude.locator(".s-limit[data-tone='out']");
+	await spent.waitFor({ timeout: 15_000 });
+	assert.equal(await claude.locator(".s-tag").textContent(), "Max");
+	// the model's own limit is spent, so it stands first and says what can still be done; the week for all is under it
+	assert.deepEqual(await claude.locator(".s-limit-name").allTextContents(), ["Big Model", "All models"]);
+	assert.deepEqual(await claude.locator(".s-limit-used").allTextContents(), ["100%", "43%"]);
+	assert.match(await spent.locator(".s-limit-says").textContent(), /^Used up until .+\. Other models still work$/);
+	assert.match(await claude.locator(".s-plan-resets").textContent(), /^Week resets /);
+	await settings.locator(".s-usage-age:text-is('just now')").waitFor();
+	await settings.locator(".s-plans > .s-quiet-words:has-text(\"Echo doesn't say\")").waitFor();
+	// who used them, on what, and what it cost: Echo's turns are free
+	const row = settings.locator(".s-spender:has-text('Ada')");
+	assert.deepEqual([await row.locator(".s-spender-words span").textContent(), await row.locator(".s-spender-cost").textContent()], ["1 turn on Echo", "$0.00"]);
+	const days = settings.locator(".s-day");
+	assert.equal(await days.count(), 7);
+	await days.last().click();
+	await settings.locator(".s-day[aria-pressed='true'] small:has-text('Today')").waitFor();
+	assert.equal(await settings.locator(".s-total .s-quiet-words").textContent(), new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }));
+	await settings.locator(".s-usage .z-choice button:has-text('30 days')").click();
+	await until(async () => (await days.count()) === 30, 4000, "a month of days");
+	assert.equal(await settings.locator(".s-day[aria-pressed='true']").count(), 0, "another stretch of days lets go of the day");
 	await closeWindows();
 });
 

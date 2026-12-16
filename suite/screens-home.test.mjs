@@ -21,7 +21,7 @@ test("C.7 zooming into a tile goes into its canvas only with the experimental se
 	const tile = await (await page.waitForSelector(".z-home-new-tile")).boundingBox();
 	await page.mouse.move(tile.x - tile.width * (40 / 300) - tile.width / 2, tile.y + tile.height * 0.4);
 	await page.keyboard.down("Control");
-	for (let step = 0; step < 40; step++) { await page.mouse.wheel(0, -15); await new Promise((wait) => setTimeout(wait, 20)); }
+	for (let step = 0; step < 20; step++) { await page.mouse.wheel(0, -30); await new Promise((wait) => setTimeout(wait, 20)); }
 	await page.keyboard.up("Control");
 	await new Promise((wait) => setTimeout(wait, 400));
 	assert.equal(await home(), "home", "zooming alone went into nothing");
@@ -36,7 +36,7 @@ test("C.7 zooming into a tile goes into its canvas only with the experimental se
 		await page.mouse.move(at.x, at.y);
 		await page.keyboard.down("Control");
 		try {
-			await until(async () => { await page.mouse.wheel(0, direction * 10); await new Promise((wait) => setTimeout(wait, 40)); return done(); }, 12_000, direction < 0 ? "the canvas in front" : "Home in front");
+			await until(async () => { await page.mouse.wheel(0, direction * 30); await new Promise((wait) => setTimeout(wait, 40)); return done(); }, 12_000, direction < 0 ? "the canvas in front" : "Home in front");
 		} finally {
 			await page.keyboard.up("Control");
 		}

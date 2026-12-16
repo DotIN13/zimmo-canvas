@@ -19,6 +19,7 @@ use engine_scene::hosts::{HostKind, host_of};
 use engine_scene::layout::TextStyle;
 use engine_scene::values::parse_color;
 use engine_text::Span;
+use serde_json::json;
 use std::collections::HashSet;
 
 impl Canvas {
@@ -97,6 +98,18 @@ impl Canvas {
 			let scale = self.camera.zoom * self.dpr;
 			let lifted = built(&self.atlas, || paint_area(&ctx, window, scale, Color::TRANSPARENT));
 			list.ops.extend(lifted.ops);
+		}
+		// pictures it draws here and has no copy of (the worker let go of them): asked for once
+		let drawn = ctx.drawn.take();
+		drop(ctx);
+		let mut lacking = Vec::new();
+		for (url, longer) in drawn {
+			if self.screen.image(&url).is_none() && self.images_asked.insert(url.clone()) {
+				lacking.push(json!({ "url": url, "longer": longer }));
+			}
+		}
+		if !lacking.is_empty() {
+			self.notes.push(json!({ "type": "images", "images": lacking }));
 		}
 		list
 	}

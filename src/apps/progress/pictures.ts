@@ -104,7 +104,7 @@ function progress(picture: Record<string, unknown>): Element {
 }
 
 /** A source's address, as a link may hold it: a web page only, never javascript: or data:. */
-export function webAddress(url: string): string | undefined {
+function webAddress(url: string): string | undefined {
 	return /^https?:\/\//i.test(url.trim()) ? url.trim() : undefined;
 }
 

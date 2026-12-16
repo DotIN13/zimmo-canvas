@@ -25,7 +25,7 @@ import type { AcpAgent, AcpLogin, Who } from "./agents.ts";
 const LINK_WITHIN = 40_000;
 
 /** The sign-in page in what a CLI said: the latest whole address (one that ends before a space or line end), Google's own first. */
-export function linkIn(said: string): string | undefined {
+function linkIn(said: string): string | undefined {
 	const all = [...plainOf(said).matchAll(/https?:\/\/[^\s"'<>]+(?=\s)/g)].map((match) => match[0]);
 	return all.findLast((one) => /^https:\/\/accounts\.google\.com\//.test(one)) ?? all.at(-1);
 }

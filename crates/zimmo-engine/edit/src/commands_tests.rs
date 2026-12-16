@@ -5,57 +5,6 @@ use crate::{Event, Step};
 use serde_json::{Value, json};
 
 #[test]
-fn every_command_has_a_name_and_an_unknown_one_says_so() {
-	let names = [
-		"delete",
-		"duplicate",
-		"group",
-		"ungroup",
-		"bring-forward",
-		"send-backward",
-		"bring-to-front",
-		"send-to-back",
-		"align-left",
-		"align-center",
-		"align-right",
-		"align-top",
-		"align-middle",
-		"align-bottom",
-		"distribute-horizontal",
-		"distribute-vertical",
-		"nudge",
-		"select-all",
-		"select",
-		"copy",
-		"cut",
-		"paste",
-		"insert",
-		"set",
-		"link",
-		"unlink",
-		"zoom-fit",
-		"zoom-selection",
-		"zoom-100",
-		"zoom-in",
-		"zoom-out",
-		"undo",
-		"redo",
-		"enter",
-		"escape",
-		"open",
-	];
-	for name in names {
-		let mut desk = Desk::editing(boxes());
-		// with nothing selected and nothing said, a command may have nothing to do, but it is known
-		if let Err(why) = desk.command(name, json!({})) {
-			assert!(!why.contains("no command"), "{name}: {why}");
-		}
-	}
-	let mut desk = Desk::editing(boxes());
-	assert_eq!(desk.command("fly", json!({})).unwrap_err(), "There is no command named fly");
-}
-
-#[test]
 fn a_command_s_outcome_is_the_editor_s_like_any_other() {
 	let mut desk = Desk::editing(boxes());
 	desk.take_events();

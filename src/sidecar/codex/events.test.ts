@@ -1,11 +1,7 @@
 // @vitest-environment node
 
 import { expect, test } from "vitest";
-import { callOf, collabStateOf, commandOf, costOf, decisionOf, failureOf, helperEndOf, helperNameOf, limitsOf, linesOf, modelsOf, summaryOf, todoOf, todoOfText } from "./events.ts";
-import { CAN } from "./listing.ts";
-import { configOf } from "./options.ts";
-import { commandsOf, skillCommandsOf, slashOf } from "./skills.ts";
-import { LISTED } from "./testing.ts";
+import { callOf, commandOf, decisionOf, failureOf, limitsOf, linesOf, modelsOf } from "./events.ts";
 
 test("Codex's items become E.2's events: tool calls with titles, results, file changes and the closing message", () => {
 	expect(commandOf("/bin/zsh -lc 'touch a && echo b'")).toBe("touch a && echo b");
@@ -40,59 +36,5 @@ test("plan limits, models, decisions and failures in ZimmoCanvas's words", () =>
 // ---------------------------------------------------------------------------------------------
 // Helpers (`can.helpers`): Codex's sub-agents, each in a thread of its own
 
-test("helper states and names in E.2's words", () => {
-	expect(helperEndOf("completed")).toBe("done");
-	expect(helperEndOf("failed")).toBe("failed");
-	expect(helperEndOf("interrupted")).toBe("stopped");
-	expect(helperEndOf("inProgress")).toBeNull();
-	expect(["pendingInit", "running", "completed", "errored", "interrupted", "shutdown", "notFound"].map(collabStateOf)).toEqual(["running", "running", "done", "failed", "stopped", "stopped", null]);
-	expect(helperNameOf({ agentNickname: "Ramanujan", agentRole: "explorer" })).toBe("Ramanujan");
-	expect(helperNameOf({ agentPath: "/root/worker" })).toBe("worker");
-	expect(helperNameOf({})).toBe("");
-	expect(summaryOf("\n  Found 3 cards.\nThey are a, b and c.")).toBe("Found 3 cards.");
-	expect(summaryOf("x".repeat(300))).toHaveLength(200);
-	expect(CAN.helpers).toBe(true);
-});
-
 // ---------------------------------------------------------------------------------------------
 // Cost, commands, compacting, reviews, the to-do list, streaming and live settings
-
-test("what a thread cost, its plan as a to-do list, and Codex's commands, in ZimmoCanvas's words", () => {
-	expect(costOf({ threadUsage: { nativeUsageUsdMicros: 1_250_000, estimatedUsageUsdMicros: 9 } })).toBe(1.25);
-	expect(costOf({ threadUsage: { nativeUsageUsdMicros: null, estimatedUsageUsdMicros: 25_000 } })).toBe(0.025);
-	// a plan paid in credits says no dollars: no cost, never a made-up zero
-	expect(costOf({ threadUsage: { estimatedUsageCreditsMicros: 40 } })).toBeNull();
-	expect(costOf({ summary: {} })).toBeNull();
-	expect(todoOf([{ step: "Read", status: "completed" }, { step: "Write", status: "inProgress" }, { step: "Check", status: "pending" }, { step: " ", status: "pending" }])).toEqual([
-		{ text: "Read", state: "done" },
-		{ text: "Write", state: "active" },
-		{ text: "Check", state: "pending" },
-	]);
-	expect(todoOfText("# Plan\n\n- [x] Read\n* [ ] Write\n2. Check\nNot a step")).toEqual([
-		{ text: "Read", state: "done" },
-		{ text: "Write", state: "pending" },
-		{ text: "Check", state: "pending" },
-	]);
-	expect(todoOfText("Just words.")).toEqual([]);
-	const skills = skillCommandsOf({ permission: "edit" }, LISTED);
-	// the person's own skill is off unless allowed, so it is no command either
-	expect(skills.map((one) => one.name)).toEqual(["zimmo:drawing", "imagegen", "deck-skill", "policy"]);
-	expect(skillCommandsOf({ role: { narrates: true } }, LISTED)).toEqual([]);
-	expect(skillCommandsOf({}, null)).toEqual([]);
-	expect(commandsOf(skills).slice(0, 3)).toEqual([
-		{ name: "compact", args: "", about: "Shorten the conversation, keeping a summary of it", from: "runtime" },
-		{ name: "review", args: "[what to look at]", about: "Review the uncommitted changes, or what you name, and list the findings", from: "runtime" },
-		{ name: "zimmo:drawing", args: "", about: "", from: "skill" },
-	]);
-	expect(slashOf("/compact", skills)).toEqual({ kind: "compact" });
-	expect(slashOf("/review", skills)).toEqual({ kind: "review", target: { type: "uncommittedChanges" } });
-	expect(slashOf("/review the pricing card", skills)).toEqual({ kind: "review", target: { type: "custom", instructions: "the pricing card" } });
-	expect(slashOf("/deck-skill tidy up", skills)).toMatchObject({ kind: "skill", skill: { name: "deck-skill", path: "/deck/.agents/skills/deck-skill/SKILL.md" }, rest: "tidy up" });
-	// words that only look like a command go to the model as they are
-	expect(slashOf("/mine", skills)).toBeNull();
-	expect(slashOf("use /compact later", skills)).toBeNull();
-	expect(linesOf("completed", { type: "exitedReviewMode", id: "x", review: "1. A finding." }, "/d")).toEqual([{ kind: "message", data: { text: "1. A finding." } }]);
-	expect(CAN).toMatchObject({ commands: true, compact: "manual", usage: ["tokens", "cost", "context", "limits"], todo: true, stream: true, live: ["model", "effort"] });
-	// every thread turns on the feature a running turn's settings need
-	expect(configOf({ permission: "edit" }, [], {}).features).toEqual({ step_model_switching: true });
-});

@@ -22,7 +22,12 @@ the bridge. Read beside this:
 3. Place it: `canvas_insert { canvas, item: { type: "card", url: "#card/<name>", x, y, width, height } }`.
    Read the canvas first (depth 1) to find empty room.
 4. Look at it: `picture_get { url: "#card/<name>", width }` gives you the picture of the card as it
-   draws. Fix what is cut off or crowded.
+   draws, with `contents`, the size of what is in it, and a `note` when that does not fit. Fix what is
+   cut off or crowded, and what the note says.
+
+Look **before** you place it when you can: from then on the core knows how tall the card is, so
+`canvas_insert` gives it that height whatever `height` you guessed, and its answer says it. Place
+what goes under it by the height answered.
 
 Every save of a part refreshes the card where it is placed, with its state kept: no reload, no
 re-insert. A change to css only restyles it in place. If the new code fails to start, the person
@@ -132,9 +137,19 @@ small on one canvas and large on another, resized by the person, opened in a win
   ends (`zimmo.on("view", (view, changed) => …)`).
 - **Animate with `zimmo.frame(draw)`**, which pauses while the card is out of sight, never with
   your own `requestAnimationFrame` loop. Pass `zimmo.signal` to every listener and fetch.
-- **Size** comes from card.json's `size`; `grow: true` makes it as tall as its content instead.
-  Content longer than the box scrolls inside it, and its words can be selected and copied, so a
-  long list or a document is fine; still put what matters first, where it is seen without scrolling.
+- **A card shows all of itself.** Its box is always as tall as its contents (`grow: true` in
+  card.json, which `card_create` writes), and follows them as they change, so choose its
+  `width` with care and take any height: the box corrects itself. Nothing in it should scroll: no
+  `overflow: auto` and no `max-height` on a list or a table, no fixed height on the whole card.
+  When it gets much taller than a screen (about 1,200), say less, use columns or tabs, or make
+  two cards.
+- **Scrolling is for what cannot be seen whole**: a transcript, a log, a long document, a table of
+  hundreds of rows. Then set `"grow": false`, choose the height in `size`, and put what matters first.
+- **A slide or anything with a set shape** fills its box (`height: 100cqh` on its outermost element):
+  its box then keeps the size you give it.
+- **It fits its width.** Contents wider than the card (a table with many columns, a fixed pixel
+  width) are drawn smaller until they fit, which makes them hard to read: let them wrap or stack, or
+  make the card wider.
 
 ## Let others use it
 

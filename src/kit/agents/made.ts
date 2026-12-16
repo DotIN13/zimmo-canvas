@@ -28,7 +28,7 @@ const URL = /#(?:canvas|card|app|item|asset)\/[^\s"'<>)\],;]+/g;
 const MAKES = /(create|insert|duplicate|write|put)$/i;
 
 /** The URL a file in the deck goes by: a card's part is its card, a canvas's file its canvas. */
-export function urlOfPath(path: string, folder = ""): string | undefined {
+function urlOfPath(path: string, folder = ""): string | undefined {
 	const inDeck = folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path.replace(/^\.?\//, "");
 	const [top, name, ...rest] = inDeck.split("/");
 	if (!name) return undefined;

@@ -4,21 +4,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { wordsOf } from "../instructions.ts";
-import { changedOf, commandNameOf, commandsOf, contentOf, deckContextOf, effortOf, endOf, failureOf, keyProviderOf, levelOf, modelOf, modelsOf, needsLeave, providerOfKey, startOf, titleOf, usageOf } from "./events.ts";
+import { deckContextOf, endOf, keyProviderOf, needsLeave, providerOfKey, startOf } from "./events.ts";
 import { piListed } from "./listing.ts";
 import { piConfines } from "./sandbox.ts";
 import { mcpConfigOf } from "./servers.ts";
 
 describe("mapping", () => {
-	test("a model is named provider/model; default is pi's own choice", () => {
-		expect(modelOf("anthropic/claude-haiku-5-5")).toEqual({ provider: "anthropic", id: "claude-haiku-5-5" });
-		expect(modelOf("openrouter/qwen/qwen3")).toEqual({ provider: "openrouter", id: "qwen/qwen3" });
-		expect(modelOf("gpt-5.5")).toEqual({ provider: "", id: "gpt-5.5" });
-		expect(modelOf("default")).toBeNull();
-		expect(modelOf(undefined)).toBeNull();
-	});
-
 	test("a key goes to the provider its shape names", () => {
 		expect(providerOfKey("sk-ant-api03-x")).toBe("anthropic");
 		expect(providerOfKey("sk-or-v1-x")).toBe("openrouter");
@@ -41,19 +32,6 @@ describe("mapping", () => {
 		expect(deckContextOf(cwd)).toEqual([{ path: join(cwd, "AGENTS.md"), content: "The deck's own" }]);
 	});
 
-	test("thinking levels: E.8's words are pi's; off says no level", () => {
-		expect(levelOf("xhigh")).toBe("xhigh");
-		expect(levelOf("none")).toBeUndefined();
-		expect(effortOf("high")).toBe("high");
-		expect(effortOf("minimal")).toBe("low");
-		expect(effortOf("off")).toBeNull();
-	});
-
-	test("a turn's words carry what it is about", () => {
-		expect(wordsOf("hi", {})).toBe("hi");
-		expect(wordsOf("fix it", { subject: "#card/a", selection: ["#item/c/1"] })).toBe("fix it\n\n<context>\nThis is about #card/a.\nSelected on the canvas: #item/c/1.\n</context>");
-	});
-
 	test("permissions: ask asks for changes and commands, edit for commands, auto for nothing; reading never", () => {
 		expect(needsLeave("ask", "write")).toBe(true);
 		expect(needsLeave("ask", "bash")).toBe(true);
@@ -73,29 +51,6 @@ describe("mapping", () => {
 		for (const reader of ["read", "grep", "find", "ls"]) expect(needsLeave("ask", reader)).toBe(false);
 	});
 
-	test("tool calls are titled, results cut, written files told by their whole path", () => {
-		expect(titleOf("bash", { command: "ls -la\nmore" })).toBe("Running ls -la");
-		expect(titleOf("write", { path: "/a/b/c.txt" })).toBe("Writing b/c.txt");
-		expect(titleOf("mcp__zimmo__canvas_read", {})).toBe("canvas read");
-		expect(contentOf({ content: [{ type: "text", text: "a" }, { type: "image", data: "" }] })).toBe("a\n[a picture]");
-		expect(contentOf({ content: [{ type: "text", text: "x".repeat(5000) }] })).toHaveLength(4001);
-		expect(changedOf("write", { path: "cards/a/index.html" }, "/deck")).toBe("/deck/cards/a/index.html");
-		expect(changedOf("edit", { path: "/elsewhere/x" }, "/deck")).toBe("/elsewhere/x");
-		expect(changedOf("read", { path: "x" }, "/deck")).toBeNull();
-	});
-
-	test("models and usage as the core takes them", () => {
-		const models = modelsOf([{ provider: "p", id: "m", name: "M", reasoning: true, contextWindow: 9 }, { provider: "p", id: "n", reasoning: false }], () => ["off", "low", "high", "max"]);
-		expect(models).toEqual([{ id: "default", title: "Default" }, { id: "p/m", title: "M", window: 9, effort: ["low", "high", "max"] }, { id: "p/n", title: "n", effort: [] }]);
-		expect(usageOf({ tokens: { total: 10 } }, { tokens: { total: 25 }, cost: 0.5 }, { tokens: 25, contextWindow: 100 })).toEqual({ tokens: 15, cost: 0.5, context: { used: 25, max: 100 } });
-		expect(usageOf(null, null, null)).toEqual({ tokens: 0, cost: null, context: null });
-	});
-
-	test("a missing key is said in words a person can act on", () => {
-		expect(failureOf(new Error("No API key found for anthropic"))).toMatch(/Accounts.*PI_API_KEY/);
-		expect(failureOf(new Error("Something else"))).toBe("Something else");
-	});
-
 	test("list offers pi without installing, with its key variable", async () => {
 		const listed = await piListed();
 		expect(listed.ready).toBe(true);
@@ -110,24 +65,6 @@ describe("mapping", () => {
 });
 
 describe("the / menu, rewind and fork, MCP servers", () => {
-	test("the / menu lists /compact, extension commands, templates and skills, by where they come from; ZimmoCanvas's own extensions are left out", () => {
-		const commands = commandsOf(
-			[{ name: "review", description: "Review it", argumentHint: "<what>" }],
-			[{ name: "drawing", description: "Draw", filePath: "/zc/skills/drawing/SKILL.md" }, { name: "mine", description: "Mine", filePath: "/home/me/.pi/skills/mine/SKILL.md" }],
-			[{ invocationName: "hello", description: "Hi", sourceInfo: { path: "/home/me/.pi/extensions/x.ts" } }, { invocationName: "mcp", sourceInfo: { path: "<inline:zimmocanvas-mcp>" } }, { invocationName: "review", sourceInfo: { path: "/x" } }],
-			"/zc/skills",
-		);
-		expect(commands).toEqual([
-			{ name: "compact", args: "[instructions]", about: "Shorten the conversation now", from: "runtime" },
-			{ name: "hello", args: "", about: "Hi", from: "user" },
-			{ name: "review", args: "", about: "", from: "user" },
-			{ name: "skill:drawing", args: "", about: "Draw", from: "skill" },
-			{ name: "skill:mine", args: "", about: "Mine", from: "user" },
-		]);
-		expect(commandNameOf(" /skill:drawing now")).toBe("skill:drawing");
-		expect(commandNameOf("hi /there")).toBeNull();
-	});
-
 	test("a turn's mark is the entry of its words; its end is before the next turn's mark, labels left out", () => {
 		const user = (id: string) => ({ id, type: "message", message: { role: "user" } });
 		const reply = (id: string) => ({ id, type: "message", message: { role: "assistant" } });

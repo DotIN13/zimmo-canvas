@@ -76,17 +76,17 @@
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { asks } from "../asks.ts";
 import type { Json, Runtime, RuntimeModule, Wire } from "../contract.ts";
+import { deltas } from "../deltas.ts";
 import { guideFor, isBare, wordsOf } from "../instructions.ts";
+import { takeMarks } from "../marks.ts";
 import type { Rules } from "../sandbox.ts";
 import { changedOf, commandNameOf, commandsOf, contentOf, deckContextOf, effortOf, endOf, failureOf, imagesOf, KEY_VARIABLE, keyProviderOf, levelOf, modelOf, modelsOf, needsLeave, PREFIX, SKILLS, startOf, titleOf, usageOf } from "./events.ts";
 import { canOf, piListed, piModels } from "./listing.ts";
 import { confinedCommand, FILE_TOOLS, fileRefusal } from "./sandbox.ts";
 import { loadSdk, PI_INSTALL, shutdown, supportedOf } from "./sdk.ts";
 import { bridge, mcpConfigOf } from "./servers.ts";
-
-/** How often streamed words are passed on at most: 20 times a second. */
-const DELTA_EVERY_MS = 50;
 
 /** The label pi keeps on the words a rewind dropped, so the conversation resumes where it was rewound to. */
 const REWOUND = "Rewound in ZimmoCanvas";
@@ -127,11 +127,6 @@ export function pi(wire: Wire): Runtime {
 	const marks = new Map<string, string>();
 	/** The extension commands and prompt templates of the / menu, by name, to send their words as they are. */
 	let verbatim = new Set<string>();
-	/** Streamed words not yet passed on, and when they last were. */
-	let pending = "";
-	let pendingTurn = "";
-	let lastDelta = 0;
-	let deltaTimer: ReturnType<typeof setTimeout> | null = null;
 	let current: Turn | null = null;
 	let stopping = false;
 	let refusal = "";
@@ -144,7 +139,7 @@ export function pi(wire: Wire): Runtime {
 	let compactedSaid = "";
 	/** Tools the person said "Always allow" to, for this process. */
 	const allowed = new Set<string>();
-	const open = new Set<{ withdraw(): void }>();
+	const questions = asks(wire);
 	/** Tool inputs by call, so a result can say which file it wrote. */
 	const inputs = new Map<string, Json>();
 	let effortSaid = "";
@@ -154,6 +149,8 @@ export function pi(wire: Wire): Runtime {
 		if (!closed) wire.say(line);
 	};
 	const event = (turn: string, kind: string, data: Json) => say({ type: "event", turn, kind, data });
+	/** The reply's words as pi streams them. */
+	const words = deltas(say);
 
 	/** Tells the core the thinking level the session runs at, when it changes. */
 	function sayEffort() {
@@ -178,32 +175,10 @@ export function pi(wire: Wire): Runtime {
 		if (refused) return { block: true, reason: refused };
 		if (!needsLeave(options.permission, tool, deckTools) || allowed.has(tool)) return undefined;
 		if (closed) return { block: true, reason: "The agent was ended." };
-		const asking = wire.ask(current?.id ?? "", `Allow ${titleOf(tool, call.input)}?`, ["Allow", "Always allow", "Deny"], { tool, input: call.input ?? {} });
-		open.add(asking);
-		const said = String((await asking.answer) ?? "Deny");
-		open.delete(asking);
+		const said = String((await questions.ask(current?.id ?? "", `Allow ${titleOf(tool, call.input)}?`, ["Allow", "Always allow", "Deny"], { tool, input: call.input ?? {} })) ?? "Deny");
 		if (said === "Always allow") allowed.add(tool);
 		if (said === "Deny") return { block: true, reason: stopping ? "The person stopped the turn." : "The person said no to this." };
 		return undefined;
-	}
-
-	/** Passes on the streamed words waiting, as one `delta`. */
-	function flushDeltas() {
-		if (deltaTimer) clearTimeout(deltaTimer);
-		deltaTimer = null;
-		if (pending && pendingTurn) event(pendingTurn, "delta", { text: pending });
-		pending = "";
-		lastDelta = Date.now();
-	}
-
-	/** Gathers streamed words, passed on at most 20 times a second. */
-	function stream(turn: string, text: string) {
-		if (pendingTurn !== turn) flushDeltas();
-		pendingTurn = turn;
-		pending += text;
-		const wait = lastDelta + DELTA_EVERY_MS - Date.now();
-		if (wait <= 0) flushDeltas();
-		else deltaTimer ??= setTimeout(flushDeltas, wait);
 	}
 
 	/** Passes on what the session says, for the turn running now. */
@@ -216,10 +191,10 @@ export function pi(wire: Wire): Runtime {
 		// calls a tool made from inside another (pi's code mode) are part of that one
 		if (e?.parentToolCallId) return;
 		if (e.type === "message_update" && e.assistantMessageEvent?.type === "text_delta" && typeof e.assistantMessageEvent.delta === "string") {
-			stream(turn.id, e.assistantMessageEvent.delta);
+			words.heard(turn.id, e.assistantMessageEvent.delta);
 		} else if (e.type === "message_end" && e.message?.role === "assistant") {
 			// the words streamed so far go first, then the whole message holds them all
-			flushDeltas();
+			words.tell();
 			const text = (e.message.content ?? []).filter((part: Json) => part?.type === "text").map((part: Json) => String(part.text ?? "")).join("").trim();
 			if (text) {
 				turn.spoke = true;
@@ -251,7 +226,7 @@ export function pi(wire: Wire): Runtime {
 	function finish(turn: Turn) {
 		if (turn.ended) return;
 		turn.ended = true;
-		flushDeltas();
+		words.tell();
 		if (turn.command && !turn.spoke && !turn.error && !stopping) event(turn.id, "message", { text: `Ran /${turn.command}.` });
 		sayMark(turn);
 		let stats: Json = null;
@@ -282,11 +257,6 @@ export function pi(wire: Wire): Runtime {
 		} catch (error) {
 			console.error(`The turn's place in pi's session could not be read: ${(error as Error)?.message ?? error}`);
 		}
-	}
-
-	/** Takes the marks the core kept, for turns this process did not run (before a restart). */
-	function absorb(given: Json) {
-		for (const [turn, message] of Object.entries(given && typeof given === "object" ? given : {})) if (typeof message === "string" && message) marks.set(turn, message);
 	}
 
 	/** The / menu as pi has it for this agent now. */
@@ -385,7 +355,7 @@ export function pi(wire: Wire): Runtime {
 			options = given ?? {};
 			cwd = resolve(String(options.cwd ?? process.cwd()));
 			live.add(runtime);
-			absorb(options.marks);
+			takeMarks(marks, options.marks);
 			const can = canOf();
 			rules = options.sandbox && typeof options.sandbox === "object" ? (options.sandbox as Rules) : null;
 			// a sandboxed agent whose commands this server cannot confine runs no turn (E.9): it fails closed
@@ -538,7 +508,7 @@ export function pi(wire: Wire): Runtime {
 			if ("permission" in changes) options.permission = changes.permission;
 		},
 		async rewind(toTurn, given) {
-			absorb(given);
+			takeMarks(marks, given);
 			const target = marks.get(toTurn);
 			if (!session) throw new Error(refusal || "Pi did not start");
 			if (!target) throw new Error(`There is no turn ${toTurn} to go back to in this conversation`);
@@ -548,7 +518,7 @@ export function pi(wire: Wire): Runtime {
 			if (went?.cancelled) throw new Error("Pi did not go back: an extension of the person's own stopped it");
 		},
 		async fork(fromTurn, agent, given) {
-			absorb(given);
+			takeMarks(marks, given);
 			if (!session) throw new Error(refusal || "Pi did not start");
 			const end = endOf(session.sessionManager.getBranch(), marks.get(fromTurn), new Set(marks.values()));
 			if (!end) throw new Error(`Turn ${fromTurn} is not in this conversation as it stands, so there is nothing to fork from`);
@@ -564,8 +534,7 @@ export function pi(wire: Wire): Runtime {
 			const turn = current;
 			if (!turn || turn.ended) return;
 			stopping = true;
-			for (const asking of open) asking.withdraw();
-			open.clear();
+			questions.withdraw();
 			try {
 				session?.clearQueue?.();
 				// a /compact running is cancelled too: abort alone does not reach it
@@ -577,9 +546,8 @@ export function pi(wire: Wire): Runtime {
 		close() {
 			// this agent alone: the others of the process, and the SDK they share, go on
 			if (closed) return;
-			for (const asking of open) asking.withdraw();
-			open.clear();
-			if (deltaTimer) clearTimeout(deltaTimer);
+			questions.withdraw();
+			words.drop();
 			closed = true;
 			live.delete(runtime);
 			unsubscribe();

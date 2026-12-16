@@ -6,6 +6,7 @@
 
 import type { Caller, Json, Url } from "../api/gen/api.ts";
 import type { BridgeDeps, Layer, View } from "./face.ts";
+import type { Contents } from "./fit.ts";
 
 /** What a host needs from the page, beyond what its bridge needs. */
 export interface HostDeps extends BridgeDeps {
@@ -29,6 +30,7 @@ export interface CardManifest {
 	version: number;
 	title: string;
 	size: { width: number; height: number };
+	/** True: its box on a canvas is as tall as its contents. */
 	grow: boolean;
 	files: string[];
 	notify?: string;
@@ -55,8 +57,12 @@ export interface Mounted {
 	runControl(name: string, args: Record<string, Json>, report: (fraction: number, message?: string) => void, caller?: Caller): Promise<Json>;
 	/** True while the person is typing in it. */
 	holdsFocus(): boolean;
-	/** Its content's own height, for a card that grows. */
-	contentHeight(): number;
+	/** True while taking it down would cut the person off: they are typing in it, or it plays something they hear. */
+	busy?(): boolean;
+	/** A card: its contents as they are laid out now. */
+	contents?(): Contents | undefined;
+	/** A card: hears how tall its contents are whenever its box is not (D.3, `grow`). */
+	onContents?(hear: (contents: Contents) => void): void;
 	dispose(): void;
 }
 

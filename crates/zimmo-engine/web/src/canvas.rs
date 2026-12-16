@@ -70,6 +70,8 @@ pub struct FrameOut {
 pub struct Frame {
 	pub out: FrameOut,
 	pub drawing: Option<DrawList>,
+	/// True once when nothing has moved for a while: what is kept for the next gesture may go.
+	pub rests: bool,
 }
 
 /// The camera on its way somewhere (to a place a search found).
@@ -83,6 +85,9 @@ struct Glide {
 /// cover the window before it shows what has come of it.
 const GLIDE_MS: f64 = 260.0;
 const SHOW_AFTER_MS: f64 = 500.0;
+/// How long nothing has moved when what a gesture needs to be smooth is let go: as much again as
+/// what is on the screen takes, and made anew in the first frames of the next one.
+const REST_MS: f64 = 4000.0;
 
 pub struct Canvas {
 	name: String,
@@ -136,6 +141,11 @@ pub struct Canvas {
 	/// The scale tiles are wanted at, and since when.
 	wanted: (u32, f64),
 	told_camera: Option<Value>,
+	/// When something last moved, and whether what was kept for that has been let go since.
+	moved_at: f64,
+	rested: bool,
+	/// The image fills' pictures asked of the worker that have not come.
+	images_asked: HashSet<String>,
 	/// Icons by key, for what a drag has lifted; and the words the page gave for hosts, by url.
 	icons: HashMap<String, IconShape>,
 	captions: HashMap<String, Caption>,
@@ -201,6 +211,9 @@ impl Canvas {
 			zooming: false,
 			wanted: (0, 0.0),
 			told_camera: None,
+			moved_at: f64::NEG_INFINITY,
+			rested: true,
+			images_asked: HashSet::new(),
 			icons: HashMap::new(),
 			captions: HashMap::new(),
 			outlines: HashMap::new(),
@@ -613,17 +626,28 @@ impl Canvas {
 			return None;
 		}
 		self.dirty = true;
+		self.hosts.unpictured.remove(url);
 		Some(self.screen.put_host_picture(url, width, height))
 	}
 
+	/// A host has no picture, or none yet: it is shown live however small it is drawn.
 	pub fn drop_picture(&mut self, url: &str) {
+		self.dirty |= self.hosts.unpictured.insert(url.to_owned());
 		self.dirty |= self.screen.drop_host_picture(url);
 	}
 
 	/// The texture an image fill's picture goes in: the page draws it in what a drag has lifted.
 	pub fn put_image(&mut self, url: &str, width: u32, height: u32) -> u32 {
 		self.dirty |= !self.lifted.is_empty() || !self.landing.is_empty();
+		self.images_asked.remove(url);
 		self.screen.put_image(url, width, height)
+	}
+
+	/// The worker let go of an image fill's picture: so does the page. One it needs again (a drag
+	/// lifts what shows it) is asked for.
+	pub fn drop_image(&mut self, url: &str) {
+		self.images_asked.remove(url);
+		self.screen.drop_image(url);
 	}
 
 	/// Words to draw with a host, by its url: a portal's title and when its canvas changed. None
@@ -867,18 +891,32 @@ impl Canvas {
 		let whole = covered || self.scene.extent().is_none();
 		let waiting = !covered || !self.landing.is_empty();
 		let moving = self.coast.is_some() || self.glide.is_some() || zooming || waiting || self.holds.waiting();
+		if moving {
+			(self.moved_at, self.rested) = (now, false);
+		}
+		let rests = !self.rested && now - self.moved_at > REST_MS;
+		if rests {
+			self.rested = true;
+			let gone = self.screen.rest(self.camera, self.size.0, self.size.1);
+			self.dropped(&gone);
+		}
 		if !std::mem::take(&mut self.dirty) {
-			return Frame { out: FrameOut { drew: false, moving, hosts: self.hosts.count(), whole }, drawing: None };
+			return Frame { out: FrameOut { drew: false, moving, hosts: self.hosts.count(), whole }, drawing: None, rests };
 		}
 		let mut active = self.selection.clone();
 		active.extend(self.entered.clone());
-		self.hosts.place(&self.scene, self.camera, self.size.0, self.size.1, &active);
+		self.hosts.place(&self.scene, self.camera, self.size.0, self.size.1, &active, self.entered.as_deref());
 		let drawing = self.drawing(want, now - self.wanted.1 > SHOW_AFTER_MS);
 		let gone = self.screen.evict();
+		self.dropped(&gone);
+		Frame { out: FrameOut { drew: true, moving, hosts: self.hosts.count(), whole }, drawing: Some(drawing), rests }
+	}
+
+	/// Tells the worker which tiles the page no longer has.
+	fn dropped(&mut self, gone: &[Key]) {
 		if !gone.is_empty() {
 			self.notes.push(json!({ "type": "dropped", "tiles": gone.iter().map(key_json).collect::<Vec<_>>() }));
 		}
-		Frame { out: FrameOut { drew: true, moving, hosts: self.hosts.count(), whole }, drawing: Some(drawing) }
 	}
 
 	/// Tells the worker where the page is looking, when that is not where it last said.

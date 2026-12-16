@@ -51,7 +51,7 @@ export interface CloudDeck {
 }
 
 /** The account's deck in a line: its name and what it holds, or that nothing of it is in the cloud yet. */
-export function deckWords(deck: CloudDeck | null | undefined, name?: string | null): string {
+function deckWords(deck: CloudDeck | null | undefined, name?: string | null): string {
 	const called = deck?.name || name || "Your deck";
 	if (!deck || !deck.number) return `${called}. Nothing is in the cloud yet`;
 	return `${called}, ${count(deck.canvases?.length ?? 0, "canvas", "canvases")}`;
@@ -69,7 +69,7 @@ export interface Shared {
 }
 
 /** Where sync stands, in a line: what it says, and whether it is well, at work, waiting on the person or wrong. */
-export function syncWords(status: Pick<Status, "state" | "waiting" | "problems" | "account">): { says: string; tone: "good" | "busy" | "quiet" | "bad" } {
+function syncWords(status: Pick<Status, "state" | "waiting" | "problems" | "account">): { says: string; tone: "good" | "busy" | "quiet" | "bad" } {
 	switch (status.state) {
 		case "off":
 			return { says: status.account ? "Sync is paused on this machine" : "Not signed in", tone: "quiet" };
@@ -91,7 +91,7 @@ export function syncWords(status: Pick<Status, "state" | "waiting" | "problems" 
 }
 
 /** What the last comparison with the cloud found, in words. */
-export function checkedWords(checked: Status["checked"], now: number = Date.now()): string {
+function checkedWords(checked: Status["checked"], now: number = Date.now()): string {
 	if (!checked) return "Not compared yet";
 	const found = checked.differed.length ? `${count(checked.differed.length, "copy", "copies")} differed and ${checked.differed.length === 1 ? "was" : "were"} replaced` : "all the same";
 	return `Compared ${count(checked.compared, "history", "histories")} ${ago(checked.at, now)}: ${found}`;
@@ -102,7 +102,7 @@ const MEGABYTE = 1024 * 1024;
 const LARGE = [10, 50, 200, 1000].map((megabytes) => megabytes * MEGABYTE);
 
 /** A size chosen in whole megabytes, as the list of sizes says it. */
-export const megabytes = (bytes: number): string => (bytes >= 1000 * MEGABYTE ? `${Math.round(bytes / (1024 * MEGABYTE))} GB` : `${Math.max(1, Math.round(bytes / MEGABYTE))} MB`);
+const megabytes = (bytes: number): string => (bytes >= 1000 * MEGABYTE ? `${Math.round(bytes / (1024 * MEGABYTE))} GB` : `${Math.max(1, Math.round(bytes / MEGABYTE))} MB`);
 
 /** Who may look at a share, in words. */
 export const lookers = (who: unknown): string => (Array.isArray(who) ? count(who.length, "person", "people") : "Anyone with the link");

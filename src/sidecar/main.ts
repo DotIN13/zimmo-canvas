@@ -24,6 +24,7 @@
 //
 // `node main.ts list` prints the runtimes the server can run, as JSON, and ends.
 // `node main.ts models <runtime>` prints the models the account in its environment can use, as a `models` line, and ends.
+// `node main.ts limits <runtime>` prints how far that account's plan is used, as a `limits` line, and ends.
 // `node main.ts install <runtime> [--update]` installs a runtime ZimmoCanvas keeps for itself (installs.ts).
 // `node main.ts login <runtime> <method> <folder>` signs in to a runtime into a new folder, with the runtime's
 // own CLI (its module's login: each in the login.ts of its folder).
@@ -72,6 +73,18 @@ if (named === "models") {
 	try {
 		const models = module?.models ? await module.models() : [];
 		send({ type: "models", models });
+		process.exit(0);
+	} catch (error) {
+		send({ type: "failed", message: String((error as Error)?.message ?? error) });
+		process.exit(1);
+	}
+}
+if (named === "limits") {
+	// limits <runtime>: how far the account's plan is used, in the `limits` line a session says
+	const module = moduleOf(process.argv[3] ?? "");
+	try {
+		if (!module?.limits) throw new Error(`${module?.title ?? "That runtime"} cannot be asked for its plan's limits`);
+		send({ type: "limits", ...(await module.limits()) });
 		process.exit(0);
 	} catch (error) {
 		send({ type: "failed", message: String((error as Error)?.message ?? error) });

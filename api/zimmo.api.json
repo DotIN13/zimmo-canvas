@@ -1468,11 +1468,11 @@
       "properties": {
         "window": {
           "type": "string",
-          "description": "Which window: five_hour, seven_day, and so on."
+          "description": "Which window: five_hour, seven_day, monthly; seven_day_<model> for one model's own week."
         },
         "used": {
           "type": "number",
-          "description": "How much of it is used, 0 to 1."
+          "description": "How much of it is used, 0 to 1; null when its runtime has not said."
         },
         "resets": {
           "type": "number",
@@ -1486,12 +1486,49 @@
             "rejected"
           ],
           "description": "Whether it still allows turns."
+        },
+        "title": {
+          "type": "string",
+          "description": "The model a limit of its own is for, as its runtime names it."
         }
       },
       "required": [
         "window"
       ],
       "description": "One plan limit of an account."
+    },
+    "AccountLimits": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "type": "string",
+          "description": "The account's id."
+        },
+        "plan": {
+          "type": "string",
+          "description": "Its plan, as its runtime names it, when known."
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Limit"
+          },
+          "description": "Its limits."
+        },
+        "at": {
+          "type": "number",
+          "description": "When its runtime said them, epoch ms."
+        },
+        "failed": {
+          "type": "boolean",
+          "description": "Its runtime was asked just now and gave no answer: the limits are the last known."
+        }
+      },
+      "required": [
+        "account",
+        "limits"
+      ],
+      "description": "How far an account's plan is used, as its runtime last said."
     },
     "Usage": {
       "type": "object",
@@ -2417,6 +2454,10 @@
             },
             "required": [],
             "description": "Where a new placement starts."
+          },
+          "grow": {
+            "type": "boolean",
+            "description": "Its box on a canvas is always as tall as its contents, so nothing in it scrolls; true when left out. False keeps the size's height, for contents that are meant to scroll."
           }
         },
         "required": [
@@ -2790,6 +2831,51 @@
       "changes": "none",
       "since": 1,
       "cloud": true
+    },
+    "card.measured": {
+      "description": "The page says how tall a card's contents are at a width. A placement that grows with them is made as tall: the item named, or with a url every one of that width.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url",
+            "description": "The card, when no one placement of it was looked at."
+          },
+          "canvas": {
+            "type": "string",
+            "description": "The canvas of the item."
+          },
+          "item": {
+            "type": "string",
+            "description": "The item showing the card."
+          },
+          "width": {
+            "type": "number",
+            "description": "The width the contents are laid out in."
+          },
+          "height": {
+            "type": "number",
+            "description": "How tall they are."
+          },
+          "across": {
+            "type": "number",
+            "description": "How wide they would be on their own; more than width when they are too wide for the card."
+          },
+          "follows": {
+            "type": "boolean",
+            "description": "They fill whatever box they are given, so it is the box that says how tall they are."
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ]
+      },
+      "who": [
+        "person"
+      ],
+      "changes": "deck",
+      "since": 1
     },
     "state.read": {
       "description": "A card's or app's state, with its computed values; or, with at, its own state as it stood then. With since (and until), the deltas between two points instead. Nothing is pushed to an agent unless it subscribes (state.subscribe): reading is how an agent catches up to a point in time.",
@@ -4415,7 +4501,7 @@
       "since": 1
     },
     "usage.read": {
-      "description": "What agents' turns used: tokens and cost, by agent and by day, and each account's plan limits as last told.",
+      "description": "What agents' turns used: tokens and cost, by agent, by day and by the account that paid, and each account's plan limits as last known.",
       "args": {
         "type": "object",
         "properties": {
@@ -4450,6 +4536,10 @@
                   "type": "string",
                   "description": "The agent's id."
                 },
+                "account": {
+                  "type": "string",
+                  "description": "The account that paid; null for turns from before turns said it."
+                },
                 "turns": {
                   "type": "integer",
                   "description": "Turns."
@@ -4465,30 +4555,12 @@
               },
               "required": []
             },
-            "description": "Totals by day and agent, newest first."
+            "description": "Totals by day, agent and account, newest first."
           },
           "accounts": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "account": {
-                  "type": "string",
-                  "description": "The account's id, or null for the server's Claude login."
-                },
-                "limits": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/types/Limit"
-                  },
-                  "description": "Its limits."
-                },
-                "at": {
-                  "type": "number",
-                  "description": "When they were told."
-                }
-              },
-              "required": []
+              "$ref": "#/types/AccountLimits"
             },
             "description": "Plan limits by account."
           }
@@ -4499,6 +4571,27 @@
         "person",
         "agent",
         "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "usage.limits": {
+      "description": "Ask each account's runtime how far its plan is used, with no turn and no cost, and answer what is then known. Takes a second or two.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "answer": {
+        "type": "array",
+        "items": {
+          "$ref": "#/types/AccountLimits"
+        },
+        "description": "Plan limits by account; an account billed by use has none."
+      },
+      "who": [
+        "person",
         "app"
       ],
       "changes": "none",
@@ -5987,6 +6080,28 @@
           "stale": {
             "type": "boolean",
             "description": "True when a newer one is being made."
+          },
+          "contents": {
+            "type": "object",
+            "description": "For a card: the size of what is in it, at the width of its card.json.",
+            "properties": {
+              "width": {
+                "type": "number",
+                "description": "How wide it is; more than the card's width when it is too wide for it."
+              },
+              "height": {
+                "type": "number",
+                "description": "How tall it is."
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "What does not fit, and what to do about it."
           }
         },
         "required": []

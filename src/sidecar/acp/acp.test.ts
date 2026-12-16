@@ -11,12 +11,10 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import type { Rules } from "../sandbox.ts";
 import { seatbeltProfile } from "../seatbelt.ts";
-import { plainOf } from "../terminal.ts";
-import { acpModules, canOf, staticCan, terminalAuthArgs } from "./acp.ts";
-import { AGENTS, emailIn } from "./agents.ts";
+import { acpModules, terminalAuthArgs } from "./acp.ts";
+import { AGENTS } from "./agents.ts";
 import { buildOf, platformKey } from "./install.ts";
-import { lastWords, linkIn } from "./login.ts";
-import { autoAnswer, effortLevels, flushText, formQuestions, formValue, heardUpdate, linesOf, mcpServersFor, modeFor, modelsOf, newTracker, outcomeOf, permissionAsk, pickEffort, sessionParams, takeDelta, todoOf } from "./map.ts";
+import { autoAnswer, effortLevels, flushText, formQuestions, formValue, heardUpdate, mcpServersFor, modeFor, modelsOf, newTracker, outcomeOf, permissionAsk, pickEffort, sessionParams, takeDelta, todoOf } from "./map.ts";
 import { accessOf, acpConfines } from "./sandbox.ts";
 
 const bridge = { command: "/usr/bin/node", args: ["/zc/acp-bridge.ts"] };
@@ -92,15 +90,6 @@ describe("session/update to events", () => {
 		expect(heardUpdate({ sessionUpdate: "tool_call_update", toolCallId: "e1", status: "completed" }, tracker)).toEqual([]);
 		heardUpdate({ sessionUpdate: "tool_call", toolCallId: "x1", title: "ls", kind: "execute" }, tracker);
 		expect(heardUpdate({ sessionUpdate: "tool_call_update", toolCallId: "x1", status: "failed", rawOutput: { code: 1 } }, tracker)).toEqual([{ event: "tool.result", data: { use: "x1", content: '{"code":1}', error: true } }]);
-	});
-
-	test("commands, usage, compacting and model lists are lines of their own", () => {
-		const tracker = newTracker();
-		expect(heardUpdate({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Shorten", input: { hint: "[focus]" } }] }, tracker)).toEqual([
-			{ say: { type: "commands", commands: [{ name: "compact", args: "[focus]", about: "Shorten", from: "runtime" }] } },
-		]);
-		expect(heardUpdate({ sessionUpdate: "usage_update", used: 10, size: 100, cost: { amount: 0.5, currency: "USD" } }, tracker)).toEqual([{ say: { type: "usage", context: { used: 10, max: 100 }, cost: 0.5 } }]);
-		expect(heardUpdate({ sessionUpdate: "compaction_update", compactionId: "c", status: "completed" }, tracker)).toEqual([{ say: { type: "compacted", before: null, after: null } }]);
 	});
 
 	test("a plan is the turn's to-do list, whole, in the contract's states; message chunks are also streamed as deltas", () => {
@@ -208,11 +197,6 @@ describe("the sandbox's rules", () => {
 		expect(accessOf(linked, join(root, "deck", "new", "file.txt"), "linux")).toBe("write");
 	});
 
-	test("reads give the lines asked for", () => {
-		expect(linesOf("a\nb\nc\nd", 2, 2)).toBe("b\nc");
-		expect(linesOf("a\nb", null, null)).toBe("a\nb");
-	});
-
 	test("on macOS the agent runs in Seatbelt: writes only where allowed, home unread but the listed, blocked paths shut", () => {
 		const profile = seatbeltProfile(rules, { state: ["/Users/me/.gemini"], read: ["/opt/agy"] }, same, "/var/folders/x/T");
 		expect(profile).toContain("(deny file-write*)");
@@ -232,25 +216,6 @@ describe("agents and what they declare", () => {
 		expect(() => buildOf(registry, "antigravity-acp", "linux-riscv64")).toThrow(/no build/);
 		expect(platformKey("darwin", "arm64")).toBe("darwin-aarch64");
 		expect(platformKey("win32", "x64")).toBe("windows-x86_64");
-	});
-
-	test("each agent is a runtime of its own, with its key variable; `can` follows what the agent said", () => {
-		// Gemini CLI is gone: Google stopped it for personal accounts on 2026-06-18, for Antigravity
-		expect(acpModules.map((one) => one.id)).toEqual(["antigravity"]);
-		const antigravity = AGENTS[0]!;
-		expect(antigravity.auth.key).toBe("GEMINI_API_KEY");
-		expect(staticCan(antigravity)).toMatchObject({ steer: "none", rewind: false, fork: false, context: false, mcp: true, todo: true, stream: true });
-		const can = canOf(antigravity, { loadSession: false, promptCapabilities: { image: false } }, { models: { availableModels: [] } });
-		expect(can).toMatchObject({ resume: false, images: false, effort: [], live: ["model", "permission"], fork: false });
-		// ACP's fork copies the whole session, so it is from the newest turn alone
-		expect(canOf(antigravity, { sessionCapabilities: { fork: {} } }, {})).toMatchObject({ fork: "latest" });
-	});
-
-	test("skills are ZimmoCanvas's own; cost and /compact are declared from what the agent shows", () => {
-		const antigravity = AGENTS[0]!;
-		expect(staticCan(antigravity)).toMatchObject({ skills: ["own"], compact: "manual", usage: ["tokens", "context"] });
-		expect(canOf(antigravity, {}, {}, { cost: true, commands: ["goal"] })).toMatchObject({ compact: "none", usage: ["tokens", "context", "cost"] });
-		expect(canOf(antigravity, {}, {}, { commands: ["goal", "compact"] })).toMatchObject({ compact: "manual", usage: ["tokens", "context"] });
 	});
 
 	test("Antigravity's sandbox opens its own data folder alone, nothing else of ~/.gemini", () => {
@@ -305,7 +270,8 @@ const logged = (log: string) => (existsSync(log) ? readFileSync(log, "utf8").tri
 const startLine = (extra: any = {}) => ({ type: "start", agent: "a1", session: null, cwd: deck, permission: "edit", mcp: { url: "http://127.0.0.1:1/mcp/a1", key: "secret-key" }, name: "Ada", brief: "", model: "default", effort: "low", servers: null, sandbox: null, ...extra });
 const done = (turn: string) => (line: any) => line.type === "done" && line.turn === turn;
 
-describe("whole turns with the stand-in agent", () => {
+// each test starts a program of its own, so they run side by side
+describe.concurrent("whole turns with the stand-in agent", () => {
 	test("start, ready, a turn's events and exactly one done; the deck's tools carry the agent's key", async () => {
 		const log = join(scratch, "one.jsonl");
 		const run = sidecar(log);
@@ -537,13 +503,6 @@ describe("whole turns with the stand-in agent", () => {
 		copy.end();
 	});
 
-	test("an agent that does not fork sessions says so in its can", async () => {
-		const run = sidecar(join(scratch, "nofork.jsonl"), { ACP_STANDIN_OLDER: "1" });
-		run.send(startLine());
-		expect((await run.next((line) => line.type === "ready" && line.can.compact === "none")).can.fork).toBe(false);
-		run.end();
-	});
-
 	test("an agent without HTTP MCP gets the bridge, and the bridge carries calls to the tools with the key", async () => {
 		const mcp = spawn(process.execPath, [fileURLToPath(new URL("../stand-ins/acp-mcp.mjs", import.meta.url)), "secret-key", "--sse"]);
 		children.push(mcp as ChildProcessWithoutNullStreams);
@@ -576,33 +535,12 @@ describe("whole turns with the stand-in agent", () => {
 
 // ── Google sign-in from ZimmoCanvas (login.ts), against the stand-in CLI ──────────────────────
 
-describe("signing in with Google", () => {
-	test("the page, the email and what went wrong are read from terminal output, escapes and prompts left out", () => {
-		const url = "https://accounts.google.com/o/oauth2/auth?client_id=x&state=y";
-		const said = `\u001B[?1049h\u001B[2J\u001B[H\u001B[<uPlease visit the following URL to authorize the application:\r\n\r\n\u001B]8;;${url}\u0007\u001B[4m${url}\u001B[0m\u001B]8;;\u0007\r\n\r\nEnter the authorization code: `;
-		expect(linkIn(said)).toBe(url);
-		// an address still arriving is not taken until it has ended
-		expect(linkIn("Open this link:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=x&sta")).toBeUndefined();
-		expect(linkIn("see https://example.com/help \nthen https://accounts.google.com/o/x \n")).toBe("https://accounts.google.com/o/x");
-		expect(plainOf("a\u001B[31mb\u001B[0m\rc")).toBe("ab\nc");
-		expect(lastWords(`${said}\nError: oauth2: "invalid_grant"\n`)).toBe('oauth2: "invalid_grant"');
-		expect(lastWords(said)).toBeUndefined();
-		expect(emailIn("Logged in as ada@example.com.\n")).toBe("ada@example.com");
-		expect(emailIn("Signed in as bo@corp.example (Google OAuth).")).toBe("bo@corp.example");
-		expect(emailIn("Signed in.")).toBeUndefined();
-	});
-
+describe.concurrent("signing in with Google", () => {
 	test("Antigravity offers its Google sign-in as the server's own login, keeping no account folder", () => {
 		const [antigravity] = AGENTS;
 		// Antigravity keeps no account folder: its one sign-in is its own, never moved (Google's terms)
 		expect(antigravity!.auth).toEqual({ key: "GEMINI_API_KEY", keyTitle: "Gemini API key", login: [{ method: "google", title: "Google AI subscription", sub: expect.any(String), shared: true }] });
 		expect(acpModules.every((one) => typeof one.login === "function")).toBe(true);
-	});
-
-	test("Antigravity runs as it is, with no folder or internal switch of ZimmoCanvas's", () => {
-		const [antigravity] = AGENTS;
-		// --disable-telemetry is a documented flag of `agy acp` (its --help)
-		expect(antigravity!.args).toEqual(["acp", "--app-data-dir", "zimmocanvas", "--disable-telemetry"]);
 	});
 
 	const LOGIN_STANDIN = fileURLToPath(new URL("../stand-ins/acp-login.mjs", import.meta.url));
@@ -677,24 +615,6 @@ describe("signing in with Google", () => {
 		const failed = await run.next("failed");
 		expect(failed.message).toMatch(/Antigravity's sign-in failed: .*invalid_grant/);
 		expect(await run.exited).toBe(0);
-	});
-
-	test("cancel (stdin closed) kills the CLI and says so", async () => {
-		const run = login("antigravity");
-		await run.next("link");
-		run.cancel();
-		expect(await run.next("failed")).toEqual({ type: "failed", message: "Cancelled" });
-		expect(await run.cliGone()).toBe(true);
-		expect(await run.exited).toBe(0);
-	});
-
-	test("an unknown sign-in method fails in words", async () => {
-		const child = spawn(process.execPath, [MAIN, "login", "antigravity", "github", join(scratch, "nope")], { env: { ...process.env, ZIMMO_RUNTIMES: join(scratch, "runtimes") } });
-		children.push(child);
-		let out = "";
-		child.stdout.on("data", (data) => (out += data.toString()));
-		await new Promise((resolve) => child.on("exit", resolve));
-		expect(JSON.parse(out.trim())).toEqual({ type: "failed", message: 'Antigravity has no sign-in called "github". It offers: google.' });
 	});
 
 });

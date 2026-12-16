@@ -82,6 +82,11 @@ pub struct Context<'a> {
 	pub image: Pictures<'a>,
 	/// Pictures asked for that have no texture yet, to load.
 	pub wanted: RefCell<Vec<String>>,
+	/// Each image fill painted or asked for, with how many target pixels its longer side takes: what
+	/// size its picture is worth keeping at.
+	pub drawn: RefCell<Vec<(String, f64)>>,
+	/// Target pixels a canvas unit, set by `paint_area`.
+	pub scale: Cell<f64>,
 	/// Words: set by `text`, drawn from `atlas`. Without them words are not drawn.
 	pub text: Option<&'a Text>,
 	pub atlas: Option<&'a RefCell<Atlas>>,
@@ -122,6 +127,8 @@ impl<'a> Context<'a> {
 			skip,
 			image,
 			wanted: RefCell::new(Vec::new()),
+			drawn: RefCell::new(Vec::new()),
+			scale: Cell::new(1.0),
 			text: None,
 			atlas: None,
 			only: None,
@@ -157,6 +164,7 @@ struct Scope {
 /// area's corner at the target's origin.
 pub fn paint_area(ctx: &Context, area: Rect, scale: f64, clear: Color) -> DrawList {
 	let target = Mat([scale, 0.0, 0.0, scale, -area.x * scale, -area.y * scale]);
+	ctx.scale.set(scale);
 	let mut list = DrawList::new(clear);
 	let mut stack: Vec<Scope> = Vec::new();
 	for (r, i) in ctx.scene.query(&area) {
@@ -357,6 +365,14 @@ pub(crate) fn fills_of(value: Option<&Value>) -> Vec<&Value> {
 	}
 }
 
+/// The addresses of the pictures an item's fills and outline name.
+pub fn image_urls(item: &Item) -> impl Iterator<Item = &str> {
+	["fill", "stroke"].into_iter().flat_map(|key| fills_of(item.get(key))).filter_map(|fill| {
+		let named = fill.get("type").and_then(Value::as_str) == Some("image");
+		named.then(|| fill.get("url").and_then(Value::as_str)).flatten()
+	})
+}
+
 /// A fill as a paint over a `w` × `h` box, or `None` when it draws nothing (yet).
 pub(crate) fn paint_of(ctx: &Context, fill: &Value, theme: &Theme, w: f64, h: f64) -> Option<Paint> {
 	let vars = &ctx.scene.vars;
@@ -423,6 +439,7 @@ pub(crate) fn paint_of(ctx: &Context, fill: &Value, theme: &Theme, w: f64, h: f6
 			let url = object.get("url").and_then(Value::as_str)?;
 			let Some((texture, iw, ih)) = (ctx.image)(url) else {
 				ctx.wanted.borrow_mut().push(url.to_owned());
+				ctx.drawn.borrow_mut().push((url.to_owned(), w.max(h) * ctx.scale.get()));
 				return None;
 			};
 			let (iw, ih) = (iw.max(1) as f64, ih.max(1) as f64);
@@ -432,6 +449,7 @@ pub(crate) fn paint_of(ctx: &Context, fill: &Value, theme: &Theme, w: f64, h: f6
 				Some("fit") => (sx.min(sy), sx.min(sy)),
 				_ => (sx.max(sy), sx.max(sy)),
 			};
+			ctx.drawn.borrow_mut().push((url.to_owned(), (iw * sx).max(ih * sy) * ctx.scale.get()));
 			// The part of the picture across the box, centred.
 			let (pw, ph) = (w / sx / iw, h / sy / ih);
 			let (u0, v0) = ((1.0 - pw) / 2.0, (1.0 - ph) / 2.0);

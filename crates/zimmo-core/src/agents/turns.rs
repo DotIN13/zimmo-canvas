@@ -8,7 +8,7 @@
 //! they queue. The queue is kept in the agent's runtime state, so it outlives a restart of the
 //! core, and Stop holds it rather than dropping it: nothing more starts until it is let go (3.22).
 
-use crate::agents::{abilities, assistants, conversations, progress, set_live};
+use crate::agents::{abilities, accounts, assistants, conversations, progress, set_live};
 use crate::api::{ApiError, ApiResult, Caller, Who};
 use crate::urls::Url;
 use crate::{Core, files, notifications, now};
@@ -454,11 +454,25 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 			// the end of a turn other than the current one (a turn the runtime began while another ran): kept, nothing else changes
 			let current_other = current.as_deref().is_some_and(|now| said["turn"].as_str().is_some_and(|ended| !ended.is_empty() && ended != now));
 			if current_other {
-				conversations::append(core, agent, &turn, "usage", "agent", json!({ "usage": said["usage"], "error": said.get("error") }));
+				conversations::append(
+					core,
+					agent,
+					&turn,
+					"usage",
+					"agent",
+					json!({ "usage": said["usage"], "account": accounts::payer(core, agent), "error": said.get("error") }),
+				);
 				return;
 			}
 			let failed = said.get("error").filter(|e| !e.is_null()).cloned();
-			conversations::append(core, agent, &turn, "usage", "agent", json!({ "usage": said["usage"], "error": failed }));
+			conversations::append(
+				core,
+				agent,
+				&turn,
+				"usage",
+				"agent",
+				json!({ "usage": said["usage"], "account": accounts::payer(core, agent), "error": failed }),
+			);
 			if let Some(session) = said.get("session").filter(|s| s.is_string()) {
 				conversations::set_runtime_state(core, agent, |state| state["session"] = session.clone());
 			}

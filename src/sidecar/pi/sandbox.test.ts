@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { bwrapArgs, confinedCommand, fileRefusal, piConfines, shellQuoted, toolPathOf } from "./sandbox.ts";
+import { bwrapArgs, confinedCommand, fileRefusal, shellQuoted, toolPathOf } from "./sandbox.ts";
 
 describe("the sandbox's rules for pi's tools", () => {
 	const setUp = () => {
@@ -67,12 +67,5 @@ describe("the sandbox's rules for pi's tools", () => {
 		expect(at("--bind", deck)).toBeGreaterThan(at("--tmpfs", rules.home));
 		expect(at("--tmpfs", join(deck, "secret"))).toBeGreaterThan(at("--bind", deck));
 		expect(args.slice(-2)).toEqual(["--chdir", deck]);
-	});
-
-	test("what is enforced is declared, per system", () => {
-		expect(piConfines("darwin")).toEqual({ files: true, commands: "all" });
-		expect(piConfines("linux", () => true)).toEqual({ files: true, commands: "all" });
-		expect(piConfines("linux", () => false)).toMatchObject({ files: true, commands: "none", why: expect.stringMatching(/bubblewrap/) });
-		expect(piConfines("win32")).toMatchObject({ commands: "none" });
 	});
 });

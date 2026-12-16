@@ -105,7 +105,7 @@ const SIGNS: Record<string, string> = { Command: "⌘", Shift: "⇧", Option: "�
 const WORDS: Record<string, string> = { Command: "Ctrl", Option: "Alt", Control: "Ctrl", Escape: "Esc" };
 
 /** The keys of one shortcut as they are written on a hint: "Shift Command G" is ⇧⌘G on a Mac and Shift Ctrl G elsewhere. */
-export function keyWords(shortcut: string, mac: boolean = ON_A_MAC): string {
+function keyWords(shortcut: string, mac: boolean = ON_A_MAC): string {
 	const parts = shortcut.trim().split(/\s+/);
 	if (mac) return parts.map((part) => SIGNS[part] ?? part).join(parts.every((part) => (SIGNS[part] ?? part).length === 1) ? "" : " ");
 	return parts.map((part) => WORDS[part] ?? part).join(" ");

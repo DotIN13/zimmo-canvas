@@ -14,7 +14,7 @@ export function subjectOf(url: string): Subject {
 }
 
 /** What a change did, in a line: its summary, else its files or its keys. */
-export function whatChanged(revision: Pick<Revision, "summary" | "files" | "keys" | "kind">): string {
+function whatChanged(revision: Pick<Revision, "summary" | "files" | "keys" | "kind">): string {
 	if (revision.summary) return revision.summary;
 	if (revision.files?.length) return `Changed ${revision.files.map((file) => file.path).join(", ")}`;
 	if (revision.keys?.length) return `Set ${revision.keys.join(", ")}`;

@@ -30,7 +30,7 @@ const hexOf = (rgb: Rgb): string => `#${rgb.map((part) => Math.round(Math.min(25
 const mixed = (color: Rgb, other: Rgb, share: number): Rgb => color.map((part, index) => part + (other[index]! - part) * share) as Rgb;
 
 /** How light a colour is to the eye, 0 to 1 (the WCAG measure). */
-export function luminance(rgb: Rgb): number {
+function luminance(rgb: Rgb): number {
 	const [red, green, blue] = rgb.map((part) => {
 		const share = part / 255;
 		return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
@@ -79,7 +79,7 @@ export function accentFor(color: string, theme: "light" | "dark"): Accent {
 }
 
 /** The style rules that set an app's shades for both themes; `kit` sets the kit's own accent from the same colour. */
-export function accentRules(color: string, kit = false): string {
+function accentRules(color: string, kit = false): string {
 	const rule = (selector: string, accent: Accent) =>
 		`${selector}{--a-fill:${accent.fill};--a-on:${accent.on};--a-soft:${accent.soft};--a-ink:${accent.ink}${kit ? `;--z-accent:${accent.fill};--z-accent-soft:${accent.soft};--z-on-accent:${accent.on}` : ""}}`;
 	return `${rule(":root", accentFor(color, "light"))}${rule(':root[data-theme="dark"]', accentFor(color, "dark"))}`;

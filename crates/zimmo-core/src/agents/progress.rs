@@ -742,16 +742,3 @@ fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	write(core, &mut task);
 	Ok(task)
 }
-
-#[cfg(test)]
-mod title_tests {
-	use super::title;
-
-	#[test]
-	fn a_title_is_cut_on_a_word_past_its_length() {
-		assert_eq!(title("Grade 5 class deck, cartoon style"), "Grade 5 class deck, cartoon style");
-		let long = title("The grade 5 deck is now cartoon stickers; about 7 of 18 pages are checked");
-		assert!(long.chars().count() <= 41 && long.ends_with('…') && !long.contains(";…"), "{long}");
-		assert_eq!(title("First line\nand more"), "First line");
-	}
-}

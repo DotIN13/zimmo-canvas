@@ -39,6 +39,7 @@ export const coreHolder: Holder = {
 	broken: (canvas, placed) => brokenAmong(call, canvas, placed),
 	open: (href, from) => void openUrl(href, from),
 	hosts: hostDeps,
+	measured: (canvas, item, { width, height, across }) => void call("card.measured", { canvas, item, width, height, across }).catch(() => undefined),
 	notice: (text) => void notice(text),
 	offers: {
 		pickLink: (ask) => setOverlay({ kind: "launcher", hint: ask.hint, link: ask.link, pick: ask.pick }),

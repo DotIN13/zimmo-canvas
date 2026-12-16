@@ -86,6 +86,20 @@ pub(crate) fn remember_server(core: &Core, runtime: &str, title: &str, said: &Va
 	Ok(account)
 }
 
+/// The account that pays for an agent's turns now: its own, else its runtime's login on the server.
+pub fn payer(core: &Core, agent: &str) -> String {
+	let found = crate::agents::record(core, agent).unwrap_or_default();
+	match found["account"].as_str() {
+		Some(own) if own != MACHINE => own.to_string(),
+		_ => server_id(found["runtime"].as_str().unwrap_or("claude")),
+	}
+}
+
+/// Whether the account is billed by what it uses, with no plan to run out: a key, or a sign-in to a console.
+pub fn by_use(account: &Value) -> bool {
+	account["kind"] == "api" || account["method"] == "api"
+}
+
 pub fn find(core: &Core, id: &str) -> Option<Value> {
 	all(core).into_iter().find(|account| account["id"] == id)
 }
@@ -239,6 +253,7 @@ fn remove(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	accounts.retain(|account| account["id"] != id);
 	write(core, &accounts)?;
 	let _ = fs::remove_file(key_file(core, id));
+	crate::agents::limits::forget(core, id);
 	// a login made here goes with its folder; another Claude Code login's folder is not ours to remove
 	if gone["kind"] == "login"
 		&& let Some(folder) = gone["folder"].as_str().filter(|folder| std::path::Path::new(folder).starts_with(core.deck.own().join("logins")))

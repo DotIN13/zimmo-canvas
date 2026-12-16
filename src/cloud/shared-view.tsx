@@ -3,17 +3,18 @@
 // is looked at, not changed: no tools, no bars for items. The top row says whose it is and which
 // of its two states it is in: it runs no code, or the person trusted it and its cards run.
 
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
 import { render } from "@solidjs/web";
 import { Copy, Flag, GitFork, LayoutGrid, Moon, ShieldAlert, ShieldCheck, Sun } from "lucide";
 import { Icon } from "../look/Icon.tsx";
 import { lingering } from "../look/motion.ts";
+import { Notices } from "../look/Notices.tsx";
 import { Find } from "../stage/bars/Find.tsx";
 import { Zoom } from "../stage/bars/Tools.tsx";
 import type { Camera } from "../stage/face.ts";
+import { createCardPictures, pageParts, type CardPictures } from "../stage/pictures.ts";
 import { Stage, type StageHandle } from "../stage/Stage.tsx";
-import { Notices } from "./Notices.tsx";
-import { copyLink, notice, setTheme, theme } from "./page.ts";
+import { copyLink, dismissNotice, notice, notices, setTheme, theme } from "./page.ts";
 import { isTrusted, liveCards, plainPath, readShare, readSignedIn, setTrusted, SHARED, shareHolder, signedIn, type Share } from "./share.ts";
 
 /** Opens a share in the page. */
@@ -39,7 +40,7 @@ function SharedView(props: { id: string; root: HTMLElement }) {
 			<Show when={share()} fallback={<Show when={share() === null} fallback={<div class="z-splash"><span class="z-spinner" /> Opening the canvas</div>}><Gone /></Show>}>
 				{(read) => <Shared share={read()} />}
 			</Show>
-			<Notices />
+			<Notices notices={notices()} onDismiss={dismissNotice} />
 		</>
 	);
 }
@@ -67,26 +68,23 @@ function Shared(props: { share: Share }) {
 	// where the camera was, so the canvas stays put when its cards start or stop running
 	let camera: Camera | undefined;
 
-	/** Gives the engine each card's picture: what it draws while the card is far, and under it as it arrives. */
-	const picture = async (handle: StageHandle) => {
-		for (const host of handle.engine.hostInfo()) {
-			const card = host.url.startsWith("share:") ? told.cards?.[host.url.slice("share:".length)] : undefined;
-			if (!card || !plainPath(card.picture) || pictured.has(host.url)) continue;
-			pictured.add(host.url);
-			try {
-				const bitmap = await createImageBitmap(await (await fetch(`${share.base}${card.picture}`)).blob());
-				if (handle.alive()) handle.engine.setPicture(host.url, bitmap);
-			} catch {
-				// a card with no picture to read is drawn as its frame
-			}
-		}
+	/** Each card's picture: what the engine draws while the card is not running, and under it as it arrives. A share holds one of each, at one size. */
+	let pictures: CardPictures | undefined;
+	const pictureOf = async (url: string) => {
+		const card = url.startsWith("share:") ? told.cards?.[url.slice("share:".length)] : undefined;
+		return card && plainPath(card.picture) ? `${share.base}${card.picture}` : null;
 	};
-	let pictured = new Set<string>();
+	createEffect(stage, (handle) => {
+		if (!handle) return;
+		const made = (pictures = createCardPictures({ ...pageParts, engine: handle.engine, address: pictureOf }));
+		made.look();
+		return () => made.stop();
+	});
+	createEffect(() => stage()?.camera(), () => pictures?.look());
 
 	const trust = (on: boolean) => {
 		setSheet(null);
 		setTrusted(share, on);
-		pictured = new Set();
 		setStage(undefined);
 		setTrust(on);
 		notice(on ? "Trusted: this canvas's cards run now" : "No longer trusted: this canvas runs no code");
@@ -116,12 +114,12 @@ function Shared(props: { share: Share }) {
 						tool="select"
 						front={true}
 						{...(camera ? { camera: { ...camera } } : {})}
-						onReady={(handle) => { setStage(handle); void picture(handle); }}
+						onReady={(handle) => void setStage(handle)}
 						onMode={() => undefined}
 						onTool={() => undefined}
 						onCamera={(now) => (camera = now)}
 						onLinkTarget={() => undefined}
-						onHosts={() => { const handle = stage(); if (handle) void picture(handle); }}
+						onHosts={() => pictures?.look()}
 					/>
 				)}
 			</For>

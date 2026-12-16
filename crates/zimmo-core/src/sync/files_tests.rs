@@ -127,7 +127,7 @@ async fn a_path_changed_on_both_machines_keeps_both_files() {
 	mac.core.sync.files.touched("launch");
 	let core = mac.core.clone();
 	until("the Mac's is sent", || core.sync.status(&core)["state"] == "in-sync").await;
-	tokio::time::sleep(Duration::from_millis(900)).await;
+	tokio::time::sleep(Duration::from_millis(200)).await;
 	call(&laptop.core, "sync.set", json!({ "on": true })).await;
 	laptop.core.sync.files.touched("launch");
 

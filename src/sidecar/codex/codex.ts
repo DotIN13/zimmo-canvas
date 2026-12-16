@@ -58,18 +58,19 @@
 //   ZIMMO_CODEX_BIN   another program to run in place of `codex` (the suite's stand-in; a .mjs is run by Node)
 
 import type { Json, Runtime, RuntimeModule, Wire } from "../contract.ts";
+import { deltas } from "../deltas.ts";
 import { isBare } from "../instructions.ts";
-import { cut, fileName, short } from "../words.ts";
+import { takeMarks } from "../marks.ts";
 import { appServer, closeAll, INSTALL, leave, owners, type Peer, type Tenant, tenants } from "./app-server.ts";
-import { choicesOf, collabStateOf, commandOf, costOf, decisionOf, defaultsOf, failureOf, helperEndOf, helperNameOf, type HelperState, limitsOf, linesOf, modelsOf, summaryOf, todoOf, todoOfText } from "./events.ts";
-import { CAN, codexListed, codexModels, confinesOf } from "./listing.ts";
+import { costOf, defaultsOf, failureOf, helperNameOf, limitsOf, linesOf, modelsOf, summaryOf, todoOf, todoOfText } from "./events.ts";
+import { type Helper, helperThreads } from "./helpers.ts";
+import { CAN, codexLimits, codexListed, codexModels, confinesOf } from "./listing.ts";
 import { codexLogin } from "./login.ts";
 import { approvalOf, inputOf, KEY, PROFILE, rulesOf, sandboxModeOf, sandboxPolicyOf, threadParamsOf } from "./options.ts";
+import { answerTo } from "./requests.ts";
 import { type Allowed, allowedOf, ANYTHING, approvalWithin, sandboxWithin, tightened } from "./rules.ts";
+import { activeOf, alive, newRun, type Running } from "./run.ts";
 import { commandsOf, type SkillCommand, skillCommandsOf, slashOf } from "./skills.ts";
-
-/** The shortest time between two `delta` events, so the page gets at most 20 a second. */
-export const DELTA_GAP = 50;
 
 /** The longest a turn's end waits for Codex to say what the thread has cost. */
 const COST_WAIT = 3000;
@@ -77,65 +78,8 @@ const COST_WAIT = 3000;
 /** The longest a turn waits for Codex to finish one it outlived a stop with, before stopping it again, and again after. */
 const IDLE_WAIT = 10_000;
 
-/** The turn running now: ZimmoCanvas's id, Codex's once known, and what the turn has gathered. */
-interface Running {
-	turn: string;
-	codex: string | null;
-	/** Codex's turn id once known; refused when the turn ends before Codex named it (turn/start failed, say). */
-	known: Promise<string>;
-	know(id: string): void;
-	/** Ends `known` for a turn Codex never named. */
-	unknown(error: Error): void;
-	started: number;
-	/** The thread's token total before this turn, from its first usage figures; null until they come. */
-	tokensBefore: number | null;
-	tokens: number;
-	context: Json;
-	stopping: boolean;
-	failed: string | null;
-	limit: Json | null;
-	finished: boolean;
-	/** Whether turn/start was sent for it: a turn Codex starts before then is not this one. */
-	sent: boolean;
-	/**
-	 * The turn Codex is running for it now, when that differs from `codex`: a review runs as an inner
-	 * turn under the one review/start named, and only the inner one can be interrupted or steered.
-	 */
-	inner: string | null;
-	/** What it is: words for the model, a /compact or a /review. */
-	kind: "words" | "compact" | "review";
-	/** A review's findings as told, so the same words said again as a message are not told twice. */
-	review: string | null;
-	/** Whether Codex told the plan as steps (turn/plan/updated): a plan item's text then adds nothing. */
-	planned: boolean;
-	/** The thread's cost so far, in dollars, once read at the turn's end. */
-	cost: number | null;
-	/** Whether its end is under way (the cost being read). */
-	closing: boolean;
-}
-
-/** A helper agent Codex started for this agent: a thread of its own (E.2's helpers). */
-interface Helper {
-	/** Its thread's id, which is the helper's id on the wire. */
-	id: string;
-	title: string;
-	/** How good the title is: 0 a stand-in, 1 its name, 2 the task it was given. */
-	rank: number;
-	/** ZimmoCanvas's turn that started it, which all its steps are told under. */
-	turn: string;
-	state: HelperState;
-	/** Codex's turn running on its thread now, to interrupt it by. */
-	codexTurn: string | null;
-	/** Its last words, for its summary. */
-	last: string;
-	/** Why it failed, when it did. */
-	error: string;
-	/** Ends it as stopped should a stop not reach it in time. */
-	timer: ReturnType<typeof setTimeout> | null;
-}
-
-/** How long a stopped helper is given to say it stopped before it is told as stopped here. */
-const HELPER_STOP_WAIT = 4000;
+/** How long a stopped turn is given to end by itself before it is ended here, in milliseconds; a test waits less. */
+export const STOP_WAIT = { turn: 4000 };
 
 export function codex(wire: Wire): Runtime {
 	let options: Json = {};
@@ -176,12 +120,6 @@ export function codex(wire: Wire): Runtime {
 	let begunCount = 0;
 	/** ZimmoCanvas's last turn, for a helper heard of between turns. */
 	let lastTurn: string | null = null;
-	/** The helpers Codex started for this agent, by their thread's id, kept after they end so a later turn of theirs is known. */
-	const helpers = new Map<string, Helper>();
-	/** A helper ended since Codex last began a turn: what a turn it begins by itself is likely for. */
-	let helperEnded = false;
-	/** Items helpers started, by id: a helper's file change approval names its files from here. */
-	const helperItems = new Map<string, Json>();
 	/** Words for the person about how the thread was opened (a resume that failed), told in the next turn. */
 	let pendingNote: string | null = null;
 	/** Codex's root id of the last turn it started on this thread (a review's differs from the turn it runs). */
@@ -194,13 +132,10 @@ export function codex(wire: Wire): Runtime {
 	let skillCommands: SkillCommand[] = [];
 	/** Whether Codex refused to say what the thread costs (no account to ask): not asked again. */
 	let costRefused = false;
-	/** Reply words waiting to be told as one `delta`, the turn they are of, and when the last was told. */
-	let deltaText = "";
-	let deltaTurn = "";
-	let deltaAt = 0;
-	let deltaTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const say = (line: Json) => wire.say(line);
+	/** The reply's words as Codex writes them. */
+	const words = deltas(say);
 	const modelName = () => (options.model && options.model !== "default" ? String(options.model) : "default");
 
 	/** The thread is idle again: whatever waits for it goes on. */
@@ -220,44 +155,6 @@ export function codex(wire: Wire): Runtime {
 		});
 	}
 
-	/** A new turn's state: ZimmoCanvas's id, and Codex's once it is known. */
-	function newRun(turn: string): Running {
-		let know: (id: string) => void = () => undefined;
-		let unknown: (error: Error) => void = () => undefined;
-		const known = new Promise<string>((resolve, reject) => ((know = resolve), (unknown = reject)));
-		// a steer may never wait on it: a turn that ends unnamed refuses it, which no one else hears
-		known.catch(() => undefined);
-		const run: Running = {
-			turn,
-			codex: null,
-			known,
-			know: (one) => ((run.codex = one), know(one)),
-			unknown,
-			started: Date.now(),
-			tokensBefore: null,
-			tokens: 0,
-			context: null,
-			stopping: false,
-			failed: null,
-			limit: null,
-			finished: false,
-			sent: false,
-			inner: null,
-			kind: "words",
-			review: null,
-			planned: false,
-			cost: null,
-			closing: false,
-		};
-		return run;
-	}
-
-	/** Whether a run has not ended yet. */
-	const alive = (run: Running | null): run is Running => !!run && !run.finished;
-
-	/** The id Codex knows a run's live turn by, to interrupt, steer or change it. */
-	const activeOf = (run: Running): string | null => run.inner ?? run.codex;
-
 	/** The turn helpers are told under when nothing more exact is known: the one running, else the last. */
 	function turnNow(): string {
 		if (alive(own)) return own.turn;
@@ -265,143 +162,16 @@ export function codex(wire: Wire): Runtime {
 		return lastTurn ?? "";
 	}
 
-	/** Tells the core a helper's state. */
-	function sayHelper(helper: Helper, summary?: string) {
-		say({ type: "event", turn: helper.turn, kind: "helper", data: { id: helper.id, title: helper.title, state: helper.state, ...(summary ? { summary } : {}) } });
-	}
+	/** The helpers Codex started for this agent. */
+	const helpers = helperThreads({
+		say,
+		turn: turnNow,
+		peer: () => peer,
+		cwd: () => options.cwd ?? process.cwd(),
+		// its questions and its steps reach this agent even when Codex told nothing of its thread starting
+		follow: (id) => void (owners.has(id) || owners.set(id, tenant)),
+	});
 
-	/**
-	 * A helper is working: announced when it is new, told again when its title got better or when it
-	 * works again after it ended (only when `revive`: a late word of its start must not undo its end).
-	 */
-	function helperRunning(id: string, how: { title?: string; rank?: number; turn?: string; revive?: boolean } = {}): Helper {
-		const title = summaryOf(how.title).slice(0, 80);
-		const rank = title ? (how.rank ?? 1) : 0;
-		let helper = helpers.get(id);
-		if (!helper) {
-			helper = { id, title: title || "A helper", rank, turn: how.turn || turnNow(), state: "running", codexTurn: null, last: "", error: "", timer: null };
-			helpers.set(id, helper);
-			// its questions and its steps reach this agent even when Codex told nothing of its thread starting
-			if (!owners.has(id)) owners.set(id, tenant);
-			sayHelper(helper);
-			return helper;
-		}
-		let changed = false;
-		if (title && rank > helper.rank) {
-			helper.title = title;
-			helper.rank = rank;
-			changed = true;
-		}
-		if (helper.state !== "running" && how.revive) {
-			helper.state = "running";
-			helper.last = "";
-			helper.error = "";
-			changed = true;
-		}
-		if (changed) sayHelper(helper);
-		return helper;
-	}
-
-	/** A helper ended: told once, with a one-line summary from what it said last. */
-	function helperEnd(id: string, state: Exclude<HelperState, "running">, said?: unknown) {
-		const helper = helpers.get(id);
-		if (!helper || helper.state !== "running") return;
-		if (helper.timer) clearTimeout(helper.timer);
-		helper.timer = null;
-		helper.state = state;
-		helper.codexTurn = null;
-		helperEnded = true;
-		const words = summaryOf(said) || summaryOf(state === "failed" ? helper.error : "") || summaryOf(helper.last);
-		sayHelper(helper, words || (state === "done" ? "Finished" : state === "failed" ? "Failed" : "Stopped"));
-	}
-
-	/**
-	 * Stops every helper still working: its thread's turn interrupted, and, when `tell`, told as stopped
-	 * should Codex not say so in time.
-	 */
-	function stopHelpers(tell: boolean) {
-		for (const helper of helpers.values()) {
-			if (helper.state !== "running" || helper.timer) continue;
-			if (tell) {
-				helper.timer = setTimeout(() => helperEnd(helper.id, "stopped"), HELPER_STOP_WAIT);
-				helper.timer.unref?.();
-			}
-			const mine = peer;
-			if (!mine) continue;
-			if (helper.codexTurn) {
-				mine.call("turn/interrupt", { threadId: helper.id, turnId: helper.codexTurn }).catch(() => undefined);
-				continue;
-			}
-			// its turn was never told: Codex is asked which of its thread's turns is still going
-			mine
-				.call("thread/read", { threadId: helper.id, includeTurns: true })
-				.then((read) => {
-					const going = (read?.thread?.turns ?? []).filter((one: Json) => one?.status === "inProgress").at(-1);
-					if (going?.id && helper.state === "running") return mine.call("turn/interrupt", { threadId: helper.id, turnId: String(going.id) });
-				})
-				.catch(() => undefined);
-		}
-	}
-
-	/** What a helper's own thread says: its turns, its items as its steps, its end. */
-	function helperNotified(id: string, method: string, params: Json) {
-		if (method === "thread/closed") return helperEnd(id, "stopped");
-		if (method === "turn/started") {
-			const helper = helperRunning(id, { revive: true });
-			if (params.turn?.id) helper.codexTurn = String(params.turn.id);
-			return;
-		}
-		if (method === "error" && !params.willRetry) {
-			const helper = helpers.get(id);
-			if (helper) helper.error = failureOf(params.error);
-			return;
-		}
-		if (method === "turn/completed") {
-			const turn = params.turn ?? {};
-			const helper = helpers.get(id);
-			// an earlier turn of its thread, ending after a later one began, does not end it
-			if (helper?.codexTurn && turn.id && String(turn.id) !== helper.codexTurn) return;
-			const state = helperEndOf(turn.status);
-			if (state) helperEnd(id, state, state === "failed" ? failureOf(turn.error) : undefined);
-			return;
-		}
-		if (method !== "item/started" && method !== "item/completed") return;
-		const item = params.item ?? {};
-		const helper = helperRunning(id);
-		if (method === "item/started") helperItems.set(String(item.id), item);
-		else helperItems.delete(String(item.id));
-		if (method === "item/completed" && item.type === "agentMessage" && String(item.text ?? "").trim()) helper.last = String(item.text);
-		// a helper's own helpers are told by their own threads; its compacting is its own conversation's
-		if (item.type === "collabAgentToolCall" || item.type === "subAgentActivity") return parentItem(method, item, helper.turn);
-		for (const one of linesOf(method === "item/started" ? "started" : "completed", item, options.cwd ?? process.cwd())) {
-			if (!one.line) say({ type: "event", turn: helper.turn, kind: one.kind, data: one.data, helper: id });
-		}
-	}
-
-	/**
-	 * What a thread says of the helpers it started (its collabAgentToolCall and subAgentActivity items):
-	 * which helper a spawn made and its task, and how each one the thread waited on or closed ended.
-	 */
-	function parentItem(method: string, item: Json, turn: string) {
-		if (item.type === "subAgentActivity") {
-			const id = String(item.agentThreadId ?? "");
-			if (!id) return;
-			if (item.kind === "interrupted") return helperEnd(id, "stopped");
-			if (item.kind === "completed") return helperEnd(id, "done");
-			helperRunning(id, { title: helperNameOf(item), rank: 1, turn, revive: item.kind === "interacted" });
-			return;
-		}
-		const receivers: string[] = (Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []).map(String).filter(Boolean);
-		if (item.tool === "spawnAgent") for (const id of receivers) helperRunning(id, { title: item.prompt, rank: 2, turn });
-		if (method !== "item/completed") return;
-		for (const [id, state] of Object.entries(item.agentsStates && typeof item.agentsStates === "object" ? item.agentsStates : {})) {
-			const now = collabStateOf((state as Json)?.status);
-			if (now === "running") helperRunning(id, { turn });
-			else if (now) helperEnd(id, now, (state as Json)?.message);
-		}
-	}
-
-	/** Tells a waiting note in the turn running now. */
 	/** Notes what the organisation's rules change of the agent's permission, once for each conversation and permission. */
 	function noteRules() {
 		if (!tellRules || isBare(options)) return;
@@ -430,40 +200,8 @@ export function codex(wire: Wire): Runtime {
 		own = run;
 		lastTurn = run.turn;
 		began.set(run.turn, codexTurn);
-		say({ type: "begun", turn: run.turn, why: helperEnded ? "A helper's result came back, and Codex went on with it" : "Codex went on by itself" });
-		helperEnded = false;
+		say({ type: "begun", turn: run.turn, why: helpers.cameBack() ? "A helper's result came back, and Codex went on with it" : "Codex went on by itself" });
 		say({ type: "mark", turn: run.turn, message: codexTurn });
-	}
-
-	/** Reply words waiting are dropped: the closing message that holds them whole is told now. */
-	function dropDelta() {
-		if (deltaTimer) clearTimeout(deltaTimer);
-		deltaTimer = null;
-		deltaText = "";
-	}
-
-	/** Tells the reply words waiting as one `delta` event. */
-	function flushDelta() {
-		if (deltaTimer) clearTimeout(deltaTimer);
-		deltaTimer = null;
-		if (!deltaText) return;
-		say({ type: "event", turn: deltaTurn, kind: "delta", data: { text: deltaText } });
-		deltaText = "";
-		deltaAt = Date.now();
-	}
-
-	/** New words of the reply: told at once when the last `delta` was long enough ago, else gathered for the next. */
-	function streamDelta(run: Running, text: string) {
-		if (!text) return;
-		if (deltaText && deltaTurn !== run.turn) flushDelta();
-		deltaTurn = run.turn;
-		deltaText += text;
-		const wait = DELTA_GAP - (Date.now() - deltaAt);
-		if (wait <= 0) return flushDelta();
-		if (!deltaTimer) {
-			deltaTimer = setTimeout(flushDelta, wait);
-			deltaTimer.unref?.();
-		}
 	}
 
 	/** Codex shortened the conversation: told once the figures after it come, or at the turn's end without them. */
@@ -496,7 +234,7 @@ export function codex(wire: Wire): Runtime {
 	async function closeTurn(run: Running) {
 		if (run.closing || run.finished) return;
 		run.closing = true;
-		dropDelta();
+		words.drop();
 		const cost = await readCost();
 		if (run.finished) return;
 		if (cost !== null) {
@@ -510,7 +248,7 @@ export function codex(wire: Wire): Runtime {
 	function finish(run: Running) {
 		if (run.finished) return;
 		run.finished = true;
-		dropDelta();
+		words.drop();
 		// a compaction whose figures never came is told without them
 		compacted(null);
 		if (running === run) running = null;
@@ -545,56 +283,14 @@ export function codex(wire: Wire): Runtime {
 		}
 	}
 
-	/** Codex's requests to its client: approvals and questions become asks. */
-	async function request(method: string, params: Json, id: Json): Promise<Json> {
-		// a request from a thread of a helper is that helper's: asked naming it, under the turn that started it
-		const helper = params?.threadId && thread && String(params.threadId) !== thread ? helperRunning(String(params.threadId), { revive: true }) : null;
-		// a narrator, an assistant and an agent in ZimmoCanvas's sandbox never ask to go further; where the
-		// organisation's rules make Codex ask all the same, the answer is no
-		const held = isBare(options) || !!rulesOf(options);
-		if (held && (method === "item/commandExecution/requestApproval" || method === "item/fileChange/requestApproval")) {
-			return { decision: decisionOf("deny", params.availableDecisions) };
-		}
-		if (method === "item/commandExecution/requestApproval") {
-			const title = params.command ? `Running ${short(commandOf(params.command))}` : "Running a command";
-			// only what Codex allows for this command is offered: it may leave out a session-wide yes
-			const said = await ask(id, `Allow ${title}?`, choicesOf(params.availableDecisions), { tool: "Bash", input: { command: params.command ? commandOf(params.command) : null, cwd: params.cwd ?? null, ...(params.reason ? { reason: params.reason } : {}) } }, helper);
-			return { decision: decisionOf(said, params.availableDecisions) };
-		}
-		if (method === "item/fileChange/requestApproval") {
-			const changes = ((helper ? helperItems : items).get(String(params.itemId))?.changes ?? []).map((one: Json) => ({ path: one.path, kind: one.kind?.type ?? "update", diff: cut(String(one.diff ?? "")) }));
-			const title = changes.length === 1 ? `Editing ${fileName(changes[0].path)}` : changes.length ? `Editing ${changes.length} files` : "a file change";
-			// a file change's approval says no decisions of its own: Codex takes all of these for one
-			const said = await ask(id, `Allow ${title}?`, choicesOf(), { tool: "Edit", input: { changes, ...(params.reason ? { reason: params.reason } : {}), ...(params.grantRoot ? { grantRoot: params.grantRoot } : {}) } }, helper);
-			return { decision: decisionOf(said) };
-		}
-		if (method === "item/permissions/requestApproval") {
-			// with the sandbox on, more access is never granted: the folder list is the person's, in Settings
-			if (held) return { permissions: {}, scope: "turn" };
-			const said = await ask(id, `Allow Codex more access${params.reason ? `: ${short(params.reason)}` : ""}?`, choicesOf(), { tool: "Permissions", input: params.permissions ?? {} }, helper);
-			const decision = decisionOf(said);
-			if (decision === "decline" || decision === "cancel") return { permissions: {}, scope: "turn" };
-			const asked = params.permissions ?? {};
-			return { permissions: { ...(asked.network ? { network: asked.network } : {}), ...(asked.fileSystem ? { fileSystem: asked.fileSystem } : {}) }, scope: decision === "acceptForSession" ? "session" : "turn" };
-		}
-		if (method === "item/tool/requestUserInput") {
-			const answers: Record<string, Json> = {};
-			for (const one of params.questions ?? []) {
-				const said = await ask(id, String(one.question ?? ""), (one.options ?? []).map((option: Json) => String(option.label ?? option)), { header: one.header ?? "" }, helper);
-				answers[String(one.id)] = { answers: said === null || said === undefined ? [] : [String(said)] };
-			}
-			return { answers };
-		}
-		if (method === "mcpServer/elicitation/request") {
-			// a form with fields to fill is declined: the person answers choices here, not forms
-			const fields = Object.keys(params.requestedSchema?.properties ?? {});
-			if (params.mode !== "url" && fields.length) return { action: "decline", content: null, _meta: null };
-			const said = await ask(id, String(params.message ?? `${params.serverName} asks to go on`), ["Accept", "Decline"], { tool: `mcp__${params.serverName}`, input: params.mode === "url" ? { url: params.url } : {} }, helper);
-			if (said === null || said === undefined) return { action: "cancel", content: null, _meta: null };
-			const yes = String(said).toLowerCase() === "accept";
-			return { action: yes ? "accept" : "decline", content: yes && params.mode !== "url" ? {} : null, _meta: null };
-		}
-		throw new Error(`ZimmoCanvas does not answer ${method}`);
+	/** Codex's requests to its client: a thread of a helper asks as that helper, under the turn that started it. */
+	function request(method: string, params: Json, id: Json): Promise<Json> {
+		const helper = params?.threadId && thread && String(params.threadId) !== thread ? helpers.working(String(params.threadId), { revive: true }) : null;
+		return answerTo(method, params, {
+			held: isBare(options) || !!rulesOf(options),
+			item: (item) => (helper ? helpers.item(item) : items.get(item)),
+			ask: (question, choices, detail) => ask(id, question, choices, detail, helper),
+		});
 	}
 
 	/** Codex's notifications: the running turn's items and figures, and its helpers'. */
@@ -616,11 +312,11 @@ export function codex(wire: Wire): Runtime {
 			const started = params.thread ?? {};
 			if (!started.id || !started.parentThreadId || String(started.id) === thread) return;
 			const parent = helpers.get(String(started.parentThreadId));
-			helperRunning(String(started.id), { title: helperNameOf(started), rank: 1, ...(parent ? { turn: parent.turn } : {}) });
+			helpers.working(String(started.id), { title: helperNameOf(started), rank: 1, ...(parent ? { turn: parent.turn } : {}) });
 			return;
 		}
 		// any other thread this agent follows is a helper's (the app-server hands this agent only its own)
-		if (params?.threadId && params.threadId !== thread) return helperNotified(String(params.threadId), method, params);
+		if (params?.threadId && params.threadId !== thread) return helpers.heard(String(params.threadId), method, params);
 		// whether Codex is running a turn here, followed even for a turn ZimmoCanvas already ended (a stop it outlived)
 		if (method === "thread/status/changed") {
 			if (params.status?.type === "active") threadBusy = true;
@@ -635,7 +331,7 @@ export function codex(wire: Wire): Runtime {
 		// between turns: Codex tells a helper's end under the turn that started it, after that turn ended
 		const about = params?.item?.type;
 		if ((method === "item/started" || method === "item/completed") && (about === "collabAgentToolCall" || about === "subAgentActivity")) {
-			return parentItem(method, params.item, (turnOf && [...began].find(([, codexTurn]) => codexTurn === String(turnOf))?.[0]) || turnNow());
+			return helpers.told(method, params.item, (turnOf && [...began].find(([, codexTurn]) => codexTurn === String(turnOf))?.[0]) || turnNow());
 		}
 		// a turn Codex says it started is a turn it began by itself unless it is ZimmoCanvas's (sent, or one it outlived a stop with)
 		if (root) {
@@ -677,7 +373,7 @@ export function codex(wire: Wire): Runtime {
 			if (String(params.turn.id) !== run.codex) run.inner = String(params.turn.id);
 		} else if (method === "item/agentMessage/delta") {
 			// a review's reviewer writes its findings as a message of its own, told whole when it leaves review mode
-			if (run.kind === "words") streamDelta(run, String(params.delta ?? ""));
+			if (run.kind === "words") words.heard(run.turn, String(params.delta ?? ""));
 		} else if (method === "turn/plan/updated") {
 			run.planned = true;
 			say({ type: "event", turn: run.turn, kind: "todo", data: { items: todoOf(params.plan) } });
@@ -685,7 +381,7 @@ export function codex(wire: Wire): Runtime {
 			const item = params.item ?? {};
 			if (method === "item/started") items.set(String(item.id), item);
 			// a message told whole makes the words still waiting needless, and a delta after it wrong
-			if (method === "item/completed" && item.type === "agentMessage") dropDelta();
+			if (method === "item/completed" && item.type === "agentMessage") words.drop();
 			if (method === "item/completed" && item.type === "plan" && !run.planned) {
 				const todo = todoOfText(item.text);
 				if (todo.length) say({ type: "event", turn: run.turn, kind: "todo", data: { items: todo } });
@@ -740,8 +436,7 @@ export function codex(wire: Wire): Runtime {
 				finish(run);
 			}
 			// the helpers ran in the same app-server
-			for (const helper of helpers.values()) helperEnd(helper.id, "failed", said);
-			helperItems.clear();
+			helpers.lost(said);
 			// the app-server that ran the thread's turns is gone, and with it any turn still running
 			idle();
 		},
@@ -880,7 +575,7 @@ export function codex(wire: Wire): Runtime {
 
 	/** Codex's turn id for one of ZimmoCanvas's, from this run or the marks the core kept. */
 	function codexTurnOf(turn: string, marks: Json): string {
-		for (const [one, id] of Object.entries(marks && typeof marks === "object" ? marks : {})) if (!began.has(one) && typeof id === "string") began.set(one, id);
+		takeMarks(began, marks);
 		const id = began.get(turn);
 		if (!id) throw new Error(`There is no turn ${turn} to go back to in this conversation`);
 		return id;
@@ -890,7 +585,7 @@ export function codex(wire: Wire): Runtime {
 		async start(given) {
 			options = given ?? {};
 			thread = typeof options.session === "string" && options.session ? options.session : null;
-			for (const [turn, id] of Object.entries(options.marks && typeof options.marks === "object" ? options.marks : {})) if (typeof id === "string") began.set(turn, id);
+			takeMarks(began, options.marks);
 			try {
 				// the sandbox needs Codex's own: where it cannot confine, the agent does not run (E.9)
 				if (rulesOf(options) && confinesOf().commands === "none") throw new Error(confinesOf().why ?? "Codex cannot confine an agent on this server");
@@ -997,11 +692,11 @@ export function codex(wire: Wire): Runtime {
 			// the turn running (ZimmoCanvas's, or one Codex began by itself) and every helper still working
 			const runs = [running, own].filter(alive);
 			for (const handle of [...asking.values()]) handle.withdraw();
-			stopHelpers(true);
+			helpers.stop(true);
 			for (const run of runs) {
 				run.stopping = true;
-				// Codex ends an interrupted turn with turn/completed; should it not within 4 s, the turn ends here
-				setTimeout(() => finish(run), 4000).unref?.();
+				// Codex ends an interrupted turn with turn/completed; should it not in time, the turn ends here
+				setTimeout(() => finish(run), STOP_WAIT.turn).unref?.();
 			}
 			await Promise.all(runs.map((run) => (activeOf(run) ? peer?.call("turn/interrupt", { threadId: thread, turnId: activeOf(run) }).catch(() => undefined) : undefined)));
 		},
@@ -1029,7 +724,7 @@ export function codex(wire: Wire): Runtime {
 			closed = true;
 			for (const handle of [...asking.values()]) handle.withdraw();
 			// its helpers end with it, unheard of: their threads are let go below
-			stopHelpers(false);
+			helpers.stop(false);
 			const run = alive(own) ? own : running;
 			peer = null;
 			const active = run && !run.finished ? activeOf(run) : null;
@@ -1038,4 +733,4 @@ export function codex(wire: Wire): Runtime {
 	};
 }
 
-export const codexModule: RuntimeModule = { id: "codex", title: "Codex", install: INSTALL, listed: codexListed, make: codex, shared: true, closeAll, login: (method, folder) => codexLogin(method, folder), models: codexModels };
+export const codexModule: RuntimeModule = { id: "codex", title: "Codex", install: INSTALL, listed: codexListed, make: codex, shared: true, closeAll, login: (method, folder) => codexLogin(method, folder), models: codexModels, limits: codexLimits };
