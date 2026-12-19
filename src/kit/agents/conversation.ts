@@ -2,7 +2,8 @@
 // to one line each with what came of them, its to-do list, its helpers, what a turn made, to open,
 // a personal assistant's plan, and its questions, answerable in place. A message of the person's
 // has a menu to go back to before it, or to start a second agent from it, when the agent's runtime
-// can (3.22); words added to a running turn are marked as such.
+// can (3.22); words added to a running turn are marked as such, and until the agent has read them
+// they stand at the foot with a button that takes them back.
 //
 // Each row is one element kept by its place in the conversation and drawn again only when what it
 // shows changed, so a reply written word by word redraws its own row and nothing else. It opens at
@@ -16,16 +17,17 @@ import { notice } from "../../apps/shared/panels.ts";
 import type { Agents } from "./live.ts";
 import { markdown } from "./markdown.ts";
 import { newPlanHeld, planCard, type PlanHeld } from "./plan-card.ts";
+import type { Steer } from "../../api/gen/api.ts";
 import type { Talk } from "./talk.ts";
 import { thingLists } from "./things.ts";
-import { helperWords, toolIcon, type AskRow, type Did, type HelperRow, type Row, type TodoItem } from "./thread.ts";
+import { helperWords, toolIcon, turningOf, type AskRow, type Did, type HelperRow, type Row, type TodoItem } from "./thread.ts";
 import { tried } from "./tried.ts";
 import { firstLine, quoteUnder } from "./words.ts";
 
 export interface ConversationOptions {
 	/** Follows a URL pressed in the conversation. */
 	open(url: string): void;
-	/** A rewind gave a message's words back: they go to the field. */
+	/** A rewind gave a message's words back, or words the agent had not read were taken back: they go to the field. */
 	rewound?(words: string): void;
 }
 
@@ -43,9 +45,15 @@ const MENU_HEIGHT = 168;
 export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options: ConversationOptions): Conversation {
 	const scroller = h("div", { class: "z-conversation-rows", role: "log", "aria-label": "Conversation" });
 	const menuHost = h("div", { class: "z-said-menu-host" });
+	/** The row at the foot while the agent thinks: kept as one element, so its spinner turns on through every draw. */
+	const thinking = h("div", { class: "z-thinking", role: "status" }, h("span", { class: "z-spinner z-did-spinner", "aria-hidden": "true" }), h("span", null, "Thinking"));
 	const element = h("div", { class: "z-conversation" }, scroller, menuHost);
 	/** What is drawn for each row, by its place in the conversation: the element, and what it was drawn from. */
 	const shown = new Map<number, { drawnFrom: string; element: Element }>();
+	/** The same for the words the agent has not read yet, by their id: they stand after every row. */
+	const unreadShown = new Map<string, { drawnFrom: string; element: Element }>();
+	/** The words being taken back now. */
+	const recalling = new Set<string>();
 	const plans = new Map<string, PlanHeld>();
 	const things = thingLists(zimmo, agents, { open: options.open, changed: () => draw() });
 	/** The tool call or helper opened to its detail. */
@@ -71,6 +79,16 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		const back = await tried(talk.rewind(turn, undo));
 		if (back !== undefined) options.rewound?.(back);
 	};
+	const recall = async (steer: string) => {
+		if (recalling.has(steer)) return;
+		recalling.add(steer);
+		draw();
+		// read in the meantime, it says so, and the words are in the conversation as part of the turn
+		const back = await tried(talk.recall(steer));
+		recalling.delete(steer);
+		draw();
+		if (back !== undefined) options.rewound?.(back);
+	};
 	const fork = async (turn: string) => {
 		closeMenu();
 		const name = await tried(talk.fork(turn));
@@ -81,8 +99,8 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 	const written = (text: string) => markdown(text, { open: options.open, file: (url) => zimmo.file(url) });
 
 	// ---- the rows, each one element
-	const didLine = (did: Did): Child => [
-		icon(toolIcon(did.name), 14),
+	const didLine = (did: Did, running: boolean): Child => [
+		running ? h("span", { class: "z-spinner z-did-spinner", role: "img", "aria-label": "Running" }) : icon(toolIcon(did.name), 14),
 		h("span", { class: "z-did-title" }, did.title),
 		did.result !== undefined && did.result !== "" && h("span", { class: "z-did-result" }, did.failed ? "failed" : firstLine(did.result)),
 	];
@@ -132,7 +150,28 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 				? h("div", { class: "z-ask-choices" }, row.choices.map((choice, at) => h("button", { class: `z-button z-button-small${at === 0 ? " z-button-primary" : ""}`, type: "button", onclick: () => answer(row.ask, choice) }, choice)))
 				: h("div", { class: "z-ask-answer z-muted" }, row.answer !== undefined ? `You answered ${row.answer}` : "Not answered"),
 		);
-	const drawRow = (row: Row, rows: Row[], waiting: AskRow | undefined): Element => {
+	/** Words added to the turn that the agent has not read: the person's, quieter, with the way to take them back. */
+	const unreadRow = (steer: Steer): Element => {
+		const under = quoteUnder(steer.message);
+		const busy = recalling.has(steer.steer);
+		return h(
+			"div",
+			{ class: "z-said z-said-mine z-said-unread", "data-steer": steer.steer },
+			h(
+				"div",
+				{ class: "z-said-words" },
+				h("div", { class: "z-md" }, written(under.said)),
+				under.quote && h("blockquote", { class: "z-said-quote" }, under.quote),
+				h(
+					"span",
+					{ class: "z-said-steered z-said-waits" },
+					h("span", null, "Not read yet"),
+					h("button", { class: "z-said-recall", type: "button", title: "Take these words back to change them", disabled: busy, onclick: () => void recall(steer.steer) }, icon(Undo2, 12), "Recall"),
+				),
+			),
+		);
+	};
+	const drawRow = (row: Row, rows: Row[], waiting: AskRow | undefined, running: Set<number>): Element => {
 		const who = agent();
 		switch (row.kind) {
 			case "mine":
@@ -187,7 +226,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 						return h(
 							"button",
 							{ class: `z-did${open ? " z-did-open" : ""}${did.failed ? " z-did-failed" : ""}`, type: "button", "aria-expanded": String(open), onclick: () => toggle(did.seq) },
-							h("span", { class: "z-did-line" }, didLine(did), h("span", { class: "z-did-turn" }, icon(ChevronRight, 14))),
+							h("span", { class: "z-did-line" }, didLine(did, running.has(did.seq)), h("span", { class: "z-did-turn" }, icon(ChevronRight, 14))),
 							open && h("pre", null, `${JSON.stringify(did.input, null, 1)}${did.result ? `\n\n${did.result}` : ""}`),
 						);
 					}),
@@ -208,8 +247,8 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 	};
 
 	/** What else a row is drawn from, beside itself: what is open, who the agent is, and whether it can still be answered. */
-	const drawnFrom = (row: Row, waiting: AskRow | undefined, shared: string): string => {
-		const own = row.kind === "did" ? row.calls.some((did) => did.seq === opened) : row.kind === "helper" ? opened === row.seq : row.kind === "ask" ? row === waiting : row.kind === "mine" ? menu?.seq === row.seq : row.kind === "plan" ? JSON.stringify(plans.get(row.plan.id) ?? null) : row.kind === "made" ? things.drawnFrom(String(row.seq), row.things) : "";
+	const drawnFrom = (row: Row, waiting: AskRow | undefined, shared: string, running: Set<number>): string => {
+		const own = row.kind === "did" ? row.calls.map((did) => [did.seq === opened, running.has(did.seq)]).join() : row.kind === "helper" ? opened === row.seq : row.kind === "ask" ? row === waiting : row.kind === "mine" ? menu?.seq === row.seq : row.kind === "plan" ? JSON.stringify(plans.get(row.plan.id) ?? null) : row.kind === "made" ? things.drawnFrom(String(row.seq), row.things) : "";
 		return `${JSON.stringify(row)}|${String(own)}|${shared}`;
 	};
 
@@ -227,6 +266,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		// what every row may show of the agent: its face and name, what its runtime can do, whether it is at work
 		const shared = JSON.stringify([who?.name, who?.face, who?.can?.rewind, can().fork, talk.busy(), rows.findLast((row) => row.kind === "mine")?.turn]);
 		const follows = nearFoot();
+		const turning = turningOf(rows, who?.status);
 		const seen = new Set<number>();
 		let place: Element | null = scroller.firstElementChild;
 		if (place?.classList.contains("z-conversation-empty")) {
@@ -235,13 +275,28 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		}
 		for (const row of rows) {
 			seen.add(row.seq);
-			const from = drawnFrom(row, waiting, shared);
+			const from = drawnFrom(row, waiting, shared, turning.calls);
 			let kept = shown.get(row.seq);
 			if (!kept) {
-				kept = { drawnFrom: from, element: drawRow(row, rows, waiting) };
+				kept = { drawnFrom: from, element: drawRow(row, rows, waiting, turning.calls) };
 				shown.set(row.seq, kept);
 			} else if (kept.drawnFrom !== from) {
-				kept.element = morphElement(kept.element, drawRow(row, rows, waiting));
+				kept.element = morphElement(kept.element, drawRow(row, rows, waiting, turning.calls));
+				kept.drawnFrom = from;
+			}
+			if (kept.element !== place) scroller.insertBefore(kept.element, place);
+			else place = place.nextElementSibling;
+		}
+		// then the words the agent has not read, in the order they were added
+		const unread = talk.unread();
+		for (const steer of unread) {
+			const from = `${JSON.stringify(steer)}|${recalling.has(steer.steer)}`;
+			let kept = unreadShown.get(steer.steer);
+			if (!kept) {
+				kept = { drawnFrom: from, element: unreadRow(steer) };
+				unreadShown.set(steer.steer, kept);
+			} else if (kept.drawnFrom !== from) {
+				kept.element = morphElement(kept.element, unreadRow(steer));
 				kept.drawnFrom = from;
 			}
 			if (kept.element !== place) scroller.insertBefore(kept.element, place);
@@ -252,7 +307,15 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 			kept.element.remove();
 			shown.delete(seq);
 		}
-		if (rows.length === 0 && talk.read()) scroller.append(h("p", { class: "z-conversation-empty" }, `Nothing said yet. Tell ${who?.name ?? "the agent"} what you need.`));
+		for (const [steer, kept] of unreadShown) {
+			if (unread.some((one) => one.steer === steer)) continue;
+			kept.element.remove();
+			unreadShown.delete(steer);
+		}
+		if (rows.length === 0 && unread.length === 0 && talk.read() && !turning.thinking) scroller.append(h("p", { class: "z-conversation-empty" }, `Nothing said yet. Tell ${who?.name ?? "the agent"} what you need.`));
+		// after every row: the rows above are put before it as they come
+		if (!turning.thinking) thinking.remove();
+		else if (scroller.lastElementChild !== thinking) scroller.append(thinking);
 		drawMenu(rows);
 		if (rows.length === 0) return void (atNewest = false);
 		// it opens at its newest line, and stays there as lines arrive unless the person scrolled up to read

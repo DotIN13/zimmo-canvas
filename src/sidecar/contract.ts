@@ -18,8 +18,10 @@ export interface Runtime {
 	start(options: Json): Promise<void>;
 	turn(turn: string, message: string, context: Json): Promise<void>;
 	stop(): Promise<void>;
-	/** Adds words to the running turn, taken at its next step. */
-	steer?(turn: string, message: string, context: Json): Promise<void>;
+	/** Adds words to the running turn, taken at its next step. `steer` is the core's name for them: a runtime that can recall says `{ type: "steered", turn, steer }` when it read them. */
+	steer?(turn: string, message: string, context: Json, steer?: string): Promise<void>;
+	/** Gives back words added to a turn that it has not read (can.recall): true when it will never read them, false when it has. */
+	unsteer?(steer: string): Promise<boolean>;
 	/** Changes the model, thinking level or permission without a restart. */
 	set?(changes: Json): Promise<void>;
 	/** Says what fills its context window, part by part, as `{ type: "context", ask, breakdown }` (or `error`). */

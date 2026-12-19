@@ -261,11 +261,15 @@ fn a_host_shows_the_picture_it_was_given_and_its_title_until_then() {
 	let Op::Shape { shape, paint: Paint::Image { texture, uv, .. }, .. } = &list.ops[1] else { panic!() };
 	assert_eq!((*texture, shape.radii), (9, [12.0; 4]));
 	assert!((uv[3] - 100.0 / 150.0).abs() < 1e-6, "two thirds of its height shows: {uv:?}");
-	// a shorter one: its last row goes on down to the foot, inside the box's corners
+	// a shorter one: under it the box is one colour down to its foot, the picture's lower left corner, inside the box's corners
 	let short = |_: &str| Some((9, 400, 100));
 	let mut ctx = Context::new(&s, &skip, &no_images);
 	ctx.host_picture = Some(&short);
-	assert_eq!(kinds(&paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT)), vec!["shape", "clip", "shape", "shape", "/clip", "stroke"]);
+	let list = paint_area(&ctx, AROUND, 1.0, Color::TRANSPARENT);
+	assert_eq!(kinds(&list), vec!["shape", "clip", "shape", "shape", "/clip", "stroke"]);
+	let Op::Shape { paint: Paint::Image { uv, .. }, .. } = &list.ops[3] else { panic!() };
+	assert_eq!((uv[0], uv[1]), (uv[2], uv[3]), "one point of the picture, so nothing its last row cuts through is drawn on down: {uv:?}");
+	assert!(uv[0] < 1.0 / 400.0 && uv[1] > 0.99, "the lower left corner: {uv:?}");
 }
 
 fn linked() -> serde_json::Value {

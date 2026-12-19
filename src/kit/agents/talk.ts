@@ -1,10 +1,11 @@
 // One agent's conversation, kept live (spec D.17, 3.5): what was said and done as rows, the words
 // of the reply being written, what is happening now in one line, the question it waits on; and
-// what a person does with it: send (with what the message is about), stop, answer, and the queue
-// of messages waiting for its turn to end. Any app's composer is made of this; the parts that draw
-// (composer.ts, conversation.ts) only show it. Nothing here touches the page.
+// what a person does with it: send (with what the message is about), stop, answer, the queue of
+// messages waiting for its turn to end, and the words added to its turn that it has not read yet.
+// Any app's composer is made of this; the parts that draw (composer.ts, conversation.ts) only show
+// it. Nothing here touches the page.
 
-import type { Agent, Queued, Story } from "../../api/gen/api.ts";
+import type { Agent, Queued, Steer, Story } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 import { agentsOf, urlOf, type Agents } from "./live.ts";
 import type { Said } from "./made.ts";
@@ -46,6 +47,8 @@ export interface Talk {
 	steers(): boolean;
 	/** Messages waiting for its turn to end. */
 	queue(): Queued[];
+	/** Words added to its running turn that it has not read yet, oldest first: they can still be taken back. */
+	unread(): Steer[];
 	/** True once its conversation has been read. */
 	read(): boolean;
 	/** Told whenever any of the above changed. The answer stops it. */
@@ -55,6 +58,8 @@ export interface Talk {
 	answer(ask: string, value: string): Promise<void>;
 	/** One waiting message taken out, sent now, or (no turn) the queue Stop held let go. */
 	queued(action: "remove" | "now" | "release", turn?: string): Promise<void>;
+	/** Takes back words added to its turn that it has not read: answers them, for the field they go back to. */
+	recall(steer: string): Promise<string | undefined>;
 	/** Back to before a message: answers its words; with `undo`, what its turns changed is taken back too. */
 	rewind(turn: string, undo: boolean): Promise<string | undefined>;
 	/** A second agent started from a message; answers its name. */
@@ -148,6 +153,7 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 		busy: () => who()?.status === "working" || who()?.status === "asking",
 		steers: () => canSteer(who()),
 		queue: () => who()?.queue ?? [],
+		unread: () => who()?.steers ?? [],
 		read: () => wasRead,
 		on(fn) {
 			listeners.add(fn);
@@ -169,6 +175,10 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 		stop: async () => void (await zimmo.call("agent.stop", { agent })),
 		answer: async (ask, value) => void (await zimmo.call("agent.answer", { agent, ask, value })),
 		queued: async (action, turn) => void (await zimmo.call("agent.queue", { agent, action, ...(turn ? { turn } : {}) })),
+		async recall(steer) {
+			const back = (await zimmo.call("agent.recall", { agent, steer })) as { message?: string } | null;
+			return back?.message;
+		},
 		async rewind(turn, undo) {
 			const done = (await zimmo.call("agent.rewind", { agent, turn, undo })) as { message?: string } | null;
 			return done?.message;

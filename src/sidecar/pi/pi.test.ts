@@ -198,6 +198,48 @@ describe.concurrent("whole turns against the stand-in", () => {
 		expect(pi.lines.find((line) => line.kind === "message")?.data.text).toBe("Steered: also this");
 	});
 
+	test("words added to a turn are said read when pi reads them, and are given back until then, the others staying in order", async () => {
+		const pi = sidecar();
+		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto" });
+		expect((await pi.until((line) => line.type === "ready")).can).toMatchObject({ steer: "next-step", recall: true });
+		pi.send({ type: "turn", turn: "u1", message: "slow until go", context: {} });
+		await settle();
+		for (const [steer, message] of [["s1", "first"], ["s2", "second"], ["s3", "third"]]) pi.send({ type: "steer", turn: "u1", steer, message, context: {} });
+		await settle();
+		// pi gives back its whole queue only: the one asked for stays out, the others go in again, and none of it reads as read
+		pi.send({ type: "unsteer", steer: "s2", ask: "r1" });
+		expect(await pi.until((line) => line.type === "unsteered" && line.ask === "r1")).toMatchObject({ steer: "s2", done: true });
+		await settle();
+		expect(pi.lines.some((line) => line.type === "steered")).toBe(false);
+		// the step ends: pi reads what waits, each said so under the core's name for it
+		pi.send({ type: "steer", turn: "u1", steer: "s4", message: "go on", context: {} });
+		await pi.until((line) => line.type === "done");
+		expect(pi.lines.filter((line) => line.type === "steered").map((line) => [line.turn, line.steer])).toEqual([["u1", "s1"], ["u1", "s3"], ["u1", "s4"]]);
+		expect(pi.lines.find((line) => line.kind === "message")?.data.text).toBe("Steered: first third go on");
+		expect(pi.lines.filter((line) => line.type === "unsteered")).toHaveLength(1);
+		// read already, or never heard of: not given back
+		pi.send({ type: "unsteer", steer: "s1", ask: "r2" });
+		expect((await pi.until((line) => line.type === "unsteered" && line.ask === "r2")).done).toBe(false);
+	});
+
+	test("words pi never read when the turn is stopped are given back to wait, held, and are not said read", async () => {
+		const pi = sidecar();
+		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto" });
+		await pi.until((line) => line.type === "ready");
+		pi.send({ type: "turn", turn: "u1", message: "slow until go", context: {} });
+		await settle();
+		pi.send({ type: "steer", turn: "u1", steer: "s1", message: "kept", context: {} });
+		await settle();
+		pi.send({ type: "stop" });
+		const done = await pi.until((line) => line.type === "done");
+		expect(done.stopped).toBe(true);
+		const back = pi.lines.filter((line) => line.type === "unsteered");
+		expect(back).toEqual([expect.objectContaining({ steer: "s1", done: true, held: true })]);
+		expect(back[0]!.ask).toBeUndefined();
+		expect(pi.lines.indexOf(back[0]!)).toBeLessThan(pi.lines.indexOf(done));
+		expect(pi.lines.some((line) => line.type === "steered")).toBe(false);
+	});
+
 	test("model and thinking level change live", async () => {
 		const pi = sidecar();
 		pi.send({ type: "start", agent: "a1", cwd: deck(), permission: "auto", model: "stand-in/small", effort: "low" });

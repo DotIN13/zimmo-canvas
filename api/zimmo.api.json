@@ -293,6 +293,10 @@
           "type": "number",
           "description": "When it was made."
         },
+        "namesItself": {
+          "type": "boolean",
+          "description": "True while it is still called after its runtime: at its first start it is told to give itself a name and a face, and this goes once it, or the person, has set either."
+        },
         "effort": {
           "type": "string",
           "description": "Its thinking level: low, medium, high, xhigh or max. An agent with none takes the level its runtime first runs at."
@@ -324,6 +328,13 @@
             "$ref": "#/types/Queued"
           },
           "description": "Messages waiting for its turn to end."
+        },
+        "steers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Steer"
+          },
+          "description": "Words added to its running turn that it has not read yet (a runtime with can.recall). They join the conversation when it reads them."
         },
         "held": {
           "type": "boolean",
@@ -1310,6 +1321,10 @@
           ],
           "description": "Words added to a running turn: taken at its next step, or not at all (they queue)."
         },
+        "recall": {
+          "type": "boolean",
+          "description": "True when it says when it read words added to a turn, and gives them back before: until then they wait unread, and agent.recall takes them back."
+        },
         "commands": {
           "type": "boolean",
           "description": "It has slash commands of its own."
@@ -1462,6 +1477,44 @@
         "message"
       ],
       "description": "A message waiting for the turn in progress to end."
+    },
+    "Steer": {
+      "type": "object",
+      "properties": {
+        "steer": {
+          "type": "string",
+          "description": "Its id, to take it back by."
+        },
+        "turn": {
+          "type": "string",
+          "description": "The turn it was added to."
+        },
+        "message": {
+          "type": "string",
+          "description": "The words."
+        },
+        "subject": {
+          "type": "string",
+          "description": "What it is about."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/Url"
+          },
+          "description": "Files and items sent along."
+        },
+        "from": {
+          "type": "object",
+          "description": "Who sent it."
+        }
+      },
+      "required": [
+        "steer",
+        "turn",
+        "message"
+      ],
+      "description": "Words added to a running turn that the agent has not read yet: agent.recall takes them back until it has."
     },
     "Limit": {
       "type": "object",
@@ -3981,7 +4034,11 @@
           },
           "face": {
             "type": "object",
-            "description": "{ color, emoji, svg }."
+            "description": "{ color, emoji, svg }: a colour as #rrggbb, and one emoji or a drawing that starts with <svg."
+          },
+          "namesItself": {
+            "type": "boolean",
+            "description": "True when the name is only what it is called for now (its runtime's): at its first start the agent is told to give itself a name and a face."
           },
           "permission": {
             "type": "string",
@@ -4039,7 +4096,7 @@
       "since": 1
     },
     "agent.update": {
-      "description": "Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start.",
+      "description": "Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. An agent may change its own name and face, and is told to at its first start when it was made with namesItself.",
       "args": {
         "type": "object",
         "properties": {
@@ -4049,7 +4106,7 @@
           },
           "set": {
             "type": "object",
-            "description": "The fields to set: name, face, model, account, brief, permission, effort, skills, mcp, assistant ({ send, answers } or null), and folders (the listed folders it may use, or null for all)."
+            "description": "The fields to set: name, face ({ color: \"#rrggbb\", emoji, svg }, replaced whole), model, account, brief, permission, effort, skills, mcp, assistant ({ send, answers } or null), and folders (the listed folders it may use, or null for all)."
           }
         },
         "required": [
@@ -4169,7 +4226,7 @@
           },
           "steered": {
             "type": "boolean",
-            "description": "True when it was added to the running turn."
+            "description": "True when it was added to the running turn. With a runtime that can recall, the words then wait in Agent.steers until the agent reads them."
           },
           "answer": {
             "type": "string",
@@ -4239,6 +4296,57 @@
           "$ref": "#/types/Queued"
         },
         "description": "The queue after the change."
+      },
+      "who": [
+        "person",
+        "agent",
+        "card",
+        "app"
+      ],
+      "changes": "none",
+      "since": 1
+    },
+    "agent.recall": {
+      "description": "Take back words added to an agent's running turn that it has not read yet (Agent.steers): its runtime drops them, and they were never said. Answers the words, for the field they go back to. Refused as a conflict once the agent has read them.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's id."
+          },
+          "steer": {
+            "type": "string",
+            "description": "The id of the words, from Agent.steers."
+          }
+        },
+        "required": [
+          "agent",
+          "steer"
+        ]
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "The words taken back."
+          },
+          "subject": {
+            "type": "string",
+            "description": "What they were about."
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/types/Url"
+            },
+            "description": "Files and items sent along with them."
+          }
+        },
+        "required": [
+          "message"
+        ]
       },
       "who": [
         "person",
@@ -5562,7 +5670,7 @@
       "since": 1
     },
     "asset.put": {
-      "description": "Save a picture or another file into assets/, under a project: its bytes as base64, or a file of the deck or the server copied in by its address (from). Answers its #asset/ address, which cards, apps and reports load.",
+      "description": "Save a picture or another file into assets/, under a project: its bytes as base64, whole (up to 64 MB) or in parts (more, upload; up to 2 GB), or a file of the deck or the server copied in by its address (from; up to 64 MB). Answers its #asset/ address, which cards, apps and reports load.",
       "args": {
         "type": "object",
         "properties": {
@@ -5581,6 +5689,18 @@
           "from": {
             "type": "string",
             "description": "A file to copy in instead of base64: a deck URL, a path inside the deck, or a file:/// URL. Its name is kept unless name says another."
+          },
+          "more": {
+            "type": "boolean",
+            "description": "True when base64 is one part of the file and more follow: the answer names the upload and says how many bytes are in. A large file is sent this way, in order, so that how far it is can be shown; every part says the project and the name."
+          },
+          "upload": {
+            "type": "string",
+            "description": "The upload a first part was answered, on each part after it. The part without more is the last: the file is saved and its address answered."
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "True, with upload alone, to give that upload up: its parts are removed and nothing is saved."
           }
         },
         "required": []
@@ -5590,6 +5710,14 @@
         "properties": {
           "url": {
             "$ref": "#/types/Url"
+          },
+          "upload": {
+            "type": "string",
+            "description": "After a part with more: what the next part names."
+          },
+          "received": {
+            "type": "integer",
+            "description": "After a part with more: how many bytes of the file are in."
           }
         },
         "required": []
@@ -6051,6 +6179,22 @@
           "height": {
             "type": "integer",
             "description": "Height; from its shape when left out."
+          },
+          "size": {
+            "type": "object",
+            "description": "For a card: the box it is laid out in, as where it is placed at another size than its own. Its own size when left out.",
+            "properties": {
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ]
           },
           "theme": {
             "type": "string",
@@ -9206,6 +9350,19 @@
           "picture": {
             "type": "string",
             "description": "Where it is served."
+          },
+          "size": {
+            "type": "object",
+            "description": "For a card laid out in a box of another size than its own: that box.",
+            "properties": {
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": []
           }
         },
         "required": []

@@ -1,6 +1,7 @@
 // The small things an app says over its page: a question asked before something that cannot be
 // taken lightly (a restore, a delete), in the app's own panel and never the browser's, and a short
-// notice that something was done or went wrong.
+// notice that something was done or went wrong. Each is marked solid, so that in an app's layer
+// (D.16), which shows only inside the boxes it names, it shows as it does in a window.
 
 import { h } from "./dom.ts";
 
@@ -30,7 +31,7 @@ export function askFirst(question: Question): Promise<boolean> {
 		const go = h("button", { class: `z-button ${question.danger ? "z-button-danger" : "z-button-primary"}`, type: "button", onclick: () => answer(true) }, question.action);
 		const veil = h(
 			"div",
-			{ class: "a-veil", onclick: (event: MouseEvent) => event.target === veil && answer(false) },
+			{ class: "a-veil", "data-solid": "", onclick: (event: MouseEvent) => event.target === veil && answer(false) },
 			h(
 				"div",
 				{ class: "z-panel a-ask z-pop", role: "alertdialog", "aria-label": question.title },
@@ -61,7 +62,7 @@ export function askWords(question: { title: string; label: string; value?: strin
 		const field = h("input", { class: "z-input", value: question.value ?? "", "aria-label": question.label, required: true });
 		const veil = h(
 			"div",
-			{ class: "a-veil", onclick: (event: MouseEvent) => event.target === veil && answer(null) },
+			{ class: "a-veil", "data-solid": "", onclick: (event: MouseEvent) => event.target === veil && answer(null) },
 			h(
 				"form",
 				{ class: "z-panel a-ask z-pop", role: "dialog", "aria-label": question.title, onsubmit: (event: SubmitEvent) => (event.preventDefault(), field.value.trim() && answer(field.value.trim())) },
@@ -84,7 +85,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 export function notice(words: string, bad = false): void {
 	shown?.remove();
 	clearTimeout(timer);
-	shown = h("div", { class: `a-notice z-rise ${bad ? "a-notice-bad" : ""}`, role: bad ? "alert" : "status" }, words);
+	shown = h("div", { class: `a-notice z-rise ${bad ? "a-notice-bad" : ""}`, role: bad ? "alert" : "status", "data-solid": "8" }, words);
 	document.body.append(shown);
 	timer = setTimeout(() => shown?.remove(), bad ? 6000 : 2600);
 }

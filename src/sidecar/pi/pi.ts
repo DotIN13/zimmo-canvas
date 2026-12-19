@@ -54,6 +54,10 @@
 // up to the root. Those are the person's own set-up, so they come along only with the person's own
 // skills ("user"); otherwise the agent reads the AGENTS.md of its working folder alone, the deck's.
 //
+// Steering: words added to a running turn go into pi's queue and are read after its running step.
+// They are followed there until pi reads them (`steered`), and can be given back until then
+// (steers.ts); what pi never read when the turn ends is given back to the core, as the next turn.
+//
 // Compacting: pi compacts by itself when the window fills (its autoCompactionEnabled, on unless the
 // person's settings turn it off), told as `compacted`; /compact as a turn's words compacts at once.
 //
@@ -87,6 +91,7 @@ import { canOf, piListed, piModels } from "./listing.ts";
 import { confinedCommand, FILE_TOOLS, fileRefusal } from "./sandbox.ts";
 import { loadSdk, PI_INSTALL, shutdown, supportedOf } from "./sdk.ts";
 import { bridge, mcpConfigOf } from "./servers.ts";
+import { steersOf } from "./steers.ts";
 
 /** The label pi keeps on the words a rewind dropped, so the conversation resumes where it was rewound to. */
 const REWOUND = "Rewound in ZimmoCanvas";
@@ -148,6 +153,16 @@ export function pi(wire: Wire): Runtime {
 	const say = (line: Json) => {
 		if (!closed) wire.say(line);
 	};
+	/** The words added to the running turn that pi has not read (can.recall). */
+	const steers = steersOf({
+		session: () => session,
+		read: (steer) => say({ type: "steered", turn: current?.id ?? "", steer }),
+		lost: (steer) => say({ type: "unsteered", steer, done: true }),
+	});
+	/** Gives back to the core the words pi never read: they wait in its queue, held when the turn was stopped. */
+	const giveBack = () => {
+		for (const steer of steers.left()) say({ type: "unsteered", steer, done: true, ...(stopping ? { held: true } : {}) });
+	};
 	const event = (turn: string, kind: string, data: Json) => say({ type: "event", turn, kind, data });
 	/** The reply's words as pi streams them. */
 	const words = deltas(say);
@@ -183,6 +198,7 @@ export function pi(wire: Wire): Runtime {
 
 	/** Passes on what the session says, for the turn running now. */
 	function heard(e: Json) {
+		steers.heard(e);
 		const turn = current;
 		if (!turn || turn.ended) {
 			if (e?.type === "thinking_level_changed") sayEffort();
@@ -227,6 +243,7 @@ export function pi(wire: Wire): Runtime {
 		if (turn.ended) return;
 		turn.ended = true;
 		words.tell();
+		giveBack();
 		if (turn.command && !turn.spoke && !turn.error && !stopping) event(turn.id, "message", { text: `Ran /${turn.command}.` });
 		sayMark(turn);
 		let stats: Json = null;
@@ -456,7 +473,7 @@ export function pi(wire: Wire): Runtime {
 			}
 			if (closed) return;
 			if (session.sessionFile) say({ type: "session", session: session.sessionFile });
-			say({ type: "ready", can: session.autoCompactionEnabled === false ? { ...can, compact: "manual" } : can });
+			say({ type: "ready", can: { ...can, ...(session.autoCompactionEnabled === false ? { compact: "manual" } : {}), recall: steers.recalls() } });
 			sayEffort();
 			sayCommands();
 			try {
@@ -478,12 +495,15 @@ export function pi(wire: Wire): Runtime {
 			current = turn;
 			void run(turn, message, context);
 		},
-		async steer(id, message, context) {
+		async steer(id, message, context, steer) {
 			// taken by the running turn after its current step
 			if (!current || current.id !== id || current.ended) throw new Error("There is no turn running to add this to");
 			const images = imagesOf(context?.attachments, cwd);
+			// under the core's name for them, they are followed until pi reads them
+			if (steer && steers.recalls()) return steers.add(steer, wordsOf(message, context), images);
 			await session.steer(wordsOf(message, context), images.length ? images : undefined);
 		},
+		unsteer: (steer) => steers.back(steer),
 		async set(changes) {
 			if ("model" in changes) {
 				// "default" is the model pi's settings name; with none named, the session stays as it is and says so
@@ -535,6 +555,8 @@ export function pi(wire: Wire): Runtime {
 			if (!turn || turn.ended) return;
 			stopping = true;
 			questions.withdraw();
+			// before pi's queue is emptied, which would read as pi having taken the words
+			giveBack();
 			try {
 				session?.clearQueue?.();
 				// a /compact running is cancelled too: abort alone does not reach it

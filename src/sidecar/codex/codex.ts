@@ -45,6 +45,9 @@
 //     (Seatbelt on macOS, Codex's own sandbox on Linux): reads of the home folder refused but the
 //     listed folders, writes only in the deck, the write folders and the temporary ones, blocked
 //     paths neither way. Nothing may ask to leave it: escalations are refused without asking.
+//   - On an organisation's account whose rules do not let Codex go on without asking, an agent on
+//     Auto has Codex's own Auto review decide in the person's place (`approvalsReviewer`), where the
+//     rules allow that reviewer (rules.ts); a step it stops is said in words.
 //   - An API key account's key comes in OPENAI_API_KEY; Codex reads it through a model provider of
 //     ZimmoCanvas's own (Codex itself reads no key from the environment), so nothing is written to
 //     the person's Codex login. With no key, the server's own Codex login is used.
@@ -62,11 +65,11 @@ import { deltas } from "../deltas.ts";
 import { isBare } from "../instructions.ts";
 import { takeMarks } from "../marks.ts";
 import { appServer, closeAll, INSTALL, leave, owners, type Peer, type Tenant, tenants } from "./app-server.ts";
-import { costOf, defaultsOf, failureOf, helperNameOf, limitsOf, linesOf, modelsOf, summaryOf, todoOf, todoOfText } from "./events.ts";
+import { costOf, defaultsOf, failureOf, helperNameOf, limitsOf, linesOf, modelsOf, reviewStopped, summaryOf, todoOf, todoOfText } from "./events.ts";
 import { type Helper, helperThreads } from "./helpers.ts";
 import { CAN, codexLimits, codexListed, codexModels, confinesOf } from "./listing.ts";
 import { codexLogin } from "./login.ts";
-import { approvalOf, inputOf, KEY, PROFILE, rulesOf, sandboxModeOf, sandboxPolicyOf, threadParamsOf } from "./options.ts";
+import { approvalOf, inputOf, KEY, PROFILE, reviewerOf, rulesOf, sandboxModeOf, sandboxPolicyOf, threadParamsOf } from "./options.ts";
 import { answerTo } from "./requests.ts";
 import { type Allowed, allowedOf, ANYTHING, approvalWithin, sandboxWithin, tightened } from "./rules.ts";
 import { activeOf, alive, newRun, type Running } from "./run.ts";
@@ -180,7 +183,7 @@ export function codex(wire: Wire): Runtime {
 		const sandbox = rules ? null : sandboxModeOf(options.permission);
 		const approval = approvalOf(options.permission, !!rules);
 		// in ZimmoCanvas's sandbox nothing may leave it, asked or not
-		const said = rules ? null : tightened({ sandbox, approval }, { sandbox: sandbox && sandboxWithin(sandbox, allowed), approval: approvalWithin(approval, allowed) });
+		const said = rules ? null : tightened({ sandbox, approval }, { sandbox: sandbox && sandboxWithin(sandbox, allowed), approval: approvalWithin(approval, allowed), reviewer: reviewerOf(options.permission, false, false, allowed) });
 		if (said) pendingNote = [pendingNote, said].filter(Boolean).join(" ");
 	}
 
@@ -399,6 +402,10 @@ export function codex(wire: Wire): Runtime {
 					// the review's findings said again as a message: told once
 				} else say({ type: "event", turn: run.turn, kind: one.kind, data: one.data });
 			}
+		} else if (method === "item/autoApprovalReview/completed") {
+			// Codex's Auto review stopped a step: said in words, beside the step's own failed result
+			const stopped = reviewStopped(params);
+			if (stopped) say({ type: "event", turn: run.turn, kind: "status", data: { note: stopped } });
 		} else if (method === "error" && !params.willRetry) {
 			run.failed = failureOf(params.error);
 			if (params.error?.codexErrorInfo === "usageLimitExceeded" && !run.limit) run.limit = { window: "plan", resets: null };
@@ -569,6 +576,7 @@ export function codex(wire: Wire): Runtime {
 			...(chosen.model ? { model: chosen.model } : {}),
 			...(chosen.effort ? { effort: chosen.effort } : {}),
 			approvalPolicy: approvalWithin(approvalOf(options.permission, !!rules, bare), allowed),
+			approvalsReviewer: reviewerOf(options.permission, !!rules, bare, allowed),
 			...(rules ? {} : { sandboxPolicy: sandboxPolicyOf(options.permission, bare, allowed) }),
 		};
 	}

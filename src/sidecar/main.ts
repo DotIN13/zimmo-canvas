@@ -6,13 +6,16 @@
 //            "effort", "skills", "servers", "marks", "previous" }
 //   core → { "type": "turn", "turn", "message", "context": { "subject", "selection", "exposed", "attachments" } }
 //   core → { "type": "answer", "ask", "value" } | { "type": "stop" }
-//   core → { "type": "steer", "turn", "message", "context" } | { "type": "set", "model"?, "effort"?, "permission"? }
+//   core → { "type": "steer", "turn", "steer", "message", "context" } | { "type": "unsteer", "steer", "ask" } | { "type": "set", "model"?, "effort"?, "permission"? }
 //   core → { "type": "rewind", "toTurn", "marks" } | { "type": "fork", "fromTurn", "agent", "marks" }
 //   rt   → { "type": "event", "turn", "kind", "data" } | { "type": "ask", "ask", "question", "choices" }
 //   rt   → { "type": "done", "turn", "usage", "session" } | { "type": "session", "session" } | { "type": "withdrawn", "ask" }
 //   rt   → { "type": "ready", "can" } | { "type": "commands", … } | { "type": "models", … } | { "type": "usage", … }
 //   rt   → { "type": "compacted", … } | { "type": "mark", "turn", "message" } | { "type": "forked", "agent", "session" }
 //   rt   → { "type": "effort", "level", "model" }: the thinking level the session runs at
+//   rt   → { "type": "steered", "turn", "steer" }: it read words added to a turn
+//   rt   → { "type": "unsteered", "steer", "done", "ask"?, "held"? }: whether words asked back were given back
+//          (`ask`), or, by itself, that it will never read them
 //
 // What a runtime can do beyond turns it says in `ready` (spec E.8); the core sends only what it
 // declared, so a runtime leaves out whatever it cannot do.
@@ -219,7 +222,20 @@ function take(text: string) {
 			.catch((error) => say({ type: "context", ask, error: String(error?.message ?? error) }));
 	}
 	// words for the running turn do not wait behind it
-	if (said?.type === "steer") return void runtime.steer?.(String(said.turn), String(said.message ?? ""), said.context ?? {}).catch((error) => console.error(error));
+	if (said?.type === "steer") {
+		const steer = typeof said.steer === "string" ? said.steer : undefined;
+		return void runtime.steer?.(String(said.turn), String(said.message ?? ""), said.context ?? {}, steer).catch((error) => {
+			console.error(error);
+			// not taken (the turn had just ended): given back, so the core makes them the next turn
+			if (steer) say({ type: "unsteered", steer, done: true });
+		});
+	}
+	// nor do words asked back: whether they were given back is answered at once
+	if (said?.type === "unsteer") {
+		const answer = (done: boolean) => say({ type: "unsteered", ask: said.ask, steer: said.steer, done });
+		if (!runtime.unsteer) return answer(false);
+		return void runtime.unsteer(String(said.steer ?? "")).then(answer, (error) => (console.error(error), answer(false)));
+	}
 	const mine = one;
 	one.line = one.line.then(async () => {
 		try {

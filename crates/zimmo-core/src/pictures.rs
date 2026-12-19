@@ -9,6 +9,8 @@
 //! Canvases and items are drawn by the engine itself, natively (`engine-shot`). HTML cards are
 //! drawn by a headless browser: the server's own Chrome, opened on a page that shows the card
 //! alone. One worker draws them one at a time, so pictures never crowd out the person's own work.
+//! A card is pictured at its own size, or in the box it is placed in when that is another (`size`):
+//! a picture of another shape than its box would be cut short or leave the box's foot bare.
 //! Until a new picture is ready the last one is served with `stale: true`, and a picture is
 //! remade at most every two seconds.
 
@@ -47,6 +49,29 @@ struct Job {
 	key: Option<String>,
 	width: u32,
 	dark: bool,
+	/// For a card: the box it is laid out in, when that is not its own size.
+	laid: Option<(f64, f64)>,
+}
+
+/// The sides a card may be laid out at for a picture.
+const SIDES: std::ops::RangeInclusive<f64> = 40.0..=16_000.0;
+
+/// The box a card's picture was asked in (`size`), when it is another than the card's own: its own
+/// picture serves every box of its own size, however many ask.
+fn laid_in(core: &Core, url: &Url, args: &Value) -> Option<(f64, f64)> {
+	let Url::Card { name, .. } = url else { return None };
+	let side = |key: &str| args["size"][key].as_f64().filter(|side| SIDES.contains(side)).map(f64::round);
+	let (width, height) = (side("width")?, side("height")?);
+	let own = fit::own_size(core, name);
+	((width - own.0).abs() >= 1.0 || (height - own.1).abs() >= 1.0).then_some((width, height))
+}
+
+/// What a picture is kept under beside its version, width and theme: its URL, with the box it was laid out in.
+fn named(url: &str, laid: Option<(f64, f64)>) -> String {
+	match laid {
+		Some((width, height)) => format!("{url}@{width}x{height}"),
+		None => url.to_string(),
+	}
 }
 
 #[derive(Default)]
@@ -140,10 +165,13 @@ fn get(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	let version = content_version(core, &url)?;
 	let bucket = bucket(count(args, "width").unwrap_or(512));
 	let theme = maybe(args, "theme").unwrap_or("light");
-	let wanted = key(written, &version, bucket, theme);
+	let laid = laid_in(core, &url, args);
+	let name = named(written, laid);
+	let wanted = key(&name, &version, bucket, theme);
 	if folder(core).join(format!("{wanted}.webp")).is_file() {
 		let mut answer = json!({ "url": format!("/pictures/{wanted}.webp"), "version": version, "stale": false });
 		if let Url::Card { name, .. } = &url
+			&& laid.is_none()
 			&& let Some((contents, note)) = fit::told(core, name)
 		{
 			answer["contents"] = contents;
@@ -164,16 +192,16 @@ fn get(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 		due
 	};
 	if due {
-		core.pictures.draw(Job { core: core.clone(), url: written.to_string(), key: Some(wanted), width: bucket, dark: theme == "dark" });
+		core.pictures.draw(Job { core: core.clone(), url: written.to_string(), key: Some(wanted), width: bucket, dark: theme == "dark", laid });
 	}
-	let old = core.db.kept(&newest(written, bucket, theme)).filter(|old| folder(core).join(format!("{old}.webp")).is_file());
+	let old = core.db.kept(&newest(&name, bucket, theme)).filter(|old| folder(core).join(format!("{old}.webp")).is_file());
 	Ok(json!({ "url": old.map(|old| format!("/pictures/{old}.webp")), "version": version, "stale": true }))
 }
 
 impl Pictures {
 	/// Has the browser lay a card out as it is now and say how tall its contents are (D.3).
 	pub fn measure(&self, core: &Arc<Core>, name: &str) {
-		self.draw(Job { core: core.clone(), url: cards::card_url(name), key: None, width: BUCKETS[0], dark: false });
+		self.draw(Job { core: core.clone(), url: cards::card_url(name), key: None, width: BUCKETS[0], dark: false, laid: None });
 	}
 
 	/// Waits until the page opened under a word is ready to be pictured, or has had its time.
@@ -212,14 +240,14 @@ fn work(jobs: mpsc::Receiver<Job>) {
 		let core = &job.core;
 		let Some(key) = &job.key else {
 			if let Url::Card { name, .. } = Url::parse(&job.url)
-				&& let Err(why) = card_picture(core, &name, None, false)
+				&& let Err(why) = card_picture(core, &name, None, false, None)
 			{
 				eprintln!("zimmod: {} was not measured: {why}", job.url);
 			}
 			continue;
 		};
 		let drawn = match Url::parse(&job.url) {
-			Url::Card { name, .. } => card_picture(core, &name, Some(job.width), job.dark),
+			Url::Card { name, .. } => card_picture(core, &name, Some(job.width), job.dark, job.laid),
 			Url::Canvas(_) | Url::Item { .. } => {
 				if shooter.is_none() {
 					shooter = Shooter::open(&fonts(core));
@@ -236,14 +264,15 @@ fn work(jobs: mpsc::Receiver<Job>) {
 				let file = folder(core).join(format!("{key}.webp"));
 				let theme = if job.dark { "dark" } else { "light" };
 				if fs::create_dir_all(folder(core)).and_then(|_| fs::write(&file, bytes)).is_ok() {
-					core.db.keep(&newest(&job.url, job.width, theme), key);
-					core.emit(
-						"picture.changed",
-						json!({ "url": job.url, "theme": theme, "width": job.width, "picture": format!("/pictures/{key}.webp") }),
-						Some(&job.url),
-					);
-					// a card that names no colour takes its box's hue from its picture (C.7)
+					core.db.keep(&newest(&named(&job.url, job.laid), job.width, theme), key);
+					let mut told = json!({ "url": job.url, "theme": theme, "width": job.width, "picture": format!("/pictures/{key}.webp") });
+					if let Some((width, height)) = job.laid {
+						told["size"] = json!({ "width": width, "height": height });
+					}
+					core.emit("picture.changed", told, Some(&job.url));
+					// a card that names no colour takes its box's hue from its picture (C.7), the one of its own size
 					if let Url::Card { name, .. } = Url::parse(&job.url)
+						&& job.laid.is_none()
 						&& cards::color(core, &name).is_none()
 					{
 						crate::canvas::outlines::card_changed(core, &name);
@@ -358,7 +387,7 @@ fn browser() -> Option<PathBuf> {
 /// A card drawn by a headless browser, on the page that shows one card alone. One that is not
 /// measured as it is now is first opened to say how tall its contents are (D.3): at its own size,
 /// since a browser showing a page smaller rounds its lines up and makes it taller.
-fn card_picture(core: &Core, name: &str, width: Option<u32>, dark: bool) -> Result<Vec<u8>, String> {
+fn card_picture(core: &Core, name: &str, width: Option<u32>, dark: bool, laid: Option<(f64, f64)>) -> Result<Vec<u8>, String> {
 	let browser = browser().ok_or("no Chrome, Edge, Chromium or Brave was found on the server to draw cards with (set ZIMMO_BROWSER to one)")?;
 	let widths = fit::to_measure(core, name);
 	if !widths.is_empty() {
@@ -366,7 +395,7 @@ fn card_picture(core: &Core, name: &str, width: Option<u32>, dark: bool) -> Resu
 		shoot(core, &browser, name, size, size.0, false, &widths)?;
 	}
 	match width {
-		Some(width) => to_webp(&shoot(core, &browser, name, fit::own_size(core, name), width.into(), dark, &[])?),
+		Some(width) => to_webp(&shoot(core, &browser, name, laid.unwrap_or_else(|| fit::own_size(core, name)), width.into(), dark, &[])?),
 		None => Ok(vec![]),
 	}
 }
@@ -478,5 +507,26 @@ mod tests {
 		assert_eq!((&first["stale"], &first["url"]), (&json!(true), &Value::Null));
 		let error = core.call("picture.get", json!({ "url": "#agent/ada", "width": 300 }), core.person()).await.expect_err("no picture of an agent");
 		assert_eq!(error.code, "bad-arguments");
+	}
+
+	#[tokio::test]
+	async fn a_card_in_a_box_of_another_size_has_a_picture_of_its_own_for_that_box() {
+		let scratch = core();
+		let core = &scratch.core;
+		call(core, "card.create", json!({ "title": "Plan", "grow": false, "size": { "width": 600, "height": 400 } })).await;
+		let url = Url::parse("#card/plan");
+		let laid = |size: Value| laid_in(core, &url, &json!({ "size": size }));
+		assert_eq!(laid(json!({ "width": 600, "height": 520 })), Some((600.0, 520.0)), "a taller box");
+		assert_eq!(laid(json!({ "width": 300.4, "height": 400 })), Some((300.0, 400.0)), "a narrower one, in whole pixels");
+		// its own size, said or not: the one picture every such box shares
+		assert_eq!(laid(json!({ "width": 600.3, "height": 399.8 })), None);
+		assert_eq!(laid_in(core, &url, &json!({})), None);
+		// a box no page could be: its own
+		assert_eq!(laid(json!({ "width": 600, "height": 4 })), None);
+		assert_eq!(laid(json!({ "width": 90_000, "height": 400 })), None);
+		assert_eq!(laid_in(core, &Url::parse("#canvas/plan"), &json!({ "size": { "width": 600, "height": 520 } })), None, "only a card is laid out");
+		// kept apart from the card's own, so neither is answered for the other
+		assert_ne!(named("#card/plan", Some((600.0, 520.0))), named("#card/plan", None));
+		assert_eq!(named("#card/plan", None), "#card/plan");
 	}
 }

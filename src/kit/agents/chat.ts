@@ -1,9 +1,9 @@
 // The chat with one agent (spec 3.5, 3.6): its name and model, two tabs (the conversation, and its
-// one task told as a story), the line of what is happening now with Stop on it, and the composer.
+// one task told as a story), and the composer, whose one button sends and stops.
 // The Agents app opens it beside an agent's face; any app can hold one. It talks to one agent; an
 // app that lets the person change the agent (`choose`) makes another chat for the one chosen.
 
-import { ArrowUpRight, CircleHelp, Ellipsis, ListChecks, Minus, Play, Settings2, Square, X } from "lucide";
+import { ArrowUpRight, Ellipsis, ListChecks, Minus, Settings2, X } from "lucide";
 import type { ModelChoice } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 import { ICON } from "../../apps/shared/controls.ts";
@@ -19,7 +19,6 @@ import { drawPicture } from "../../apps/progress/pictures.ts";
 import { taskStory } from "./story.ts";
 import { talkWith } from "./talk.ts";
 import { thingLists } from "./things.ts";
-import { tried } from "./tried.ts";
 
 export type ChatTab = "chat" | "progress";
 
@@ -84,7 +83,6 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		...(options.marked ? { marked: options.marked } : {}),
 		...(options.project ? { project: options.project } : {}),
 		find: true,
-		stop: false,
 		usage: options.usage,
 		...(options.accounts ? { accounts: options.accounts } : {}),
 		...(options.close ? { escape: options.close } : {}),
@@ -96,8 +94,6 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 	const who = h("div", { class: "z-chat-id" });
 	const tabs = h("div", { class: "z-chat-tabs" });
 	const story = h("div", { class: "z-chat-story", role: "tabpanel", "aria-label": "Progress" });
-	const line = h("div", { class: "z-chat-line" });
-	const hint = h("p", { class: "z-chat-hint" });
 	const more = withMenu(
 		h("button", { class: "z-icon-button z-chat-more", type: "button", title: "More", "aria-label": "More" }, icon(Ellipsis, ICON.button)),
 		() => [
@@ -110,7 +106,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 	const closeButton = options.close && h("button", { class: "z-icon-button z-chat-close", type: "button", title: "Close (Escape)", "aria-label": "Close", onclick: () => options.close?.() }, icon(X, ICON.button));
 	const minimizeButton = options.minimize && h("button", { class: "z-icon-button z-chat-minimize", type: "button", title: "Minimize", "aria-label": "Minimize", onclick: () => options.minimize?.() }, icon(Minus, ICON.button));
 	const head = h("header", { class: "z-chat-head" }, who, more, minimizeButton, closeButton);
-	const element = h("section", { class: "z-panel z-chat", "data-tab": tab, "aria-label": "Chat" }, head, tabs, h("div", { class: "z-chat-body" }, thread.element, story), line, write.element, hint);
+	const element = h("section", { class: "z-panel z-chat", "data-tab": tab, "aria-label": "Chat" }, head, tabs, h("div", { class: "z-chat-body" }, thread.element, story), write.element);
 	thread.element.setAttribute("role", "tabpanel");
 
 	function show(next: ChatTab): void {
@@ -125,8 +121,6 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		const agent = talk.who();
 		const told = talk.story();
 		const ring = agent ? ringOf(agent, told) : undefined;
-		const status = talk.status();
-		const asked = talk.asking();
 		element.dataset.tab = tab;
 		element.setAttribute("aria-label", `Chat with ${agent?.name ?? "an agent"}`);
 		morph(who, face(agent, 30), h("div", { class: "z-chat-who" }, h("strong", null, agent?.name ?? "An agent that is gone"), agent && h("span", { class: "z-muted" }, modelWords(agent, models))));
@@ -143,17 +137,6 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 			h("button", { class: "z-button z-button-small z-chat-progress", type: "button", title: told ? "Open this task in the Progress app" : "Open the Progress app", onclick: options.progress }, icon(ListChecks, 13), h("span", null, "Open in Progress"), icon(ArrowUpRight, 12)),
 		);
 		if (tab === "progress") morph(story, taskStory(agent, told, (url) => agents.title(url, told?.made), options.open, (picture) => drawPicture(zimmo, picture), (made) => things.list(told?.id ?? "", [...made].reverse())));
-		const stopped = agent?.status === "stopped";
-		morph(
-			line,
-			status.running ? h("span", { class: "z-spinner z-chat-line-spin" }) : status.icon ? h("span", { class: asked ? "z-chat-line-ask" : "z-chat-line-icon" }, icon(asked ? CircleHelp : status.icon, 14)) : null,
-			h("span", { class: `z-chat-line-words${status.tool ? " z-muted" : ""}`, title: status.words }, stopped ? `Stopped by you${told?.steps.length ? `, ${ring?.done ?? 0} of ${told.steps.length} done` : ""}` : status.words),
-			asked && asked.choices.map((choice, at) => h("button", { class: `z-button z-button-small${at === 0 ? " z-button-primary" : ""}`, type: "button", onclick: () => void tried(talk.answer(asked.ask, choice)) }, choice)),
-			talk.busy() && h("button", { class: "z-button z-button-small z-chat-stop", type: "button", title: `Stop ${agent?.name ?? "the agent"}`, onclick: () => void tried(talk.stop()) }, icon(Square, 11), h("span", null, "Stop")),
-			stopped && h("button", { class: "z-button z-button-small z-chat-go", type: "button", title: "Tell it to go on from where it stopped", onclick: () => void tried(talk.send("Go on from where you stopped.")) }, icon(Play, 11), h("span", null, "Go on")),
-		);
-		hint.textContent = talk.busy() ? (talk.steers() ? `Enter adds to its task now. ${/Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl"}+Enter keeps it for after.` : "It is at work: what you send waits for this turn to end.") : "";
-		hint.hidden = !hint.textContent;
 	}
 
 	// its model's name as its account lists it, read once: the id alone reads poorly

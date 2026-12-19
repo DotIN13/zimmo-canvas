@@ -8,6 +8,7 @@ import "../look/tokens.css";
 import "../look/kit.css";
 import "../stage/stage.css";
 import "./shell.css";
+import { Ask } from "./chrome/Ask.tsx";
 import { NotificationBanners, NotificationCenter } from "./chrome/Notifications.tsx";
 import { Launcher } from "./chrome/Launcher.tsx";
 import { PictureLook } from "./chrome/Picture.tsx";
@@ -29,6 +30,7 @@ function Shell() {
 	const sharing = lingering(() => { const now = overlay(); return now?.kind === "share" ? now : null; });
 	const forking = lingering(() => overlay()?.kind === "fork");
 	const looking = lingering(() => { const now = overlay(); return now?.kind === "picture" ? now : null; });
+	const asking = lingering(() => { const now = overlay(); return now?.kind === "ask" ? now : null; });
 	return (
 		<Show when={deck.ready} fallback={<div class="z-splash"><span class="z-spinner" /> {deck.online ? "Opening the deck" : "Reaching ZimmoCanvas"}</div>}>
 			{/* Home's desktop, and the canvas's laid over it: going in changes who draws, never what is seen */}
@@ -43,6 +45,7 @@ function Shell() {
 			<For each={launcher.value() ? [launcher.value()!] : []}>{(request) => <Launcher request={request} leaving={launcher.leaving()} />}</For>
 			<For each={sharing.value() ? [sharing.value()!] : []}>{(request) => <ShareSheet canvas={request.canvas} leaving={sharing.leaving()} />}</For>
 			<For each={looking.value() ? [looking.value()!] : []}>{(request) => <PictureLook title={request.title} address={request.address} leaving={looking.leaving()} />}</For>
+			<For each={asking.value() ? [asking.value()!] : []}>{(request) => <Ask request={request} leaving={asking.leaving()} />}</For>
 			<Show when={forking.value()}><ForkSheet leaving={forking.leaving()} /></Show>
 			<Show when={!deck.settings.firstRun.done}><FirstRun /></Show>
 		</Show>

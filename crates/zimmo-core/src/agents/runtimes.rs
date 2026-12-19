@@ -33,7 +33,8 @@ use tokio::process::{Child, ChildStdin, Command};
 
 /// Every runtime the sidecar has a module for (src/sidecar/runtimes.ts): what is offered before
 /// the sidecar has listed them, and if it cannot start.
-const RUNTIMES: &[(&str, &str)] = &[("claude", "Claude"), ("echo", "Echo"), ("codex", "Codex"), ("opencode", "OpenCode"), ("pi", "Pi"), ("antigravity", "Antigravity")];
+const RUNTIMES: &[(&str, &str)] =
+	&[("claude", "Claude"), ("echo", "Echo"), ("codex", "Codex"), ("opencode", "OpenCode"), ("pi", "Pi"), ("antigravity", "Antigravity")];
 
 /// How long what the sidecar said about its runtimes is believed.
 const LISTED_FOR: u64 = 60_000;
@@ -132,12 +133,14 @@ impl Runtimes {
 		}
 		super::installs::ready_for(core, agent).await?;
 		let mut running = self.running.lock().await;
-		self.started(core, &mut running, agent).await
+		self.started(core, &mut running, agent, true).await
 	}
 
-	/// The agent in its runtime, started anew when it is not, or when a change of settings made it stale.
-	async fn started(&self, core: &Arc<Core>, running: &mut Running, agent: &str) -> ApiResult<()> {
-		let stale = self.stale.lock().remove(agent);
+	/// The agent in its runtime, started anew when it is not, or when a change of settings made it
+	/// stale and it is `between` turns: one started anew during a turn would know nothing of that
+	/// turn, which would never end. A stale one stays stale until then.
+	async fn started(&self, core: &Arc<Core>, running: &mut Running, agent: &str, between: bool) -> ApiResult<()> {
+		let stale = between && self.stale.lock().remove(agent);
 		if running.agents.contains_key(agent) && (stale || !running.alive(agent)) {
 			self.leave(core, running, agent).await;
 		}
@@ -153,8 +156,10 @@ impl Runtimes {
 		if !self.is_running(agent).await {
 			super::installs::ready_for(core, agent).await?;
 		}
+		// the line that begins a turn finds the runtime with none running; any other may come in the middle of one
+		let between = line["type"] == "turn" || !core.agents.live.lock().get(agent).is_some_and(|live| live.turn.is_some());
 		let mut running = self.running.lock().await;
-		self.started(core, &mut running, agent).await?;
+		self.started(core, &mut running, agent, between).await?;
 		let group_key = running.agents.get(agent).map(|member| member.group.clone()).ok_or_else(|| ApiError::failed("the runtime did not start"))?;
 		let group = running.groups.get_mut(&group_key).ok_or_else(|| ApiError::failed("the runtime did not start"))?;
 		write(group, agent, line).await
@@ -217,7 +222,14 @@ impl Runtimes {
 			running.groups.remove(&group_key);
 		}
 		if !running.groups.contains_key(&group_key) {
-			let group = self.spawn(core, &runtime, record["account"].as_str(), shared, if shared { format!("{runtime}-shared") } else { agent.to_string() }, group_key.clone())?;
+			let group = self.spawn(
+				core,
+				&runtime,
+				record["account"].as_str(),
+				shared,
+				if shared { format!("{runtime}-shared") } else { agent.to_string() },
+				group_key.clone(),
+			)?;
 			running.groups.insert(group_key.clone(), group);
 		}
 		let key = core.keys.issue(Caller::agent(agent, None));
@@ -229,6 +241,18 @@ impl Runtimes {
 			.filter(|used| state["session"].is_string() && *used != account)
 			.map(|used| Value::Object(accounts::env(core, Some(used)).into_iter().map(|(k, v)| (k, json!(v))).collect()));
 		conversations::set_runtime_state(core, agent, |state| state["sessionAccount"] = json!(account));
+		let naming = if record["namesItself"] == true {
+			// read as they are kept: what the agents are doing now is not asked for here
+			let others = std::fs::read_dir(core.deck.agents()).into_iter().flatten().flatten();
+			let taken: Vec<Value> = others
+				.filter_map(|entry| super::record(core, entry.file_name().to_str()?))
+				.filter(|other| other["id"] != agent)
+				.map(|other| other["name"].clone())
+				.collect();
+			json!({ "taken": taken })
+		} else {
+			Value::Null
+		};
 		let start = json!({
 			"type": "start", "agent": agent, "session": state["session"], "cwd": core.deck.root.display().to_string(),
 			"permission": record["permission"].as_str().unwrap_or("edit"),
@@ -236,6 +260,8 @@ impl Runtimes {
 			// beyond the spec's fields: what the runtime needs to be this agent
 			"name": record["name"], "model": record["model"], "brief": record["brief"], "role": record["role"], "assistant": record["assistant"],
 			"effort": record["effort"], "skills": record["skills"], "marks": state["marks"], "previous": previous,
+			// one still called after its runtime is told to name itself, and which names are taken
+			"namesItself": naming,
 			// a sandboxed agent gets its folders, and none of the person's own MCP servers, which run unconfined (3.23)
 			"sandbox": sandbox.as_ref().map(crate::sandbox::Rules::to_json),
 			"servers": servers,
@@ -290,7 +316,8 @@ impl Runtimes {
 				let mut running = runtimes.running.lock().await;
 				// its output closed: it is ending, and is taken away (unless another took its place already)
 				let mine = running.groups.get(&group_key).is_some_and(|group| group.id == id);
-				let in_it: Vec<String> = if mine { running.agents.iter().filter(|(_, member)| member.group == group_key).map(|(agent, _)| agent.clone()).collect() } else { vec![] };
+				let in_it: Vec<String> =
+					if mine { running.agents.iter().filter(|(_, member)| member.group == group_key).map(|(agent, _)| agent.clone()).collect() } else { vec![] };
 				if mine && let Some(group) = running.groups.remove(&group_key) {
 					close_group(group);
 				}
@@ -343,7 +370,6 @@ impl Runtimes {
 	}
 
 	/// Whether an agent's runtime starts anew at its next turn.
-	#[cfg(test)]
 	pub(crate) fn restarts(&self, agent: &str) -> bool {
 		self.stale.lock().contains(agent)
 	}
@@ -489,7 +515,8 @@ esac
 		assert_eq!(core.agents.runtimes.counts().await, (0, 0));
 		// an agent paid by another account gets a process of its own
 		let account = call(core, "account.add", json!({ "title": "Other", "runtime": "many", "key": "k-1" })).await;
-		let cy = call(core, "agent.create", json!({ "name": "Cy", "runtime": "many", "account": account["id"] })).await["id"].as_str().expect("an id").to_string();
+		let cy =
+			call(core, "agent.create", json!({ "name": "Cy", "runtime": "many", "account": account["id"] })).await["id"].as_str().expect("an id").to_string();
 		call(core, "agent.send", json!({ "agent": bo, "message": "again" })).await;
 		call(core, "agent.send", json!({ "agent": cy, "message": "hello" })).await;
 		turn_ends(core, &cy).await;

@@ -4,6 +4,7 @@
 
 import { createSignal } from "solid-js";
 import type { Url } from "../../api/gen/api.ts";
+import type { Question } from "../../apps/shared/panels.ts";
 import type { HostDeps } from "../../bridge/host-face.ts";
 import { fileAddress } from "../../bridge/addresses.ts";
 import { hearOn } from "../../bridge/socket.ts";
@@ -37,9 +38,34 @@ export interface LauncherRequest {
 	link?: { label?: string; show?: LinkShow };
 }
 
-/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, a sheet to share a canvas or open a shared one (B.10), or a picture looked at. */
-export type Overlay = null | LauncherRequest | { kind: "find" } | { kind: "menu" } | { kind: "share"; canvas: string } | { kind: "fork" } | { kind: "picture"; title: string; address: string };
+/** A question asked before something that is not done lightly; `answer` hears yes or no, once. */
+export interface AskRequest {
+	kind: "ask";
+	question: Question;
+	answer(agreed: boolean): void;
+}
+
+/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, a sheet to share a canvas or open a shared one (B.10), a picture looked at, or a question asked first. */
+export type Overlay = null | LauncherRequest | AskRequest | { kind: "find" } | { kind: "menu" } | { kind: "share"; canvas: string } | { kind: "fork" } | { kind: "picture"; title: string; address: string };
 export const [overlay, setOverlay] = createSignal<Overlay>(null);
+
+/** Asks before going ahead, over the desktop. Resolves true when the person agrees; Escape, the other button, a press beside it or anything else opening in its place is a no. */
+export function askFirst(question: Question): Promise<boolean> {
+	return new Promise((resolve) => {
+		let answered = false;
+		const request: AskRequest = {
+			kind: "ask",
+			question,
+			answer: (agreed) => {
+				if (answered) return;
+				answered = true;
+				if (overlay() === request) setOverlay(null);
+				resolve(agreed);
+			},
+		};
+		setOverlay(request);
+	});
+}
 
 // ---- what was opened lately, for the launcher's empty field (3.4). Kept in this browser: the
 // core's search answers by name, and the workspace keeps no order of visits.

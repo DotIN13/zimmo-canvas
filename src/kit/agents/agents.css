@@ -17,6 +17,9 @@
 :root .z-composer-about .z-chip.z-to { padding: 0 8px 0 3px; font-weight: 600; }
 :root .z-composer-about .z-chip.z-about { max-width: 260px; padding-right: 5px; gap: 5px; }
 .z-about-words { overflow: hidden; text-overflow: ellipsis; }
+/* a file on its way: a ring that fills as it is sent, and how far in figures */
+.z-upload-ring { width: 13px; height: 13px; flex: none; border-radius: 50%; background: conic-gradient(var(--z-accent) calc(var(--done, 0) * 1turn), color-mix(in srgb, var(--z-ink) 16%, transparent) 0); -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.6px); mask: radial-gradient(circle, transparent 4px, #000 4.6px); }
+.z-upload-percent { flex: none; color: var(--z-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .z-composer-about .z-chip-x { width: 16px; height: 16px; margin: 0; }
 :root .z-composer-about .z-chip.z-about-add { width: 26px; padding: 0; justify-content: center; background: none; color: var(--z-faint); }
 :root .z-composer-about .z-chip.z-about-add:is(:hover, [aria-expanded="true"]) { background: color-mix(in srgb, var(--z-ink) 8%, transparent); color: var(--z-ink); }
@@ -49,8 +52,10 @@
 .z-usage-ring.z-usage-none .z-usage-used { display: none; }
 .z-model-chip-box { position: relative; display: inline-flex; margin-left: 4px; }
 .z-model-chip { max-width: 220px; }
-/* it stands over the conversation and the field, whose words would show through glass; in a narrow chat it goes left past its chip to stay inside */
-.z-model-menu { background: linear-gradient(var(--z-glass), var(--z-glass)), var(--z-paper); left: min(0px, var(--z-chat-wide, 100vw) - 422px); bottom: calc(100% + 6px); width: 300px; max-height: min(440px, var(--z-chat-tall, 100vh) - 84px); overflow: auto; transform-origin: 0 100%; }
+/* each stands over the conversation and the field, whose words would show through glass */
+.z-model-menu, .z-context { background: linear-gradient(var(--z-glass), var(--z-glass)), var(--z-paper); }
+/* in a narrow chat it goes left past its chip to stay inside */
+.z-model-menu { left: min(0px, var(--z-chat-wide, 100vw) - 422px); bottom: calc(100% + 6px); width: 300px; max-height: min(440px, var(--z-chat-tall, 100vh) - 84px); overflow: auto; transform-origin: 0 100%; }
 /* a long list of models scrolls by itself; the thinking level and the account stay in sight */
 .z-model-list { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 104px; overflow: auto; }
 .z-model-list > .z-menu-item, .z-model-pay > .z-menu-item { flex: none; }
@@ -68,14 +73,16 @@
 @media (prefers-reduced-motion: reduce) { .z-dictating svg { animation: none; } }
 .z-composer-tools .z-icon-button { color: var(--z-muted); }
 .z-composer-tools .z-icon-button:hover { color: var(--z-ink); }
-.z-send, .z-stop { display: grid; place-items: center; width: var(--z-control); height: var(--z-control); padding: 0; border-radius: 50%; flex: none; transition: transform var(--z-fast), opacity var(--z-fast), background var(--z-fast); }
-.z-send { margin-right: 4px; border: 0; background: var(--z-accent); color: var(--z-on-accent); }
+.z-send { display: grid; place-items: center; width: var(--z-control); height: var(--z-control); padding: 0; border-radius: 50%; flex: none; transition: transform var(--z-fast), opacity var(--z-fast), background var(--z-fast), color var(--z-fast), border-color var(--z-fast); }
+.z-send { margin-right: 4px; border: 1px solid transparent; background: var(--z-accent); color: var(--z-on-accent); }
 .z-send:hover { background: color-mix(in srgb, var(--z-accent) 86%, var(--z-ink)); }
-.z-send:active, .z-stop:active { transform: scale(0.9); }
+.z-send:active { transform: scale(0.9); }
 .z-send:disabled { opacity: 0.35; cursor: default; transform: none; background: var(--z-accent); }
 .z-send-busy { opacity: 0.6; }
-.z-stop { margin-right: 6px; border: 1px solid color-mix(in srgb, var(--z-red) 45%, var(--z-line)); background: var(--z-paper); color: var(--z-red); }
-.z-stop:hover { background: color-mix(in srgb, var(--z-red) 10%, var(--z-paper)); }
+/* with nothing written while the agent works, the same button stops it */
+.z-send-stop { border-color: color-mix(in srgb, var(--z-red) 45%, var(--z-line)); background: var(--z-paper); color: var(--z-red); }
+.z-send-stop:hover { background: color-mix(in srgb, var(--z-red) 10%, var(--z-paper)); }
+.z-send-stop .z-icon { fill: currentColor; }
 .z-conversation-rows { display: flex; flex-direction: column; gap: 12px; padding: 6px 18px 16px; overflow-y: auto; min-height: 0; user-select: text; -webkit-user-select: text; }
 .z-said { display: flex; gap: 10px; align-items: flex-start; animation: z-rise var(--z-calm) var(--z-ease) both; }
 .z-said .z-face-wrap { margin-top: -2px; }
@@ -128,6 +135,13 @@
 /* words marked in an app, under my message: a quote, cut to a few lines */
 .z-said-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; margin: 6px 0 0; padding-left: 9px; border-left: 2px solid color-mix(in srgb, currentColor 45%, transparent); font-size: 12.5px; opacity: 0.86; }
 .z-said-steered { display: block; margin-top: 4px; font-size: 11.5px; opacity: 0.8; }
+/* words added to a turn that the agent has not read yet: mine, but not said, so a tint of the bubble rather than the bubble */
+.z-said-unread .z-said-words { background: var(--z-accent-soft); color: var(--z-ink); border: 1px dashed color-mix(in srgb, var(--z-accent) 45%, transparent); }
+.z-said-waits { display: flex; align-items: center; justify-content: space-between; gap: 12px; opacity: 1; color: var(--z-muted); }
+.z-said-recall { display: inline-flex; align-items: center; gap: 4px; margin: -2px -6px -2px 0; padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--z-accent); font: inherit; font-weight: 600; cursor: pointer; }
+.z-said-recall:hover { background: color-mix(in srgb, var(--z-accent) 12%, transparent); }
+.z-said-recall:active { transform: scale(0.96); }
+.z-said-recall:disabled { opacity: 0.5; cursor: default; }
 .z-said-found .z-said-words { box-shadow: 0 0 0 3px var(--z-accent-soft); border-radius: 12px; transition: box-shadow var(--z-calm) var(--z-ease); }
 .z-said-note { align-self: center; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--z-ink) 6%, transparent); color: var(--z-muted); font-size: 12.5px; }
 /* what an agent wrote, as the markdown it is (markdown.ts): the parts of a page at a chat's size */
@@ -188,7 +202,9 @@
 .z-helper { width: min(100%, 460px); }
 .z-helper-line { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .z-helper-running { border-color: color-mix(in srgb, var(--z-accent) 40%, var(--z-line)); color: var(--z-ink); }
-.z-helper-spinner { width: 13px; height: 13px; flex: none; }
+.z-helper-spinner, .z-did-spinner { width: 13px; height: 13px; border-width: 1.5px; flex: none; }
+/* the agent at work with nothing to show yet: one quiet line where its next row will come */
+.z-thinking { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-left: 47px; color: var(--z-muted); font-size: 13px; animation: z-rise var(--z-calm) var(--z-ease) both; }
 .z-helper-steps { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 8px; border-top: 1px solid var(--z-line); animation: z-fade var(--z-quick) both; }
 .z-helper-step { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--z-muted); }
 .z-helper-now { color: var(--z-accent); white-space: nowrap; }
@@ -393,17 +409,7 @@ p.z-peek-task { font-weight: 400; font-size: 12.5px; }
 .z-chat-story { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .z-chat[data-tab="chat"] .z-chat-story, .z-chat[data-tab="progress"] .z-conversation { display: none; }
 .z-chat .z-conversation-rows { padding: 14px 16px 12px; }
-/* what is happening now, in one line, with Stop on it: always there, whichever tab is shown */
-.z-chat-line { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 4px 12px 4px 16px; border-top: 1px solid var(--z-line); background: color-mix(in srgb, var(--z-ink) 2.5%, transparent); font-size: 13px; flex: none; }
-.z-chat-line-spin { width: 13px; height: 13px; border-width: 1.5px; }
-.z-chat-line-icon { display: inline-grid; color: var(--z-muted); }
-.z-chat-line-ask { display: inline-grid; color: var(--z-accent); }
-.z-chat-line-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.z-chat-line .z-button-small { min-height: 26px; padding: 0 10px; gap: 5px; font-size: 12px; flex: none; }
-.z-chat-stop .z-icon { color: var(--z-red); fill: currentColor; }
-.z-chat .z-composer { margin: 10px 12px 0; border: 1px solid var(--z-line); border-radius: 14px; background: var(--z-paper); }
-.z-chat .z-composer:last-child, .z-chat .z-composer:has(+ .z-chat-hint[hidden]) { margin-bottom: 12px; }
-.z-chat-hint { margin: 0; padding: 6px 16px 10px; font-size: 11.5px; color: var(--z-faint); flex: none; }
+.z-chat .z-composer { margin: 0 12px 12px; border: 1px solid var(--z-line); border-radius: 14px; background: var(--z-paper); }
 
 @media (pointer: coarse) {
 	.z-composer .z-composer-small { width: 36px; height: 36px; }

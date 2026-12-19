@@ -27,8 +27,8 @@ test("only what differs from the saved agent is set", () => {
 
 test("a new agent needs only its runtime: it is named after it, with a number when the name is taken", () => {
 	const [claude, echo] = runtimes as [Runtime, Runtime];
-	expect(freshAgent(claude, [])).toEqual({ name: "Claude", runtime: "claude", permission: "auto" });
-	expect(freshAgent(echo, [{ ...ada, name: "echo" }, { ...ada, name: "Echo 2" }])).toEqual({ name: "Echo 3", runtime: "echo", permission: "auto" });
+	expect(freshAgent(claude, [])).toEqual({ name: "Claude", runtime: "claude", permission: "auto", namesItself: true });
+	expect(freshAgent(echo, [{ ...ada, name: "echo" }, { ...ada, name: "Echo 2" }])).toEqual({ name: "Echo 3", runtime: "echo", permission: "auto", namesItself: true });
 	expect(freshAgent({ runtime: "pi", ready: true }, []).name).toBe("pi");
 });
 

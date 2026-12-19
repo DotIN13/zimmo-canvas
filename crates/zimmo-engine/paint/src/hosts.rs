@@ -156,9 +156,10 @@ pub fn frame(ctx: &Context, item: &Item, theme: &Theme, w: f64, h: f64, transfor
 }
 
 /// A host's picture inside its box: at the box's width, from its top. A picture taller than the
-/// box is cut at its foot, as the page itself is. A shorter one has its last row drawn on down to
-/// the box's foot, as a page's own background goes on below what it holds: never stretched, and
-/// never bare paper under it.
+/// box is cut at its foot, as the page itself is. Under a shorter one the box is filled, down to its
+/// foot, with the one colour at the picture's lower left corner, which is the page's own ground:
+/// never stretched, never bare paper under a dark page, and never its last row drawn on down, which
+/// smears whatever that row cuts through.
 pub fn picture(shape: Shape, transform: Affine, texture: u32, size: (u32, u32), opacity: f32, ops: &mut Vec<Op>) {
 	let (w, h) = (shape.w, shape.h);
 	let (picture_w, picture_h) = (size.0.max(1) as f32, size.1.max(1) as f32);
@@ -169,11 +170,16 @@ pub fn picture(shape: Shape, transform: Affine, texture: u32, size: (u32, u32), 
 		return;
 	}
 	// Both parts cut to the box's corners, not each rounded: a last strip shorter than a corner would lose its curve.
-	let last = (picture_h - 0.5) / picture_h;
+	let (first, last) = (0.5 / picture_w, (picture_h - 0.5) / picture_h);
 	let part = |h: f32| Shape { w, h, radii: [0.0; 4], ellipse: false };
 	ops.push(Op::PushClip(Clip { shape, transform }));
 	ops.push(Op::Shape { shape: part(tall), transform, paint: image([0.0, 0.0, 1.0, 1.0]), stroke: None });
-	ops.push(Op::Shape { shape: part(h - tall), transform: transform.then(&Affine::translate(0.0, tall)), paint: image([0.0, last, 1.0, last]), stroke: None });
+	ops.push(Op::Shape {
+		shape: part(h - tall),
+		transform: transform.then(&Affine::translate(0.0, tall)),
+		paint: image([first, last, first, last]),
+		stroke: None,
+	});
 	ops.push(Op::PopClip);
 }
 

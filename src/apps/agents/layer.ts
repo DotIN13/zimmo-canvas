@@ -172,7 +172,8 @@ const listHost = h("div", { class: "l-beside l-list", "data-solid": "16", hidden
 const more = h("button", { class: "l-more", type: "button", "data-solid": "8", hidden: true, onclick: () => showList(!listing) });
 const menuHost = h("div", { class: "l-menu", hidden: true });
 root.append(faceRow, more, over.element, chats.element, listHost, words.element, menuHost);
-const solid = keepSolid(zimmo, root);
+// the whole page, not only what is drawn here: a question or a notice the kit puts over it is solid too
+const solid = keepSolid(zimmo, document.body);
 pushes(root);
 
 // ---- opening the other apps

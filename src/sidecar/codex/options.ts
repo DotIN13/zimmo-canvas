@@ -5,7 +5,7 @@ import type { Json } from "../contract.ts";
 import { guideFor, isBare, wordsOf } from "../instructions.ts";
 import { pictureFilesOf } from "../pictures.ts";
 import type { Rules } from "../sandbox.ts";
-import { type Allowed, ANYTHING, approvalWithin, type SandboxMode, sandboxWithin } from "./rules.ts";
+import { type Allowed, ANYTHING, approvalWithin, type Reviewer, reviewerWithin, type SandboxMode, sandboxWithin } from "./rules.ts";
 import { skillsConfigOf } from "./skills.ts";
 
 /** The environment variable an API key account's key comes in (the core sets it, E.2). */
@@ -33,6 +33,12 @@ export function approvalOf(permission: string | undefined, sandboxed: boolean, b
 	if (bare || permission === "auto") return "never";
 	if (sandboxed) return { granular: { sandbox_approval: false, rules: false, mcp_elicitations: true, request_permissions: false, skill_approval: false } };
 	return permission === "ask" ? "untrusted" : "on-request";
+}
+
+/** Who decides what Codex asks leave for, for an agent's permission within the organisation's rules (rules.ts). */
+export function reviewerOf(permission: string | undefined, sandboxed: boolean, bare = false, allowed: Allowed = ANYTHING): Reviewer {
+	const wanted = approvalOf(permission, sandboxed, bare);
+	return reviewerWithin(wanted, approvalWithin(wanted, allowed), allowed, sandboxed || bare);
 }
 
 /** Without ZimmoCanvas's sandbox, the sandbox Codex runs commands in: the deck writable, or nothing in the way for auto. */
@@ -121,6 +127,7 @@ export function threadParamsOf(options: Json, personal: string[], env: Record<st
 		cwd: options.cwd,
 		...(options.model && options.model !== "default" ? { model: options.model } : {}),
 		approvalPolicy: approvalWithin(approvalOf(options.permission, !!rules, bare), allowed),
+		approvalsReviewer: reviewerOf(options.permission, !!rules, bare, allowed),
 		// the profile and the older sandbox modes do not mix: with the sandbox on, the profile alone
 		...(rules ? {} : { sandbox: sandboxWithin(sandboxModeOf(options.permission, bare), allowed) }),
 		developerInstructions: guideFor(options, { skills: { prefix: "zimmo:" } }),

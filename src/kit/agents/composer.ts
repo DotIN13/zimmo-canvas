@@ -1,12 +1,13 @@
 // The composer (spec 3.5): where a message to an agent is written. It says what the message is
 // about (each thing can be left out, and others found by name and added), takes the words and
-// their attachments, and sends. Where an app lets the agent be chosen, a chip with its face
+// their attachments, each a chip that says how far it is while it is sent, and sends. Where an app lets the agent be chosen, a chip with its face
 // changes it, and so does typing @ and a name.
 //
 // While the agent works (3.22), Enter adds the words to its running turn when its runtime can be
-// steered, else queues them; Cmd+Enter always queues. The queue shows above the field. Typing /
-// opens the agent's commands; ZimmoCanvas's own are answered at once, over the field. The ring,
-// the model chip and dictation sit with the tools (composer-parts.ts).
+// steered, else queues them; Cmd+Enter always queues. The queue shows above the field. With nothing
+// written, the button that sends is the one that stops the agent: one button, saying which by what
+// it shows. Typing / opens the agent's commands; ZimmoCanvas's own are answered at once, over the
+// field. The ring, the model chip and dictation sit with the tools (composer-parts.ts).
 //
 // The field is the browser's own and is made once; everything round it is drawn again from what
 // the composer holds, only where it differs, so nothing typed is lost and nothing flickers.
@@ -18,7 +19,8 @@ import type { Bridge } from "../../bridge/face.ts";
 import { said } from "../../apps/shared/app.ts";
 import { h, icon, morph, type Child } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
-import { notice } from "../../apps/shared/panels.ts";
+import { askFirst, notice } from "../../apps/shared/panels.ts";
+import { filesToSend, putFile } from "../../apps/shared/upload.ts";
 import { quoteOf } from "./words.ts";
 import { commandAnswer, commandMenu, dictation, dictationButton, matchingCommands, modelChip, newModelHeld, queueCard, typedCommand, usageRing } from "./composer-parts.ts";
 import { newContextHeld, saysContext, type Breakdown } from "./context.ts";
@@ -83,7 +85,7 @@ export interface ComposerOptions {
 	choose?(agent: string): void;
 	/** True to offer adding something to talk about, found by name. */
 	find?: boolean;
-	/** False where what holds the composer has a Stop of its own. */
+	/** False where what holds the composer has a Stop of its own: its button then only sends. */
 	stop?: boolean;
 	/** Escape, with nothing of the composer's own left to put away. */
 	escape?(): void;
@@ -131,6 +133,8 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 	let dropped: string[] = [];
 	let added: About[] = [];
 	let attachments: { url: string; name: string }[] = [];
+	/** The files on their way to the deck: how far each is, and the way to stop it. */
+	let uploads: { name: string; sent: number; size: number; stop: AbortController }[] = [];
 	let mention: { start: number; typed: string; chosen: number } | null = null;
 	let commands: Command[] = [];
 	let commandChosen = 0;
@@ -273,6 +277,8 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		const talk = current;
 		const message = field.value.trim();
 		if (!talk || !message || sending) return;
+		// a message goes with all it was given: one sent now would leave the file behind
+		if (uploads.length > 0) return notice(uploads.length === 1 ? `${uploads[0]!.name} is still uploading` : `${uploads.length} files are still uploading`);
 		sending = true;
 		draw();
 		const subjects = about();
@@ -305,15 +311,18 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 	};
 
 	const attach = async (list: FileList | File[] | null | undefined) => {
-		for (const file of Array.from(list ?? [])) {
-			const bytes = new Uint8Array(await file.arrayBuffer());
-			let binary = "";
-			for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-			const saved = await tried(zimmo.call("asset.put", { project: options.project?.() ?? "attachments", name: file.name, base64: btoa(binary) }));
-			if (saved?.url) {
-				attachments = [...attachments, { url: saved.url, name: file.name }];
-				draw();
-			}
+		// one too large for the deck is not sent, and a large one only when the person says so
+		const files = await filesToSend(Array.from(list ?? []), askFirst, (words) => notice(words, true));
+		if (disposed) return;
+		// each has its chip at once, and they are sent one after the other
+		const coming = files.map((file) => ({ file, upload: { name: file.name, sent: 0, size: file.size, stop: new AbortController() } }));
+		uploads = [...uploads, ...coming.map((one) => one.upload)];
+		draw();
+		for (const { file, upload } of coming) {
+			const url = await tried(putFile((name, args) => zimmo.call(name, args as never), file, options.project?.() ?? "attachments", (sent) => ((upload.sent = sent), draw()), upload.stop.signal));
+			uploads = uploads.filter((kept) => kept !== upload);
+			if (url && !disposed) attachments = [...attachments, { url, name: file.name }];
+			draw();
 		}
 	};
 
@@ -465,7 +474,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		const offered = listing();
 		const picking = mentioned();
 		const quoting = marked();
-		const from = JSON.stringify([who, subjects, quoting, attachments, sending, answer, mention, offered, commandChosen, choosing, finding, model, context, speech.listening(), field.value.trim() !== "", busy, steers]);
+		const from = JSON.stringify([who, subjects, quoting, attachments, uploads.map((one) => [one.name, one.sent]), sending, answer, mention, offered, commandChosen, choosing, finding, model, context, speech.listening(), field.value.trim() !== "", busy, steers]);
 		if (from === drawnFrom) return;
 		drawnFrom = from;
 
@@ -478,6 +487,18 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 			subjects.map((one) => chip(one, () => (added.includes(one) ? (added = added.filter((kept) => kept !== one)) : (dropped = [...dropped, one.url + one.label]), draw()), "Leave this out")),
 			quoting && chip({ url: "", label: markedWords(quoting), icon: TextQuote }, () => ((markedDone = quoting), draw()), "Leave this out"),
 			attachments.map((one) => chip({ url: one.url, label: one.name }, () => ((attachments = attachments.filter((kept) => kept !== one)), draw()), "Remove")),
+			uploads.map((one) => {
+				const percent = one.size > 0 ? Math.floor((one.sent / one.size) * 100) : 0;
+				const stop = () => (one.stop.abort(), (uploads = uploads.filter((kept) => kept !== one)), draw());
+				return h(
+					"span",
+					{ class: "z-chip z-about z-uploading", role: "progressbar", "aria-label": `Uploading ${one.name}`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(percent), style: `--done:${percent / 100}` },
+					h("span", { class: "z-upload-ring", "aria-hidden": "true" }),
+					h("span", { class: "z-about-words" }, one.name),
+					h("span", { class: "z-upload-percent" }, `${percent}%`),
+					h("button", { class: "z-chip-x", type: "button", title: "Stop uploading", "aria-label": `Stop uploading ${one.name}`, onclick: stop }, icon(X, 11)),
+				);
+			}),
 			options.find && h("button", { class: "z-chip z-chip-press z-about-add", type: "button", title: "Add something to talk about", "aria-label": "Add something to talk about", "aria-expanded": String(finding !== null), onclick: () => (finding ? closeFind() : openFind()) }, icon(Plus, 13)),
 		);
 		morph(
@@ -506,6 +527,8 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 						: agentMenu(picking, mention?.chosen ?? 0, (one) => pickMention(one.id)),
 		);
 		const sendTitle = busy ? (steers ? `Add to the turn (Enter); after it ends (${MOD}Enter)` : "Send when the turn ends (Enter)") : "Send (Enter)";
+		// while the agent works and nothing is written there is nothing to send: the button stops it instead
+		const stops = options.stop !== false && busy && !!who && !sending && field.value.trim() === "";
 		morph(
 			tools,
 			h("button", { class: "z-icon-button", type: "button", title: "Attach files", "aria-label": "Attach files", onclick: () => files.click() }, icon(Paperclip, 16)),
@@ -537,8 +560,9 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 					changed: draw,
 					usage: () => options.usage?.(),
 				}),
-			options.stop !== false && busy && who && h("button", { class: "z-stop", type: "button", title: `Stop ${who.name}`, "aria-label": `Stop ${who.name}`, onclick: () => void tried(talk!.stop()) }, icon(Square, 12)),
-			h("button", { class: `z-send${sending ? " z-send-busy" : ""}`, type: "button", title: sendTitle, "aria-label": sendTitle, disabled: !field.value.trim() || !who || sending, onclick: (event: MouseEvent) => void send(event.metaKey || event.ctrlKey) }, icon(ArrowUp, 16)),
+			stops
+				? h("button", { class: "z-send z-send-stop", type: "button", title: `Stop ${who.name}`, "aria-label": `Stop ${who.name}`, onclick: () => void tried(talk!.stop()) }, icon(Square, 12))
+				: h("button", { class: `z-send${sending ? " z-send-busy" : ""}`, type: "button", title: sendTitle, "aria-label": sendTitle, disabled: !field.value.trim() || !who || sending, onclick: (event: MouseEvent) => void send(event.metaKey || event.ctrlKey) }, icon(ArrowUp, 16)),
 		);
 	}
 
@@ -583,6 +607,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		draw,
 		dispose() {
 			disposed = true;
+			for (const one of uploads) one.stop.abort();
 			stopTalk?.();
 			stopAgents();
 			speech.stop();

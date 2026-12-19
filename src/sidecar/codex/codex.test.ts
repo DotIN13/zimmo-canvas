@@ -308,17 +308,48 @@ test("on an organisation's account an agent on Auto stays within its rules, and 
 	await runtime.turn("u1", "hello", {});
 	const done = await until((line) => line.type === "done");
 	expect(done.error).toBeUndefined();
-	expect(calls().find((call) => call.method === "thread/start").params).toMatchObject({ approvalPolicy: "on-request", sandbox: "workspace-write", config: { sandbox_workspace_write: { network_access: true } } });
-	expect(calls().find((call) => call.method === "turn/start").params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } });
+	// the rules make it ask, and allow Codex's own Auto review: that decides, not the person
+	expect(calls().find((call) => call.method === "thread/start").params).toMatchObject({ approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandbox: "workspace-write", config: { sandbox_workspace_write: { network_access: true } } });
+	expect(calls().find((call) => call.method === "turn/start").params).toMatchObject({ approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy: { type: "workspaceWrite" } });
 	await runtime.turn("u2", "hello", {});
 	await until((line) => line.type === "done" && line.turn === "u2");
 	const notes = () => lines.filter((line) => line.kind === "status" && /organisation/.test(line.data?.note ?? "")).map((line) => [line.turn, line.data.note]);
-	expect(notes()).toEqual([["u1", "This account's organisation limits what Codex may do, so here it can change files only inside the deck, and it asks you before going further than that."]]);
-	// a permission the rules allow as it is says nothing
+	expect(notes()).toEqual([["u1", "This account's organisation limits what Codex may do, so here it can change files only inside the deck, and Codex's own Auto review decides before it goes further than that, in your place."]]);
+	// a permission the rules allow as it is says nothing, and asks the person
 	await runtime.set!({ permission: "edit" });
 	await runtime.turn("u3", "hello", {});
 	await until((line) => line.type === "done" && line.turn === "u3");
 	expect(notes()).toHaveLength(1);
+	expect(calls().filter((call) => call.method === "turn/start").at(-1).params).toMatchObject({ approvalPolicy: "on-request", approvalsReviewer: "user" });
+}, 15000);
+
+test("where the rules make Auto ask, Codex's Auto review answers: the person is asked nothing, and a step it stops is said", async () => {
+	process.env.CODEX_STANDIN_MANAGED = "1";
+	const { runtime, lines, until } = harness();
+	await runtime.start({ ...START, permission: "auto" });
+	await runtime.turn("u1", "ask first", {});
+	await until((line) => line.type === "done" && line.turn === "u1");
+	const said = (turn: string) => lines.filter((line) => line.kind === "message" && line.turn === turn).map((line) => line.data.text);
+	expect(said("u1")).toEqual(["Ran it."]);
+	await runtime.turn("u2", "ask risky", {});
+	await until((line) => line.type === "done" && line.turn === "u2");
+	expect(said("u2")).toEqual(["Skipped it."]);
+	expect(lines.filter((line) => line.kind === "status" && /Auto review stopped/.test(line.data?.note ?? "")).map((line) => [line.turn, line.data.note])).toEqual([
+		["u2", "Codex's Auto review stopped the command /bin/zsh -lc 'touch made.txt': It would delete files outside the project."],
+	]);
+	expect(lines.some((line) => line.type === "ask")).toBe(false);
+}, 15000);
+
+test("where the rules allow no reviewer but the person, an agent on Auto asks the person, and is told so", async () => {
+	process.env.CODEX_STANDIN_MANAGED = "person";
+	const { runtime, lines, until, calls, answer } = harness();
+	await runtime.start({ ...START, permission: "auto" });
+	await runtime.turn("u1", "ask first", {});
+	const asked = await until((line) => line.type === "ask");
+	expect(calls().find((call) => call.method === "turn/start").params).toMatchObject({ approvalPolicy: "on-request", approvalsReviewer: "user" });
+	answer(asked.ask, "Allow");
+	await until((line) => line.type === "done");
+	expect(lines.find((line) => line.kind === "status" && /organisation/.test(line.data?.note ?? ""))?.data.note).toBe("This account's organisation limits what Codex may do, so here it can change files only inside the deck, and it asks you before going further than that.");
 }, 15000);
 
 test("a steer under a turn whose turn/start fails is refused, never left waiting", async () => {

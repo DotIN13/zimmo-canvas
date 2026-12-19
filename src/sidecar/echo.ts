@@ -29,6 +29,16 @@ async function tool(mcp: { url?: string; key?: string } | undefined, name: strin
 	return text ? JSON.parse(text) : null;
 }
 
+/** The names and faces an echo agent gives itself when it is told to choose (spec 3.10): the first not taken. */
+const OWN_FACES: [name: string, emoji: string, color: string][] = [
+	["Pip", "🐣", "#d97706"],
+	["Moss", "🌿", "#059669"],
+	["Juno", "🪐", "#7c3aed"],
+	["Wren", "🪶", "#0891b2"],
+	["Ember", "🔥", "#dc2626"],
+	["Koi", "🐟", "#db2777"],
+];
+
 /** "route <task> to <agent>": the task and the agent's name, when a message says it. */
 export function routeOf(message: string): { task: string; to: string } | undefined {
 	const found = /^route\s+(.+?)\s+to\s+(.+?)[.!]?$/i.exec(message.trim().split("\n")[0] ?? "");
@@ -113,6 +123,21 @@ export function echo(wire: Wire): Runtime {
 				event("message", { text: "Then I will keep quiet." });
 				return wire.say({ type: "done", turn, usage: { tokens: 0, ms: Date.now() - started } });
 			}
+		}
+		if (options.namesItself) {
+			// as a new agent is told to: a name and a face of its own, before anything else
+			const taken = new Set((Array.isArray(options.namesItself.taken) ? options.namesItself.taken : []).map((name: unknown) => String(name).toLowerCase()));
+			const [name, emoji, color] = OWN_FACES.find(([name]) => !taken.has(name.toLowerCase())) ?? [`Echo ${Date.now().toString(36)}`, "🔔", "#0891b2"];
+			options.namesItself = null;
+			event("tool.call", { id: `t${turns}-name`, name: "zimmo_call", title: "Choosing a name and a face", input: { call: "agent.update", name } });
+			let chosen = `I am ${name} now.`;
+			try {
+				await tool(options.mcp, "zimmo_call", { call: "agent.update", args: { agent: options.agent, set: { name, face: { color, emoji } } } });
+			} catch (error) {
+				chosen = `I could not name myself: ${(error as Error).message}`;
+			}
+			if (stopped) return;
+			event("tool.result", { use: `t${turns}-name`, content: chosen, error: !chosen.startsWith("I am") });
 		}
 		const route = options.assistant ? routeOf(message) : undefined;
 		if (route) {

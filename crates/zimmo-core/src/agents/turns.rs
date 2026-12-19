@@ -63,6 +63,27 @@ impl Waiting {
 	}
 }
 
+/// Words added to a running turn that its runtime has not read yet (E.8 recall). They are in no
+/// conversation until they are read: taken back, they were never said.
+#[derive(Clone)]
+pub struct Steer {
+	pub id: String,
+	/// The turn they were added to.
+	pub turn: String,
+	pub waiting: Waiting,
+}
+
+impl Steer {
+	/// As the API shows it: a Steer.
+	pub fn shown(&self) -> Value {
+		let waiting = &self.waiting;
+		json!({ "steer": self.id, "turn": self.turn, "message": waiting.message, "subject": waiting.subject, "attachments": waiting.attachments, "from": waiting.caller.to_json() })
+	}
+}
+
+/// How long a runtime has to say whether it gave words back.
+const RECALLS_WITHIN: Duration = Duration::from_secs(5);
+
 /// The most messages an agent's queue holds (3.22).
 pub const QUEUE_MOST: usize = 8;
 
@@ -109,13 +130,34 @@ pub async fn send_now(core: &Arc<Core>, agent: &str, waiting: Waiting, after: bo
 	}
 }
 
-/// Adds the person's words to the turn in progress, taken at its next step (E.8).
+/// Adds the person's words to the turn in progress, taken at its next step (E.8). With a runtime
+/// that says when it read them, they wait unread, where they can be taken back (agent.recall), and
+/// join the conversation when they are read; with any other they are said at once.
 async fn steer(core: &Arc<Core>, agent: &str, turn: &str, waiting: Waiting) -> ApiResult<()> {
+	let id = format!("s{}", crate::new_id(8));
 	let line = json!({
-		"type": "steer", "turn": turn, "message": waiting.message,
+		"type": "steer", "turn": turn, "steer": id, "message": waiting.message,
 		"context": { "subject": waiting.subject, "selection": waiting.selection, "attachments": waiting.attachments },
 	});
-	core.agents.runtimes.tell(core, agent, &line).await?;
+	let recalls = core.agents.live.lock().get(agent).is_some_and(|live| abilities::can_recall(&live.can));
+	if recalls {
+		// kept before the runtime hears of them: it may say they were read before the telling returns
+		set_live(core, agent, |live| live.steers.push(Steer { id: id.clone(), turn: turn.to_string(), waiting: waiting.clone() }));
+	}
+	if let Err(error) = core.agents.runtimes.tell(core, agent, &line).await {
+		set_live(core, agent, |live| live.steers.retain(|steer| steer.id != id));
+		return Err(error);
+	}
+	if recalls {
+		steers_changed(core, agent);
+	} else {
+		say_steered(core, agent, turn, &waiting);
+	}
+	Ok(())
+}
+
+/// The words added to a turn, in its conversation.
+fn say_steered(core: &Core, agent: &str, turn: &str, waiting: &Waiting) {
 	conversations::append(
 		core,
 		agent,
@@ -124,7 +166,93 @@ async fn steer(core: &Arc<Core>, agent: &str, turn: &str, waiting: Waiting) -> A
 		"person",
 		json!({ "text": waiting.message, "attachments": waiting.attachments, "from": waiting.caller.to_json(), "steered": true }),
 	);
-	Ok(())
+}
+
+/// Keeps the words an agent has not read in its runtime state, so a core that stops does not lose
+/// them, and tells whoever watches the agent.
+fn steers_changed(core: &Core, agent: &str) {
+	let kept = {
+		let live = core.agents.live.lock();
+		let Some(entry) = live.get(agent) else { return };
+		Value::Array(entry.steers.iter().map(|steer| steer.waiting.to_json(&steer.turn)).collect())
+	};
+	conversations::set_runtime_state(core, agent, |state| state["steers"] = kept);
+	crate::agents::changed(core, agent);
+}
+
+/// The runtime read words added to a turn: they are said in the conversation where it read them.
+fn steered(core: &Core, agent: &str, id: &str, turn: &str) {
+	let read = {
+		let mut live = core.agents.live.lock();
+		let Some(entry) = live.get_mut(agent) else { return };
+		entry.steers.iter().position(|steer| steer.id == id).map(|at| entry.steers.remove(at))
+	};
+	let Some(read) = read else { return };
+	say_steered(core, agent, if turn.is_empty() { &read.turn } else { turn }, &read.waiting);
+	steers_changed(core, agent);
+}
+
+/// Asks an agent's runtime to give back words it has not read. True when it did, and when no
+/// runtime is running that could still read them.
+async fn take_back(core: &Arc<Core>, agent: &str, id: &str) -> bool {
+	if !core.agents.runtimes.is_running(agent).await {
+		return true;
+	}
+	let ask = format!("r{}", crate::new_id(8));
+	let (tell, answer) = tokio::sync::oneshot::channel();
+	core.agents.recall_asks.lock().insert(ask.clone(), tell);
+	let told = core.agents.runtimes.tell(core, agent, &json!({ "type": "unsteer", "steer": id, "ask": ask })).await;
+	let given = match told {
+		Ok(()) => matches!(tokio::time::timeout(RECALLS_WITHIN, answer).await, Ok(Ok(true))),
+		Err(_) => false,
+	};
+	core.agents.recall_asks.lock().remove(&ask);
+	given
+}
+
+/// Takes back words added to a turn that the agent has not read (agent.recall). Answers the words,
+/// for the field they go back to.
+pub async fn recall(core: &Arc<Core>, agent: &str, id: &str) -> ApiResult<Value> {
+	let gone = || ApiError::new("conflict", "the agent has read these words already: they are part of its turn now");
+	let waiting = core
+		.agents
+		.live
+		.lock()
+		.get(agent)
+		.and_then(|live| live.steers.iter().find(|steer| steer.id == id).map(|steer| steer.waiting.clone()))
+		.ok_or_else(gone)?;
+	if !take_back(core, agent, id).await {
+		return Err(gone());
+	}
+	// read while it was asked for: then it is said, and is no longer here to take
+	let taken = {
+		let mut live = core.agents.live.lock();
+		live.get_mut(agent).is_some_and(|entry| entry.steers.iter().position(|steer| steer.id == id).map(|at| entry.steers.remove(at)).is_some())
+	};
+	if !taken {
+		return Err(gone());
+	}
+	steers_changed(core, agent);
+	Ok(json!({ "message": waiting.message, "subject": waiting.subject, "attachments": waiting.attachments }))
+}
+
+/// Words an agent's runtime will not read any more (it stopped, ended, or starts anew) wait at the
+/// front of its queue instead, in the order they were added; `held` holds the queue as Stop does.
+fn steers_to_queue(core: &Core, agent: &str, steers: Vec<Steer>, held: bool) {
+	if steers.is_empty() {
+		return;
+	}
+	for steer in steers.into_iter().rev() {
+		let state = conversations::set_runtime_state(core, agent, |state| state["turns"] = json!(state["turns"].as_u64().unwrap_or(0) + 1));
+		let turn = format!("u{}", state["turns"]);
+		set_live(core, agent, |live| {
+			live.steers.retain(|kept| kept.id != steer.id);
+			live.queue.push_front((turn.clone(), steer.waiting.clone()));
+			live.held = live.held || held;
+		});
+	}
+	steers_changed(core, agent);
+	queue_changed(core, agent);
 }
 
 /// Keeps an agent's queue in its runtime state and tells whoever watches it.
@@ -153,7 +281,15 @@ pub fn restore_queues(core: &Arc<Core>) {
 		let Some(id) = agent["id"].as_str() else { continue };
 		let state = conversations::runtime_state(core, id);
 		let kept: Vec<(String, Waiting)> = state["queue"].as_array().into_iter().flatten().filter_map(Waiting::from_json).collect();
-		if kept.is_empty() {
+		// words added to a turn that were never read: the runtime that held them is gone, so they wait first in the queue
+		let unread: Vec<Steer> = state["steers"]
+			.as_array()
+			.into_iter()
+			.flatten()
+			.filter_map(Waiting::from_json)
+			.map(|(turn, waiting)| Steer { id: format!("s{}", crate::new_id(8)), turn, waiting })
+			.collect();
+		if kept.is_empty() && unread.is_empty() {
 			continue;
 		}
 		{
@@ -162,6 +298,7 @@ pub fn restore_queues(core: &Arc<Core>) {
 			entry.queue = kept.into();
 			entry.held = true;
 		}
+		steers_to_queue(core, id, unread, true);
 		queue_changed(core, id);
 	}
 }
@@ -242,6 +379,14 @@ fn spawn_pump(core: &Arc<Core>, agent: &str) {
 
 /// Starts the next waiting turn when none is in progress.
 async fn pump(core: &Arc<Core>, agent: &str) {
+	// a runtime about to start anew would never read the words it still holds: they are the next turns instead
+	if core.agents.runtimes.restarts(agent) {
+		let idle = core.agents.live.lock().get(agent).is_some_and(|live| live.turn.is_none() && !live.steers.is_empty());
+		if idle {
+			let unread = core.agents.live.lock().get(agent).map(|live| live.steers.clone()).unwrap_or_default();
+			steers_to_queue(core, agent, unread, false);
+		}
+	}
 	let next = {
 		let mut live = core.agents.live.lock();
 		let entry = live.entry(agent.to_string()).or_default();
@@ -519,6 +664,23 @@ async fn heard(core: &Arc<Core>, agent: &str, said: Value) {
 			);
 			pump(core, agent).await;
 		}
+		// words added to a turn were read (E.8 recall): they are said where the runtime read them
+		"steered" => steered(core, agent, said["steer"].as_str().unwrap_or_default(), &turn),
+		// whether words asked back were given back, for whoever asked (agent.recall); or, with no one
+		// asking, that its runtime will never read them: they are the next turn instead, held when
+		// the turn they were added to was stopped
+		"unsteered" => {
+			let waiting = said["ask"].as_str().and_then(|ask| core.agents.recall_asks.lock().remove(ask));
+			if let Some(waiting) = waiting {
+				let _ = waiting.send(said["done"] == true);
+			} else if said["ask"].is_null() && said["done"] == true {
+				let id = said["steer"].as_str().unwrap_or_default();
+				let unread =
+					core.agents.live.lock().get(agent).map(|live| live.steers.iter().filter(|steer| steer.id == id).cloned().collect()).unwrap_or_default();
+				steers_to_queue(core, agent, unread, said["held"] == true);
+				spawn_pump(core, agent);
+			}
+		}
 		kind => abilities::heard(core, agent, kind, &turn, &said).await,
 	}
 }
@@ -535,6 +697,9 @@ pub fn runtime_ended(core: &Arc<Core>, agent: &str) {
 	if !helpers.is_empty() {
 		set_live(core, agent, |live| live.helpers.clear());
 	}
+	// words it had not read went with it: they wait in its queue, held, for the person to let go
+	let unread = core.agents.live.lock().get(agent).map(|live| live.steers.clone()).unwrap_or_default();
+	steers_to_queue(core, agent, unread, true);
 	if let Some(turn) = turn {
 		fail(core, agent, &turn, "Its runtime stopped before the turn ended");
 	}
@@ -542,6 +707,15 @@ pub fn runtime_ended(core: &Arc<Core>, agent: &str) {
 
 /// Stops an agent's turn, and holds what was queued behind it until the person lets it go.
 pub async fn stop(core: &Arc<Core>, agent: &str, caller: &Caller) {
+	// words the agent has not read are not for a turn that is stopped: taken back, they wait held with the queue
+	let unread = core.agents.live.lock().get(agent).map(|live| live.steers.clone()).unwrap_or_default();
+	let mut back = Vec::new();
+	for steer in unread {
+		if take_back(core, agent, &steer.id).await {
+			back.push(steer);
+		}
+	}
+	steers_to_queue(core, agent, back, true);
 	let (turn, queued) = {
 		let mut live = core.agents.live.lock();
 		let entry = live.entry(agent.to_string()).or_default();

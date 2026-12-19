@@ -139,12 +139,13 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
 | `agent.list` | Every agent. | none | person, agent, card, app | none |
-| `agent.create` | Make an agent. | `name`, `runtime?`, `model?`, `account?`, `brief?`, `face?`, `permission?`, `effort?`, `skills?`, `mcp?`, `assistant?`, `folders?` | person, agent, card, app | deck |
-| `agent.update` | Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. | `agent`, `set` | person, agent, card, app | deck |
+| `agent.create` | Make an agent. | `name`, `runtime?`, `model?`, `account?`, `brief?`, `face?`, `namesItself?`, `permission?`, `effort?`, `skills?`, `mcp?`, `assistant?`, `folders?` | person, agent, card, app | deck |
+| `agent.update` | Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. An agent may change its own name and face, and is told to at its first start when it was made with namesItself. | `agent`, `set` | person, agent, card, app | deck |
 | `agent.reset` | Forget an agent's conversations and its runtime's session; keep the agent. | `agent` | person, agent, card, app | deck |
 | `agent.remove` | Delete an agent. | `agent` | person, agent, card, app | deck |
 | `agent.send` | Send an agent a message. During a turn it is added to the turn when the runtime can be steered and `when` is not "after"; else it queues behind the turn. From a card or an app it queues unless `when` says "now" outright, as a composer does for words the person typed in it. A message that starts with one of ZimmoCanvas's commands (/status, /usage, /model, /help) is answered by the core. | `agent`, `message`, `subject?`, `selection?`, `attachments?`, `when?` | person, agent, card, app | none |
 | `agent.queue` | An agent's queue: list it, edit or remove one message, move one, send one now (added to the turn when the runtime can be steered), or let a held queue go on. | `agent`, `action?`, `turn?`, `message?`, `to?` | person, agent, card, app | none |
+| `agent.recall` | Take back words added to an agent's running turn that it has not read yet (Agent.steers): its runtime drops them, and they were never said. Answers the words, for the field they go back to. Refused as a conflict once the agent has read them. | `agent`, `steer` | person, agent, card, app | none |
 | `agent.commands` | The slash commands an agent takes: ZimmoCanvas's own and its runtime's. | `agent` | person, agent, card, app | none |
 
 ## skill
@@ -227,7 +228,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `asset.put` | Save a picture or another file into assets/, under a project: its bytes as base64, or a file of the deck or the server copied in by its address (from). Answers its #asset/ address, which cards, apps and reports load. | `project?`, `name?`, `base64?`, `from?` | person, agent, card, app | deck |
+| `asset.put` | Save a picture or another file into assets/, under a project: its bytes as base64, whole (up to 64 MB) or in parts (more, upload; up to 2 GB), or a file of the deck or the server copied in by its address (from; up to 64 MB). Answers its #asset/ address, which cards, apps and reports load. | `project?`, `name?`, `base64?`, `from?`, `more?`, `upload?`, `stop?` | person, agent, card, app | deck |
 
 ## pdf
 
@@ -252,7 +253,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 
 | Call | What it does | Arguments | Who | Changes |
 |---|---|---|---|---|
-| `picture.get` | A picture of a canvas, an item of one or a card at a size, kept current. Until a newer one is drawn the last is answered with stale true, and picture.changed says when it is ready; with wait, the answer waits for it. An agent is given the picture itself, to look at what it made. | `url`, `width`, `wait?`, `height?`, `theme?` | person, agent, card, app | none |
+| `picture.get` | A picture of a canvas, an item of one or a card at a size, kept current. Until a newer one is drawn the last is answered with stale true, and picture.changed says when it is ready; with wait, the answer waits for it. An agent is given the picture itself, to look at what it made. | `url`, `width`, `wait?`, `height?`, `size?`, `theme?` | person, agent, card, app | none |
 
 ## app
 

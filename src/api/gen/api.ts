@@ -127,6 +127,8 @@ export interface Agent {
 	work?: Work;
 	/** When it was made. */
 	created?: number;
+	/** True while it is still called after its runtime: at its first start it is told to give itself a name and a face, and this goes once it, or the person, has set either. */
+	namesItself?: boolean;
 	/** Its thinking level: low, medium, high, xhigh or max. An agent with none takes the level its runtime first runs at. */
 	effort?: string;
 	/** Whose skills it may load: ZimmoCanvas's own, and the person's own Claude Code skills and commands. */
@@ -137,6 +139,8 @@ export interface Agent {
 	usage?: Usage;
 	/** Messages waiting for its turn to end. */
 	queue?: Queued[];
+	/** Words added to its running turn that it has not read yet (a runtime with can.recall). They join the conversation when it reads them. */
+	steers?: Steer[];
 	/** True when Stop held its queue: nothing more starts until it is let go. */
 	held?: boolean;
 	/** null for an agent that is not a personal assistant; for one, { send: "ask" | "sure" | "always", answers: boolean } (3.21): whether it sends work without the person's yes, and whether it answers workers' questions for them. */
@@ -501,6 +505,8 @@ export interface Notification {
 export interface RuntimeCan {
 	/** Words added to a running turn: taken at its next step, or not at all (they queue). */
 	steer?: "next-step" | "none";
+	/** True when it says when it read words added to a turn, and gives them back before: until then they wait unread, and agent.recall takes them back. */
+	recall?: boolean;
 	/** It has slash commands of its own. */
 	commands?: boolean;
 	/** Whether the person can shorten its conversation with /compact. */
@@ -542,6 +548,22 @@ export interface Command {
 /** A message waiting for the turn in progress to end. */
 export interface Queued {
 	/** The turn it will be. */
+	turn: string;
+	/** The words. */
+	message: string;
+	/** What it is about. */
+	subject?: string;
+	/** Files and items sent along. */
+	attachments?: Url[];
+	/** Who sent it. */
+	from?: Record<string, unknown>;
+}
+
+/** Words added to a running turn that the agent has not read yet: agent.recall takes them back until it has. */
+export interface Steer {
+	/** Its id, to take it back by. */
+	steer: string;
+	/** The turn it was added to. */
 	turn: string;
 	/** The words. */
 	message: string;
@@ -1248,8 +1270,10 @@ export interface Calls {
 		account?: string;
 		/** What it is for. */
 		brief?: string;
-		/** { color, emoji, svg }. */
+		/** { color, emoji, svg }: a colour as #rrggbb, and one emoji or a drawing that starts with <svg. */
 		face?: Record<string, unknown>;
+		/** True when the name is only what it is called for now (its runtime's): at its first start the agent is told to give itself a name and a face. */
+		namesItself?: boolean;
 		/** What it may do without asking; edit when left out. */
 		permission?: "ask" | "edit" | "auto";
 		/** Its thinking level: low, medium, high, xhigh, max; the model's own when left out. */
@@ -1263,11 +1287,11 @@ export interface Calls {
 		/** With the agents' sandbox on (3.23): the listed folders this agent may use, by path; null or left out for all of them. It narrows the person's list, never widens it. */
 		folders?: string[];
 	}; answer: Agent };
-	/** Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. */
+	/** Change an agent's name, face, model, account, brief or permission; model, thinking level and permission apply at once when the runtime can, else at its next start. An agent may change its own name and face, and is told to at its first start when it was made with namesItself. */
 	"agent.update": { args: {
 		/** The agent's id. */
 		agent: string;
-		/** The fields to set: name, face, model, account, brief, permission, effort, skills, mcp, assistant ({ send, answers } or null), and folders (the listed folders it may use, or null for all). */
+		/** The fields to set: name, face ({ color: "#rrggbb", emoji, svg }, replaced whole), model, account, brief, permission, effort, skills, mcp, assistant ({ send, answers } or null), and folders (the listed folders it may use, or null for all). */
 		set: Record<string, unknown>;
 	}; answer: Agent };
 	/** Forget an agent's conversations and its runtime's session; keep the agent. */
@@ -1297,7 +1321,7 @@ export interface Calls {
 	}; answer: {
 		/** The turn it started or queued. */
 		turn?: string;
-		/** True when it was added to the running turn. */
+		/** True when it was added to the running turn. With a runtime that can recall, the words then wait in Agent.steers until the agent reads them. */
 		steered?: boolean;
 		/** What the core said back, for one of its own commands. */
 		answer?: string;
@@ -1319,6 +1343,20 @@ export interface Calls {
 		/** For move: its new place, from 0. */
 		to?: number;
 	}; answer: Queued[] };
+	/** Take back words added to an agent's running turn that it has not read yet (Agent.steers): its runtime drops them, and they were never said. Answers the words, for the field they go back to. Refused as a conflict once the agent has read them. */
+	"agent.recall": { args: {
+		/** The agent's id. */
+		agent: string;
+		/** The id of the words, from Agent.steers. */
+		steer: string;
+	}; answer: {
+		/** The words taken back. */
+		message: string;
+		/** What they were about. */
+		subject?: string;
+		/** Files and items sent along with them. */
+		attachments?: Url[];
+	} };
 	/** The slash commands an agent takes: ZimmoCanvas's own and its runtime's. */
 	"agent.commands": { args: {
 		/** The agent's id. */
@@ -1684,7 +1722,7 @@ export interface Calls {
 		/** The file, as file.read names it. */
 		url: string;
 	}; answer: void };
-	/** Save a picture or another file into assets/, under a project: its bytes as base64, or a file of the deck or the server copied in by its address (from). Answers its #asset/ address, which cards, apps and reports load. */
+	/** Save a picture or another file into assets/, under a project: its bytes as base64, whole (up to 64 MB) or in parts (more, upload; up to 2 GB), or a file of the deck or the server copied in by its address (from; up to 64 MB). Answers its #asset/ address, which cards, apps and reports load. */
 	"asset.put": { args: {
 		/** The project's folder; shared when left out. */
 		project?: string;
@@ -1694,8 +1732,18 @@ export interface Calls {
 		base64?: string;
 		/** A file to copy in instead of base64: a deck URL, a path inside the deck, or a file:/// URL. Its name is kept unless name says another. */
 		from?: string;
+		/** True when base64 is one part of the file and more follow: the answer names the upload and says how many bytes are in. A large file is sent this way, in order, so that how far it is can be shown; every part says the project and the name. */
+		more?: boolean;
+		/** The upload a first part was answered, on each part after it. The part without more is the last: the file is saved and its address answered. */
+		upload?: string;
+		/** True, with upload alone, to give that upload up: its parts are removed and nothing is saved. */
+		stop?: boolean;
 	}; answer: {
 		url?: Url;
+		/** After a part with more: what the next part names. */
+		upload?: string;
+		/** After a part with more: how many bytes of the file are in. */
+		received?: number;
 	} };
 	/** Opens a PDF for Preview (D.13): what it is, and what is put on it. The page then hears pdf.changed for its URL. */
 	"pdf.open": { args: {
@@ -1811,6 +1859,11 @@ export interface Calls {
 		wait?: boolean;
 		/** Height; from its shape when left out. */
 		height?: number;
+		/** For a card: the box it is laid out in, as where it is placed at another size than its own. Its own size when left out. */
+		size?: {
+			width: number;
+			height: number;
+		};
 		/** Light or dark. */
 		theme?: "light" | "dark";
 	}; answer: {
@@ -2771,6 +2824,11 @@ export interface Events {
 		width?: number;
 		/** Where it is served. */
 		picture?: string;
+		/** For a card laid out in a box of another size than its own: that box. */
+		size?: {
+			width?: number;
+			height?: number;
+		};
 	};
 	/** A canvas's outline was remade, at most every 500 ms for one canvas: the canvas changed, or the colour of a card on it did. */
 	"outline.changed": Outline;

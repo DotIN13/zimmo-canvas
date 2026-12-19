@@ -361,6 +361,30 @@ describe("whole turns against the stand-in", () => {
 		// other words still carry it
 		expect(JSON.parse((await claude.turn("A", "u2", "echo look", context)).said)).toBe("echo look\n\n<context>\nThis is about #card/a.\nSelected on the canvas: #item/c/1.\n</context>");
 	});
+	test("words added to a turn are said read when Claude Code reads them, and are given back until then", async () => {
+		const claude = sidecar({ STAND_IN_SLOW: "700" });
+		expect((await claude.start("A")).can).toMatchObject({ steer: "next-step", recall: true });
+		claude.send({ type: "turn", for: "A", turn: "u1", message: "slow one", context: {} });
+		await claude.until((line) => line.type === "event" && line.kind === "tool.call" && line.turn === "u1");
+		claude.send({ type: "steer", for: "A", turn: "u1", steer: "s1", message: "first", context: {} });
+		claude.send({ type: "steer", for: "A", turn: "u1", steer: "s2", message: "second", context: {} });
+		// asked back while the step still runs: Claude Code never reads them
+		await settle();
+		expect(claude.lines.some((line) => line.type === "steered")).toBe(false);
+		claude.send({ type: "unsteer", for: "A", steer: "s2", ask: "r1" });
+		expect(await claude.until((line) => line.type === "unsteered" && line.ask === "r1")).toMatchObject({ for: "A", steer: "s2", done: true });
+		// the step ends: the words left are read, and said so under the core's name for them
+		expect(await claude.until((line) => line.type === "steered")).toMatchObject({ for: "A", turn: "u1", steer: "s1" });
+		await claude.until((line) => line.type === "done" && line.turn === "u1");
+		const said = claude.lines.filter((line) => line.type === "event" && line.kind === "message").map((line) => line.data.text);
+		expect(said).toEqual(["waited | added: first"]);
+		expect(claude.lines.filter((line) => line.type === "steered")).toHaveLength(1);
+		// read already, or never heard of: not given back
+		claude.send({ type: "unsteer", for: "A", steer: "s1", ask: "r2" });
+		expect((await claude.until((line) => line.type === "unsteered" && line.ask === "r2")).done).toBe(false);
+		claude.send({ type: "unsteer", for: "A", steer: "s9", ask: "r3" });
+		expect((await claude.until((line) => line.type === "unsteered" && line.ask === "r3")).done).toBe(false);
+	});
 });
 
 describe("helpers", () => {

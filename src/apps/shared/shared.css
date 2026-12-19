@@ -135,7 +135,8 @@ button.a-item:active { background: color-mix(in srgb, var(--z-ink) 10%, transpar
 .a-veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: var(--z-veil); animation: a-fade var(--z-quick) both; }
 @keyframes a-fade { from { opacity: 0; } }
 .a-ask { width: min(380px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 8px; }
-.a-ask h2 { font-size: 15px; font-weight: 600; }
+.a-ask h2 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.a-ask p { overflow-wrap: anywhere; }
 .a-ask-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .a-notice { position: fixed; left: 50%; bottom: 16px; translate: -50% 0; z-index: 30; max-width: calc(100% - 32px); padding: 8px 16px; border-radius: 999px; background: var(--z-ink); color: var(--z-paper); font-size: 13px; box-shadow: var(--z-shadow); }
 .a-notice-bad { background: var(--z-red); color: #fff; }

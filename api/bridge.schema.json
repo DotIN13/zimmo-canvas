@@ -457,7 +457,7 @@
 			},
 			"talkWith": {
 				"type": "(zimmo, agent) => Talk",
-				"description": "One agent's conversation, kept live while it is held: rows(), status(), asking(), busy(), queue(), story(), on(fn); send(message, { about, selection, attachments, after }), stop(), answer(ask, value), queued(action, turn), rewind(turn, undo), fork(turn); close() when done with it."
+				"description": "One agent's conversation, kept live while it is held: rows(), status(), asking(), busy(), queue(), unread() (words added to its turn that it has not read), story(), on(fn); send(message, { about, selection, attachments, after }), stop(), answer(ask, value), queued(action, turn), recall(steer) (takes unread words back and answers them), rewind(turn, undo), fork(turn); close() when done with it."
 			},
 			"canSteer": {
 				"type": "(agent) => boolean",
@@ -489,7 +489,7 @@
 			},
 			"composer": {
 				"type": "(zimmo, agents, options) => Composer",
-				"description": "The box a message is written in: what it is about, attachments, @ to find anything, / commands, dictation, the model, the queue. options.talk() answers the Talk it sends to; options.about() what the message is about; options.marked() the words the person marked in the app, which show as a chip and go under the message as a quote; options.choose lets the person pick the agent."
+				"description": "The box a message is written in: what it is about, attachments, @ to find anything, / commands, dictation, the model, the queue, and one button that sends what is written and, with nothing written while the agent works, stops it (options.stop false: it only sends). options.talk() answers the Talk it sends to; options.about() what the message is about; options.marked() the words the person marked in the app, which show as a chip and go under the message as a quote; options.choose lets the person pick the agent."
 			},
 			"aboutDesk": {
 				"type": "(zimmo, agents) => About[]",
@@ -513,7 +513,7 @@
 			},
 			"chat": {
 				"type": "(zimmo, agents, options) => Chat",
-				"description": "The whole chat with one agent: its face and ring, the Chat and Progress tabs, the line that says what it is doing with Stop, and the composer. options: agent, tab, about(), selection(), marked() (words marked in the app, sent under the message as a quote), choose(agent) (given, the person may change agent from the composer), project(), open(url), progress(), settings(), usage(), close()."
+				"description": "The whole chat with one agent: its face and ring, the Chat and Progress tabs, and the composer, whose one button sends and stops. options: agent, tab, about(), selection(), marked() (words marked in the app, sent under the message as a quote), choose(agent) (given, the person may change agent from the composer), project(), open(url), progress(), settings(), usage(), close()."
 			},
 			"waitingAsk": {
 				"type": "(rows) => Row | undefined",

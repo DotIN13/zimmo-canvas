@@ -21,6 +21,10 @@
 //                                    "busy"  the turn itself runs on 400 ms, so the result arrives while it runs
 //   a message starting "lag"       ends its run at once but says so only 400 ms later, the window in which a
 //                                  steer can arrive at an idle session
+//   a message starting "slow until go"  works on one step until words that start with "go" are sent. Words sent
+//                                  meanwhile wait in the session's inbox, as OpenCode's do while a step runs, and
+//                                  are taken into the run when the step ends; DELETE …/inbox/<id> cancels one
+//                                  until then, GET …/inbox lists what waits
 //   a message starting "fail"      fails its step, after the step changed broken.txt
 //   a message starting "stream"    writes its reply in 40 small pieces, 10 ms apart
 //   a message starting "todo"      keeps a to-do list with the todowrite tool: three items, then two done and one given up
@@ -388,6 +392,19 @@ async function run(session, text, message) {
 		used(session, 10, 2);
 		return end(session, "succeeded");
 	}
+	if (/^slow until go\b/i.test(text)) {
+		say(session, "Working on it.");
+		session.holding = true;
+		while (session.running && session.holding) await wait(20);
+		session.holding = false;
+		// interrupted: what waits stays in the inbox for the next run
+		if (!session.running) return;
+		const read = session.inbox.splice(0);
+		for (const item of read) emit("session.inbox.delivered", { sessionID: session.id, inboxID: item.id });
+		say(session, `Steered: ${read.map((item) => item.text).join("; ")}`);
+		used(session, 10, 2);
+		return end(session, "succeeded");
+	}
 	if (/^slow\b/i.test(text)) {
 		say(session, "Working on it.");
 		// until it is interrupted, taking what is steered into it
@@ -511,7 +528,12 @@ const server = http.createServer(async (req, res) => {
 			const text = rest === "/command" ? `/${asked.name} ${asked.text ?? ""}`.trim() : String(asked.text ?? "");
 			const msg = id("msg");
 			sent.push({ session: session.id, kind: rest.slice(1), text, delivery: asked.delivery ?? null, ...(asked.resume === false ? { resume: false } : {}), ...(asked.files ? { files: asked.files.map((file) => ({ name: file.name, uri: String(file.uri).slice(0, 30) })) } : {}) });
-			if (session.running) {
+			if (session.running && session.holding) {
+				// a step is running: the words wait for its end
+				session.inbox.push({ id: msg, text });
+				emit("session.inbox.enqueued", { sessionID: session.id, inboxID: msg, item: { type: "user", payload: { text }, delivery: asked.delivery ?? "steer" } });
+				if (/^go\b/i.test(text)) session.holding = false;
+			} else if (session.running) {
 				session.steered.push(text);
 				emit("session.inbox.delivered", { sessionID: session.id, inboxID: msg });
 			} else if (asked.resume === false) {
@@ -523,6 +545,18 @@ const server = http.createServer(async (req, res) => {
 				void run(session, text, msg);
 			}
 			return json(res, 200, { data: { id: msg, sessionID: session.id, type: "user", payload: { text }, delivery: asked.delivery ?? "steer" } });
+		}
+		if (req.method === "GET" && rest === "/inbox") return json(res, 200, { data: session.inbox.map((item) => ({ id: item.id, sessionID: session.id, type: "user", payload: { text: item.text }, delivery: "steer" })) });
+		const waiting = /^\/inbox\/([^/]+)$/.exec(rest);
+		if (waiting && req.method === "DELETE") {
+			// as OpenCode: the same answer whether it was cancelled or no longer there; the event says which
+			const found = session.inbox.findIndex((item) => item.id === waiting[1]);
+			if (found >= 0) {
+				session.inbox.splice(found, 1);
+				emit("session.inbox.cancelled", { sessionID: session.id, inboxID: waiting[1] });
+			}
+			res.writeHead(204);
+			return res.end();
 		}
 		if (req.method === "POST" && rest === "/compact") {
 			sent.push({ session: session.id, kind: "compact" });

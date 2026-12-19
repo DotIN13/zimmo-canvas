@@ -241,6 +241,34 @@ export function openAsk(rows: Row[], status: string | undefined): AskRow | undef
 	return row?.kind === "ask" && row.answer === undefined && status === "asking" ? row : undefined;
 }
 
+/** The work under way that a conversation shows turning: the tool calls still running, and whether the agent thinks. */
+export interface Turning {
+	/** The calls that have not answered yet, by their place in the conversation. */
+	calls: Set<number>;
+	/** True while the agent works with nothing to show for it: no call running, no helper at work, no words arriving. */
+	thinking: boolean;
+}
+
+/**
+ * What turns while an agent works. A call counts as running only until the agent says something
+ * after it: a runtime that never tells a call's result must not leave it turning for the whole turn.
+ */
+export function turningOf(rows: Row[], status: string | undefined): Turning {
+	const calls = new Set<number>();
+	if (status !== "working") return { calls, thinking: false };
+	let helping = false;
+	for (let place = rows.length - 1; place >= 0; place--) {
+		const row = rows[place]!;
+		if (row.kind === "did") for (const did of row.calls) if (did.result === undefined) calls.add(did.seq);
+		if (row.kind === "helper") helping ||= row.state === "running";
+		// what a turn made is listed after it, and a to-do list stays where it first came: neither says the work went on
+		if (row.kind !== "did" && row.kind !== "helper" && row.kind !== "todo" && row.kind !== "made") break;
+	}
+	const last = rows.at(-1);
+	const writing = last?.kind === "said" && last.streaming === true;
+	return { calls, thinking: calls.size === 0 && !helping && !writing };
+}
+
 /**
  * What is happening now with an agent, as one line: the tool running, the reply's newest line, its
  * question, what was made; before anything was said, that it is ready. `titleOf` names a URL.

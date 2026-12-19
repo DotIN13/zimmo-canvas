@@ -13,14 +13,17 @@ use crate::{Core, deck};
 use base64::Engine;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The largest text file read or written through the API.
 const LARGEST_TEXT: u64 = 8 * 1024 * 1024;
 
-/// The largest file saved into assets/ in one call.
-const LARGEST_ASSET: usize = 64 * 1024 * 1024;
+/// The largest file saved into assets/ in one call, or copied in by its address.
+const LARGEST_CALL: u64 = 64 * 1024 * 1024;
+
+/// The largest file saved into assets/ at all: past one call's size it comes in parts.
+const LARGEST_ASSET: u64 = 2 * 1024 * 1024 * 1024;
 
 pub fn bind(table: &mut Table) {
 	table.now("file.read", read);
@@ -133,7 +136,8 @@ fn read(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		return Err(ApiError::refused(format!("{path} is {} MB: too large to read as text", size / 1024 / 1024)));
 	}
 	let bytes = fs::read(&file)?;
-	let content = String::from_utf8(bytes).map_err(|_| ApiError::refused(format!("{path} is not a text file: copy it into assets with asset.put {{ from }} to show it")))?;
+	let content = String::from_utf8(bytes)
+		.map_err(|_| ApiError::refused(format!("{path} is not a text file: copy it into assets with asset.put {{ from }} to show it")))?;
 	Ok(json!({ "content": content, "hash": deck::hash(content.as_bytes()) }))
 }
 
@@ -322,8 +326,116 @@ fn remove(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	Ok(Value::Null)
 }
 
+/// How long the parts of a file are kept after the last one came, in milliseconds: a page that went away never sends the rest.
+const PARTS_KEPT: u64 = 60 * 60_000;
+
+/// Where the parts of files still on their way are kept: one file an upload, by its id.
+fn parts_folder(core: &Core) -> PathBuf {
+	core.deck.own().join("uploads")
+}
+
+/// The file an upload's parts are kept in, when the id names one.
+fn parts_of(core: &Core, id: &str) -> Option<PathBuf> {
+	// an id is this machine's own word: nothing else names a file in the folder
+	let named = id.len() == 16 && id.bytes().all(|letter| letter.is_ascii_lowercase() || letter.is_ascii_digit());
+	Some(parts_folder(core).join(id)).filter(|file| named && file.is_file())
+}
+
+/// One more part of a file sent in several (`more`, `upload`): kept with the parts before it.
+/// Answers the upload's id, the file its parts are in, and how many bytes that is so far.
+fn take_part(core: &Core, upload: Option<&str>, part: &[u8]) -> ApiResult<(String, PathBuf, u64)> {
+	let (id, file) = match upload {
+		Some(id) => match parts_of(core, id) {
+			Some(file) => (id.to_string(), file),
+			None => return Err(ApiError::not_found(format!("the upload {id}: send the file again from its first part"))),
+		},
+		None => {
+			let folder = parts_folder(core);
+			fs::create_dir_all(&folder)?;
+			// what was left half sent long ago goes when the next file starts
+			for left in fs::read_dir(&folder)?.flatten() {
+				let old =
+					left.metadata().and_then(|file| file.modified()).is_ok_and(|time| time.elapsed().is_ok_and(|age| age.as_millis() as u64 > PARTS_KEPT));
+				if old {
+					let _ = fs::remove_file(left.path());
+				}
+			}
+			let id = crate::new_id(16);
+			let file = folder.join(&id);
+			(id, file)
+		}
+	};
+	let received = fs::metadata(&file).map(|kept| kept.len()).unwrap_or(0) + part.len() as u64;
+	if received > LARGEST_ASSET {
+		let _ = fs::remove_file(&file);
+		return Err(ApiError::refused("that file is more than 2 GB: keep it where it is and name it by a file:/// URL"));
+	}
+	use std::io::Write;
+	fs::OpenOptions::new().create(true).append(true).open(&file)?.write_all(part)?;
+	Ok((id, file, received))
+}
+
+/// What is saved into assets/: the bytes one call brought, or the parts of an upload, whole in a
+/// file of their own. A file that came in parts may be far larger than memory should hold, so it
+/// is compared and moved where it lies, never read whole.
+enum Coming {
+	Bytes(Vec<u8>),
+	Parts(PathBuf),
+}
+
+impl Coming {
+	/// True when the file there already holds just this.
+	fn is(&self, there: &Path) -> bool {
+		match self {
+			Coming::Bytes(bytes) => fs::metadata(there).is_ok_and(|kept| kept.len() == bytes.len() as u64) && fs::read(there).is_ok_and(|kept| kept == *bytes),
+			Coming::Parts(parts) => same_contents(parts, there).unwrap_or(false),
+		}
+	}
+
+	/// Puts it there, or only clears the parts away when the file there is already the same.
+	fn save(self, there: &Path, same: bool) -> std::io::Result<()> {
+		match self {
+			Coming::Bytes(_) if same => Ok(()),
+			Coming::Bytes(bytes) => fs::write(there, bytes),
+			Coming::Parts(parts) if same => fs::remove_file(parts),
+			// a move within the deck's folder; a copy only where the two are on different disks
+			Coming::Parts(parts) => fs::rename(&parts, there).or_else(|_| fs::copy(&parts, there).and_then(|_| fs::remove_file(&parts))),
+		}
+	}
+}
+
+/// True when two files hold the same bytes, read a piece at a time.
+fn same_contents(one: &Path, other: &Path) -> std::io::Result<bool> {
+	use std::io::Read;
+	if fs::metadata(one)?.len() != fs::metadata(other)?.len() {
+		return Ok(false);
+	}
+	let (mut one, mut other) = (fs::File::open(one)?, fs::File::open(other)?);
+	let (mut left, mut right) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+	loop {
+		let read = one.read(&mut left)?;
+		if read == 0 {
+			return Ok(true);
+		}
+		other.read_exact(&mut right[..read])?;
+		if left[..read] != right[..read] {
+			return Ok(false);
+		}
+	}
+}
+
 /// Saves a file into assets/, under a project (spec B.6); what every project uses goes in shared.
+/// One up to 64 MB may come in one call. A larger one, up to 2 GB, comes in parts, and so may any,
+/// so that whoever sends it can say how far it is: each part but the last says `more`, each but
+/// the first names the `upload` the first was answered. An upload given up is named with `stop`.
 fn put(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
+	if args["stop"] == true {
+		// the parts of a file that will not be finished are not kept waiting
+		if let Some(parts) = maybe(args, "upload").and_then(|id| parts_of(core, id)) {
+			fs::remove_file(parts)?;
+		}
+		return Ok(Value::Null);
+	}
 	let project = maybe(args, "project").map(deck::slug).filter(|p| !p.is_empty()).unwrap_or_else(|| "shared".to_string());
 	// named as given, or as the file copied in is
 	let given = maybe(args, "name").filter(|name| !name.trim().is_empty()).or_else(|| maybe(args, "from")).unwrap_or_default();
@@ -332,21 +444,34 @@ fn put(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 		return Err(ApiError::bad_args("a file needs a name"));
 	}
 	// the bytes as base64, or a file of the deck or the server copied in by its address
-	let bytes = match maybe(args, "from").filter(|from| !from.trim().is_empty()) {
+	let coming = match maybe(args, "from").filter(|from| !from.trim().is_empty()) {
 		Some(from) => {
 			let (file, path) = located(core, from)?;
-			if fs::metadata(&file).map_err(|_| ApiError::not_found(format!("the file {path}")))?.len() > LARGEST_ASSET as u64 {
+			if fs::metadata(&file).map_err(|_| ApiError::not_found(format!("the file {path}")))?.len() > LARGEST_CALL {
 				return Err(ApiError::refused("that file is more than 64 MB: keep it where it is and name it by a file:/// URL"));
 			}
-			fs::read(&file)?
+			Coming::Bytes(fs::read(&file)?)
 		}
-		None => base64::engine::general_purpose::STANDARD
-			.decode(text(args, "base64").trim())
-			.map_err(|_| ApiError::bad_args("base64 holds the file's bytes as base64; or name the file to copy in from"))?,
+		None => {
+			let sent = base64::engine::general_purpose::STANDARD
+				.decode(text(args, "base64").trim())
+				.map_err(|_| ApiError::bad_args("base64 holds the file's bytes as base64; or name the file to copy in from"))?;
+			let upload = maybe(args, "upload").filter(|id| !id.is_empty());
+			let more = args["more"] == true;
+			if upload.is_none() && !more {
+				if sent.len() as u64 > LARGEST_CALL {
+					return Err(ApiError::refused("that file is more than 64 MB: send it in parts (more, upload), up to 2 GB"));
+				}
+				Coming::Bytes(sent)
+			} else {
+				let (id, parts, received) = take_part(core, upload, &sent)?;
+				if more {
+					return Ok(json!({ "upload": id, "received": received }));
+				}
+				Coming::Parts(parts)
+			}
+		}
 	};
-	if bytes.len() > LARGEST_ASSET {
-		return Err(ApiError::refused("that file is more than 64 MB: keep it where it is and name it by a file:/// URL"));
-	}
 	let folder = core.deck.assets().join(&project);
 	fs::create_dir_all(&folder)?;
 	// a name already taken by other content gets a number; the same content is the same file
@@ -356,11 +481,13 @@ fn put(core: &Arc<Core>, args: &Value, _: &Caller) -> Answer {
 	};
 	let mut saved = name.to_string();
 	let mut n = 2;
-	while folder.join(&saved).exists() && fs::read(folder.join(&saved)).ok().as_deref() != Some(bytes.as_slice()) {
+	while folder.join(&saved).exists() && !coming.is(&folder.join(&saved)) {
 		saved = format!("{stem}-{n}{ending}");
 		n += 1;
 	}
-	fs::write(folder.join(&saved), &bytes)?;
+	let there = folder.join(&saved);
+	let same = there.exists();
+	coming.save(&there, same)?;
 	Ok(json!({ "url": Url::Asset(format!("{project}/{saved}")).to_string() }))
 }
 
@@ -388,5 +515,62 @@ mod tests {
 		assert_eq!(outside_path("file:///C:/Users/me/a%20b.pdf"), Some(PathBuf::from("C:/Users/me/a b.pdf")));
 		assert_eq!(local_path("/d:/notes"), PathBuf::from("d:/notes"));
 		assert_eq!(local_path("/Users/me"), PathBuf::from("/Users/me"));
+	}
+
+	#[tokio::test]
+	async fn a_file_sent_in_parts_is_saved_whole_with_its_last_part_and_each_part_says_how_far_it_is() {
+		use crate::testing::{call, core};
+		let scratch = core();
+		let core = &scratch.core;
+		let part = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+		let first = call(core, "asset.put", json!({ "project": "launch", "name": "plan.txt", "base64": part(b"one "), "more": true })).await;
+		let upload = first["upload"].as_str().expect("the first part is answered its upload").to_string();
+		assert_eq!(first["received"], 4);
+		assert!(first.get("url").is_none(), "nothing is saved before the last part");
+		let second = call(core, "asset.put", json!({ "project": "launch", "name": "plan.txt", "base64": part(b"two "), "more": true, "upload": upload })).await;
+		assert_eq!((second["upload"].as_str(), &second["received"]), (Some(upload.as_str()), &json!(8)));
+		let last = call(core, "asset.put", json!({ "project": "launch", "name": "plan.txt", "base64": part(b"three"), "upload": upload })).await;
+		assert_eq!(last["url"], "#asset/launch/plan.txt");
+		assert_eq!(fs::read_to_string(core.deck.assets().join("launch").join("plan.txt")).unwrap(), "one two three");
+		assert_eq!(fs::read_dir(parts_folder(core)).unwrap().count(), 0, "its parts are gone once it is saved");
+		// the upload is over: a part that names it has nothing to join
+		let late = core.call("asset.put", json!({ "project": "launch", "name": "plan.txt", "base64": part(b"more"), "upload": upload }), core.person()).await;
+		assert_eq!(late.expect_err("no such upload").code, "not-found");
+		// a name that is no id of ours reaches no file
+		let outside = core.call("asset.put", json!({ "name": "plan.txt", "base64": part(b"x"), "upload": "../../deck.json" }), core.person()).await;
+		assert_eq!(outside.expect_err("not an upload").code, "not-found");
+	}
+
+	#[tokio::test]
+	async fn a_file_sent_in_parts_keeps_its_name_when_it_is_the_same_and_an_upload_given_up_leaves_nothing() {
+		use crate::testing::{call, core};
+		let scratch = core();
+		let core = &scratch.core;
+		let part = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+		let send = async |halves: [&[u8]; 2]| {
+			let first = call(core, "asset.put", json!({ "project": "launch", "name": "film.mov", "base64": part(halves[0]), "more": true })).await;
+			call(core, "asset.put", json!({ "project": "launch", "name": "film.mov", "base64": part(halves[1]), "upload": first["upload"] })).await["url"]
+				.clone()
+		};
+		assert_eq!(send([b"one ", b"two"]).await, "#asset/launch/film.mov");
+		// the same bytes again are the same file; other bytes of the same length, and of another, take a name of their own
+		assert_eq!(send([b"one", b" two"]).await, "#asset/launch/film.mov");
+		assert_eq!(send([b"one ", b"tw0"]).await, "#asset/launch/film-2.mov");
+		assert_eq!(send([b"one ", b"two three"]).await, "#asset/launch/film-3.mov");
+		let folder = core.deck.assets().join("launch");
+		assert_eq!(fs::read_to_string(folder.join("film.mov")).unwrap(), "one two");
+		assert_eq!(fs::read_to_string(folder.join("film-2.mov")).unwrap(), "one tw0");
+		assert_eq!(fs::read_dir(parts_folder(core)).unwrap().count(), 0, "no parts are left behind, saved or not");
+
+		// given up half way: its parts go at once, and a part that still names it has nothing to join
+		let first = call(core, "asset.put", json!({ "project": "launch", "name": "long.mov", "base64": part(b"half"), "more": true })).await;
+		assert_eq!(fs::read_dir(parts_folder(core)).unwrap().count(), 1);
+		assert_eq!(call(core, "asset.put", json!({ "upload": first["upload"], "stop": true })).await, Value::Null);
+		assert_eq!(fs::read_dir(parts_folder(core)).unwrap().count(), 0);
+		let late = core.call("asset.put", json!({ "name": "long.mov", "base64": part(b"rest"), "upload": first["upload"] }), core.person()).await;
+		assert_eq!(late.expect_err("the upload was given up").code, "not-found");
+		assert!(!folder.join("long.mov").exists());
+		// giving up what is already gone, or was never there, is no failure
+		assert_eq!(call(core, "asset.put", json!({ "upload": first["upload"], "stop": true })).await, Value::Null);
 	}
 }

@@ -48,6 +48,8 @@ pub(crate) struct Live {
 	pub queue: VecDeque<(String, turns::Waiting)>,
 	/// The questions its runtime asked and nobody has answered.
 	pub asks: Vec<String>,
+	/// Words added to a turn that its runtime has not read yet: they can still be taken back (E.8 recall).
+	pub steers: Vec<turns::Steer>,
 	/// True when Stop held the queue: nothing more starts until the person lets it go (3.22).
 	pub held: bool,
 	/// What its runtime said it can do when it started (E.8); null until it has.
@@ -74,6 +76,8 @@ pub struct Agents {
 	pub(crate) limits: limits::Limits,
 	/// Questions to runtimes about what fills their context window, waiting for the answer, by id (3.22).
 	pub(crate) context_asks: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>,
+	/// Runtimes asked to give back words they have not read, waiting for whether they did, by id (E.8 recall).
+	pub(crate) recall_asks: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
 	/// Worker turns followed for personal assistants (3.21): what comes back goes to them.
 	pub(crate) following: assistants::Following,
 	/// The one Claude sign-in under way from the Accounts wizard (3.10).
@@ -140,6 +144,7 @@ pub fn agent_json(core: &Core, id: &str) -> Option<Value> {
 	if let Some(live) = live.get(id) {
 		agent["usage"] = live.usage.clone();
 		agent["queue"] = Value::Array(live.queue.iter().map(|(turn, waiting)| waiting.queued(turn)).collect());
+		agent["steers"] = Value::Array(live.steers.iter().map(turns::Steer::shown).collect());
 		agent["held"] = json!(live.held);
 		agent["helpers"] = Value::Array(live.helpers.clone());
 	}
@@ -236,6 +241,7 @@ pub fn bind(table: &mut Table) {
 		}
 		Ok(json!({ "turn": turns::send(&core, &agent, waiting)?, "steered": false }))
 	});
+	table.waits("agent.recall", |core, args, _| async move { turns::recall(&core, &existing(&core, text(&args, "agent"))?, text(&args, "steer")).await });
 	table.waits("agent.stop", |core, args, caller| async move {
 		turns::stop(&core, &existing(&core, text(&args, "agent"))?, &caller).await;
 		Ok(Value::Null)
@@ -273,6 +279,9 @@ fn check_fields(core: &Core, fields: &Value) -> ApiResult<()> {
 		&& name.as_str().is_none_or(|n| n.trim().is_empty() || n.len() > 60)
 	{
 		return Err(ApiError::bad_args("an agent's name is one to sixty letters"));
+	}
+	if let Some(face) = fields.get("face").filter(|face| !face.is_null()) {
+		check_face(face)?;
 	}
 	if let Some(permission) = fields.get("permission")
 		&& !matches!(permission.as_str(), Some("ask" | "edit" | "auto"))
@@ -314,6 +323,33 @@ fn check_fields(core: &Core, fields: &Value) -> ApiResult<()> {
 	Ok(())
 }
 
+/// A face is drawn in every page that shows its agent, and an agent may write its own, so it holds
+/// only what a face is: a colour, and an emoji or a drawing.
+pub(crate) fn check_face(face: &Value) -> ApiResult<()> {
+	/// The longest drawing kept: a small photo inside an SVG fits well within it.
+	const LARGEST_DRAWING: usize = 256 * 1024;
+	let wrong = || {
+		ApiError::bad_args(
+			"a face is { color: \"#rrggbb\", emoji: one emoji, svg: a drawing that starts with <svg, up to 256 KB }, each left out or null when it has none",
+		)
+	};
+	let fields = face.as_object().ok_or_else(wrong)?;
+	for (key, value) in fields.iter().filter(|(_, value)| !value.is_null()) {
+		let written = value.as_str().ok_or_else(wrong)?;
+		let fits = match key.as_str() {
+			"color" => written.strip_prefix('#').is_some_and(|hex| matches!(hex.len(), 3 | 6 | 8) && hex.bytes().all(|digit| digit.is_ascii_hexdigit())),
+			// one emoji may be several signs joined
+			"emoji" => written.chars().count() <= 12 && !written.chars().any(char::is_control),
+			"svg" => written.trim_start().starts_with("<svg") && written.len() <= LARGEST_DRAWING,
+			_ => false,
+		};
+		if !fits {
+			return Err(wrong());
+		}
+	}
+	Ok(())
+}
+
 /// A colour for a new agent's face, different for each as long as the list lasts.
 fn next_color(core: &Core) -> &'static str {
 	const COLORS: &[&str] = &["#2563eb", "#db2777", "#059669", "#d97706", "#7c3aed", "#0891b2", "#dc2626", "#4d7c0f"];
@@ -346,7 +382,7 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	}
 	// an assistant only reads and routes (its tools are its own), so nothing it does needs asking
 	let assistant = assistants::filled(args.get("assistant").unwrap_or(&Value::Null));
-	let agent = json!({
+	let mut agent = json!({
 		"id": id, "name": text(args, "name").trim(), "face": face,
 		"runtime": args.get("runtime").and_then(Value::as_str).unwrap_or("claude"),
 		"model": args.get("model").cloned().unwrap_or(Value::Null),
@@ -362,6 +398,10 @@ fn create(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 		"folders": args.get("folders").cloned().unwrap_or(Value::Null),
 		"role": null,
 	});
+	// one made with only a runtime chosen is called after it until it names itself, at its first start (3.10)
+	if args["namesItself"] == true && agent["assistant"].is_null() {
+		agent["namesItself"] = json!(true);
+	}
 	write_record(core, &agent)?;
 	changed(core, &id);
 	agent_json(core, &id).ok_or_else(|| ApiError::failed("the agent was not written"))
@@ -391,6 +431,12 @@ async fn update(core: &Arc<Core>, args: &Value, caller: &Caller) -> Answer {
 	// a face is replaced whole: a drawn one does not keep the emoji it had
 	for (key, value) in set.as_object().into_iter().flatten() {
 		agent[key] = if key == "assistant" { assistants::filled(value) } else { value.clone() };
+	}
+	// named or given a face, by itself or by the person: it is no longer asked to choose its own
+	if (set.get("name").is_some() || set.get("face").is_some())
+		&& let Some(fields) = agent.as_object_mut()
+	{
+		fields.remove("namesItself");
 	}
 	// an assistant needs nothing asked: its tools only read and route (3.21)
 	if !agent["assistant"].is_null() {

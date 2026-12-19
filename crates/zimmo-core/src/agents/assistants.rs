@@ -313,6 +313,10 @@ fn checked_new(new: &Value, at: usize) -> ApiResult<Value> {
 			out[key] = value.clone();
 		}
 	}
+	// said now, to the assistant that can mend it, and not when the person sends the plan
+	if let Some(face) = out.get("face") {
+		super::check_face(face).map_err(|wrong| ApiError::bad_args(format!("task {at}: {}", wrong.message)))?;
+	}
 	Ok(out)
 }
 

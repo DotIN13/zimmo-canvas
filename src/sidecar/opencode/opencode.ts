@@ -133,6 +133,12 @@ export function opencode(wire: Wire): Runtime {
 	/** The prompt the running turn of the core's sent, and the prompts its session holds not yet taken into a run. */
 	let prompted = "";
 	const queued = new Set<string>();
+	/** Words added to the running turn that wait in the session's inbox (can.recall): the core's name for them, by inbox item. */
+	const unread = new Map<string, string>();
+	/** The inbox items taken into a run during this turn: words read before the call that added them had answered. */
+	const delivered = new Set<string>();
+	/** Who waits to hear what became of an inbox item asked back. */
+	const settling = new Map<string, (how: "delivered" | "cancelled") => void>();
 
 	const event = (kind: string, data: Json) => wire.say({ type: "event", turn, kind, data });
 	/** Every token and the cost it has used: its session's running totals and its helpers'. */
@@ -292,6 +298,14 @@ export function opencode(wire: Wire): Runtime {
 			// a result taken into a running turn wakes nothing; a stopped helper's taken in is done with
 			const id = String(data.inboxID);
 			queued.delete(id);
+			// words added to the turn: read as they are taken into the run, or given back
+			const steer = unread.get(id);
+			unread.delete(id);
+			if (e.type === "session.inbox.delivered") {
+				delivered.add(id);
+				if (steer) wire.say({ type: "steered", turn, steer });
+			}
+			settling.get(id)?.(e.type === "session.inbox.delivered" ? "delivered" : "cancelled");
 			for (const result of woken.filter((one) => one.inbox === id)) helpers.stopped.delete(result.session);
 			woken = woken.filter((one) => one.inbox !== id);
 			return;
@@ -462,6 +476,15 @@ export function opencode(wire: Wire): Runtime {
 		for (const [id, asking] of [...open]) if (!asking.helper) withdraw(id);
 		// words still gathered belong to this turn, said before its end
 		words.tell();
+		// words the run never took stay in the session's inbox for its next one: given back to the core
+		// instead, they are the next turn at once, or wait held when this one was stopped
+		const left = [...unread];
+		unread.clear();
+		delivered.clear();
+		for (const [inbox, steer] of left) {
+			await call("DELETE", `/api/session/${session}/inbox/${inbox}`).catch((error) => console.error(error));
+			wire.say({ type: "unsteered", steer, done: true, ...(extra.stopped ? { held: true } : {}) });
+		}
 		const [usage, limits] = server && session ? await Promise.all([briefly(`/api/experimental/session/${session}/context/usage`), briefly(`/api/experimental/usage/limits?${at(member.cwd)}`)]) : [null, null];
 		const window = usage?.data?.window;
 		// measured is 0 until the session's first step has run; the estimate stands in for it till then
@@ -663,13 +686,46 @@ export function opencode(wire: Wire): Runtime {
 				await finish({ error: `OpenCode did not take the message: ${(error as Error)?.message ?? error}` });
 			}
 		},
-		async steer(id, message, context) {
+		async steer(id, message, context, steer) {
 			if (!turn || turn !== id) throw new Error("There is no turn running to add this to");
 			// taken by the running turn before its next model call. The turn may have ended on the server since it
 			// was last heard of: `resume: false` keeps the words for the session's next turn then, rather than
 			// starting a run no turn of the core's watches
 			const files = filesOf(context?.attachments, cwd());
-			await call("POST", `/api/session/${session}/prompt`, { text: wordsOf(message, context), ...(files.length ? { files } : {}), delivery: "steer", resume: false });
+			const sent = await call("POST", `/api/session/${session}/prompt`, { text: wordsOf(message, context), ...(files.length ? { files } : {}), delivery: "steer", resume: false });
+			const inbox = sent?.data?.id;
+			if (!steer || typeof inbox !== "string") return;
+			// followed in the inbox until a run takes them; one may have, before this call answered
+			if (delivered.has(inbox)) wire.say({ type: "steered", turn: turn || id, steer });
+			else if (turn === id) unread.set(inbox, steer);
+			// the turn ended while they were sent: out of the inbox again, and the next turn
+			else {
+				await call("DELETE", `/api/session/${session}/inbox/${inbox}`).catch((error) => console.error(error));
+				wire.say({ type: "unsteered", steer, done: true });
+			}
+		},
+		async unsteer(steer) {
+			const inbox = [...unread].find(([, kept]) => kept === steer)?.[0];
+			// read already: they are part of the turn
+			if (!inbox) return false;
+			if (!server || !session) return unread.delete(inbox);
+			// OpenCode answers the same whether it cancelled them or they were taken first: its events say which
+			const settled = new Promise<"delivered" | "cancelled" | "unsaid">((resolve) => {
+				settling.set(inbox, resolve);
+				setTimeout(() => resolve("unsaid"), 3000);
+			});
+			try {
+				await call("DELETE", `/api/session/${session}/inbox/${inbox}`);
+				const how = await settled;
+				if (how !== "unsaid") return how === "cancelled";
+				// no word of it: given back if the inbox no longer holds them and no run took them
+				const waiting = await call("GET", `/api/session/${session}/inbox`);
+				const still = (waiting?.data ?? []).some((item: Json) => item?.id === inbox);
+				if (!still && !delivered.has(inbox)) unread.delete(inbox);
+				return !still && !delivered.has(inbox);
+			} finally {
+				settling.delete(inbox);
+			}
 		},
 		async set(changes) {
 			if ("model" in changes) options.model = changes.model;

@@ -7,11 +7,12 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => (vi.useRealTimers(), vi.unstubAllGlobals()));
 
 /** A card on the canvas: where it is on the screen, how large it is drawn and what state it is in. */
-interface Card { url: string; x?: number; y?: number; scale?: number; state?: number }
+interface Card { url: string; x?: number; y?: number; scale?: number; state?: number; height?: number }
 
 /** A screen of 1000 by 800 at one pixel to the pixel, and cards 800 by 400. */
 function canvas(cards: Card[]) {
 	const asked: string[] = [];
+	const boxes: string[] = [];
 	const shown: (string | null)[] = [];
 	const answers = new Map<string, string | null>();
 	const held: (() => void)[] = [];
@@ -20,11 +21,12 @@ function canvas(cards: Card[]) {
 	const pictures = createCardPictures({
 		engine: {
 			hostInfo: () => world.cards.map(({ url }, index) => ({ host: index + 1, id: url, kind: "card", url }) as HostInfo),
-			hosts: () => new Float32Array(world.cards.flatMap(({ x = 0, y = 0, scale = 0.15, state = HostState.Far }, index) => [index + 1, state, scale, 0, 0, scale, x, y, 800, 400, index, 0])),
+			hosts: () => new Float32Array(world.cards.flatMap(({ x = 0, y = 0, scale = 0.15, state = HostState.Far, height = 400 }, index) => [index + 1, state, scale, 0, 0, scale, x, y, 800, height, index, 0])),
 			setPicture: (url, bitmap) => void shown.push(`${url} ${bitmap ? bitmap.width : "none"}`),
 		},
-		address: async (url, width) => {
+		address: async (url, width, box) => {
 			asked.push(`${url} ${width}`);
+			boxes.push(`${url} ${box.width}x${box.height}`);
 			const answer = answers.get(url);
 			return answer === undefined ? `/${width}` : answer;
 		},
@@ -43,6 +45,8 @@ function canvas(cards: Card[]) {
 			return { asked: asked.splice(0), shown: shown.splice(0) };
 		},
 		letGo: () => held.splice(0).forEach((go) => go()),
+		/** The boxes pictures were asked in since this was last called. */
+		boxes: () => boxes.splice(0),
 	};
 }
 
@@ -118,6 +122,43 @@ test("a card that changed is asked for again only where its picture is what show
 	world.cards = [{ url: "#card/live", scale: 0.2 }];
 	pictures.look();
 	expect((await after()).asked, "once it is its picture again").toEqual(["#card/live 512"]);
+});
+
+test("a picture is asked for in the box its card is placed in, and again once that box is another", async () => {
+	const { pictures, world, after, boxes } = canvas([{ url: "#card/a" }]);
+	pictures.look();
+	await after();
+	expect(boxes()).toEqual(["#card/a 800x400"]);
+	// its box made taller: a picture of the old shape would leave the foot of the new one bare
+	world.cards = [{ url: "#card/a", height: 520 }];
+	pictures.look();
+	await after(1000);
+	expect(boxes()).toEqual(["#card/a 800x520"]);
+	pictures.look();
+	await after(1000);
+	expect(boxes(), "and not again while it stays").toEqual([]);
+});
+
+test("a box being sized is waited for: one picture when it rests, not one at every size it passes", async () => {
+	const { pictures, world, after, boxes } = canvas([{ url: "#card/a" }]);
+	pictures.look();
+	await after();
+	boxes();
+	for (const height of [430, 470, 500, 540]) {
+		world.cards = [{ url: "#card/a", height }];
+		pictures.look();
+		await after(150);
+	}
+	expect(boxes(), "none while it is dragged").toEqual([]);
+	await after(1000);
+	expect(boxes(), "the look comes by itself once it rests").toEqual(["#card/a 800x540"]);
+});
+
+test("a card placed twice at two sizes has the picture of the place that shows it largest", async () => {
+	const { pictures, after, boxes } = canvas([{ url: "#card/a", scale: 0.1, height: 300 }, { url: "#card/a", scale: 0.39, x: 300, height: 700 }]);
+	pictures.look();
+	expect((await after()).asked).toEqual(["#card/a 512"]);
+	expect(boxes()).toEqual(["#card/a 800x700"]);
 });
 
 test("every picture is asked for again in the other theme, and none after it has stopped", async () => {

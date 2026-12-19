@@ -52,6 +52,11 @@ pub fn can_steer(can: &Value) -> bool {
 	can["steer"] == "next-step"
 }
 
+/// True when a runtime says when it read words added to a turn, and gives them back before (E.8).
+pub fn can_recall(can: &Value) -> bool {
+	can["recall"] == true
+}
+
 fn can(core: &Core, agent: &str) -> Value {
 	core.agents.live.lock().get(agent).map(|live| live.can.clone()).unwrap_or(Value::Null)
 }

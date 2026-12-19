@@ -143,9 +143,10 @@ export function runtimeNote(runtime: Runtime | undefined): string {
  * after the runtime, with a number when that name is taken, and starts on the runtime's own model.
  * It is paid by the account the newest agent of that runtime uses; the first one by the server's
  * own login, or where the runtime has none, by the first account there is. It goes on without
- * asking for each step (Auto), which its page changes.
+ * asking for each step (Auto), which its page changes. The name is only for now: at its first
+ * start the agent gives itself a name and a face (namesItself).
  */
-export function freshAgent(runtime: Runtime, agents: Agent[]): { name: string; runtime: string; permission: Permission; account?: string } {
+export function freshAgent(runtime: Runtime, agents: Agent[]): { name: string; runtime: string; permission: Permission; namesItself: true; account?: string } {
 	const title = runtime.title ?? runtime.runtime;
 	const taken = new Set(agents.map((agent) => agent.name.toLowerCase()));
 	let name = title;
@@ -155,7 +156,7 @@ export function freshAgent(runtime: Runtime, agents: Agent[]): { name: string; r
 	const accounts = runtime.accounts ?? [];
 	const first = runtime.runtime === "claude" || accounts.some((one) => one.kind === "machine") ? undefined : accounts[0]?.id;
 	const account = newest ? kept(newest.account) : first;
-	return { name, runtime: runtime.runtime, permission: "auto", ...(account ? { account } : {}) };
+	return { name, runtime: runtime.runtime, permission: "auto", namesItself: true, ...(account ? { account } : {}) };
 }
 
 /** What agent.update must set to make the agent as the form says: only what differs, and nothing when nothing does. */

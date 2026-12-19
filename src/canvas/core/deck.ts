@@ -123,6 +123,24 @@ export function notice(text: string, kind: "error" | "info" = "error", action?: 
 	return id;
 }
 
+/**
+ * Says how far something long has come: a notice with a bar, which stays until what it tells of
+ * ends. Its X runs `stop`.
+ */
+export function following(text: string, stop: () => void): { tell(progress: number, text?: string): void; end(): void } {
+	const id = ++notices;
+	setDeck((d) => void d.notices.push({ id, text, kind: "info", progress: 0, stop }));
+	return {
+		tell(progress, words) {
+			setDeck((d) => {
+				const found = d.notices.find((one) => one.id === id);
+				if (found) Object.assign(found, { progress: Math.max(0, Math.min(1, progress)), ...(words ? { text: words } : {}) });
+			});
+		},
+		end: () => dismissNotice(id),
+	};
+}
+
 /** Takes a notice away: it fades first, then leaves the list. */
 export function dismissNotice(id: number) {
 	setDeck((d) => {

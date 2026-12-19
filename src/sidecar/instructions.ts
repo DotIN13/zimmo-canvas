@@ -26,6 +26,22 @@ function assistantGuide(options: Json): string {
 	].join("\n\n");
 }
 
+/**
+ * What an agent still called after its runtime is told (spec 3.10): to give itself a name and a
+ * face, once, before anything else. The core says which names are taken, and stops saying any of
+ * this once the agent, or the person, has set either.
+ */
+function namingGuide(options: Json, prefix: string | undefined): string {
+	const taken = (Array.isArray(options.namesItself?.taken) ? options.namesItself.taken : []).filter((name: unknown) => typeof name === "string" && name);
+	return [
+		`You are new here and have no name or face of your own yet: "${options.name ?? "an agent"}" is only what you are called until you choose.`,
+		`Before anything else in your next turn, give yourself both with one call: ${prefix ?? ""}zimmo_call { call: "agent.update", args: { agent: "${options.agent ?? ""}", set: { name: "…", face: { color: "#rrggbb", emoji: "…" } } } }.`,
+		`The name is one short word that suits you${taken.length ? `, and none of these, which are taken: ${taken.join(", ")}` : ""}.`,
+		'The face is a colour of your own and one emoji; or, in place of emoji, svg: a small drawing of your own as an SVG string with viewBox "0 0 96 96", which fills a round disc some 30 pixels across, so a few bold shapes and no letters.',
+		"Choose by yourself and do not ask. Say no more of it than your new name, then go on with what was asked.",
+	].join(" ");
+}
+
 /** How one runtime names what the agent is told of. */
 export interface GuideHow {
 	/** What the deck's tool names start with, when the runtime names them its own way (OpenCode's zimmo_<tag>_, pi's mcp__zimmo__). */
@@ -63,6 +79,7 @@ export function guideFor(options: Json, how: GuideHow = {}): string {
 				? "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item."
 				: "Answer on the canvas when the answer is something to look at: a card, a drawing, a note. Keep chat to a sentence or two naming what you made. To have the person look at something you made without asking anything, send one notify_send of kind info or review with where the exact item; ask questions through your own question tool, never with notify_send.",
 		...(narrator ? [] : [skillWords]),
+		...(!narrator && options?.namesItself ? [namingGuide(options, prefix)] : []),
 		...(rules ? [sandboxGuide(rules)] : []),
 		...(how.extra ? [how.extra] : []),
 	].join("\n\n");

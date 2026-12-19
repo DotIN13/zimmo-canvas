@@ -27,6 +27,10 @@
 //   "write <name>" writes the file <name> in the working folder with the Write tool, keeping a copy of
 //                what was there first when enableFileCheckpointing is on, as rewindFiles puts back
 //   "todo …"     a to-do list of three with TodoWrite, then the same list done
+//   "slow …"     one Bash step that takes STAND_IN_SLOW ms (2000 when not said); "slow until go" takes until words
+//                that start with "go" are sent. Words sent meanwhile are read when it ends, each said back
+//                as a replay under its own uuid as Claude Code does, unless cancelAsyncMessage took it back
+//                first; then it answers "waited | added: <the words read>"
 //   anything else is said back as "<words> | prompts: <the prompts in the conversation, oldest first> | program <n>"
 //
 // Every result carries usage for the main loop and a running modelUsage over two models, with cache.
@@ -119,6 +123,9 @@ export function query({ prompt, options }) {
 		yield event({ type: "content_block_stop", index: 0 });
 	}
 
+	/** User messages that came during a slow step and are not read yet. */
+	const unread = [];
+
 	async function* run() {
 		yield { type: "system", subtype: "init", session_id: id, model: options.model ?? "stand-in-big", permissionMode: mode };
 		const session = sessions.get(id);
@@ -144,7 +151,29 @@ export function query({ prompt, options }) {
 			interrupted = false;
 			if (words.startsWith("crash")) return;
 			let answer;
-			if (words.startsWith("/")) answer = `ran ${words}`;
+			if (words.startsWith("slow")) {
+				// words sent while the step runs wait for its end, as Claude Code's do
+				const tool = `toolu_slow_${turns}`;
+				yield main(session, [{ type: "tool_use", id: tool, name: "Bash", input: { command: "sleep 2", description: "Waiting a while" } }]);
+				const held = words.startsWith("slow until go");
+				const until = Date.now() + (held ? 30_000 : Number(process.env.STAND_IN_SLOW ?? 2000));
+				while (Date.now() < until && !interrupted && !closed) {
+					waiting ??= prompts.next();
+					const got = await Promise.race([waiting, new Promise((resolve) => setTimeout(() => resolve(null), 40))]);
+					if (got === null) continue;
+					waiting = null;
+					if (got.done) break;
+					unread.push(got.value);
+					if (held && textOf(got.value.message?.content).startsWith("go")) break;
+				}
+				yield toolResult(null, tool, "waited");
+				const read = unread.splice(0);
+				for (const one of read) {
+					say(session, "user", { role: "user", content: one.message?.content }, one.uuid ?? randomUUID());
+					yield { type: "user", isReplay: true, uuid: one.uuid, session_id: id, parent_tool_use_id: null, message: one.message };
+				}
+				answer = `waited${read.length ? ` | added: ${read.map((one) => textOf(one.message?.content).split("\n")[0]).join(", ")}` : ""}`;
+			} else if (words.startsWith("/")) answer = `ran ${words}`;
 			else if (words.startsWith("echo")) answer = JSON.stringify(content);
 			else if (words.startsWith("who")) answer = JSON.stringify({ mode, bypass: options.allowDangerouslySkipPermissions === true, canUseTool: typeof options.canUseTool === "function" });
 			else if (words.startsWith("skills")) answer = JSON.stringify({ plugins: options.plugins ?? [], skills: options.skills ?? null, sources: options.settingSources ?? null });
@@ -251,6 +280,13 @@ export function query({ prompt, options }) {
 		next: (...args) => iterator.next(...args),
 		async interrupt() {
 			interrupted = true;
+		},
+		// not in the SDK's declared face, but on its query: drops a message it has not read, and says whether it did
+		async cancelAsyncMessage(uuid) {
+			const at = unread.findIndex((one) => one.uuid === uuid);
+			if (at < 0) return false;
+			unread.splice(at, 1);
+			return true;
 		},
 		async stopTask(task) {
 			const running = background.get(task);

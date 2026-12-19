@@ -1,9 +1,8 @@
-// The thread with one agent as rows, and its status in one line (spec 3.5): what the line over a
-// chat's composer says, and what an agent's peek reads.
+// The thread with one agent as rows, its status in one line and what turns while it works (spec 3.5).
 
 import { describe, expect, test } from "vitest";
 import type { Said } from "./made.ts";
-import { openAsk, rowsOf, statusOf, waitingAsk, type Plan } from "./thread.ts";
+import { openAsk, rowsOf, statusOf, turningOf, waitingAsk, type Plan } from "./thread.ts";
 
 let seq = 0;
 const event = (kind: string, data: Record<string, unknown>, author?: "agent" | "person"): Said => ({ seq: ++seq, turn: "t1", time: 0, kind, ...(author ? { author } : {}), data });
@@ -49,6 +48,38 @@ describe("the status line", () => {
 
 	test("an agent that asks before its question has been read still says it asks", () => {
 		expect(statusOf([], ada("asking"), title)).toMatchObject({ words: "Ada asks a question", running: false });
+	});
+});
+
+describe("what turns while an agent works", () => {
+	const turning = (events: Said[], status = "working") => {
+		const made = rows(events);
+		const found = turningOf(made, status);
+		return { calls: made.flatMap((row) => (row.kind === "did" ? row.calls : [])).filter((did) => found.calls.has(did.seq)).map((did) => did.title), thinking: found.thinking };
+	};
+
+	test("the agent thinks from the message until its first call, and again once the call answered", () => {
+		expect(turning([mine("count")])).toEqual({ calls: [], thinking: true });
+		expect(turning([mine("count"), call("a", "Reading")])).toEqual({ calls: ["Reading"], thinking: false });
+		expect(turning([mine("count"), call("a", "Reading"), result("a")])).toEqual({ calls: [], thinking: true });
+	});
+
+	test("calls made side by side turn each until its own answer", () => {
+		expect(turning([mine("count"), call("a", "Reading"), call("b", "Searching"), result("a")])).toEqual({ calls: ["Searching"], thinking: false });
+	});
+
+	test("a call that never answered stops turning once the agent has spoken after it", () => {
+		expect(turning([mine("count"), call("a", "Reading"), said("Now the rest."), call("b", "Writing")])).toEqual({ calls: ["Writing"], thinking: false });
+		expect(turning([mine("count"), call("a", "Reading"), said("Now the rest.")])).toEqual({ calls: [], thinking: true });
+	});
+
+	test("nothing turns for an agent that rests, asks or was stopped", () => {
+		for (const status of ["idle", "asking", "stopped", "failed"]) expect(turning([mine("count"), call("a", "Reading")], status)).toEqual({ calls: [], thinking: false });
+	});
+
+	test("words arriving are their own sign: the agent is not said to think while it writes", () => {
+		const writing = [...rows([mine("count")]), { kind: "said" as const, seq: 99, text: "The seats", streaming: true }];
+		expect(turningOf(writing, "working").thinking).toBe(false);
 	});
 });
 

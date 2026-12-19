@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Json } from "../../api/gen/api.ts";
 import { chat, type Chat, type ChatOptions } from "./chat.ts";
 import { agentsOf } from "./live.ts";
+import { PART } from "../../apps/shared/upload.ts";
 import { agent, deck, said, settled, story } from "./testing.ts";
 
 let open: Chat | undefined;
@@ -121,15 +122,174 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		expect(shown.element.querySelector(".z-model-menu")).toBeNull();
 	});
 
-	it("offers Stop while the agent works, and stops it", async () => {
+	it("has one button: it stops the agent while it works and nothing is written, and sends what is written", async () => {
 		const made = deck({ agents: [agent("ada", { status: "working" })] });
 		const shown = await chatWith(made);
-		shown.element.querySelector<HTMLButtonElement>(".z-chat-stop")!.click();
+		const button = () => shown.element.querySelector<HTMLButtonElement>(".z-send")!;
+		expect(shown.element.querySelectorAll(".z-composer-tools .z-send")).toHaveLength(1);
+		expect([button().classList.contains("z-send-stop"), button().getAttribute("aria-label")]).toEqual([true, "Stop Ada"]);
+		// words written: the same button sends them into the turn, and stops nothing
+		field(shown).value = "also the footer";
+		field(shown).dispatchEvent(new Event("input", { bubbles: true }));
+		await settled();
+		expect(button().classList.contains("z-send-stop")).toBe(false);
+		button().click();
+		await settled();
+		expect(made.core.named("agent.send")[0]!.args).toMatchObject({ agent: "ada", message: "also the footer" });
+		expect(made.core.named("agent.stop")).toHaveLength(0);
+		// nothing written again: it stops
+		expect(button().classList.contains("z-send-stop")).toBe(true);
+		button().click();
 		await settled();
 		expect(made.core.named("agent.stop")[0]!.args).toEqual({ agent: "ada" });
+		// at rest it only sends, and has nothing to send
 		made.changed(agent("ada"));
 		await settled();
-		expect(shown.element.querySelector(".z-chat-stop")).toBeNull();
+		expect([button().classList.contains("z-send-stop"), button().disabled]).toEqual([false, true]);
+	});
+
+	it("turns a spinner on a tool while it runs, and says the agent thinks while it works with nothing to show", async () => {
+		const made = deck({ agents: [agent("ada", { status: "working" })], events: { ada: [said("message", { text: "count the seats" }, { author: "person" })] } });
+		const shown = await chatWith(made);
+		const turning = () => ({ thinking: shown.element.querySelector(".z-thinking")?.textContent ?? null, tools: [...shown.element.querySelectorAll(".z-did")].map((did) => [did.querySelector(".z-did-title")!.textContent, did.querySelector(".z-spinner") !== null]) });
+		expect(turning()).toEqual({ thinking: "Thinking", tools: [] });
+		made.hears("ada", said("tool.call", { id: "a", name: "Read", title: "Reading the plan", input: {} }));
+		await settled();
+		expect(turning()).toEqual({ thinking: null, tools: [["Reading the plan", true]] });
+		made.hears("ada", said("tool.result", { use: "a", content: "40 seats", error: false }));
+		await settled();
+		expect(turning()).toEqual({ thinking: "Thinking", tools: [["Reading the plan", false]] });
+		// the row of thinking stays the last, under what came since
+		expect(shown.element.querySelector(".z-conversation-rows")!.lastElementChild!.className).toBe("z-thinking");
+		made.hears("ada", said("message", { text: "There are 40." }));
+		made.changed(agent("ada"));
+		await settled();
+		expect(turning()).toEqual({ thinking: null, tools: [["Reading the plan", false]] });
+	});
+
+	it("shows how far an attached file is while it is sent, and holds the message until the file is in", async () => {
+		const made = deck({ agents: [agent("ada")] });
+		const shown = await chatWith(made);
+		made.core.hold = true;
+		const drop = new Event("drop", { bubbles: true, cancelable: true });
+		Object.defineProperty(drop, "dataTransfer", { value: { files: [new File([new Uint8Array(PART + PART / 2)], "plan.pdf")] } });
+		shown.element.querySelector(".z-composer")!.dispatchEvent(drop);
+		await settled();
+		const chip = () => shown.element.querySelector(".z-uploading");
+		expect([chip()?.getAttribute("role"), chip()?.getAttribute("aria-valuenow"), chip()?.querySelector(".z-about-words")?.textContent]).toEqual(["progressbar", "0", "plan.pdf"]);
+		// the core has its first part: two thirds of it
+		made.core.named("asset.put")[0]!.answer({ upload: "u1", received: PART });
+		await settled();
+		expect([chip()?.getAttribute("aria-valuenow"), chip()?.querySelector(".z-upload-percent")?.textContent]).toEqual(["66", "66%"]);
+		// a message sent now would leave the file behind: it waits
+		field(shown).value = "read this";
+		press(field(shown), "Enter");
+		await settled();
+		expect(made.core.named("agent.send")).toHaveLength(0);
+		made.core.named("asset.put")[1]!.answer({ url: "#asset/attachments/plan.pdf" });
+		await settled();
+		expect(chip()).toBeNull();
+		made.core.hold = false;
+		press(field(shown), "Enter");
+		await settled();
+		expect(made.core.named("agent.send")[0]!.args).toMatchObject({ message: "read this", attachments: ["#asset/attachments/plan.pdf"] });
+	});
+
+	it("stops a file on its way from its chip: no more of it is sent, and it is not attached", async () => {
+		const made = deck({ agents: [agent("ada")] });
+		const shown = await chatWith(made);
+		made.core.hold = true;
+		const drop = new Event("drop", { bubbles: true, cancelable: true });
+		Object.defineProperty(drop, "dataTransfer", { value: { files: [new File([new Uint8Array(PART * 3)], "film.mov")] } });
+		shown.element.querySelector(".z-composer")!.dispatchEvent(drop);
+		await settled();
+		shown.element.querySelector<HTMLButtonElement>(".z-uploading .z-chip-x")!.click();
+		made.core.named("asset.put")[0]!.answer({ upload: "u1", received: PART });
+		await settled();
+		expect(shown.element.querySelector(".z-uploading")).toBeNull();
+		// the one part that went, and the word that the upload is given up
+		expect(made.core.named("asset.put").map((one) => (one.args as { stop?: boolean }).stop === true)).toEqual([false, true]);
+		expect((made.core.named("asset.put")[1]!.args as { upload?: string }).upload).toBe("u1");
+		expect([...shown.element.querySelectorAll(".z-about-words")].map((one) => one.textContent)).not.toContain("film.mov");
+	});
+
+	it("asks before a file over 64 MB is sent, and sends none over 2 GB", async () => {
+		const made = deck({ agents: [agent("ada")] });
+		const shown = await chatWith(made);
+		made.core.hold = true;
+		const sized = (name: string, size: number) => Object.defineProperty(new File([new Uint8Array(8)], name), "size", { value: size });
+		const dropped = async (file: File) => {
+			const drop = new Event("drop", { bubbles: true, cancelable: true });
+			Object.defineProperty(drop, "dataTransfer", { value: { files: [file] } });
+			shown.element.querySelector(".z-composer")!.dispatchEvent(drop);
+			await settled();
+		};
+		const question = () => document.querySelector<HTMLElement>(".a-ask");
+		// told no: nothing is sent, and no chip stands for it
+		await dropped(sized("film.mov", 1.5 * 1024 ** 3));
+		expect([question()?.getAttribute("aria-label"), question()?.querySelector("p")?.textContent]).toEqual(["Upload film.mov?", "It is 1.5 GB. That takes a while to upload, and as much room in the deck."]);
+		expect(shown.element.querySelector(".z-uploading")).toBeNull();
+		[...question()!.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!.click();
+		await settled();
+		expect([question(), shown.element.querySelector(".z-uploading"), made.core.named("asset.put").length]).toEqual([null, null, 0]);
+		// told yes: it is on its way
+		await dropped(sized("film.mov", 1.5 * 1024 ** 3));
+		[...question()!.querySelectorAll("button")].find((button) => button.textContent === "Upload")!.click();
+		await settled();
+		expect(shown.element.querySelector(".z-uploading .z-about-words")?.textContent).toBe("film.mov");
+		expect(made.core.named("asset.put")).toHaveLength(1);
+		// past what the deck takes: said, never asked, never sent
+		await dropped(sized("disk.img", 3 * 1024 ** 3));
+		expect(question()).toBeNull();
+		expect(document.querySelector(".a-notice")?.textContent).toBe("disk.img is 3 GB: the largest file the deck takes is 2 GB");
+		expect(made.core.named("asset.put")).toHaveLength(1);
+	});
+
+	it("shows words the agent has not read at the foot, and gives them back to the field when they are recalled", async () => {
+		const unread = { steer: "s1", turn: "t1", message: "and the totals too" };
+		const working = agent("ada", { status: "working", can: { steer: "next-step", recall: true }, steers: [unread] });
+		const made = deck({
+			agents: [working],
+			events: { ada: [said("message", { text: "tidy this" }, { author: "person" }), said("tool.call", { name: "Read", title: "Reading the plan" })] },
+			answers: { "agent.recall": () => ({ message: "and the totals too" }) },
+		});
+		const shown = await chatWith(made);
+		const waits = shown.element.querySelector<HTMLElement>(".z-said-unread")!;
+		expect(waits.querySelector(".z-md")!.textContent).toBe("and the totals too");
+		expect(waits.querySelector(".z-said-waits span")!.textContent).toBe("Not read yet");
+		// after what was said and done, before the line that says the agent thinks
+		expect(waits.previousElementSibling!.classList.contains("z-did-run")).toBe(true);
+		waits.querySelector<HTMLButtonElement>(".z-said-recall")!.click();
+		await settled();
+		expect(made.core.named("agent.recall")[0]!.args).toEqual({ agent: "ada", steer: "s1" });
+		expect(field(shown).value).toBe("and the totals too");
+		// the core says they are gone: nothing waits any more
+		made.changed({ ...working, steers: [] });
+		await settled();
+		expect(shown.element.querySelector(".z-said-unread")).toBeNull();
+	});
+
+	it("says the words are part of the turn when the agent read them before they could be recalled", async () => {
+		const working = agent("ada", { status: "working", can: { steer: "next-step", recall: true }, steers: [{ steer: "s1", turn: "t1", message: "one more" }] });
+		const refuse = () => {
+			throw Object.assign(new Error("the agent has read these words already: they are part of its turn now"), { code: "conflict" });
+		};
+		const made = deck({ agents: [working], events: { ada: [said("message", { text: "tidy this" }, { author: "person" })] }, answers: { "agent.recall": refuse } });
+		const shown = await chatWith(made);
+		shown.element.querySelector<HTMLButtonElement>(".z-said-recall")!.click();
+		await settled();
+		expect(field(shown).value).toBe("");
+		// read, they are said in the conversation as added to the turn
+		made.changed({ ...working, steers: [] });
+		made.hears("ada", said("message", { text: "one more", steered: true }, { author: "person" }));
+		await settled();
+		expect(shown.element.querySelector(".z-said-unread")).toBeNull();
+		expect([...shown.element.querySelectorAll(".z-said-mine")].at(-1)!.textContent).toContain("Added to the turn");
+	});
+
+	it("has nothing between the conversation and the composer, and nothing under the composer", async () => {
+		const shown = await chatWith(deck({ agents: [agent("ada", { status: "working" })] }));
+		expect([...shown.element.children].map((part) => part.className.split(" ").at(-1))).toEqual(["z-chat-head", "z-chat-tabs", "z-chat-body", "z-composer"]);
 	});
 
 	it("tells the task as a story on its second tab, with the ring in words on the tab", async () => {

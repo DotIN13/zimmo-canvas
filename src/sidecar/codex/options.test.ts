@@ -1,7 +1,8 @@
 // @vitest-environment node
 
 import { expect, test } from "vitest";
-import { approvalOf, configOf, inputOf, PROFILE, profileOf, serversOf, threadParamsOf } from "./options.ts";
+import { approvalOf, configOf, inputOf, PROFILE, profileOf, reviewerOf, serversOf, threadParamsOf } from "./options.ts";
+import { allowedOf } from "./rules.ts";
 import { skillsOffOf } from "./skills.ts";
 import { rules } from "./testing.ts";
 
@@ -83,4 +84,16 @@ test("a turn's input is its words with what it is about, and attached pictures a
 	expect(input[0]).toEqual({ type: "text", text: "Make it blue\n\n<context>\nThis is about #card/hero.\nAttached: #asset/p/x.png, #asset/../escape.png.\n</context>", text_elements: [] });
 	// a missing file, or one outside the deck's assets, is left to its address
 	expect(input).toHaveLength(1);
+});
+
+test("on an organisation's account only an agent on Auto, free to go further, has Codex's Auto review decide for the person", () => {
+	const managed = allowedOf({ requirements: { allowedApprovalPolicies: ["on-request", "untrusted"], allowedApprovalsReviewers: ["user", "auto_review"] } });
+	expect(reviewerOf("auto", false, false, managed)).toBe("auto_review");
+	expect(reviewerOf("edit", false, false, managed)).toBe("user");
+	expect(reviewerOf("ask", false, false, managed)).toBe("user");
+	// under ZimmoCanvas's sandbox, and for a narrator or an assistant, what Codex asks is refused: no reviewer opens it
+	expect(reviewerOf("auto", true, false, managed)).toBe("user");
+	expect(reviewerOf("auto", false, true, managed)).toBe("user");
+	// with no rules Auto never asks
+	expect(reviewerOf("auto", false)).toBe("user");
 });

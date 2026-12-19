@@ -207,6 +207,58 @@ describe.concurrent("one agent against the stand-in server", () => {
 		expect((await one.until((line) => line.type === "done")).stopped).toBe(true);
 	});
 
+	test("words added to a turn wait in the session's inbox: said read when a run takes them, and cancelled there until then", async () => {
+		const one = agent();
+		one.send(START);
+		expect((await one.until((line) => line.type === "ready")).can).toMatchObject({ steer: "next-step", recall: true });
+		one.send({ type: "turn", turn: "u1", message: "slow until go", context: {} });
+		await one.until((line) => line.kind === "message");
+		one.send({ type: "steer", turn: "u1", steer: "s1", message: "first", context: {} });
+		one.send({ type: "steer", turn: "u1", steer: "s2", message: "second", context: {} });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(one.lines.some((line) => line.type === "steered")).toBe(false);
+		// asked back while the step still runs: out of the inbox, never read
+		one.send({ type: "unsteer", steer: "s2", ask: "r1" });
+		expect(await one.until((line) => line.type === "unsteered" && line.ask === "r1")).toMatchObject({ steer: "s2", done: true });
+		// the step ends: the run takes what waits, said so under the core's name for it
+		one.send({ type: "steer", turn: "u1", steer: "s3", message: "go on", context: {} });
+		await one.until((line) => line.type === "done" && line.turn === "u1");
+		expect(one.lines.filter((line) => line.type === "steered").map((line) => [line.turn, line.steer])).toEqual([["u1", "s1"], ["u1", "s3"]]);
+		expect(one.lines).toContainEqual({ type: "event", turn: "u1", kind: "message", data: { text: "Steered: first; go on" } });
+		expect(one.lines.filter((line) => line.type === "unsteered")).toHaveLength(1);
+		// read already: not given back
+		one.send({ type: "unsteer", steer: "s1", ask: "r2" });
+		expect((await one.until((line) => line.type === "unsteered" && line.ask === "r2")).done).toBe(false);
+	});
+
+	test("words no run took are given back when the turn ends: held when it was stopped, the next turn when it ended by itself", async () => {
+		const one = agent();
+		one.send(START);
+		const session = (await one.until((line) => line.type === "session")).session;
+		await one.until((line) => line.type === "ready");
+		one.send({ type: "turn", turn: "u1", message: "slow until go", context: {} });
+		await one.until((line) => line.kind === "message");
+		one.send({ type: "steer", turn: "u1", steer: "s1", message: "kept", context: {} });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		one.send({ type: "stop" });
+		const stopped = await one.until((line) => line.type === "done" && line.turn === "u1");
+		expect(stopped.stopped).toBe(true);
+		const held = one.lines.find((line) => line.type === "unsteered")!;
+		expect(held).toMatchObject({ steer: "s1", done: true, held: true });
+		expect(one.lines.indexOf(held)).toBeLessThan(one.lines.indexOf(stopped));
+		// the run is over on the server, but the turn is not yet told as done: the words reach an idle session
+		one.send({ type: "turn", turn: "u2", message: "lag a little", context: {} });
+		await one.until((line) => line.kind === "message" && line.data.text === "Quick.");
+		one.send({ type: "steer", turn: "u2", steer: "s2", message: "and this too", context: {} });
+		await one.until((line) => line.type === "done" && line.turn === "u2");
+		const back = one.lines.filter((line) => line.type === "unsteered").at(-1)!;
+		expect(back).toMatchObject({ steer: "s2", done: true });
+		expect(back.held).toBeUndefined();
+		// neither waits in the session's inbox for a run to take unseen
+		expect((await one.state()).sessions.find((kept: Json) => kept.id === session).inbox).toEqual([]);
+		expect(one.lines.some((line) => line.type === "steered")).toBe(false);
+	});
+
 	test("a steer that comes after the run ended on the server is kept for the next turn, never starting a run of its own", async () => {
 		const one = agent();
 		one.send(START);

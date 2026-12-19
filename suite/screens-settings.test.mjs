@@ -1,4 +1,5 @@
-// Settings and the built-in apps' windows (spec 3.10, 3.13, 3.17, 3.23), in this machine's Chrome against
+// Settings and the built-in apps' windows (spec 3.10, 3.13, 3.17, 3.23), and a Claude agent's chat on
+// its stand-in (3.22 recall), in this machine's Chrome against
 // the real core and the built page.
 
 import assert from "node:assert/strict";
@@ -7,9 +8,10 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { until } from "./lib.mjs";
-import { browser, closeWindows, core, me, outsideFolder, page, startScreens, stopScreens } from "./screens.mjs";
+import { browser, chat, closeChat, closeWindows, core, me, openChat, outsideFolder, page, startScreens, stopScreens } from "./screens.mjs";
 
-// Claude is asked for its plan's limits by the Usage page: here its stand-in answers, never the login of whoever runs the checks
+// Claude is asked for its plan's limits by the Usage page, and runs the turn words are recalled from: here its stand-in answers,
+// never the login of whoever runs the checks
 process.env.ZIMMO_SIDECAR_SDK = fileURLToPath(new URL("../src/sidecar/stand-ins/claude-sdk.mjs", import.meta.url));
 before(() => startScreens());
 after(stopScreens);
@@ -199,6 +201,42 @@ test("3.22 Usage, in Settings: what is left of each plan first, asked of its run
 	await until(async () => (await days.count()) === 30, 4000, "a month of days");
 	assert.equal(await settings.locator(".s-day[aria-pressed='true']").count(), 0, "another stretch of days lets go of the day");
 	await closeWindows();
+});
+
+test("3.22 words added to a turn wait unread, go back to the field when recalled, and are said once the agent has read them", async () => {
+	const { id } = await me.call("agent.create", { name: "Cleo", runtime: "claude" });
+	const cleo = async () => (await me.call("agent.list")).find((one) => one.id === id);
+	// a step that lasts until words that start with "go" are sent: what is added meanwhile is not read
+	await me.call("agent.send", { agent: id, message: "slow until go" });
+	await until(async () => (await cleo()).can?.recall === true && (await cleo()).status === "working", 15_000, "Cleo is at work in a runtime that can recall");
+	await openChat(await cleo());
+	await chat.locator(".z-did").first().waitFor({ timeout: 15_000 });
+	const field = chat.locator(".z-composer-field");
+	const mine = () => chat.locator(".z-said-mine:not(.z-said-unread)").allInnerTexts();
+	await field.fill("also check the totals");
+	await field.press("Enter");
+	const unread = chat.locator(".z-said-unread");
+	await unread.locator(".z-said-waits span:text-is('Not read yet')").waitFor();
+	assert.deepEqual((await cleo()).steers.map((one) => one.message), ["also check the totals"]);
+	assert.deepEqual(await mine(), ["slow until go"], "not said in the conversation while it is unread");
+	// recalled: gone from the turn, and back in the field to change
+	await unread.locator(".z-said-recall").click();
+	await unread.waitFor({ state: "detached" });
+	assert.equal(await field.inputValue(), "also check the totals");
+	assert.deepEqual((await cleo()).steers, []);
+	// sent again and left alone, the agent reads it when its step ends: then it is part of the turn
+	await field.fill("also check the sums");
+	await field.press("Enter");
+	await unread.waitFor();
+	await field.fill("go on now");
+	await field.press("Enter");
+	await chat.locator(".z-said .z-md", { hasText: "waited | added: also check the sums, go on now" }).waitFor({ timeout: 15_000 });
+	await unread.first().waitFor({ state: "detached" });
+	assert.deepEqual(await mine(), ["slow until go", "also check the sums\n\nAdded to the turn", "go on now\n\nAdded to the turn"]);
+	const said = (await me.call("agent.events", { agent: id })).filter((event) => event.author === "person").map((event) => event.data.text);
+	assert.deepEqual(said, ["slow until go", "also check the sums", "go on now"], "the words recalled were never said");
+	await closeChat();
+	await me.call("agent.remove", { agent: id });
 });
 
 test("nothing went wrong in the page's console", () => {

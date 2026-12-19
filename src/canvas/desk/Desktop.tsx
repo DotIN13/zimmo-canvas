@@ -8,9 +8,10 @@
 import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { Plus } from "lucide";
 import { instanceUrl } from "../../bridge/bridge.ts";
-import { flight, newCanvas, overlay, setFlight, setOverlay, talkTo } from "../core/actions.ts";
+import { askFirst, flight, newCanvas, overlay, setFlight, setOverlay, talkTo } from "../core/actions.ts";
 import { setFrontStage } from "../core/desk.ts";
-import { HOME, attempt, call, canvasUrl, deck, notice, setDeck, socket, windowsInFront, type Workspace } from "../core/deck.ts";
+import { HOME, attempt, call, canvasUrl, deck, following, notice, setDeck, socket, windowsInFront, type Workspace } from "../core/deck.ts";
+import { PART, filesToSend, putFile } from "../../apps/shared/upload.ts";
 import { Icon } from "../../look/Icon.tsx";
 import { lingering } from "../../look/motion.ts";
 import { Find } from "../../stage/bars/Find.tsx";
@@ -107,7 +108,7 @@ export function Desktop(props: DesktopProps) {
 		const made = (pictures = createCardPictures({
 			...pageParts,
 			engine: handle.engine,
-			address: async (card, width) => (await call("picture.get", { url: card, width, theme: deck.theme })).url ?? null,
+			address: async (card, width, size) => (await call("picture.get", { url: card, width, size, theme: deck.theme })).url ?? null,
 		}));
 		made.look();
 		return () => made.stop();
@@ -194,30 +195,39 @@ export function Desktop(props: DesktopProps) {
 		const camera = handle.engine.camera();
 		const start = at ?? { x: camera.x + window.innerWidth / 2 / camera.zoom - 160, y: camera.y + window.innerHeight / 2 / camera.zoom - 120 };
 		let across = 0;
-		for (const file of Array.from(files ?? [])) {
-			const bytes = new Uint8Array(await file.arrayBuffer());
-			let binary = "";
-			for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-			const saved = await attempt(call("asset.put", { project: props.canvas, name: file.name, base64: btoa(binary) }));
-			if (!saved?.url) continue;
+		// one too large for the deck is not sent, and a large one only when the person says so
+		const list = await filesToSend(Array.from(files ?? []), askFirst, (words) => void notice(words));
+		if (list.length === 0) return;
+		// how far the files are, all of them as one: said only when there is something to wait for
+		const whole = list.reduce((sum, file) => sum + file.size, 0);
+		const stop = new AbortController();
+		const words = (place: number) => (list.length === 1 ? `Uploading ${list[0]!.name}` : `Uploading ${place + 1} of ${list.length}: ${list[place]!.name}`);
+		const told = whole > PART ? following(words(0), () => stop.abort()) : undefined;
+		let before = 0;
+		for (const [place, file] of list.entries()) {
+			if (stop.signal.aborted) break;
+			const url = await attempt(putFile((name, args) => call(name, args as never), file, props.canvas, (sent) => told?.tell((before + sent) / whole, words(place)), stop.signal));
+			before += file.size;
+			if (!url) continue;
 			const point = { x: start.x + across, y: start.y };
 			let width = 200;
 			if (file.type.startsWith("image/")) {
 				const size = await createImageBitmap(file).then((bitmap) => ({ width: bitmap.width, height: bitmap.height })).catch(() => ({ width: 320, height: 240 }));
 				const scale = Math.min(1, 480 / size.width);
 				width = Math.round(size.width * scale);
-				handle.command("insert", { item: { type: "rectangle", name: file.name, x: point.x, y: point.y, width, height: Math.round(size.height * scale), fill: { type: "image", url: saved.url, mode: "fill" } } });
+				handle.command("insert", { item: { type: "rectangle", name: file.name, x: point.x, y: point.y, width, height: Math.round(size.height * scale), fill: { type: "image", url, mode: "fill" } } });
 			} else {
-				const opener = ((await call("app.openers", { url: saved.url }).catch(() => [])) as { app: string; chosen: boolean }[]).find((one) => one.chosen);
+				const opener = ((await call("app.openers", { url }).catch(() => [])) as { app: string; chosen: boolean }[]).find((one) => one.chosen);
 				if (opener) {
 					// a page of a PDF, upright; a document a little wider than tall
 					const size = /\.pdf$/i.test(file.name) ? { width: 560, height: 760 } : { width: 640, height: 560 };
 					width = size.width;
-					handle.command("insert", { item: { type: "browser", name: file.name, url: instanceUrl(opener.app, saved.url), x: point.x, y: point.y, ...size } });
-				} else handle.command("insert", { item: { type: "link", name: file.name, href: saved.url, label: file.name, x: point.x, y: point.y } });
+					handle.command("insert", { item: { type: "browser", name: file.name, url: instanceUrl(opener.app, url), x: point.x, y: point.y, ...size } });
+				} else handle.command("insert", { item: { type: "link", name: file.name, href: url, label: file.name, x: point.x, y: point.y } });
 			}
 			across += width + 40;
 		}
+		told?.end();
 	};
 
 	/** The card tool places a card or an app the person chooses (3.2, 7.2, 7.4). */

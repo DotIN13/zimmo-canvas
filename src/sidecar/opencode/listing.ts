@@ -10,6 +10,8 @@ import { at, request, serverFor, stopServer } from "./server.ts";
 export const CAN = {
 	// a prompt with delivery "steer" is taken by the running turn at its next step
 	steer: "next-step",
+	// such a prompt waits in the session's inbox until a run takes it, and can be cancelled there until then
+	recall: true,
 	commands: true,
 	compact: "manual",
 	usage: ["tokens", "cost", "context", "limits"],

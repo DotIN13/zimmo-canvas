@@ -357,6 +357,13 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 .z-sheet-failed { margin: 0; font-size: 13px; color: var(--z-red); overflow-wrap: anywhere; }
 .z-sheet-down .z-sheet-link .z-input { color: var(--z-muted); text-decoration: line-through; }
 /* a picture looked at over the desktop */
+/* a question asked first: small, in the middle, the way the apps ask in their own pages */
+.z-ask-veil { align-items: center; padding: 16px; }
+.z-ask { width: min(380px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 8px; animation: z-pop var(--z-quick) var(--z-ease) both; }
+.z-leaving .z-ask { animation: z-leave var(--z-fast) ease-in both; }
+.z-ask h2 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.z-ask p { margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.z-ask-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .z-look-veil { align-items: center; padding: 24px; }
 .z-look { display: flex; flex-direction: column; max-width: 100%; max-height: 100%; overflow: hidden; outline: none; animation: z-pop var(--z-quick) var(--z-ease) both; }
 .z-leaving .z-look { animation: z-leave var(--z-fast) ease-in both; }

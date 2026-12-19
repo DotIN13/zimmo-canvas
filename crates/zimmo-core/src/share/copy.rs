@@ -169,7 +169,15 @@ impl Making<'_> {
 					self.leave("pictures of a kind that is not drawn");
 					return Ok(None);
 				}
-				let Ok(bytes) = self.core.deck.within(&format!("assets/{path}")).and_then(|file| Ok(fs::read(file)?)) else {
+				let Ok(file) = self.core.deck.within(&format!("assets/{path}")) else {
+					self.leave("pictures whose file is missing");
+					return Ok(None);
+				};
+				// an asset may be far larger than a copy may hold: that is said before it is read
+				if fs::metadata(&file).is_ok_and(|kept| kept.len() > rule("/copy/fileMost")) {
+					return Err(ApiError::refused(format!("{path} is larger than a shared copy may hold ({} MB a file)", rule("/copy/fileMost") / 1_048_576)));
+				}
+				let Ok(bytes) = fs::read(file) else {
 					self.leave("pictures whose file is missing");
 					return Ok(None);
 				};

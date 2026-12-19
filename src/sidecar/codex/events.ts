@@ -214,6 +214,24 @@ export function decisionOf(answer: unknown, available?: unknown): Decision {
 	return offered.has("decline") ? "decline" : "cancel";
 }
 
+/** What Codex's Auto review stopped (`item/autoApprovalReview/completed`), in words; null when it let the step through. */
+export function reviewStopped(params: Json): string | null {
+	const status = params?.review?.status;
+	if (status !== "denied" && status !== "timedOut") return null;
+	const action = params.action ?? {};
+	const what: Record<string, string> = {
+		command: `the command ${String(action.command ?? "").slice(0, 120)}`,
+		execve: `the program ${action.program}`,
+		writeStdin: "what it typed into a running command",
+		applyPatch: "a change to files",
+		networkAccess: `a connection to ${action.host}`,
+		mcpToolCall: `the tool ${action.toolTitle ?? action.toolName}`,
+		requestPermissions: "its request to go further",
+	};
+	const why = status === "timedOut" ? "it could not decide in time" : String(params.review?.rationale ?? "").trim();
+	return `Codex's Auto review stopped ${what[String(action.type)] ?? "a step"}${why ? `: ${why}` : "."}`;
+}
+
 /** The model a thread runs when the person picked Default, and the thinking level a model runs at when they picked none. */
 export function defaultsOf(listed: Json[] | null, model: unknown, effort: unknown): { model: string | null; effort: string | null } {
 	const models = Array.isArray(listed) ? listed : [];

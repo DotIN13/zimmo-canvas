@@ -2,7 +2,9 @@
 // JSON-RPC lines on stdio, in the shapes the real one sends, with no model behind it. A turn's words
 // choose what happens:
 //
-//   ask …    a shell command that waits for approval; accepted it runs, declined it does not
+//   ask …    a shell command that waits for approval; accepted it runs, declined it does not. With the turn's
+//            approvalsReviewer "auto_review" Codex's Auto review decides in the person's place, and nobody is
+//            asked: it lets the command run, unless the words say "risky", which it stops
 //   askonce …  the same, with Codex allowing only accept or cancel (availableDecisions)
 //   helper … a helper thread asks the person a question, then takes it back itself
 //   spawn …  starts a helper (a thread of its own) and ends the turn; the helper asks to run a
@@ -201,7 +203,20 @@ async function helperLong(helper) {
 	notify("turn/completed", { threadId: helper, turn: { id: turnId, status: "interrupted", error: null, items: [], durationMs: 40 } });
 }
 
-async function play(threadId, turnId, text) {
+/** Codex's Auto review decides on a command in the person's place, told as the real one tells it: a risky one is stopped. */
+function autoReview(threadId, turnId, command, risky) {
+	const review = { threadId, turnId, startedAtMs: Date.now(), reviewId: `rev${++requests}`, targetItemId: command.id, action: { type: "command", source: "shell", command: command.command, cwd: command.cwd } };
+	notify("item/autoApprovalReview/started", { ...review, review: { status: "inProgress", riskLevel: null, userAuthorization: null, rationale: null } });
+	notify("item/autoApprovalReview/completed", {
+		...review,
+		completedAtMs: Date.now(),
+		decisionSource: "agent",
+		review: { status: risky ? "denied" : "approved", riskLevel: risky ? "high" : "low", userAuthorization: null, rationale: risky ? "It would delete files outside the project." : "A routine step inside the project." },
+	});
+	return { decision: risky ? "decline" : "accept" };
+}
+
+async function play(threadId, turnId, text, reviewer) {
 	const run = { id: turnId, threadId, interrupted: false, wake: () => undefined };
 	current.set(threadId, run);
 	notify("thread/status/changed", { threadId, status: { type: "active", activeFlags: [] } });
@@ -214,7 +229,7 @@ async function play(threadId, turnId, text) {
 		const command = { type: "commandExecution", id: "cmd1", command: "/bin/zsh -lc 'touch made.txt'", cwd: "/deck", status: "inProgress", commandActions: [], aggregatedOutput: null, exitCode: null };
 		item("started", threadId, turnId, command);
 		const available = /^askonce\b/i.test(words) ? { availableDecisions: ["accept", "cancel"] } : {};
-		const answer = await request(threadId, "item/commandExecution/requestApproval", { kind: "command", threadId, turnId, itemId: "cmd1", startedAtMs: Date.now(), command: command.command, cwd: "/deck", ...available });
+		const answer = reviewer === "auto_review" ? autoReview(threadId, turnId, command, /risky/i.test(words)) : await request(threadId, "item/commandExecution/requestApproval", { kind: "command", threadId, turnId, itemId: "cmd1", startedAtMs: Date.now(), command: command.command, cwd: "/deck", ...available });
 		if (available.availableDecisions) item("completed", threadId, turnId, { type: "agentMessage", id: "m0", text: `Decision: ${answer?.decision}` });
 		const accepted = answer?.decision === "accept" || answer?.decision === "acceptForSession";
 		item("completed", threadId, turnId, { ...command, status: accepted ? "completed" : "declined", aggregatedOutput: accepted ? "ok\n" : "", exitCode: accepted ? 0 : null });
@@ -330,7 +345,11 @@ function handle(message) {
 			return answer(process.env.CODEX_STANDIN_SIGNED_OUT ? { account: null, userId: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "stand@in.example", planType: "plus" }, userId: "u1", requiresOpenaiAuth: true });
 		// an organisation's account (CODEX_STANDIN_MANAGED): no full access, and no going on without asking
 		case "configRequirements/read":
-			return answer({ requirements: process.env.CODEX_STANDIN_MANAGED ? { allowedSandboxModes: ["read-only", "workspace-write"], allowedApprovalPolicies: ["on-request", "untrusted"], network: { enabled: true } } : null });
+			return answer({
+				requirements: process.env.CODEX_STANDIN_MANAGED
+					? { allowedSandboxModes: ["read-only", "workspace-write"], allowedApprovalPolicies: ["on-request", "untrusted"], allowedApprovalsReviewers: process.env.CODEX_STANDIN_MANAGED === "person" ? ["user"] : ["user", "auto_review"], network: { enabled: true } }
+					: null,
+			});
 		case "config/read":
 			return answer({ config: { mcp_servers: { personal: { command: "/bin/true" } } }, origins: {}, layers: null });
 		case "model/list":
@@ -375,14 +394,15 @@ function handle(message) {
 			return answer({ thread: { id: params.threadId, turns: [] } });
 		case "turn/start": {
 			if (current.has(params.threadId)) return send({ id, error: { code: -32600, message: "a turn is already running on this thread" } });
-			if (process.env.CODEX_STANDIN_MANAGED && (params.sandboxPolicy?.type === "dangerFullAccess" || !["on-request", "untrusted"].includes(params.approvalPolicy))) {
+			const reviewers = process.env.CODEX_STANDIN_MANAGED === "person" ? ["user"] : ["user", "auto_review"];
+			if (process.env.CODEX_STANDIN_MANAGED && (params.sandboxPolicy?.type === "dangerFullAccess" || !["on-request", "untrusted"].includes(params.approvalPolicy) || (params.approvalsReviewer && !reviewers.includes(params.approvalsReviewer)))) {
 				return send({ id, error: { code: -32600, message: "invalid thread settings override: not in the allowed set (set by enterprise-managed requirements)" } });
 			}
 			const text = (params.input ?? []).filter((one) => one.type === "text").map((one) => one.text).join("\n").split("\n\n<context>")[0];
 			if (/^reject\b/i.test(text.trim())) return void setTimeout(() => send({ id, error: { code: -32600, message: "turn refused" } }), 50);
 			const turnId = `turn${++turns}`;
 			answer({ turn: { id: turnId, status: "inProgress", items: [] } });
-			return void play(params.threadId, turnId, text);
+			return void play(params.threadId, turnId, text, params.approvalsReviewer);
 		}
 		case "account/rateLimits/read": {
 			if (process.env.CODEX_STANDIN_SIGNED_OUT) return send({ id, error: { code: -32600, message: "codex account authentication required to read rate limits" } });

@@ -129,4 +129,17 @@ test("zoomed in again, a card is live, as it was left, and takes a press", async
 	await until(async () => (await button.textContent()) === "Pressed 9", 3000, "the press counted");
 });
 
+test("a card's picture has the shape of the box it was asked in, and its own shape when asked in none (C.3)", async () => {
+	/** How large the picture at an address is, read as the page reads it. */
+	const sizeOf = (address) => page.evaluate(async (address) => { const bitmap = await createImageBitmap(await (await fetch(address)).blob()); return [bitmap.width, bitmap.height]; }, address);
+	const url = "#card/panel-11";
+	const own = await me.call("picture.get", { url, width: 512, wait: true });
+	const taller = await me.call("picture.get", { url, width: 512, size: { width: 400, height: 450 }, wait: true });
+	assert.equal(taller.stale, false);
+	assert.deepEqual(await sizeOf(own.url), [512, 384], "400 by 300, its own size");
+	assert.deepEqual(await sizeOf(taller.url), [512, 576], "400 by 450, the box it is placed in");
+	// a box of its own size is its own picture, kept once
+	assert.equal((await me.call("picture.get", { url, width: 512, size: { width: 400, height: 300 }, wait: true })).url, own.url);
+});
+
 test("nothing went wrong on the page", () => assert.deepEqual(browser.errors, []));

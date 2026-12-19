@@ -96,6 +96,11 @@ export function claude(wire: Wire): Runtime {
 	/** The main loop's words as they are written (can.stream). */
 	const words = deltas(wire.say);
 
+	/** Words added to a turn that Claude Code has not read yet (can.recall): the core's name for them, by the uuid they were sent under. */
+	const unread = new Map<string, string>();
+	/** Whether this Claude Agent SDK gives back a message it has not read. */
+	const recalls = () => typeof live?.query?.cancelAsyncMessage === "function";
+
 	/** The main loop's TodoWrite calls, by id: the `todo` event stands for them, so their results are not said either. */
 	const todoCalls = new Set<string>();
 
@@ -297,6 +302,9 @@ export function claude(wire: Wire): Runtime {
 				if (failure) console.error(`[${options.agent ?? "agent"}] Claude Code stopped: ${failure}`);
 				helpers.drop("Claude Code stopped");
 				words.drop();
+				// words it never read are given back, so the core keeps them for the next turn
+				for (const steer of unread.values()) wire.say({ type: "unsteered", steer, done: true });
+				unread.clear();
 				if (turn) {
 					const ended = turn;
 					turn = "";
@@ -365,6 +373,12 @@ export function claude(wire: Wire): Runtime {
 				}
 			}
 			if (m.error) say("status", { turn: helper ? helper.turn : turn, failed: String(m.error) });
+		} else if (m.type === "user" && m.isReplay && unread.has(m.uuid)) {
+			// words added to a turn come back as they are read; with no turn running, Claude Code goes on with them by itself
+			const steer = unread.get(m.uuid)!;
+			unread.delete(m.uuid);
+			ensureTurn();
+			wire.say({ type: "steered", turn, steer });
 		} else if (m.type === "user" && !m.isReplay && Array.isArray(m.message?.content)) {
 			const helper = helpers.of(m);
 			if (helper === undefined) return;
@@ -450,7 +464,7 @@ export function claude(wire: Wire): Runtime {
 				console.error(`The turns' places in the conversation could not be checked: ${error}`);
 			}
 			await begin(session);
-			wire.say({ type: "ready", can: CAN });
+			wire.say({ type: "ready", can: { ...CAN, recall: recalls() } });
 		},
 		async turn(id, message, context) {
 			turn = id;
@@ -489,11 +503,29 @@ export function claude(wire: Wire): Runtime {
 				wire.say({ type: "context", ask, error: String((error as Error)?.message ?? error) });
 			}
 		},
-		async steer(id, message, context) {
+		async steer(id, message, context, steer) {
 			// taken by the running turn at its next step
 			if (!turn || turn !== id || !live || live.dead) throw new Error("There is no turn running to add this to");
 			const pictures = picturesOf(context?.attachments, options.cwd ?? process.cwd());
-			push({ type: "user", message: { role: "user", content: pictures.length ? [{ type: "text", text: message }, ...pictures] : message }, parent_tool_use_id: null, session_id: session ?? "", uuid: randomUUID() });
+			const uuid = randomUUID();
+			// followed until Claude Code says it read them, where it can also give them back
+			if (steer && recalls()) unread.set(uuid, steer);
+			push({ type: "user", message: { role: "user", content: pictures.length ? [{ type: "text", text: message }, ...pictures] : message }, parent_tool_use_id: null, session_id: session ?? "", uuid });
+		},
+		async unsteer(steer) {
+			const uuid = [...unread].find(([, kept]) => kept === steer)?.[0];
+			// read already: they are part of the turn
+			if (!uuid) return false;
+			// still on their way to Claude Code, or it is gone: it never reads them
+			const waiting = live?.feed.findIndex((message: Json) => message.uuid === uuid) ?? -1;
+			if (!live || live.dead || waiting >= 0) {
+				if (waiting >= 0) live!.feed.splice(waiting, 1);
+				unread.delete(uuid);
+				return true;
+			}
+			const given = (await live.query.cancelAsyncMessage(uuid)) === true;
+			if (given) unread.delete(uuid);
+			return given;
 		},
 		async set(changes) {
 			const running = live && !live.dead ? live : null;

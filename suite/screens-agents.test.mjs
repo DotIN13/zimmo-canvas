@@ -3,8 +3,10 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { truncateSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { until } from "./lib.mjs";
-import { agentNamed, browser, chat, chatOf, closeChat, closeWindows, editOff, editOn, faceOf, layer, me, onScreen, openChat, page, startScreens, stopScreens } from "./screens.mjs";
+import { agentNamed, browser, chat, chatOf, closeChat, closeWindows, core, editOff, editOn, faceOf, layer, me, onScreen, openChat, outsideFolder, page, startScreens, stopScreens } from "./screens.mjs";
 
 before(() => startScreens());
 after(stopScreens);
@@ -194,14 +196,91 @@ test("3.22 while an agent works: words queue for a runtime that cannot be steere
 	await field.press("Enter");
 	await chat.locator(".z-composer-answer:has-text('Dee is asking')").waitFor();
 	assert.match(await chat.locator(".z-composer-answer").textContent(), /1 message waiting/);
-	// Stop, on the chat's line, holds the queue; letting it go runs what waited
-	await chat.locator(".z-chat-stop").click();
+	// with nothing written the button that sends stops the agent; that holds the queue, and letting it go runs what waited
+	await chat.locator(".z-send.z-send-stop").click();
 	await chat.locator(".z-composer-queue-held button:has-text('Let it go')").waitFor();
 	await chat.locator(".z-composer-queue-held button").click();
 	await until(async () => (await me.call("agent.events", { agent: dee.id })).some((event) => event.kind === "message" && /^You said: second/.test(event.data?.text ?? "")), 8000, "the held message ran");
 	await chat.locator(".z-composer-queue").waitFor({ state: "detached" });
 	await chat.locator(".z-chat-close").click();
 	await chat.waitFor({ state: "hidden" });
+});
+
+test("3.5 a tool call turns a spinner while it runs, and nothing turns once the agent rests", async () => {
+	const sol = await me.call("agent.create", { name: "Sol", runtime: "echo" });
+	try {
+		await me.call("workspace.update", { set: { composer: { agent: `#agent/${sol.id}`, open: true } } });
+		await chat.locator(".z-composer-field[placeholder^='Message Sol,']").waitFor({ timeout: 10_000 });
+		// Echo takes three seconds over three steps for a message that starts with slow
+		await me.call("agent.send", { agent: sol.id, message: "slow count the seats" });
+		await chat.locator(".z-did:has-text('Thinking it over') .z-spinner").waitFor({ timeout: 10_000 });
+		// the step before it answered: its own icon is back
+		assert.equal(await chat.locator(".z-did:has-text('Reading the message') .z-spinner").count(), 0);
+		await until(async () => (await agentNamed("Sol")).status === "idle", 10_000, "Sol at rest");
+		await chat.locator(".z-did .z-spinner").waitFor({ state: "detached" });
+		assert.equal(await chat.locator(".z-thinking").count(), 0);
+	} finally {
+		await chat.locator(".z-chat-close").click();
+		await chat.waitFor({ state: "hidden" });
+		await me.call("agent.remove", { agent: sol.id });
+	}
+});
+
+test("3.22 a file over 64 MB is asked about before it goes onto the canvas, and one over 2 GB is not sent", async () => {
+	const folder = outsideFolder();
+	const [large, huge] = [join(folder, "film.bin"), join(folder, "disk.bin")];
+	// files of that size with nothing in them: they take no room on this disk
+	for (const [file, size] of [[large, 66 * 1024 * 1024], [huge, 3 * 1024 ** 3]]) {
+		writeFileSync(file, "");
+		truncateSync(file, size);
+	}
+	const picker = page.locator(".z-desktop-front > input[type=file]");
+	const question = page.locator(".z-ask");
+	const kept = async () => (await me.call("file.list", { path: "assets/launch-plan" }).catch(() => [])).map((one) => one.name);
+	await picker.setInputFiles(large);
+	await question.waitFor();
+	assert.deepEqual([await question.getAttribute("aria-label"), await question.locator("p").textContent()], ["Upload film.bin?", "It is 66 MB. That takes a while to upload, and as much room in the deck."]);
+	// Escape is a no: nothing is sent
+	await page.keyboard.press("Escape");
+	await question.waitFor({ state: "detached" });
+	assert.ok(!(await kept()).includes("film.bin"));
+	// a yes sends it, saying how far it is, and it is whole in the deck
+	await picker.setInputFiles(large);
+	await question.locator("button:text-is('Upload')").click();
+	await question.waitFor({ state: "detached" });
+	await page.locator(".z-notice-following").waitFor();
+	await until(async () => (await kept()).includes("film.bin"), 60_000, "the large file is saved");
+	assert.equal((await me.call("file.list", { path: "assets/launch-plan" })).find((one) => one.name === "film.bin").size, 66 * 1024 * 1024);
+	// one the deck does not take is said, and never asked about
+	await picker.setInputFiles(huge);
+	await page.locator(".z-notice:has-text('disk.bin is 3 GB: the largest file the deck takes is 2 GB')").waitFor();
+	assert.equal(await question.count(), 0);
+	assert.ok(!(await kept()).includes("disk.bin"));
+	// the canvas and the deck as they were
+	const placed = (await me.call("canvas.read", { canvas: "launch-plan", depth: 1 })).children.find((item) => item.name === "film.bin");
+	if (placed) await me.call("canvas.delete", { canvas: "launch-plan", item: placed.id });
+	await me.call("file.remove", { url: "#asset/launch-plan/film.bin" });
+});
+
+test("3.22 a file attached is sent in parts, says how far it is, and is whole once it is a chip of the message", async () => {
+	const ada = await agentNamed("Ada");
+	await openChat(ada);
+	// three megabytes, each byte its place in the file, so a part lost or out of order would show
+	const bytes = Buffer.alloc(3 * 1024 * 1024);
+	for (let place = 0; place < bytes.length; place++) bytes[place] = (place * 31 + (place >> 16)) & 255;
+	await chatOf(ada.id).locator(".z-composer input[type=file]").setInputFiles({ name: "survey.bin", mimeType: "application/octet-stream", buffer: bytes });
+	const chips = chat.locator(".z-composer-about .z-about");
+	await chips.filter({ hasText: "survey.bin" }).waitFor();
+	// its chip is a progress bar until the core has all of it, then a plain attachment
+	await chat.locator(".z-uploading").waitFor({ state: "detached", timeout: 20_000 });
+	assert.equal(await chips.filter({ hasText: "survey.bin" }).getAttribute("role"), null);
+	// kept under the canvas in front, whichever that is by now
+	const folders = (await me.call("file.list", { path: "assets" })).filter((one) => one.folder).map((one) => one.name);
+	const lists = await Promise.all(folders.map(async (folder) => ((await me.call("file.list", { path: `assets/${folder}` })).some((one) => one.name === "survey.bin") ? folder : null)));
+	const saved = await (await fetch(`${core.address}/assets/${lists.find(Boolean)}/survey.bin`)).arrayBuffer();
+	assert.ok(Buffer.from(saved).equals(bytes), "the file the core kept is the file sent");
+	await chips.filter({ hasText: "survey.bin" }).locator(".z-chip-x").click();
+	await closeChat();
 });
 
 test("E.2 a helper works on after the turn as one live row, and the agent goes on by itself when it is done", async () => {
@@ -552,7 +631,7 @@ test("3.10 a new agent needs only its runtime: the plus asks, makes it and opens
 	await menu.locator('[data-runtime="echo"]').click();
 	await chat.locator(".z-composer-field").waitFor();
 	const made = (await me.call("agent.list")).find((one) => !before.includes(one.id));
-	assert.deepEqual([made.name, made.runtime], ["Echo", "echo"]);
+	assert.deepEqual([made.name, made.runtime, made.namesItself], ["Echo", "echo", true]);
 	assert.equal(await chat.locator(".z-chat-who strong").textContent(), "Echo");
 	assert.ok(await faceOf(made.id).isVisible(), "its face is in the row");
 	assert.equal(await page.locator(".z-window").count(), 0, "the Agents app stays closed");
@@ -560,6 +639,20 @@ test("3.10 a new agent needs only its runtime: the plus asks, makes it and opens
 	await page.keyboard.type("hello new one");
 	await page.keyboard.press("Enter");
 	await chat.locator(".z-said-words:has-text('You said: hello new one')").waitFor({ timeout: 10_000 });
+	// at its first turn it gave itself a name and a face of its own, which its chat and its face now show
+	const own = await until(async () => {
+		const now = (await me.call("agent.list")).find((one) => one.id === made.id);
+		return now.name !== "Echo" && now.face.emoji ? now : null;
+	}, 4000, "it named itself");
+	assert.equal(own.namesItself, undefined, "it is asked once");
+	assert.ok(!(await me.call("agent.list")).some((one) => one.id !== made.id && one.name === own.name), "a name no other agent has");
+	await chat.locator(`.z-chat-who strong:text-is('${own.name}')`).waitFor();
+	assert.equal((await faceOf(made.id).locator(".z-face").textContent()).trim(), own.face.emoji);
+	// and keeps them: the next turn changes nothing
+	await page.keyboard.type("hello again");
+	await page.keyboard.press("Enter");
+	await chat.locator(".z-said-words:has-text('You said: hello again')").waitFor({ timeout: 10_000 });
+	assert.equal((await me.call("agent.list")).find((one) => one.id === made.id).name, own.name);
 
 	// with a second account to choose, the composer's picker has it beside the rest, and stays open
 	const key = await me.call("account.add", { title: "Work key", runtime: "echo", key: "k-1" });
@@ -573,15 +666,16 @@ test("3.10 a new agent needs only its runtime: the plus asks, makes it and opens
 	await accounts.locator('[aria-checked="true"]:has-text("Work key")').waitFor();
 	await closeChat();
 
-	// the launcher asks the same question in the same place; the next one is numbered and paid as the last
+	// the launcher asks the same question in the same place; the next one is paid as the last, and
+	// called after the runtime for now: the first gave that name up, and one kept would number this one (model.test.ts)
 	await page.keyboard.press("ControlOrMeta+k");
 	await page.waitForSelector(".z-launcher");
 	await page.keyboard.type("new agent");
 	await page.locator(".z-launcher :text-is('New agent')").first().click();
 	await menu.locator('[data-runtime="echo"]').waitFor();
 	await menu.locator('[data-runtime="echo"]').click();
-	await chat.locator(".z-chat-who strong:text-is('Echo 2')").waitFor();
-	const second = (await me.call("agent.list")).find((one) => one.name === "Echo 2");
+	await chat.locator(".z-chat-who strong:text-is('Echo')").waitFor();
+	const second = (await me.call("agent.list")).find((one) => one.name === "Echo");
 	assert.equal(second.permission, "auto", "it goes on without asking for each step");
 	assert.equal(second.account, key.id);
 	await closeChat();

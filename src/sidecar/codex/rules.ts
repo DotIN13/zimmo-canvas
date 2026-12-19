@@ -2,7 +2,9 @@
 // every Codex signed in to it to rules of its own: which sandboxes it may run in, and whether it may
 // go on without asking. Codex refuses a turn that asks for more, so what an agent's permission asks
 // for is brought within the rules first: the same where they allow it, else the nearest stricter
-// setting they do. The rules are never worked around.
+// setting they do. Where the rules make an agent on Auto ask before going further, Codex's own Auto
+// review answers in the person's place, when the rules allow that reviewer: it is Codex's nearest
+// to not asking, and one of the settings the organisation chose. The rules are never worked around.
 
 import type { Json } from "../contract.ts";
 
@@ -12,11 +14,13 @@ export type SandboxMode = "read-only" | "workspace-write" | "danger-full-access"
 export interface Allowed {
 	sandboxes: string[] | null;
 	approvals: Json[] | null;
+	/** Who may decide what Codex asks leave for: the person ("user"), or Codex's Auto review ("auto_review"). */
+	reviewers: string[] | null;
 	network: boolean;
 }
 
 /** An account with no organisation's rules. */
-export const ANYTHING: Allowed = { sandboxes: null, approvals: null, network: true };
+export const ANYTHING: Allowed = { sandboxes: null, approvals: null, reviewers: null, network: true };
 
 /** The rules as Codex tells them (`configRequirements/read`). */
 export function allowedOf(said: Json): Allowed {
@@ -25,6 +29,7 @@ export function allowedOf(said: Json): Allowed {
 	return {
 		sandboxes: Array.isArray(rules.allowedSandboxModes) ? rules.allowedSandboxModes.map(String) : null,
 		approvals: Array.isArray(rules.allowedApprovalPolicies) ? rules.allowedApprovalPolicies : null,
+		reviewers: Array.isArray(rules.allowedApprovalsReviewers) ? rules.allowedApprovalsReviewers.map(String) : null,
 		network: rules.network?.enabled !== false,
 	};
 }
@@ -51,11 +56,29 @@ export function approvalWithin(wanted: Json, allowed: Allowed): Json {
 	return APPROVALS.slice(from).find((policy) => allowed.approvals!.includes(policy)) ?? wanted;
 }
 
+export type Reviewer = "user" | "auto_review";
+
+/**
+ * Who decides what Codex asks leave for. The person, unless the agent was to go on without asking
+ * (`wanted` never) and the rules make it ask (`given`): then Codex's Auto review, a reviewer of its own
+ * that approves or stops each step, where the rules allow it. Never for an agent that is `kept`
+ * in: one under ZimmoCanvas's sandbox, which only the person opens, or a narrator or an assistant,
+ * which goes no further at all. Where the rules allow one reviewer alone, that one.
+ */
+export function reviewerWithin(wanted: Json, given: Json, allowed: Allowed, kept = false): Reviewer {
+	const may = (reviewer: Reviewer) => !allowed.reviewers || allowed.reviewers.includes(reviewer);
+	const asksAnyway = wanted === "never" && given !== "never";
+	if (asksAnyway && !kept && may("auto_review")) return "auto_review";
+	return may("user") || !may("auto_review") ? "user" : "auto_review";
+}
+
 /** What the rules changed of an agent's permission, for the person; null when nothing. */
-export function tightened(wanted: { sandbox: SandboxMode | null; approval: Json }, given: { sandbox: SandboxMode | null; approval: Json }): string | null {
+export function tightened(wanted: { sandbox: SandboxMode | null; approval: Json }, given: { sandbox: SandboxMode | null; approval: Json; reviewer?: Reviewer }): string | null {
+	const reviewed = given.reviewer === "auto_review";
+	const asks = given.approval === "untrusted" ? (reviewed ? "Codex's own Auto review checks most commands before they run, in your place" : "it asks before most commands") : reviewed ? "Codex's own Auto review decides before it goes further than that, in your place" : "it asks you before going further than that";
 	const changes = [
 		wanted.sandbox !== given.sandbox && (given.sandbox === "read-only" ? "it can read files but not change them" : "it can change files only inside the deck"),
-		wanted.approval === "never" && given.approval !== "never" && (given.approval === "untrusted" ? "it asks before most commands" : "it asks you before going further than that"),
+		wanted.approval === "never" && given.approval !== "never" && asks,
 	].filter(Boolean);
 	return changes.length ? `This account's organisation limits what Codex may do, so here ${changes.join(", and ")}.` : null;
 }

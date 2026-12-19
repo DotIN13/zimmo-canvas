@@ -6,7 +6,10 @@
 //   "tool …"    calls the first custom tool (the deck's, through the MCP bridge) with { text: "hi" }
 //   "write …"   runs pi's write tool on notes.txt, through the extensions' tool_call gate
 //   "deploy …"  runs a tool named deploy, as an extension of the person's own would add, through the gate
-//   "slow …"    works until it is aborted or steered (a steer is answered, then the run ends)
+//   "slow …"    works until it is aborted or steered (a steer is answered, then the run ends); "slow until go"
+//               works until words that start with "go" are steered. Steered words wait in its queue, told
+//               whole as queue_update, and are read when the step ends: each leaves the queue as its
+//               message starts, as pi's do. clearQueue gives back what is still in it
 //   "fail …"    ends with the provider's error
 //   "who …"     says the session's own settings as JSON: model, thinking level, folder, keys, session file,
 //               the context files it read and whether a compaction was cancelled
@@ -172,7 +175,8 @@ class Session {
 		this.thinkingLevel = options.thinkingLevel ?? "medium";
 		this.tokens = 0;
 		this.cost = 0;
-		this.steered = [];
+		this.queue = [];
+		this.held = false;
 		this.wake = null;
 		this.aborted = false;
 		this.autoCompactionEnabled = true;
@@ -320,13 +324,23 @@ class Session {
 			});
 			this.say(wrote ? "I wrote notes.txt." : "I did not write it.");
 		} else if (/^slow\b/i.test(words)) {
+			this.held = /^slow until go\b/i.test(words);
 			await new Promise((resolve) => {
 				this.wake = resolve;
 				setTimeout(resolve, 10000);
 			});
 			this.wake = null;
+			this.held = false;
+			// the step is over: what waits in the queue is read, each message leaving it as it starts
+			const read = [];
+			while (!this.aborted && this.queue.length) {
+				const text = this.queue.shift();
+				this.emitQueue();
+				this.emit({ type: "message_start", message: { role: "user", content: [{ type: "text", text }] } });
+				read.push(text);
+			}
 			if (this.aborted) this.say("", "aborted");
-			else this.say(this.steered.length ? `Steered: ${this.steered.join(" ")}` : "Slowly done.");
+			else this.say(read.length ? `Steered: ${read.join(" ")}` : "Slowly done.");
 		} else if (/^deploy\b/i.test(words)) {
 			const ran = await this.runTool("deploy", { target: "prod" }, async () => ({ content: [{ type: "text", text: "Deployed." }] }));
 			this.say(ran ? "I deployed it." : "I did not deploy it.");
@@ -341,13 +355,27 @@ class Session {
 		this.emit({ type: "agent_end", messages: [] });
 		this.emit({ type: "agent_settled", aborted: this.aborted });
 	}
+	emitQueue() {
+		this.emit({ type: "queue_update", steering: [...this.queue], followUp: [] });
+	}
 	async steer(text) {
-		this.steered.push(text);
-		this.wake?.();
+		// as pi, which runs its input handlers before it queues the words
+		await Promise.resolve();
+		this.queue.push(text);
+		this.emitQueue();
+		if (!this.held || /^go\b/i.test(text)) this.wake?.();
 		return "queued";
 	}
+	async followUp() {
+		return "queued";
+	}
+	getSteeringMessages() {
+		return this.queue;
+	}
 	clearQueue() {
-		return { steering: [], followUp: [] };
+		const steering = this.queue.splice(0);
+		this.emitQueue();
+		return { steering, followUp: [] };
 	}
 	async abort() {
 		this.aborted = true;

@@ -358,12 +358,13 @@ src/canvas/         main.tsx, shell.css, picture.ts (the page that shows one car
                     card's or app's inspector and window, in browse mode), Launcher.tsx,
                     Notifications.tsx, Share.tsx (the sheets to share a canvas and to open a shared
                     one, B.10) with share-words.ts (what they say), Picture.tsx (a
-                    picture looked at, over the desktop)
+                    picture looked at, over the desktop), Ask.tsx (a question asked first, over
+                    the desktop)
   agents/           Face.tsx (an agent's face, where the shell itself shows one)
 src/kit/            kit.ts (zimmo/kit: what the built-in apps share, D.14)
   agents/           zimmo/agents, the agent kit (D.17). What is known: live.ts (the agents and their
-                    tasks, kept live), talk.ts (one conversation), thread.ts (it as rows, and its
-                    status in one line), ring.ts, made.ts (what a turn made), context.ts. What is
+                    tasks, kept live), talk.ts (one conversation), thread.ts (it as rows, its
+                    status in one line and what turns while it works), ring.ts, made.ts (what a turn made), context.ts. What is
                     drawn: face.ts, things.ts (what was made, as a list to open),
                     peek.ts, composer.ts with composer-parts.ts, picker.ts and paying.ts, conversation.ts with
                     plan-card.ts and words.ts, story.ts, chat.ts (the whole chat). index.ts is what

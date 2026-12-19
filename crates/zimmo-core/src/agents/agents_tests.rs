@@ -73,6 +73,59 @@ async fn an_agent_is_made_changed_and_removed_and_the_narrator_stays() {
 }
 
 #[tokio::test]
+async fn an_agent_made_with_only_its_runtime_is_asked_to_name_itself_until_it_has_a_name_or_a_face() {
+	let scratch = core();
+	let core = &scratch.core;
+	let made = call(core, "agent.create", json!({ "name": "Claude", "namesItself": true })).await;
+	assert_eq!(made["namesItself"], true);
+	let id = made["id"].as_str().expect("an id");
+	// something else changed leaves it asked
+	assert_eq!(call(core, "agent.update", json!({ "agent": id, "set": { "brief": "Pricing pages" } })).await["namesItself"], true);
+	// it names itself, as itself: that is its to change, and it is asked no more
+	let set = json!({ "name": "Juno", "face": { "color": "#7c3aed", "emoji": "🪐" } });
+	let named = core.call("agent.update", json!({ "agent": id, "set": set }), crate::api::Caller::agent(id, None)).await.expect("an agent names itself");
+	assert_eq!((&named["name"], &named["face"]["emoji"], named.get("namesItself")), (&json!("Juno"), &json!("🪐"), None));
+	// the person choosing a face ends it as well; one given a name by the person was never asked
+	let other = call(core, "agent.create", json!({ "name": "Claude", "namesItself": true })).await;
+	let faced = call(
+		core,
+		"agent.update",
+		json!({ "agent": other["id"], "set": { "face": { "color": "#059669", "emoji": null, "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>" } } }),
+	)
+	.await;
+	assert_eq!(faced.get("namesItself"), None);
+	assert_eq!(call(core, "agent.create", json!({ "name": "Ada" })).await.get("namesItself"), None);
+	// a personal assistant is named by the person who makes it
+	let assistant = call(core, "agent.create", json!({ "name": "Pat", "namesItself": true, "assistant": { "send": "ask" } })).await;
+	assert_eq!(assistant.get("namesItself"), None);
+}
+
+#[tokio::test]
+async fn a_face_holds_a_colour_an_emoji_and_a_drawing_and_nothing_else() {
+	let scratch = core();
+	let core = &scratch.core;
+	let id = call(core, "agent.create", json!({ "name": "Ada", "face": { "color": "#abc", "emoji": "👩🏽‍🚀" } })).await["id"].as_str().expect("an id").to_string();
+	for face in [
+		json!({ "color": "red; background: url(//elsewhere)" }),
+		json!({ "color": "#12345" }),
+		json!({ "emoji": "a whole sentence" }),
+		json!({ "svg": "<script>alert(1)</script>" }),
+		json!({ "svg": format!("<svg>{}</svg>", "x".repeat(300_000)) }),
+		json!({ "color": "#2563eb", "picture": "https://elsewhere/face.png" }),
+		json!({ "emoji": 7 }),
+		json!("🙂"),
+	] {
+		let refused = core.call("agent.update", json!({ "agent": id, "set": { "face": face } }), core.person()).await.expect_err("not a face");
+		assert_eq!(refused.code, "bad-arguments", "{face}");
+		let refused = core.call("agent.create", json!({ "name": "Bo", "face": face }), core.person()).await;
+		assert!(refused.is_err_and(|wrong| wrong.code == "bad-arguments"), "{face}");
+	}
+	// what the page sends for a face with no emoji and no drawing
+	let plain = call(core, "agent.update", json!({ "agent": id, "set": { "face": { "color": "#2563EB", "emoji": null, "svg": null } } })).await;
+	assert_eq!(plain["face"]["color"], "#2563EB");
+}
+
+#[tokio::test]
 async fn a_turn_runs_through_the_runtime_and_is_kept() {
 	let scratch = with_stand_in();
 	let core = &scratch.core;
@@ -119,6 +172,40 @@ async fn a_question_waits_for_its_answer_and_turns_queue() {
 	assert_eq!(said, vec!["Thanks", "You said: then this"]);
 	let again = core.call("agent.answer", json!({ "agent": id, "ask": "a1", "value": "yes" }), core.person()).await.expect_err("answered already");
 	assert_eq!(again.code, "not-found");
+}
+
+#[tokio::test]
+async fn a_runtime_made_stale_during_a_turn_starts_anew_only_once_the_turn_is_over() {
+	let scratch = with_stand_in();
+	let core = &scratch.core;
+	let id = call(core, "agent.create", json!({ "name": "Echo", "runtime": "echo", "namesItself": true })).await["id"].as_str().expect("an id").to_string();
+	call(core, "agent.send", json!({ "agent": id, "message": "ask me first" })).await;
+	until(core, &id, "asking").await;
+	// the agent names itself half way through its turn: its runtime takes the name at its next start
+	let set = json!({ "name": "Juno", "face": { "color": "#7c3aed", "emoji": "🪐" } });
+	core.call("agent.update", json!({ "agent": id, "set": set }), crate::api::Caller::agent(&id, None)).await.expect("an agent names itself");
+	assert!(core.agents.runtimes.restarts(&id));
+	// what the turn is still told reaches the runtime it runs in: the turn ends, where a new program would know nothing of it
+	call(core, "agent.answer", json!({ "agent": id, "ask": "a1", "value": "yes" })).await;
+	until(core, &id, "idle").await;
+	assert!(core.agents.runtimes.restarts(&id), "it starts anew with its next turn, not in this one");
+	call(core, "agent.send", json!({ "agent": id, "message": "next" })).await;
+	until_turn_ends(core, &id).await;
+	for _ in 0..200 {
+		if said_by(core, &id).await.len() == 2 {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	assert_eq!(said_by(core, &id).await, vec!["Thanks", "You said: next"]);
+	assert!(!core.agents.runtimes.restarts(&id));
+}
+
+/// What an agent said in its conversation, in order.
+async fn said_by(core: &Arc<crate::Core>, agent: &str) -> Vec<String> {
+	let events = call(core, "agent.events", json!({ "agent": agent })).await;
+	let said = events.as_array().expect("events").iter().filter(|event| event["kind"] == "message" && event["author"] == "agent");
+	said.filter_map(|event| event["data"]["text"].as_str().map(str::to_string)).collect()
 }
 
 #[tokio::test]
@@ -236,6 +323,186 @@ async fn words_during_a_turn_are_added_to_it_when_the_runtime_can_be_steered() {
 	assert_eq!(by_itself["steered"], false);
 	let typed = core.call("agent.send", json!({ "agent": id, "message": "typed in it", "when": "now" }), app).await.expect("sent");
 	assert_eq!((&typed["turn"], &typed["steered"]), (&json!("u2"), &json!(true)));
+}
+
+/// A stand-in runtime that says when it read words added to a turn, and gives them back until it
+/// has (E.8 recall): words that start with "read" are read at once, "die" ends the program, "lose"
+/// are given back unasked as words it will never read ("lose held": as a stopped turn's are), "end"
+/// end the turn, and any others wait unread. A turn that starts with "slow" is held until then.
+const RECALLING: &str = r#"
+unread=" "
+while IFS= read -r line; do
+	case "$line" in
+		*'"type":"start"'*) printf '{"type":"ready","can":{"steer":"next-step","recall":true}}\n' ;;
+		*'"type":"turn"'*)
+			turn=$(printf '%s' "$line" | sed 's/.*"turn":"\([^"]*\)".*/\1/')
+			message=$(printf '%s' "$line" | sed 's/.*"message":"\([^"]*\)".*/\1/')
+			case "$message" in
+				slow*) held="$turn"
+					printf '{"type":"event","turn":"%s","kind":"tool.call","data":{"name":"Think","title":"Thinking"}}\n' "$turn" ;;
+				*) printf '{"type":"event","turn":"%s","kind":"message","data":{"text":"You said: %s"}}\n' "$turn" "$message"
+					printf '{"type":"done","turn":"%s","usage":{"tokens":4,"ms":3}}\n' "$turn" ;;
+			esac ;;
+		*'"type":"unsteer"'*)
+			steer=$(printf '%s' "$line" | sed 's/.*"steer":"\([^"]*\)".*/\1/')
+			ask=$(printf '%s' "$line" | sed 's/.*"ask":"\([^"]*\)".*/\1/')
+			case "$unread" in
+				*" $steer "*) unread=$(printf '%s' "$unread" | sed "s/ $steer / /")
+					printf '{"type":"unsteered","ask":"%s","steer":"%s","done":true}\n' "$ask" "$steer" ;;
+				*) printf '{"type":"unsteered","ask":"%s","steer":"%s","done":false}\n' "$ask" "$steer" ;;
+			esac ;;
+		*'"type":"steer"'*)
+			steer=$(printf '%s' "$line" | sed 's/.*"steer":"\([^"]*\)".*/\1/')
+			message=$(printf '%s' "$line" | sed 's/.*"message":"\([^"]*\)".*/\1/')
+			case "$message" in
+				die*) exit 0 ;;
+				"lose held"*) printf '{"type":"unsteered","steer":"%s","done":true,"held":true}\n' "$steer" ;;
+				lose*) printf '{"type":"unsteered","steer":"%s","done":true}\n' "$steer" ;;
+				end*) printf '{"type":"steered","turn":"%s","steer":"%s"}\n' "$held" "$steer"
+					printf '{"type":"done","turn":"%s","usage":{"tokens":2,"ms":1}}\n' "$held" ;;
+				read*) printf '{"type":"steered","turn":"%s","steer":"%s"}\n' "$held" "$steer"
+					printf '{"type":"event","turn":"%s","kind":"message","data":{"text":"Heard: %s"}}\n' "$held" "$message" ;;
+				*) unread="$unread$steer " ;;
+			esac ;;
+		*'"type":"stop"'*) printf '{"type":"done","turn":"%s","stopped":true,"usage":{}}\n' "$held" ;;
+	esac
+done
+"#;
+
+/// The words an agent has not read, and the words waiting in its queue, as they are shown.
+fn waiting_words(core: &Arc<crate::Core>, agent: &str) -> (Vec<String>, Vec<String>) {
+	let found = crate::agents::agent_json(core, agent).expect("the agent");
+	let words = |list: &Value| list.as_array().into_iter().flatten().filter_map(|one| one["message"].as_str().map(str::to_string)).collect::<Vec<_>>();
+	(words(&found["steers"]), words(&found["queue"]))
+}
+
+#[tokio::test]
+async fn words_added_to_a_turn_can_be_taken_back_until_the_agent_has_read_them() {
+	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), RECALLING.into(), "recalling".into()]));
+	let core = &scratch.core;
+	let id = call(core, "agent.create", json!({ "name": "Ada", "runtime": "echo" })).await["id"].as_str().expect("an id").to_string();
+	let person_said = |events: &Value| {
+		events
+			.as_array()
+			.expect("events")
+			.iter()
+			.filter(|e| e["author"] == "person")
+			.filter_map(|e| e["data"]["text"].as_str().map(str::to_string))
+			.collect::<Vec<_>>()
+	};
+	call(core, "agent.send", json!({ "agent": id, "message": "slow one" })).await;
+	until(core, &id, "working").await;
+	until_ready(core, &id).await;
+	// added to the turn, they wait unread: shown with the agent, and in no conversation yet
+	let added = call(core, "agent.send", json!({ "agent": id, "message": "and this", "attachments": ["#asset/notes/a.png"] })).await;
+	assert_eq!((&added["turn"], &added["steered"]), (&json!("u1"), &json!(true)));
+	let unread = crate::agents::agent_json(core, &id).expect("the agent")["steers"].clone();
+	assert_eq!((unread.as_array().map(Vec::len), &unread[0]["message"], &unread[0]["turn"]), (Some(1), &json!("and this"), &json!("u1")));
+	assert_eq!(person_said(&call(core, "agent.events", json!({ "agent": id })).await), vec!["slow one"]);
+	// taken back, the words are answered for the field, and were never said
+	let back = call(core, "agent.recall", json!({ "agent": id, "steer": unread[0]["steer"] })).await;
+	assert_eq!((&back["message"], &back["attachments"]), (&json!("and this"), &json!(["#asset/notes/a.png"])));
+	assert_eq!(waiting_words(core, &id), (vec![], vec![]));
+	assert_eq!(person_said(&call(core, "agent.events", json!({ "agent": id })).await), vec!["slow one"]);
+	let twice = core.call("agent.recall", json!({ "agent": id, "steer": unread[0]["steer"] }), core.person()).await.expect_err("taken back already");
+	assert_eq!(twice.code, "conflict");
+	// read by the agent, they are said in the conversation where it read them, and can no longer be taken back
+	call(core, "agent.send", json!({ "agent": id, "message": "read this" })).await;
+	let mut said = Vec::new();
+	for _ in 0..200 {
+		said = person_said(&call(core, "agent.events", json!({ "agent": id })).await);
+		if said.len() == 2 {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	assert_eq!(said, vec!["slow one", "read this"]);
+	let events = call(core, "agent.events", json!({ "agent": id })).await;
+	let read = events.as_array().expect("events").iter().find(|e| e["data"]["text"] == "read this").expect("the words read");
+	assert_eq!((&read["turn"], &read["data"]["steered"]), (&json!("u1"), &json!(true)));
+	assert_eq!(waiting_words(core, &id), (vec![], vec![]));
+	// kept in the runtime state while they wait, so a core that stops does not lose them
+	call(core, "agent.send", json!({ "agent": id, "message": "wait here" })).await;
+	assert_eq!(crate::agents::conversations::runtime_state(core, &id)["steers"][0]["message"], "wait here");
+	// Stop takes back what was not read: it waits first in the queue, held, and is in no conversation
+	call(core, "agent.send", json!({ "agent": id, "message": "after it", "when": "after" })).await;
+	call(core, "agent.stop", json!({ "agent": id })).await;
+	until(core, &id, "stopped").await;
+	assert_eq!(waiting_words(core, &id), (vec![], vec!["wait here".to_string(), "after it".to_string()]));
+	assert_eq!(crate::agents::agent_json(core, &id).expect("the agent")["held"], true);
+	assert_eq!(crate::agents::conversations::runtime_state(core, &id)["steers"], json!([]));
+	assert_eq!(person_said(&call(core, "agent.events", json!({ "agent": id })).await), vec!["slow one", "read this"]);
+}
+
+#[tokio::test]
+async fn words_an_agent_never_read_wait_in_its_queue_when_its_runtime_ends_or_the_core_starts_again() {
+	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), RECALLING.into(), "recalling".into()]));
+	let core = &scratch.core;
+	let id = call(core, "agent.create", json!({ "name": "Ada", "runtime": "echo" })).await["id"].as_str().expect("an id").to_string();
+	call(core, "agent.send", json!({ "agent": id, "message": "slow one" })).await;
+	until(core, &id, "working").await;
+	until_ready(core, &id).await;
+	call(core, "agent.send", json!({ "agent": id, "message": "keep me" })).await;
+	// the core stopped and started: the runtime that held them is gone, so they are the queue's first, held
+	core.agents.live.lock().get_mut(&id).expect("live").steers.clear();
+	crate::agents::turns::restore_queues(core);
+	let found = crate::agents::agent_json(core, &id).expect("the agent");
+	assert_eq!((waiting_words(core, &id), &found["held"]), ((vec![], vec!["keep me".to_string()]), &json!(true)));
+	call(core, "agent.queue", json!({ "agent": id, "action": "remove", "turn": found["queue"][0]["turn"] })).await;
+	// the program ends with words unread: they went with it, and wait in the queue for the person to let go
+	call(core, "agent.send", json!({ "agent": id, "message": "and me" })).await;
+	assert_eq!(waiting_words(core, &id).0, vec!["and me"]);
+	call(core, "agent.send", json!({ "agent": id, "message": "die now" })).await;
+	for _ in 0..200 {
+		if waiting_words(core, &id).1.len() == 2 {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	assert_eq!(waiting_words(core, &id), (vec![], vec!["and me".to_string(), "die now".to_string()]));
+	assert_eq!(crate::agents::agent_json(core, &id).expect("the agent")["held"], true);
+}
+
+#[tokio::test]
+async fn words_a_runtime_gives_back_unasked_are_its_next_turn_or_wait_held_when_it_says_so() {
+	let scratch = core_with(Some(vec!["sh".into(), "-c".into(), RECALLING.into(), "recalling".into()]));
+	let core = &scratch.core;
+	let id = call(core, "agent.create", json!({ "name": "Ada", "runtime": "echo" })).await["id"].as_str().expect("an id").to_string();
+	call(core, "agent.send", json!({ "agent": id, "message": "slow one" })).await;
+	until(core, &id, "working").await;
+	until_ready(core, &id).await;
+	// words the runtime will never read: no longer unread, and first in the queue
+	call(core, "agent.send", json!({ "agent": id, "message": "lose me" })).await;
+	for _ in 0..200 {
+		if waiting_words(core, &id).1.len() == 1 {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	assert_eq!(waiting_words(core, &id), (vec![], vec!["lose me".to_string()]));
+	assert_eq!(crate::agents::agent_json(core, &id).expect("the agent")["held"], false);
+	// the turn ends: they are the next turn by themselves, said then as any message is
+	call(core, "agent.send", json!({ "agent": id, "message": "end it" })).await;
+	for _ in 0..200 {
+		if said_by(core, &id).await.iter().any(|said| said == "You said: lose me") {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	assert_eq!(said_by(core, &id).await, vec!["You said: lose me"]);
+	until(core, &id, "idle").await;
+	// given back as a stopped turn's words are, they wait held instead
+	call(core, "agent.send", json!({ "agent": id, "message": "slow two" })).await;
+	until(core, &id, "working").await;
+	call(core, "agent.send", json!({ "agent": id, "message": "lose held words" })).await;
+	for _ in 0..200 {
+		if waiting_words(core, &id).1.len() == 1 {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	assert_eq!(waiting_words(core, &id), (vec![], vec!["lose held words".to_string()]));
+	assert_eq!(crate::agents::agent_json(core, &id).expect("the agent")["held"], true);
 }
 
 #[tokio::test]
