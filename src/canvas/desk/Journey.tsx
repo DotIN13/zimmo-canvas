@@ -10,7 +10,7 @@
 import { createEffect, createMemo, createSignal, For, onSettled } from "solid-js";
 import type { Outline } from "../../api/gen/api.ts";
 import { homeVisit, setHomeVisit, showDesktop } from "../core/actions.ts";
-import { HOME, call, canvasName, canvasUrl, deck, desktopName, socket } from "../core/deck.ts";
+import { HOME, call, canvasName, canvasUrl, deck, desktopName, socket, titleOfCanvas } from "../core/deck.ts";
 import { reducedMotion } from "../../look/motion.ts";
 import type { StageHandle } from "../../stage/Stage.tsx";
 import { Desktop } from "./Desktop.tsx";
@@ -122,6 +122,9 @@ export function Journey() {
 		setHomeVisit(null);
 		journey.flyInto(name, performance.now());
 	});
+
+	// the browser's tab is named after its canvas, so several are told apart
+	createEffect(() => titleOfCanvas(desktopName()), (title) => void (document.title = `${title} | ZimmoCanvas`));
 
 	const desktop = (name: string) => <Desktop canvas={name} role={role(name)} awake={awake(name)} follow={() => journey.follow(name)} onStage={(handle) => register(name, handle)} onHosts={() => { if (name === HOME) findPlaces(); }} />;
 	return (

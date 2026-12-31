@@ -8,9 +8,9 @@
 // ⋯ button while hovered, or a secondary press on it): open, rename in place, move to the trash.
 
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { ArrowDownUp, Ellipsis, LogIn, PanelTop, Pin, Plus, TextCursorInput, Trash2 } from "lucide";
+import { ArrowDownUp, Ellipsis, LogIn, SquareArrowOutUpRight, PanelTop, Pin, Plus, TextCursorInput, Trash2 } from "lucide";
 import { Face } from "../agents/Face.tsx";
-import { newCanvas, openUrl, openWindow, renameCanvas, trashCanvas } from "../core/actions.ts";
+import { newCanvas, openInNewTab, openUrl, openWindow, renameCanvas, trashCanvas } from "../core/actions.ts";
 import { AppIcon } from "../core/AppIcon.tsx";
 import { agentById, attempt, call, canvasName, deck, socket, type Agent } from "../core/deck.ts";
 import { focusWhenShown } from "../../look/focus.ts";
@@ -242,6 +242,7 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 				{(open) => (
 					<div class="z-glass z-menu z-pop z-home-tile-menu" role="menu" style={{ left: `${open().left}px`, top: `${open().top}px` }}>
 						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void openUrl(`#canvas/${open().canvas}`); }}><Icon icon={LogIn} class="z-muted" /> Open</button>
+						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); openInNewTab(open().canvas); }}><Icon icon={SquareArrowOutUpRight} class="z-muted" /> Open in a new browser tab</button>
 						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); setNaming(open().tile); }}><Icon icon={TextCursorInput} class="z-muted" /> Rename</button>
 						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void trashCanvas(open().canvas); }}><Icon icon={Trash2} class="z-muted" /> Move to the trash</button>
 					</div>

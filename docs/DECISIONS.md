@@ -402,3 +402,10 @@ Not built, or not measured:
     can watch a face go to its agent's work.
   - Not built from the drawing: dropping a canvas item on a face, and putting a story on the
     canvas from the chat.
+- 2026-12-31: Several browser tabs on one deck (3.1, C.4). The canvas in front and the open chats
+  are each tab's own (src/canvas/core/tab.ts); windows and cameras stay per canvas in the core.
+  - The core still keeps one `desktop` and one `composer`, those of the tab used last, so agents and
+    window.open without a desktop need no change. `composer.tab`, `at` and `front` say which tab,
+    since when, and on which canvas. Not in localStorage: it reaches other tabs after the event does.
+  - A claim and its desktop.show are two calls; `front` lets a tab turned to in between know the
+    late one for what it is, and `at` settles two claims that cross.

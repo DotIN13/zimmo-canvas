@@ -13,7 +13,7 @@ import { layersShown } from "../../bridge/layers.ts";
 import { runLayer } from "./layers.ts";
 import { OPEN } from "../../bridge/app-host.ts";
 import { fileName, kindOf } from "../../look/kinds.ts";
-import { HOME, attempt, call, canvasName, canvasUrl, chatAsked, deck, desktopName, notice, said, setDeck, socket } from "./deck.ts";
+import { HOME, attempt, call, canvasName, canvasUrl, chatAsked, deck, desktopName, notice, putInFront, said, socket, tab } from "./deck.ts";
 import type { LinkShow } from "../../stage/holder.ts";
 
 /** Something the shell should show next that is not the core's to keep: where to fly on a canvas, which overlay is open. */
@@ -95,8 +95,13 @@ export const [homeVisit, setHomeVisit] = createSignal<string | null>(null);
 export function showDesktop(name: string) {
 	if (name === desktopName()) return;
 	if (name !== HOME) noteOpened(canvasUrl(name));
-	setDeck((d) => void (d.workspace.desktop = canvasUrl(name)));
-	void attempt(call("desktop.show", { canvas: name }));
+	void attempt(putInFront(name));
+}
+
+/** Opens a canvas in another browser tab, which keeps its own canvas in front and its own chats. */
+export function openInNewTab(name: string) {
+	noteOpened(canvasUrl(name));
+	window.open(`${location.pathname}${location.search}${canvasUrl(name)}`, "_blank", "noopener");
 }
 
 /** Opens a card or an app in a window on the desktop in front. */
@@ -263,11 +268,12 @@ export const goHome = () => showDesktop(HOME);
 
 /** What cards and apps mounted by this page need from it (docs/HOSTS.md, "What the shell must provide"). */
 export const hostDeps: HostDeps = {
-	call: (name, args, caller) => socket.call(name, args, caller),
+	call: (name, args, caller) => tab.call(name, args, caller),
 	fileUrl: fileAddress,
 	theme: () => deck.theme,
 	accent: () => deck.settings.accent ?? null,
-	hear: hearOn(socket),
+	// the workspace an app hears of is the one this tab shows
+	hear: (names, fn, about) => hearOn(socket)(names, (name, data) => fn(name, name === "workspace.changed" ? ({ ...(data as object), workspace: tab.own((data as { workspace: object }).workspace) } as never) : data), about),
 	desk,
 	async card(url) {
 		const read = await call("card.read", { url });

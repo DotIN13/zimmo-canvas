@@ -10,15 +10,25 @@ import type { Agent, Answer, App, Args, CallName, Canvas, Card, Notification, Wi
 import { BridgeError, retryWaitingState } from "../../bridge/bridge.ts";
 import { openSocket } from "../../bridge/socket.ts";
 import { accentFor } from "../../apps/shared/accent.ts";
+import { canvasIn, createTab } from "./tab.ts";
 
 export const socket = openSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+
+/** What is this browser tab's own: the canvas in front and the open chats (core/tab.ts). */
+export const tab = createTab(socket, (what) => {
+	if (what === "desktop") return setDeck((d) => void (d.workspace.desktop = tab.desktop()!));
+	const [was, now] = [deck.workspace.composer, tab.composer()!];
+	const asked = deck.ready && now.open && now.agent && !(was.open && was.agent === now.agent) ? now.agent : null;
+	setDeck((d) => void (d.workspace.composer = { ...now }));
+	if (asked) for (const told of chatAsked) told(asked);
+});
 
 /** Makes a call of the API as the person. Rejects with a BridgeError: `{ code, message }`. */
 export function call<N extends CallName>(name: N, args: Args<N>): Promise<Answer<N>> {
 	// a call that edits a canvas is this page's own change to it (see wasOwnChange)
 	if (name === "home.update") noteOwnChange(HOME);
 	else if (/^canvas\.(insert|update|delete|move|restore)$/.test(name) || name === "link.repair") noteOwnChange(String((args as { canvas?: string }).canvas ?? ""));
-	return socket.call(name, args) as Promise<Answer<N>>;
+	return tab.call(name, args) as Promise<Answer<N>>;
 }
 
 /** The words of an error to show the person. */
@@ -192,13 +202,14 @@ function applyAccent(color: string | null | undefined) {
 
 async function readAll() {
 	const [canvases, cards, apps, agents, workspace, settings, notifications] = await Promise.all([call("canvas.list", {}), call("card.list", {}), call("app.list", {}), call("agent.list", {}), call("workspace.read", {}), call("settings.read", {}), call("notify.list", {}).catch(() => [] as Notification[])]);
+	tab.start(workspace as unknown as Workspace, (url) => canvasName(url) === HOME || canvases.some((canvas) => canvas.name === canvasName(url)));
 	setDeck((d) => {
 		d.canvases = canvases;
 		d.cards = cards;
 		d.apps = apps;
 		d.agents = agents;
 		d.notifications = notifications;
-		reconcile(workspace as unknown as Workspace, "id")(d.workspace);
+		reconcile(tab.own(workspace as unknown as Workspace), "id")(d.workspace);
 		d.settings = settings as unknown as Settings;
 		d.person = String((settings as { person?: string }).person ?? "");
 		d.ready = true;
@@ -221,13 +232,12 @@ function readSoon(what: "canvases" | "cards" | "apps" | "workspace") {
 				// the canvas in front was trashed, here or on another screen: Home comes forward
 				// (one only just made may not be in a list read a moment before it was)
 				if (front !== HOME && known && !list.some((canvas) => canvas.name === front)) {
-					setDeck((d) => void (d.workspace.desktop = canvasUrl(HOME)));
-					void call("desktop.show", { canvas: HOME }).catch(() => undefined);
+					putInFront(HOME).catch(() => undefined);
 				}
 			}
 			else if (what === "cards") { const list = await call("card.list", {}); setDeck((d) => void (d.cards = list)); }
 			else if (what === "apps") { const list = await call("app.list", {}); setDeck((d) => void (d.apps = list)); }
-			else { const workspace = await call("workspace.read", {}); setDeck((d) => void reconcile(workspace as unknown as Workspace, "id")(d.workspace)); }
+			else { const workspace = await call("workspace.read", {}); setDeck((d) => void reconcile(tab.own(workspace as unknown as Workspace), "id")(d.workspace)); }
 		} catch {
 			// the socket dropped: everything is read again when it is back
 		}
@@ -271,7 +281,19 @@ socket.on("notify.changed", (data) => {
 	});
 });
 socket.on("window.changed", () => readSoon("workspace"));
-socket.on("desktop.changed", () => readSoon("workspace"));
+/** Puts a canvas in front in this tab, at once, and tells the core. */
+export function putInFront(name: string): Promise<unknown> {
+	const told = tab.show(canvasUrl(name));
+	setDeck((d) => void (d.workspace.desktop = canvasUrl(name)));
+	return told;
+}
+// the address typed over, or a link to another canvas followed in this tab
+window.addEventListener("hashchange", () => {
+	const url = canvasIn(location.hash);
+	if (!url || url === tab.desktop() || !deck.ready) return;
+	const name = canvasName(url);
+	if (name === HOME || deck.canvases.some((canvas) => canvas.name === name)) void attempt(putInFront(name));
+});
 /**
  * Told when a chat was asked for from outside this page's own doing (an app's link to an agent,
  * another screen), with the agent's URL. The Agents layer follows the workspace itself; where it
@@ -282,10 +304,7 @@ socket.on("workspace.changed", (data) => {
 	const { workspace, page } = data as { workspace: Workspace; page?: number | null };
 	// this page made the change and already shows it
 	if (page === socket.page()) return;
-	const [was, now] = [deck.workspace.composer, workspace.composer];
-	const asked = deck.ready && now?.open && now.agent && !(was.open && was.agent === now.agent) ? now.agent : null;
-	setDeck((d) => void reconcile(workspace, "id")(d.workspace));
-	if (asked) for (const told of chatAsked) told(asked);
+	setDeck((d) => void reconcile(tab.own(workspace), "id")(d.workspace));
 });
 socket.on("settings.changed", (data) => {
 	const settings = (data as { settings: Settings }).settings;
