@@ -351,7 +351,7 @@ async fn front(State(cloud): Shared, headers: HeaderMap, Path(id): Path<String>)
 		.unwrap_or_default();
 	let fork = if record["fork"] == true {
 		format!(
-			"<aside class=\"c-window c-flat c-side\"><span class=\"c-tile c-tile-accent\">{}</span><h2>Make it your own</h2><ol class=\"c-steps\"><li><span>In ZimmoCanvas, open your menu and choose <b>Open a shared canvas</b>.</span></li><li><span>Paste this address and press <b>Fork</b>.</span></li></ol><code class=\"c-address\">{}/s/{id}</code><p class=\"c-small c-muted\">Your copy is yours to change. This one stays as its owner shared it.</p></aside>",
+			"<aside class=\"c-window c-flat c-side\"><span class=\"c-tile c-tile-accent\">{}</span><h2>Make it your own</h2><ol class=\"c-steps\"><li><span>In ZimmoCanvas, open your menu and choose <b>Open shared canvas</b>.</span></li><li><span>Paste this address and press <b>Fork</b>.</span></li></ol><code class=\"c-address\">{}/s/{id}</code><p class=\"c-small c-muted\">Your copy is yours to change. This one stays as its owner shared it.</p></aside>",
 			icon("fork", 18),
 			escaped(&cloud.address)
 		)

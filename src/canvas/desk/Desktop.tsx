@@ -25,6 +25,7 @@ import { HomeLayer } from "./Home.tsx";
 import type { Camera, Mode, Tool } from "../../stage/face.ts";
 import { Stage, type StageHandle } from "../../stage/Stage.tsx";
 import { createCardPictures, pageParts, type CardPictures } from "../../stage/pictures.ts";
+import { fileAddress } from "../../bridge/addresses.ts";
 import { onTheCanvas, useClipboard } from "../../stage/clipboard.ts";
 import type { Role } from "./journey.ts";
 import { HostBar } from "../chrome/HostBar.tsx";
@@ -109,6 +110,7 @@ export function Desktop(props: DesktopProps) {
 			...pageParts,
 			engine: handle.engine,
 			address: async (card, width, size) => (await call("picture.get", { url: card, width, size, theme: deck.theme })).url ?? null,
+			still: (app) => (app.startsWith("#app/") ? fileAddress(app.split("?")[0]!, "still.jpg") : null),
 		}));
 		made.look();
 		return () => made.stop();
@@ -182,7 +184,7 @@ export function Desktop(props: DesktopProps) {
 	/** A link let go over nothing: the launcher asks for its target, its label and how it shows (3.9). */
 	// a side dot let go on nothing asks what to link to: an item of this canvas gets an arrow (the
 	// link command makes one when no show is given), anything else a link (C.8)
-	const chooseLinkTarget = (item: string) => setOverlay({ kind: "launcher", hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => {
+	const chooseLinkTarget = (item: string) => setOverlay({ kind: "launcher", hint: "Choose a link target", link: { show: "chip" }, pick: (href, how) => {
 		const here = href.startsWith(`#item/${props.canvas}/`);
 		stage()?.command("link", here ? { item, href, ...(how?.label ? { label: how.label } : {}) } : { item, href, ...how });
 	} });

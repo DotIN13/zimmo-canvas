@@ -37,8 +37,8 @@ function commands(typed: string): Row[] {
 		{ url: "", kind: "command", title: "New agent", where: "Command", run: newAgent, icon: UserPlus },
 		{ url: "", kind: "command", title: "Toggle theme", where: "Command", run: toggleTheme, icon: Moon },
 		{ url: "", kind: "command", title: "Show history", where: "Command", run: () => void openApp("history", { subject: `#canvas/${desktopName()}` }), icon: History },
-		...(desktopName() !== HOME ? [{ url: "", kind: "command", title: "Share this canvas", where: "Command", run: () => setOverlay({ kind: "share", canvas: desktopName() }), icon: Share2 } satisfies Row] : []),
-		{ url: "", kind: "command", title: "Open a shared canvas", where: "Command", run: () => setOverlay({ kind: "fork" }), icon: GitFork },
+		...(desktopName() !== HOME ? [{ url: "", kind: "command", title: "Share canvas", where: "Command", run: () => setOverlay({ kind: "share", canvas: desktopName() }), icon: Share2 } satisfies Row] : []),
+		{ url: "", kind: "command", title: "Open shared canvas", where: "Command", run: () => setOverlay({ kind: "fork" }), icon: GitFork },
 	];
 	const words = typed.toLowerCase();
 	return all.filter((row, at) => (at < 2 && words) || !words || row.title.toLowerCase().includes(words));
@@ -202,7 +202,7 @@ export function Launcher(props: { request: LauncherRequest; leaving: boolean }) 
 				</Show>
 				<div class="z-launcher-foot">
 					<span><Kbd keys="↵" /> {props.request.pick ? "Choose" : "Open"}</span>
-					<Show when={windowed(ordered()[chosen()])}><span class="z-launcher-hint-window"><Kbd keys="⌘↵" /> Open in a window</span></Show>
+					<Show when={windowed(ordered()[chosen()])}><span class="z-launcher-hint-window"><Kbd keys="⌘↵" /> Open in window</span></Show>
 					<span><Kbd keys="↑↓" /> Move</span>
 					<span><Kbd keys="esc" /> Close</span>
 				</div>

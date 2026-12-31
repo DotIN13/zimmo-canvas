@@ -20,9 +20,6 @@ function shape(tag: "svg" | "circle", attributes: Record<string, string | number
 	return made;
 }
 
-/** How far into its breath a face starts, in seconds, so a row of them does not breathe as one. */
-const breath = (name: string): number => [...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) % 32, 7) / 10;
-
 /** The face in a box `size` pixels across, line and dot and all. */
 export function agentFace(agent: Pick<Agent, "name" | "face"> | undefined, ring: Ring, size: number = rules.face.size): HTMLElement {
 	const unit = size / rules.face.size;
@@ -50,7 +47,7 @@ export function agentFace(agent: Pick<Agent, "name" | "face"> | undefined, ring:
 	disc.querySelector<HTMLElement>(".z-face")?.style.removeProperty("background");
 	return h(
 		"span",
-		{ class: "z-agent-face", "data-state": ring.state, style: `width:${size}px;height:${size}px;--z-unit:${unit}px;--z-late:${-breath(agent?.name ?? "")}s;--z-agent:${agent?.face?.color ?? "var(--z-accent)"}`, role: "img", "aria-label": `${agent?.name ?? "An agent"}: ${ringWords(ring)}` },
+		{ class: "z-agent-face", "data-state": ring.state, style: `width:${size}px;height:${size}px;--z-unit:${unit}px;--z-agent:${agent?.face?.color ?? "var(--z-accent)"}`, role: "img", "aria-label": `${agent?.name ?? "An agent"}: ${ringWords(ring)}` },
 		h("span", { class: "z-agent-body" }, line, disc),
 		h("span", { class: "z-agent-mark" }),
 	);

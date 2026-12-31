@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import rules from "../../rules/layers.json";
-import { layerOn, layersShown, solidBoxes } from "./layers.ts";
+import { inBoxes, layerOn, layersShown, solidBoxes } from "./layers.ts";
 
 describe("which layers show (D.16, rules/layers.json)", () => {
 	const agents = { name: "agents", builtin: true, layer: "layer.html" };
@@ -36,6 +36,12 @@ describe("the boxes a layer is solid in", () => {
 			{ x: 0, y: 3, width: 5, height: 5 },
 		]);
 		expect(solidBoxes("none")).toEqual([]);
+	});
+
+	it("a point is in a box, but not in the corner its radius rounds off, nor between two boxes", () => {
+		const boxes = [{ x: 10, y: 10, width: 40, height: 40, radius: 20 }, { x: 100, y: 10, width: 40, height: 40 }];
+		expect([[30, 30], [10, 30], [101, 11]].map(([x, y]) => inBoxes(boxes, x!, y!))).toEqual([true, true, true]);
+		expect([[12, 12], [48, 48], [75, 30], [30, 51]].map(([x, y]) => inBoxes(boxes, x!, y!))).toEqual([false, false, false, false]);
 	});
 
 	it("keeps no more boxes than the rules allow", () => {

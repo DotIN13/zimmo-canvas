@@ -21,6 +21,8 @@ export interface Piece {
 }
 
 export interface PiecePlace extends CardPlace {
+	/** The address of a file a link offers to download: the card itself does not load it. */
+	downloadUrl?(name: string): string;
 	/** The card's code version, put in the query of its own stylesheets and modules. */
 	version: string;
 }
@@ -79,7 +81,7 @@ function wholeAddresses(fragment: DocumentFragment, place: PiecePlace, fonts: st
 			const key = attribute.name.toLowerCase();
 			const loads = LOADS.includes(key) || ((key === "href" || key === "xlink:href") && (LOADS_BY_HREF.has(name) || (name === "a" && element.hasAttribute("download"))));
 			if (key === "srcset") element.setAttribute(attribute.name, srcsetFromCard(attribute.value, place));
-			else if (loads) element.setAttribute(attribute.name, fromCard(attribute.value, place));
+			else if (loads) element.setAttribute(attribute.name, fromCard(attribute.value, name === "a" && place.downloadUrl ? { ...place, fileUrl: place.downloadUrl } : place));
 			else if (key === "style" && /url\(/i.test(attribute.value)) element.setAttribute(attribute.name, cssFromCard(attribute.value, place));
 		}
 		if (name === "style") {

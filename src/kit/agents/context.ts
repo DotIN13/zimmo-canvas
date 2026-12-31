@@ -67,8 +67,8 @@ export function noContextWords(agent: Pick<Agent, "usage" | "can">): string | un
 	const context = agent.usage?.context;
 	if (typeof context?.used === "number" && typeof context?.max === "number" && context.max > 0) return undefined;
 	const usage = (agent.can as { usage?: string[] } | undefined)?.usage;
-	if (Array.isArray(usage) && !usage.includes("context")) return "This agent's runtime does not say how full its conversation is.";
-	return "No figures yet: how full the conversation is shows once its runtime has said, at the latest after its first answer.";
+	if (Array.isArray(usage) && !usage.includes("context")) return "This runtime does not report context usage.";
+	return "Context usage appears after the first reply.";
 }
 
 /** Whether the agent's runtime breaks its context window down. */
@@ -82,7 +82,7 @@ export function contextPanel(agent: Agent, held: ContextHeld, does: { changed():
 	const waiting: Child = h(
 		"div",
 		{ class: "z-context-wait" },
-		saysContext(agent) && !held.failed ? [h("span", { class: "z-spinner" }), h("span", { class: "z-muted" }, "Reading the context window")] : h("span", { class: "z-muted" }, held.failed || noContextWords(agent) || "This agent's runtime does not break its context window down."),
+		saysContext(agent) && !held.failed ? [h("span", { class: "z-spinner" }), h("span", { class: "z-muted" }, "Loading context usage")] : h("span", { class: "z-muted" }, held.failed || noContextWords(agent) || "No breakdown is available for this runtime."),
 	);
 	const broken = (shown: Breakdown): Child => [
 		h(
@@ -105,7 +105,7 @@ export function contextPanel(agent: Agent, held: ContextHeld, does: { changed():
 						h("span", { class: `z-context-swatch z-context-${part.kind}`, style: `background:${colourOf(part, at)}` }),
 						h("span", { class: "z-context-name" }, part.name),
 						h("span", { class: "z-context-tokens" }, tokensWords(part.tokens)),
-						h("span", { class: "z-context-share", title: part.kind === "deferred" ? "Not in the window until used" : undefined }, part.kind === "deferred" ? "later" : shareWords(part.tokens, max)),
+						h("span", { class: "z-context-share", title: part.kind === "deferred" ? "Loaded when used" : undefined }, part.kind === "deferred" ? "later" : shareWords(part.tokens, max)),
 						h("span", { class: "z-context-turn" }, inside && icon(ChevronRight, 13)),
 					),
 					open && inside && h("div", { class: "z-context-items" }, inside.map((item) => h("div", { class: "z-context-item" }, h("span", null, item.name), h("span", { class: "z-context-tokens" }, tokensWords(item.tokens))))),
@@ -116,7 +116,7 @@ export function contextPanel(agent: Agent, held: ContextHeld, does: { changed():
 	return h(
 		"div",
 		{ class: "z-glass z-menu z-pop z-context", role: "dialog", "aria-label": "Context window" },
-		h("div", { class: "z-context-head" }, h("strong", null, "Context"), max > 0 ? h("span", { class: "z-muted" }, `${tokensWords(used)} of ${tokensWords(max)} tokens, ${shareWords(used, max)}`) : h("span", { class: "z-muted" }, "No figures")),
+		h("div", { class: "z-context-head" }, h("strong", null, "Context"), max > 0 ? h("span", { class: "z-muted" }, `${tokensWords(used)} of ${tokensWords(max)} tokens, ${shareWords(used, max)}`) : h("span", { class: "z-muted" }, "No data")),
 		held.breakdown ? broken(held.breakdown) : waiting,
 		h("div", { class: "z-context-foot" }, h("button", { class: "z-button z-button-small", type: "button", onclick: () => (does.close(), does.usage()) }, icon(Gauge, 13), "Usage and plan limits")),
 	);

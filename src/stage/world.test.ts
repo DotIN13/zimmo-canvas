@@ -34,6 +34,7 @@ function page(engine: "chromium" | "webkit" | "other" = "chromium") {
 			setView: (patch) => void mounted.views.push({ ...patch }),
 			refresh: (version) => void mounted.log.push(`refresh ${version}`),
 			restyle: (version) => void mounted.log.push(`restyle ${version}`),
+			assetChanged: (url) => void mounted.log.push(`asset ${url}`),
 			stateChanged: (keys) => void mounted.log.push(`state ${keys.join("+")}`),
 			runControl: async (name) => `${url} ran ${name}`,
 			holdsFocus: () => mounted.typing,
@@ -264,4 +265,11 @@ test("destroyed, every host is taken down and the layer is empty", () => {
 	world.destroy();
 	expect(made.every((mounted) => mounted.disposed)).toBe(true);
 	expect(layer.children).toHaveLength(0);
+});
+
+test("a changed asset is told to every card, which knows whether it loads it, and to no app", () => {
+	const { world, made } = page();
+	world.place(table(row(1, HostState.Shown), row(2, HostState.Shown), row(3, HostState.Near)));
+	world.assetChanged("#asset/m/elf.glb");
+	expect(made.map((mounted) => mounted.log)).toEqual([["asset #asset/m/elf.glb"], [], ["asset #asset/m/elf.glb"]]);
 });

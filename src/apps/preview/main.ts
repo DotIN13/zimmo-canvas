@@ -236,7 +236,7 @@ async function openFile(url: string): Promise<void> {
 	function fillColorMenu(): void {
 		const tool = ctx.tool === "select" || ctx.tool === "sign" ? null : ctx.tool;
 		colorMenu.replaceChildren();
-		if (!tool) return void colorMenu.append(h("p", { class: "a-hint" }, "Pick a tool first: each keeps its own colour and width."));
+		if (!tool) return void colorMenu.append(h("p", { class: "a-hint" }, "Select a tool to set its colour and width"));
 		const look = toolLook(ctx, tool);
 		colorMenu.append(h("div", { class: "p-color-row" }, COLORS.map((c) => {
 			const b = h("button", { class: `p-swatch${look.color === c.value ? " p-on" : ""}`, type: "button", title: c.name, "aria-label": c.name, onclick: () => (rememberTool(ctx, tool, { color: c.value }), fillColorMenu(), drawTop()) });
@@ -246,10 +246,10 @@ async function openFile(url: string): Promise<void> {
 		const sizes = tool === "text" ? SIZES : look.width !== undefined ? WIDTHS : null;
 		if (sizes) colorMenu.append(h("div", { class: "p-color-row" }, (sizes as readonly number[]).map((w, i) => h("button", { class: `p-width${look.width === w ? " p-on" : ""}${tool === "text" ? " p-letter" : ""}`, type: "button", title: tool === "text" ? `Size ${w}` : `Width ${w}`, onclick: () => (rememberTool(ctx, tool, { width: w }), fillColorMenu()) }, tool === "text" ? ["S", "M", "L"][i]! : h("i", { style: `height:${w + 1}px` })))));
 	}
-	const zoomLabel = h("button", { class: "z-button z-button-small p-zoom", type: "button", title: "Fit the width, fit a page" });
+	const zoomLabel = h("button", { class: "z-button z-button-small p-zoom", type: "button", title: "Zoom" });
 	const zoomHolder = withMenu(zoomLabel, () => [
-		{ label: "Fit the width", press: () => setZoom(ctx, "width") },
-		{ label: "Fit a page", press: () => setZoom(ctx, "page") },
+		{ label: "Fit width", press: () => setZoom(ctx, "width") },
+		{ label: "Fit page", press: () => setZoom(ctx, "page") },
 		{ label: "100%", press: () => setZoom(ctx, 1) },
 		{ label: "150%", press: () => setZoom(ctx, 1.5) },
 	], "Zoom");
@@ -262,8 +262,8 @@ async function openFile(url: string): Promise<void> {
 	const more = h("button", { class: "z-icon-button", type: "button", title: "More", "aria-label": "More" }, icon(Ellipsis, ICON.button));
 	const moreHolder = withMenu(more, () => [
 		{ label: "Open another PDF", press: () => openHere(zimmo, null) },
-		{ label: "Take the page being read out as a PDF", press: () => void extract([ctx.pos]) },
-		{ label: "Add pages of another PDF", press: () => void addFrom(null) },
+		{ label: "Extract current page", press: () => void extract([ctx.pos]) },
+		{ label: "Insert pages from PDF", press: () => void addFrom(null) },
 		{ label: "Undo", press: () => void undo() },
 		{ label: "Redo", press: () => void undo(true) },
 	], "More");

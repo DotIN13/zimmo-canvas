@@ -294,10 +294,10 @@ const modes = choice(
 	"How the page shows",
 );
 const more = withMenu(
-	iconButton(Ellipsis, "Rename or delete this document", () => undefined),
+	iconButton(Ellipsis, "Document options", () => undefined),
 	() => [
 		{ label: "Rename", icon: PenLine, press: () => void rename() },
-		{ label: "Move to the trash", icon: Trash2, press: () => void remove() },
+		{ label: "Move to trash", icon: Trash2, press: () => void remove() },
 	],
 	"This document",
 );
@@ -610,7 +610,7 @@ async function rename(): Promise<void> {
 async function remove(): Promise<void> {
 	if (!open) return;
 	const gone = open.path;
-	const agreed = await askFirst({ title: `Move ${lastPart(gone)} to the trash?`, words: "It waits in the deck's trash for 30 days, then it is gone.", action: "Move to the trash", danger: true });
+	const agreed = await askFirst({ title: `Move ${lastPart(gone)} to the trash?`, words: "It waits in the deck's trash for 30 days, then it is gone.", action: "Move to trash", danger: true });
 	if (!agreed) return;
 	clearTimeout(syncSoon);
 	if (!(await attempt(zimmo.call("file.remove", { url: gone }), "Moved to the trash"))) return;

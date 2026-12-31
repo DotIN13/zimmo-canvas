@@ -119,7 +119,7 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 		const link = kept?.out[which];
 		if (!kept || !link || !offers.pickLink) return;
 		offers.pickLink({
-			hint: link.exists ? "Point this link at what?" : `${link.target} is missing. Point the link at what?`,
+			hint: link.exists ? "Choose a link target" : `${link.target} is missing. Choose a new target`,
 			link: { ...(link.label ? { label: link.label } : {}), show: link.show ?? "chip" },
 			pick: (href, how) => {
 				void call("link.resolve", { url: href }).catch(() => undefined).then((target) => {
@@ -131,7 +131,7 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 	};
 	const addLink = () => {
 		const id = selected();
-		if (id) offers.pickLink?.({ hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { item: id, href, ...how }) });
+		if (id) offers.pickLink?.({ hint: "Choose a link target", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { item: id, href, ...how }) });
 	};
 
 	// ---- where the bar sits: just above the item's top left corner, kept on the screen
@@ -164,7 +164,7 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 							{(info) => (
 								<>
 									<Show when={offers.inspect}><button class="z-text-button" onClick={() => offers.inspect!(info().url)}><Icon icon={SlidersHorizontal} size={14} /> State and controls</button></Show>
-									<Show when={offers.openWindow}><button class="z-text-button" onClick={() => offers.openWindow!(info().url)}><Icon icon={Maximize2} size={14} /> Open in a window</button></Show>
+									<Show when={offers.openWindow}><button class="z-text-button" onClick={() => offers.openWindow!(info().url)}><Icon icon={Maximize2} size={14} /> Open in window</button></Show>
 								</>
 							)}
 						</Show>
@@ -188,7 +188,7 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 					</div>
 					<Show when={open() === "in"}>
 						<div class="z-glass z-menu z-pop z-links-in">
-							<div class="z-label z-menu-label">{now()?.into.length === 1 ? "1 link points here" : `${now()?.into.length ?? 0} links point here`}</div>
+							<div class="z-label z-menu-label">{now()?.into.length === 1 ? "1 incoming link" : `${now()?.into.length ?? 0} incoming links`}</div>
 							<For each={now()?.into ?? []}>
 								{(link) => (
 									<button class="z-menu-item" onClick={() => holder.open(link.item)}>
@@ -213,14 +213,14 @@ export function ItemBar(props: { stage: StageHandle; onCopy(): void }) {
 									<input class="z-input" value={link().label ?? ""} placeholder="None" onChange={(event) => change(open() as number, { label: event.currentTarget.value.trim() })} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); event.stopPropagation(); }} />
 								</label>
 								<div class="z-link-field">
-									<span class="z-muted">Shows as</span>
+									<span class="z-muted">Display as</span>
 									<div class="z-seg z-seg-plain z-seg-small" role="group" aria-label="How the link shows">
 										<For each={SHOWS}>{([show, label]) => <button class={{ "z-seg-on": (link().show ?? "chip") === show }} onClick={() => change(open() as number, { show })}>{label}</button>}</For>
 									</div>
 								</div>
 								<div class="z-link-actions">
-									<button class="z-button z-button-small" disabled={!link().exists} onClick={() => holder.open(link().href)}><Icon icon={ArrowUpRight} size={14} /> Follow</button>
-									<Show when={offers.pickLink}><button class={["z-button z-button-small", { "z-button-primary": !link().exists }]} onClick={() => retarget(open() as number)}><Icon icon={Replace} size={14} /> {link().exists ? "Change target" : "Point it elsewhere"}</button></Show>
+									<button class="z-button z-button-small" disabled={!link().exists} onClick={() => holder.open(link().href)}><Icon icon={ArrowUpRight} size={14} /> Open</button>
+									<Show when={offers.pickLink}><button class={["z-button z-button-small", { "z-button-primary": !link().exists }]} onClick={() => retarget(open() as number)}><Icon icon={Replace} size={14} /> {link().exists ? "Change target" : "Choose new target"}</button></Show>
 									<span class="z-space" />
 									<button class="z-button z-button-small z-button-danger" onClick={() => remove(open() as number)}><Icon icon={Trash2} size={14} /> Remove</button>
 								</div>

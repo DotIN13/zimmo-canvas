@@ -80,7 +80,7 @@ export interface Holder {
 	send(canvas: string, bytes: Uint8Array): void;
 	/**
 	 * Hears what the holder says, by the API's event names: "canvas.changed" (it changed, from anyone),
-	 * "link.broken", what a card or an app is told ("card.changed", "state.changed", "open.changed",
+	 * "link.broken", what a card or an app is told ("card.changed", "asset.changed", "state.changed", "open.changed",
 	 * "control.request"), and "canvas.replaced": another history took the canvas's name, and what
 	 * the page holds is of the one that left (B.7).
 	 */

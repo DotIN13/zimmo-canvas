@@ -2673,6 +2673,10 @@ export interface Events {
 		version?: string;
 		caller?: Caller;
 	};
+	/** A file in assets/ was written or removed; a card that loads it starts again. */
+	"asset.changed": {
+		url?: Url;
+	};
 	/** A card's or app's state changed; the card hears it. */
 	"state.changed": {
 		url?: Url;

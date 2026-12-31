@@ -48,6 +48,8 @@ export interface World {
 	setMoving(moving: boolean): void;
 	/** A card's parts changed: it refreshes, or restyles when only stylesheets did. */
 	cardChanged(url: Url, files: string[], version: string): void;
+	/** An asset of the deck changed: the cards that load it start again. */
+	assetChanged(url: Url): void;
 	stateChanged(url: Url, keys: string[], state: Record<string, Json>, caller: Caller): void;
 	/** A file apps on the canvas are opened on changed (D.10): each such app's page hears on("open"). */
 	openChanged(open: string, version: string, caller: Caller): void;
@@ -313,6 +315,9 @@ export function createWorldWith(parts: WorldParts): CreateWorld {
 					if (restyle) slot.mounted.restyle(version);
 					else slot.mounted.refresh(version);
 				}
+			},
+			assetChanged(url) {
+				for (const slot of list) if (slot.entry.kind === "card") slot.mounted.assetChanged?.(url);
 			},
 			stateChanged(url, keys, state, caller) {
 				// an app opened on something hears its own state's changes and the app's (D.12)

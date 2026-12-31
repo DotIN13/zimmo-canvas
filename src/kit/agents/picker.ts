@@ -61,14 +61,14 @@ export function findMenu(held: FindHeld, does: { typed(query: string): void; pic
 	};
 	return h(
 		"div",
-		{ class: "z-glass z-menu z-pop z-mentions z-find", role: "dialog", "aria-label": "Talk about what?" },
-		h("input", { class: "z-input z-find-field", type: "text", placeholder: "Talk about what? A canvas, a card, an app", "aria-label": "Find something to talk about", value: held.query, oninput: (event: Event) => does.typed((event.currentTarget as HTMLInputElement).value), onkeydown: key }),
+		{ class: "z-glass z-menu z-pop z-mentions z-find", role: "dialog", "aria-label": "Add context" },
+		h("input", { class: "z-input z-find-field", type: "text", placeholder: "Search canvases, cards and apps", "aria-label": "Search canvases, cards and apps", value: held.query, oninput: (event: Event) => does.typed((event.currentTarget as HTMLInputElement).value), onkeydown: key }),
 		h(
 			"div",
 			{ class: "z-find-list", role: "listbox" },
 			held.found.length
 				? held.found.map((one, at) => h("button", { class: `z-menu-item${at === marked ? " z-on" : ""}`, type: "button", role: "option", "aria-selected": String(at === marked), onclick: () => does.pick(one) }, icon(iconOf(one.url), 15), h("span", { class: "z-menu-words" }, one.title, one.where ? h("span", { class: "z-muted" }, one.where) : null)))
-				: h("p", { class: "z-find-none z-muted" }, held.reading ? "Looking" : held.query ? "Nothing by that name" : "Nothing to choose from yet"),
+				: h("p", { class: "z-find-none z-muted" }, held.reading ? "Searching" : held.query ? "No results" : "No items"),
 		),
 	);
 }

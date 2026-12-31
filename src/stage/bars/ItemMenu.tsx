@@ -34,13 +34,13 @@ export function ItemMenu(props: { stage: StageHandle; at: MenuAt; leaving?: bool
 						[ArrowDownToLine, "Send to back", run("send-to-back"), "⌥["],
 						...(selected().length > 1 ? ([[Group, "Group", run("group"), "⌘G"]] as Line[]) : ([[Ungroup, "Ungroup", run("ungroup"), "⇧⌘G"]] as Line[])),
 						null,
-						...(offers.pickLink ? ([[Link, "Link to", () => offers.pickLink!({ hint: "Link to what?", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { href, ...how }) })]] as Line[]) : []),
+						...(offers.pickLink ? ([[Link, "Add link", () => offers.pickLink!({ hint: "Choose a link target", link: { show: "chip" }, pick: (href, how) => props.stage.command("link", { href, ...how }) })]] as Line[]) : []),
 						...(host()?.kind === "card" && props.stage.holder.measured && props.stage.world.fits(host()!.id) === false ? ([[MoveVertical, "Fit height to contents", () => void props.stage.command("set", { ids: [host()!.id], fields: { grow: true } })]] as Line[]) : []),
-						...(host() && offers.openWindow ? ([[Maximize2, "Open in a window", () => offers.openWindow!(host()!.url)]] as Line[]) : []),
+						...(host() && offers.openWindow ? ([[Maximize2, "Open in window", () => offers.openWindow!(host()!.url)]] as Line[]) : []),
 						null,
 						[Trash2, "Delete", run("delete"), "⌫"],
 					] as Line[])
-				: offers.history ? ([null, [History, "History of this canvas", () => offers.history!(props.stage.canvas)]] as Line[]) : []),
+				: offers.history ? ([null, [History, "Canvas history", () => offers.history!(props.stage.canvas)]] as Line[]) : []),
 		];
 	};
 	onSettled(() => {

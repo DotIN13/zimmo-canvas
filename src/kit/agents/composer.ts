@@ -22,11 +22,11 @@ import { face } from "../../apps/shared/face.ts";
 import { askFirst, notice } from "../../apps/shared/panels.ts";
 import { filesToSend, putFile } from "../../apps/shared/upload.ts";
 import { quoteOf } from "./words.ts";
-import { commandAnswer, commandMenu, dictation, dictationButton, matchingCommands, modelChip, newModelHeld, queueCard, typedCommand, usageRing } from "./composer-parts.ts";
+import { commandAnswer, commandMenu, dictation, dictationButton, matchingCommands, modelChip, newModelHeld, newQueueHeld, queueCard, typedCommand, usageRing } from "./composer-parts.ts";
 import { newContextHeld, saysContext, type Breakdown } from "./context.ts";
 import type { Agents } from "./live.ts";
 import { agentMenu, findMenu, iconOf, newFindHeld, type FindHeld } from "./picker.ts";
-import { payerOf, payersOf, readRuntimes } from "./paying.ts";
+import { payerOf, payersOf, readRuntimes, type Payer } from "./paying.ts";
 import type { Talk } from "./talk.ts";
 import { tried } from "./tried.ts";
 
@@ -102,6 +102,8 @@ export interface Composer {
 	focus(): void;
 	/** Puts words in the field, in place of what it held. */
 	write(words: string): void;
+	/** Who can pay for the agent, which of them does, and the way to change it; they are read again, and `again` is called when that is done. */
+	payers(again?: () => void): { list: Payer[]; now: string; pay(account: string): void };
 	/** Draws it again: what it is about, or who it talks to, changed outside it. */
 	draw(): void;
 	dispose(): void;
@@ -143,6 +145,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 	let finding: FindHeld | null = null;
 	const model = newModelHeld();
 	const context = newContextHeld();
+	const queue = newQueueHeld();
 	let disposed = false;
 	let current: Talk | undefined;
 	let stopTalk: (() => void) | undefined;
@@ -233,7 +236,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 			.catch(() => mine === asked && ((model.models = []), draw()));
 	};
 	/** Who can pay for an agent of its runtime: read ahead, so the menu opens whole, and again each time it opens. */
-	const readPayers = () => {
+	const readPayers = (then?: () => void) => {
 		const who = agent();
 		if (!who) return;
 		void readRuntimes(zimmo)
@@ -241,6 +244,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 				if (current?.agent !== who.id || disposed) return;
 				model.payers = payersOf(list.find((one) => one.runtime === who.runtime));
 				draw();
+				then?.();
 			})
 			.catch(() => undefined);
 	};
@@ -474,7 +478,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		const offered = listing();
 		const picking = mentioned();
 		const quoting = marked();
-		const from = JSON.stringify([who, subjects, quoting, attachments, uploads.map((one) => [one.name, one.sent]), sending, answer, mention, offered, commandChosen, choosing, finding, model, context, speech.listening(), field.value.trim() !== "", busy, steers]);
+		const from = JSON.stringify([who, subjects, quoting, attachments, uploads.map((one) => [one.name, one.sent]), sending, answer, mention, offered, commandChosen, choosing, finding, model, context, queue, speech.listening(), field.value.trim() !== "", busy, steers]);
 		if (from === drawnFrom) return;
 		drawnFrom = from;
 
@@ -504,7 +508,9 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		morph(
 			waiting,
 			who &&
-				queueCard(who, {
+				queueCard(who, queue, {
+					move: (turn, to) => void talk!.move(turn, to).catch((error) => ((queue.moved = null), draw(), notice(said(error), true))),
+					changed: draw,
 					act: (action, turn) => void tried(talk!.queued(action, turn)).then(() => field.focus()),
 					// its words go back to the field to change, and it leaves the queue
 					edit: (one: Queued) => void talk!.queued("remove", one.turn).then(() => (write(one.message), field.focus()), (error) => notice(said(error), true)),
@@ -521,7 +527,7 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 						close: closeFind,
 					})
 				: choosing !== null
-					? agentMenu(agents.all(), choosing, (one) => pickMention(one.id), "Talk to which agent?")
+					? agentMenu(agents.all(), choosing, (one) => pickMention(one.id), "Choose an agent")
 					: offered.length > 0
 						? commandMenu(offered, Math.min(commandChosen, offered.length - 1), (one) => pickCommand(one.name))
 						: agentMenu(picking, mention?.chosen ?? 0, (one) => pickMention(one.id)),
@@ -604,6 +610,15 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		element,
 		focus: () => field.focus(),
 		write,
+		payers(again) {
+			readPayers(again);
+			const who = agent();
+			return {
+				list: who ? model.payers : [],
+				now: who ? payerOf(who, model.payers) : "",
+				pay: (account) => void (who && tried(pay(agents.get(who.id) ?? who, account))),
+			};
+		},
 		draw,
 		dispose() {
 			disposed = true;

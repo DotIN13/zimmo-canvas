@@ -122,6 +122,60 @@ describe("the chat with one agent (3.5, 3.6)", () => {
 		expect(shown.element.querySelector(".z-model-menu")).toBeNull();
 	});
 
+	it("has the accounts in its own menu too, marks the one that pays, and changes it there", async () => {
+		const made = deck({
+			agents: [agent("ada", { runtime: "codex" })],
+			answers: {
+				"runtime.list": () => [{ runtime: "codex", title: "Codex", ready: true, accounts: [{ id: "c1", title: "Work key", kind: "api" }] }],
+				"agent.update": ({ set }: { set: object }) => {
+					const next = { ...made.held.agents[0]!, ...set };
+					made.changed(next);
+					return next;
+				},
+			},
+		});
+		let managed = 0;
+		const shown = await chatWith(made, { accounts: () => void managed++ });
+		const more = shown.element.querySelector<HTMLButtonElement>(".z-chat-more")!;
+		const choices = () => [...shown.element.querySelectorAll<HTMLButtonElement>('.z-chat-head [role="menuitemradio"]')];
+		const marks = () => choices().map((one) => [one.querySelector(".a-menu-label")!.textContent, one.getAttribute("aria-checked")]);
+		more.click();
+		expect(marks()).toEqual([["Server's Codex login", "true"], ["Work key", "false"]]);
+		choices()[1]!.click();
+		await settled(40);
+		expect(made.core.named("agent.update").map((one) => (one.args as { set: object }).set)).toEqual([{ account: "c1" }]);
+		more.click();
+		expect(marks()).toEqual([["Server's Codex login", "false"], ["Work key", "true"]]);
+		[...shown.element.querySelectorAll<HTMLButtonElement>(".z-chat-head .z-menu-item")].find((one) => one.textContent === "Manage accounts")!.click();
+		expect(managed).toBe(1);
+	});
+
+	it("moves a waiting message with the keys of its grip, shown at once and put back when the core refuses", async () => {
+		const waits = ["a", "b", "c"].map((turn) => ({ turn, message: `say ${turn}`, time: 1 }));
+		let refuse = false;
+		const made = deck({
+			agents: [agent("ada", { status: "working", queue: waits } as never)],
+			answers: { "agent.queue": () => { if (refuse) throw new Error("no"); return []; } },
+		});
+		const shown = await chatWith(made);
+		const words = () => [...shown.element.querySelectorAll(".z-composer-queued-words")].map((one) => one.textContent);
+		const grip = (at: number) => shown.element.querySelectorAll<HTMLElement>(".z-composer-grip")[at]!;
+		press(grip(0), "ArrowUp");
+		press(grip(0), "ArrowDown");
+		expect(words()).toEqual(["say b", "say a", "say c"]);
+		expect(document.activeElement).toBe(grip(1));
+		await settled();
+		expect(made.core.named("agent.queue").map((one) => one.args)).toEqual([{ agent: "ada", action: "move", turn: "a", to: 1 }]);
+		made.changed({ ...made.held.agents[0]!, queue: [waits[1], waits[0], waits[2]] } as never);
+		await settled();
+		expect(words()).toEqual(["say b", "say a", "say c"]);
+		refuse = true;
+		press(grip(2), "ArrowUp");
+		expect(words()).toEqual(["say b", "say c", "say a"]);
+		await settled();
+		expect(words()).toEqual(["say b", "say a", "say c"]);
+	});
+
 	it("has one button: it stops the agent while it works and nothing is written, and sends what is written", async () => {
 		const made = deck({ agents: [agent("ada", { status: "working" })] });
 		const shown = await chatWith(made);

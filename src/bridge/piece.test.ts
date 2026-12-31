@@ -89,3 +89,10 @@ test("the card's own stylesheets carry its version, and its styles have their ad
 	expect(css).toContain("url(/assets/shared/fig.woff2)");
 	expect(piece.fonts).toEqual(['@font-face { font-family: "Fig"; src: url(/assets/shared/fig.woff2) }']);
 });
+
+test("a file a link offers to download is asked for apart from what the card loads", () => {
+	const loaded: string[] = [];
+	const offered: string[] = [];
+	readPiece(`<img src="#asset/a.png"><a href="#asset/b.zip" download>Take it</a>`, { ...place, fileUrl: (name) => (loaded.push(name), name), downloadUrl: (name) => (offered.push(name), name) });
+	expect([loaded, offered]).toEqual([["#asset/a.png"], ["#asset/b.zip"]]);
+});

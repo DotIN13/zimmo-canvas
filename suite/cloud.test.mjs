@@ -141,7 +141,7 @@ test("a canvas is made, renamed, trashed and brought back from the browser, and 
 	// back whole, with its tile in the group it stood in. A page that had it open loads itself again then
 	// (B.7), so this one does nothing more with it
 	await page.locator(".zc-canvas-more").click();
-	await page.locator(".zc-canvas-menu >> text=Move to the trash").click();
+	await page.locator(".zc-canvas-menu >> text=Move to trash").click();
 	await page.locator(".z-home-new").waitFor({ timeout: 10_000 });
 	await page.locator(".z-notice:has-text('Moved Made in the browser to the trash') >> text=Undo").click();
 	await until(async () => (await listed()).includes("untitled-canvas: Made in the browser (New)"), 15_000, "the canvas back on the machine");

@@ -531,7 +531,7 @@ export function opencode(wire: Wire): Runtime {
 			const said = await call("GET", `/api/command?${at(member.cwd)}`);
 			commands = (Array.isArray(said?.data) ? said.data : []).map((one: Json) => String(one.name));
 			const theirs = commands.filter((name) => name !== "compact").map((name) => ({ name, args: "", about: "", from: "runtime" }));
-			wire.say({ type: "commands", commands: [{ name: "compact", args: "", about: "Shorten the conversation", from: "runtime" }, ...theirs] });
+			wire.say({ type: "commands", commands: [{ name: "compact", args: "", about: "Compact the conversation into a summary", from: "runtime" }, ...theirs] });
 		} catch (error) {
 			console.error(error);
 		}

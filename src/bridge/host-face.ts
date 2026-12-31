@@ -49,6 +49,8 @@ export interface Mounted {
 	refresh(version: string): void;
 	/** Only a style part changed: restyles in place. */
 	restyle(version: string): void;
+	/** An asset of the deck changed: a card that loads it starts again. */
+	assetChanged?(url: Url): void;
 	/** `url` is what the change was heard under: an instance's own URL for its own state (D.12). */
 	stateChanged(keys: string[], state: Record<string, Json>, caller: Caller, url?: Url): void;
 	/** What it is opened on changed (D.10): its page hears on("open"). */

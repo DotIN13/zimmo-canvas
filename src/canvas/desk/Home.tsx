@@ -244,7 +244,7 @@ export function HomeLayer(props: { stage: StageHandle; mode: Mode }) {
 						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void openUrl(`#canvas/${open().canvas}`); }}><Icon icon={LogIn} class="z-muted" /> Open</button>
 						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); openInNewTab(open().canvas); }}><Icon icon={SquareArrowOutUpRight} class="z-muted" /> Open in a new browser tab</button>
 						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); setNaming(open().tile); }}><Icon icon={TextCursorInput} class="z-muted" /> Rename</button>
-						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void trashCanvas(open().canvas); }}><Icon icon={Trash2} class="z-muted" /> Move to the trash</button>
+						<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(null); void trashCanvas(open().canvas); }}><Icon icon={Trash2} class="z-muted" /> Move to trash</button>
 					</div>
 				)}
 			</Show>

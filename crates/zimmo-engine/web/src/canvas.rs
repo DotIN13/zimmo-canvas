@@ -135,6 +135,9 @@ pub struct Canvas {
 	panned: (f64, f64),
 	throw: Option<Coast>,
 	last_frame: Option<f64>,
+	/// The camera moved since the last frame, and when it last did.
+	camera_changed: bool,
+	camera_moved_at: f64,
 	zoom_changed: bool,
 	zoomed_at: f64,
 	zooming: bool,
@@ -206,6 +209,8 @@ impl Canvas {
 			panned: (0.0, 0.0),
 			throw: None,
 			last_frame: None,
+			camera_changed: false,
+			camera_moved_at: f64::NEG_INFINITY,
 			zoom_changed: false,
 			zoomed_at: f64::NEG_INFINITY,
 			zooming: false,
@@ -540,6 +545,8 @@ impl Canvas {
 	pub fn set_camera(&mut self, camera: Camera) {
 		self.stop_moving();
 		self.move_camera(camera);
+		// a jump, not a move: the cards there start at once
+		self.camera_changed = false;
 	}
 
 	fn move_camera(&mut self, camera: Camera) {
@@ -547,6 +554,7 @@ impl Canvas {
 		if camera == self.camera {
 			return;
 		}
+		self.camera_changed = true;
 		self.zoom_changed |= camera.zoom != self.camera.zoom;
 		self.camera = camera;
 		self.dirty = true;
@@ -884,13 +892,20 @@ impl Canvas {
 			self.wanted = (want.to_bits(), now);
 		}
 		self.note_camera();
+		// no card starts or goes while the camera moves; the frame after it rests places them again
+		if std::mem::take(&mut self.camera_changed) {
+			self.camera_moved_at = now;
+		}
+		let travelling = self.coast.is_some() || self.glide.is_some() || now - self.camera_moved_at < self.feel.rest_after;
+		self.dirty |= travelling != self.hosts.moving;
+		self.hosts.moving = travelling;
 		// The view is whole when the tiles it needs at the scale wanted are all held: this frame
 		// lays them down, or an earlier one did, since a tile that comes always asks for a frame.
 		// A canvas with nothing on it needs none.
 		let covered = self.screen.covers(self.camera, self.size.0, self.size.1, want);
 		let whole = covered || self.scene.extent().is_none();
 		let waiting = !covered || !self.landing.is_empty();
-		let moving = self.coast.is_some() || self.glide.is_some() || zooming || waiting || self.holds.waiting();
+		let moving = self.coast.is_some() || self.glide.is_some() || zooming || travelling || waiting || self.holds.waiting();
 		if moving {
 			(self.moved_at, self.rested) = (now, false);
 		}

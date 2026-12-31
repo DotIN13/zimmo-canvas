@@ -203,7 +203,7 @@ export function chatWindows(zimmo: Bridge, agents: Agents, layer: ChatsHost): Ch
 			...(tab ? { tab } : {}),
 			close: () => close(id),
 			minimize: () => void minimize(one),
-			menu: () => ((isChanged(one.left) || one.given) && !layer.narrow() ? [{ label: "Put back beside its face", icon: Undo2, press: () => (leave(one, {}, true), layer.changed()) }] : []),
+			menu: () => ((isChanged(one.left) || one.given) && !layer.narrow() ? [{ label: "Reset position", icon: Undo2, press: () => (leave(one, {}, true), layer.changed()) }] : []),
 		});
 		const handling = {
 			// a sheet fills the foot of a phone's screen, and what is kept is how a wide screen was left

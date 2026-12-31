@@ -380,6 +380,9 @@ Not built, or not measured:
     question answerable where it shows) carried over into the kit's chat and peek.
   - A layer is an iframe cut with `clip-path`, not a set of small frames: one page keeps one
     state and can animate a face across the screen, and the clip is what lets a press through.
+    Since 2026-12-22 ZimmoCanvas's own layer is not cut where the only pointer is a mouse: the cut
+    was a mask worked out again at every move of a face, at work or under the mouse. Unseen
+    catchers over the solid boxes hand it the pointer (`src/canvas/desk/layer-cut.ts`).
     A blur behind glass does not reach through an iframe, so the layer's panels are nearly
     opaque, and their shadows are short enough to fit the margin of their solid box.
   - Which chat is open is in the workspace, so links and other screens open it; where faces

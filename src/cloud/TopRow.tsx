@@ -71,12 +71,12 @@ export function TopRow(props: { canvas: string | null; mode?: Mode; onMode?(mode
 									<input aria-label="This canvas's title" ref={(element) => { element.value = titleOf(canvas()); focusWhenShown(element); }} onKeyDown={(event) => { if (event.key === "Enter") rename(canvas(), event.currentTarget.value); else if (event.key === "Escape") setRenaming(null); event.stopPropagation(); }} onBlur={(event) => { if (renaming() === canvas()) rename(canvas(), event.currentTarget.value); }} spellcheck={false} />
 								</span>
 							</Show>
-							<button class={["z-glass z-bar zc-canvas-more", { "z-on": menu() }]} title="Rename this canvas, share it to edit together, or move it to the trash" aria-haspopup="menu" aria-expanded={menu() ? "true" : "false"} onClick={() => setMenu(!menu())}><Icon icon={Ellipsis} /></button>
+							<button class={["z-glass z-bar zc-canvas-more", { "z-on": menu() }]} title="Canvas options" aria-haspopup="menu" aria-expanded={menu() ? "true" : "false"} onClick={() => setMenu(!menu())}><Icon icon={Ellipsis} /></button>
 							<Show when={menuShown.value()}>
 								<div class={["z-menu z-glass zc-canvas-menu", { "z-leaving": menuShown.leaving() }]} role="menu">
 									<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(false); setRenaming(canvas()); }}><Icon icon={TextCursorInput} class="z-muted" /> Rename</button>
 									<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(false); setTogether(canvas()); }}><Icon icon={Users} class="z-muted" /> Edit together</button>
-									<button class="z-menu-item" role="menuitem" onClick={() => void trash(canvas())}><Icon icon={Trash2} class="z-muted" /> Move to the trash</button>
+									<button class="z-menu-item" role="menuitem" onClick={() => void trash(canvas())}><Icon icon={Trash2} class="z-muted" /> Move to trash</button>
 								</div>
 							</Show>
 						</>

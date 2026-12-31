@@ -177,6 +177,7 @@ pub static EVENTS: &[EventInfo] = &[
     EventInfo { name: "deck.changed", audience: Audience::Everyone },
     EventInfo { name: "canvas.changed", audience: Audience::Everyone },
     EventInfo { name: "card.changed", audience: Audience::Everyone },
+    EventInfo { name: "asset.changed", audience: Audience::Everyone },
     EventInfo { name: "state.changed", audience: Audience::Everyone },
     EventInfo { name: "exposure.changed", audience: Audience::Everyone },
     EventInfo { name: "control.request", audience: Audience::Person },

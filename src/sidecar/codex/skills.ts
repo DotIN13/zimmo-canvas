@@ -92,8 +92,8 @@ export function skillCommandsOf(options: Json, listed: Json[] | null): SkillComm
 /** The commands line: Codex's own two, then the skills. */
 export function commandsOf(skills: SkillCommand[]): Json[] {
 	return [
-		{ name: "compact", args: "", about: "Shorten the conversation, keeping a summary of it", from: "runtime" },
-		{ name: "review", args: "[what to look at]", about: "Review the uncommitted changes, or what you name, and list the findings", from: "runtime" },
+		{ name: "compact", args: "", about: "Compact the conversation into a summary", from: "runtime" },
+		{ name: "review", args: "[target]", about: "Review uncommitted changes or a given target", from: "runtime" },
 		...skills.map((one) => ({ name: one.name, args: "", about: one.about, from: "skill" })),
 	];
 }

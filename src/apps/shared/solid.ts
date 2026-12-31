@@ -40,6 +40,8 @@ export function keepSolid(zimmo: Bridge, root: Element = document.body): Solid {
 	let told = "";
 	let left = 0;
 	let frame = 0;
+	/** Measured since the last frame began: what moves changes the page, and is measured by that. */
+	let fresh = false;
 	const measure = (): boolean => {
 		const boxes: SolidBox[] = [];
 		for (const element of root.querySelectorAll("[data-solid]")) {
@@ -55,11 +57,13 @@ export function keepSolid(zimmo: Bridge, root: Element = document.body): Solid {
 	const tick = () => {
 		frame = 0;
 		// something still moving keeps the measuring going; once it rests, the frames run out
-		if (measure()) left = SETTLE;
+		if (fresh) fresh = false;
+		else if (measure()) left = SETTLE;
 		if (--left > 0) frame = requestAnimationFrame(tick);
 	};
 	const again = () => {
 		measure();
+		fresh = true;
 		left = SETTLE;
 		if (!frame) frame = requestAnimationFrame(tick);
 	};

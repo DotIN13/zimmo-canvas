@@ -332,7 +332,7 @@ export function ForkSheet(props: { leaving?: boolean }) {
 	};
 
 	return (
-		<Sheet title="Open a shared canvas" leaving={props.leaving}>
+		<Sheet title="Open shared canvas" leaving={props.leaving}>
 			<section class="z-sheet-part">
 				<p class="z-muted">It becomes a canvas of this deck, yours to change. What arrives is checked piece by piece; its cards arrive as pictures and run nothing.</p>
 				<input ref={input} class="z-input" placeholder="https://… or the path of an exported folder" aria-label="The share's link, or an exported folder" value={address()} spellcheck={false} autocomplete="off" onInput={(event) => setAddress(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter") void open(); }} />

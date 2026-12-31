@@ -64,3 +64,8 @@ test("a state change beside a code change refreshes once, at the code's version"
 	const { effects } = run([{ type: "code", version: "v2" }, { type: "state" }, { type: "settled", typing: false }]);
 	expect(effects.filter((effect) => effect.type === "refresh")).toEqual([{ type: "refresh", version: "v2" }]);
 });
+
+test("an asset it loads changed: the card refreshes at the version it has, after the longer wait", () => {
+	const { effects } = run([{ type: "asset" }, { type: "asset" }, { type: "settled", typing: false }]);
+	expect(effects).toEqual([{ type: "wait", ms: 600 }, { type: "wait", ms: 600 }, { type: "refresh", version: null }]);
+});

@@ -133,8 +133,8 @@ function newAgentPage(any: boolean): Child {
 		any && iconButton(ArrowLeft, "Back to the agents", () => choose({ kind: "none" }), { className: "a-back" }),
 		h("span", { class: "a-mark" }, icon(any ? UserPlus : Users, 22)),
 		h("b", null, any ? "New agent" : "No agents yet"),
-		any ? "Which runtime?" : "An agent works on your canvases and cards. Which runtime should run the first one?",
-		h("div", { class: "g-runtimes", role: "menu", "aria-label": "Which runtime?" }, runtimeRows(runtimes, (runtime) => void attempt(make(runtime)))),
+		any ? "Choose a runtime" : "Choose a runtime for your first agent",
+		h("div", { class: "g-runtimes", role: "menu", "aria-label": "Choose a runtime" }, runtimeRows(runtimes, (runtime) => void attempt(make(runtime)))),
 	);
 }
 

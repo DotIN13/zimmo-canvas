@@ -38,6 +38,24 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 .z-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 14px 16px; pointer-events: none; z-index: 40; }
 .z-top > * { pointer-events: auto; }
 .z-desktop-name { gap: 8px; padding: 0 13px; min-width: 0; max-width: min(46vw, 420px); flex: 0 1 auto; font-weight: 600; }
+.z-canvas-pill { gap: 0; padding: 0 4px; }
+.z-home-button { flex: none; color: var(--z-muted); }
+.z-home-button:hover { color: var(--z-ink); }
+.z-canvas-name { display: flex; align-items: center; gap: 8px; min-width: 0; height: var(--z-control); padding: 0 9px; border: 0; border-radius: 999px; background: none; font-weight: 600; transition: background var(--z-fast); }
+.z-canvas-name:hover, .z-canvas-name.z-on { background: color-mix(in srgb, var(--z-ink) 7%, transparent); }
+.z-canvas-name .z-icon { flex: none; }
+.z-canvas-menu { top: 60px; left: 16px; width: min(300px, 100vw - 20px); max-height: calc(100vh - 84px); padding: 0; overflow: hidden; transform-origin: 0 0; }
+.z-canvas-find { display: flex; align-items: center; gap: 10px; flex: none; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--z-line); }
+.z-canvas-find .z-icon { flex: none; }
+.z-canvas-find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 14px; user-select: text; -webkit-user-select: text; }
+.z-canvas-rows { min-height: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.z-canvas-group { display: flex; flex-direction: column; }
+.z-canvas-group + .z-canvas-group { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--z-line); }
+.z-canvas-group .z-label { padding: 5px 10px 3px; }
+.z-canvas-group .z-menu-item { flex: none; }
+.z-canvas-group .z-menu-item.z-on { background: color-mix(in srgb, var(--z-ink) 8%, transparent); }
+.z-canvas-group .z-icon { flex: none; }
+.z-canvas-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .z-pill-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .z-desktop-name input { width: 220px; max-width: 40vw; border: 0; outline: 0; background: none; font-weight: 600; user-select: text; -webkit-user-select: text; }
 .z-desktop-name.z-renaming { box-shadow: var(--z-shadow), 0 0 0 2px var(--z-accent); }
@@ -152,6 +170,8 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 .z-layers { position: absolute; inset: 0; pointer-events: none; }
 .z-layer { position: absolute; inset: 0; pointer-events: auto; z-index: 30; }
 .z-layer[data-solid="0"] { pointer-events: none; }
+/* unseen, over each box of a layer while the mouse is not on it (layer-cut.ts) */
+.z-layer-catcher { position: absolute; pointer-events: auto; }
 /* a layer that asked to cover (a sheet on a phone) is in front of the floating controls too, under the launcher and notices */
 .z-layer[data-cover] { z-index: 43; }
 
@@ -257,6 +277,9 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 /* ---- phone and tablet (spec 3.15): the same screens within reach of the thumb */
 @media (max-width: 640px) {
 	.z-top { padding: 10px; gap: 6px; }
+	/* Home is the first row of the menu */
+	.z-home-button { display: none; }
+	.z-canvas-menu { top: 58px; left: 10px; }
 	/* room for the count of agents beside it, and the three controls (edit, open anything, the bell) */
 	.z-desktop-name { max-width: calc(100vw - 20px - var(--z-bar) * 3 - 96px); flex: 0 1 auto; }
 	.z-window-full .z-window-body { margin-bottom: 68px; }

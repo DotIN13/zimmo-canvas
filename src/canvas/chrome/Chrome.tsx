@@ -15,6 +15,7 @@ import { Icon } from "../../look/Icon.tsx";
 import { Kbd } from "../../look/Kbd.tsx";
 import { lingering } from "../../look/motion.ts";
 import { phone } from "../../look/device.ts";
+import { CanvasMenu } from "./CanvasMenu.tsx";
 import { NotificationBell } from "./Notifications.tsx";
 
 /**
@@ -63,17 +64,22 @@ export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): 
 	});
 	const saidChange = lingering(changed, 180);
 	const menu = lingering(() => overlay()?.kind === "menu");
+	const canvases = () => overlay()?.kind === "canvases";
+	const canvasMenu = lingering(canvases);
 	return (
 		<div class={["z-top", { "z-top-edit": props.mode === "edit" }]}>
 			<Show
 				when={renaming() === props.canvas && !home()}
 				fallback={
-					<button class="z-glass z-bar z-desktop-name" title={home() ? "Home: every canvas" : "Back to Home"} onClick={goHome}>
-						<Icon icon={home() ? House : LayoutGrid} size={16} class="z-muted" />
-						<span class="z-pill-title">{titleOfCanvas(props.canvas)}</span>
-						<Show when={worker()}>{(agent) => <span class="z-dot z-dot-live" style={{ background: agent().face?.color ?? "var(--z-accent)" }} title={`${agent().name} is changing this canvas`} />}</Show>
-						<Show when={!home()}><Icon icon={ChevronDown} size={14} class="z-faint" /></Show>
-					</button>
+					<div class="z-glass z-bar z-desktop-name z-canvas-pill">
+						<Show when={!home()}><button class="z-icon-button z-home-button" title="Home" aria-label="Home" onClick={goHome}><Icon icon={House} size={16} /></button></Show>
+						<button class={["z-canvas-name", { "z-on": canvases() }]} title="Canvases" aria-haspopup="dialog" aria-expanded={canvases() ? "true" : "false"} onClick={() => setOverlay(canvases() ? null : { kind: "canvases" })}>
+							<Show when={home()}><Icon icon={House} size={16} class="z-muted" /></Show>
+							<span class="z-pill-title">{titleOfCanvas(props.canvas)}</span>
+							<Show when={worker()}>{(agent) => <span class="z-dot z-dot-live" style={{ background: agent().face?.color ?? "var(--z-accent)" }} title={`${agent().name} is changing this canvas`} />}</Show>
+							<Icon icon={ChevronDown} size={14} class="z-faint" />
+						</button>
+					</div>
 				}
 			>
 				<span class="z-glass z-bar z-desktop-name z-renaming">
@@ -118,6 +124,9 @@ export function TopBar(props: { canvas: string; mode: Mode; onMode(mode: Mode): 
 					<button class={["z-icon-button z-person", { "z-person-open": overlay()?.kind === "menu" }]} onClick={() => setOverlay(overlay()?.kind === "menu" ? null : { kind: "menu" })} title="Your menu" aria-haspopup="menu"><span class="z-person-face">{(deck.person || "You").trim().charAt(0).toUpperCase()}</span></button>
 				</div>
 			</Show>
+			<Show when={canvasMenu.value()}>
+				<CanvasMenu canvas={props.canvas} leaving={canvasMenu.leaving()} />
+			</Show>
 			<Show when={menu.value()}>
 				<PersonMenu canvas={props.canvas} leaving={menu.leaving()} />
 			</Show>
@@ -140,15 +149,15 @@ function PersonMenu(props: { canvas: string; leaving: boolean }) {
 	return (
 		<div class={["z-glass z-menu z-pop z-person-menu", { "z-leaving": props.leaving }]} role="menu">
 			<div class="z-menu-head">{deck.person || "You"}<span class="z-muted">{deck.settings.deck.name}</span></div>
-			{item(Users, "Agents and accounts", () => void openApp("agents"))}
+			{item(Users, "Agents", () => void openApp("agents"))}
 			{item(UserPlus, "New agent", newAgent)}
 			{item(Settings, "Settings", () => void openApp("settings"))}
 			<div class="z-menu-line" />
-			<Show when={props.canvas !== HOME}>{item(Share2, "Share this canvas", () => setOverlay({ kind: "share", canvas: props.canvas }))}</Show>
-			{item(GitFork, "Open a shared canvas", () => setOverlay({ kind: "fork" }))}
-			<Show when={props.canvas !== HOME}>{item(TextCursorInput, "Rename this canvas", () => setRenaming(props.canvas))}</Show>
-			<Show when={props.canvas !== HOME}>{item(Trash2, "Move this canvas to the trash", () => void trashCanvas(props.canvas))}</Show>
-			{item(History, "History of this canvas", () => void openApp("history", { subject: `#canvas/${props.canvas}` }))}
+			<Show when={props.canvas !== HOME}>{item(Share2, "Share canvas", () => setOverlay({ kind: "share", canvas: props.canvas }))}</Show>
+			{item(GitFork, "Open shared canvas", () => setOverlay({ kind: "fork" }))}
+			<Show when={props.canvas !== HOME}>{item(TextCursorInput, "Rename canvas", () => setRenaming(props.canvas))}</Show>
+			<Show when={props.canvas !== HOME}>{item(Trash2, "Move canvas to trash", () => void trashCanvas(props.canvas))}</Show>
+			{item(History, "Canvas history", () => void openApp("history", { subject: `#canvas/${props.canvas}` }))}
 			{item(Plus, "New canvas", () => void newCanvas())}
 		</div>
 	);

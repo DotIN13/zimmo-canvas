@@ -6,6 +6,8 @@
 //   many changes at once      one refresh or restyle, 150 ms after the last
 //   the person is typing      the refresh waits and a mark offers it; it happens once they stop,
 //                             or when they press the mark
+//   an asset it loads changed   refresh, once the assets have been still a little longer: what
+//                             writes a model writes several files
 //   someone else changed the state of a card that never listens for state
 //                             refresh, by the same rules
 
@@ -26,6 +28,8 @@ export type RefreshEvent =
 	| { type: "code"; version: string }
 	/** Only css parts changed. */
 	| { type: "style"; version: string }
+	/** An asset it loads changed. */
+	| { type: "asset" }
 	/** Someone else changed the state of a card that never listens for state. */
 	| { type: "state" }
 	/** The wait after the last change ran out; `typing` says whether the person is typing in the card now. */
@@ -46,6 +50,8 @@ export type RefreshEffect =
 export interface RefreshRules {
 	/** How long after the last change, in milliseconds. */
 	settle: number;
+	/** The same after an asset changed. */
+	assets: number;
 	/** Whether a refresh waits while the person types in the card. */
 	typingHold: boolean;
 }
@@ -56,12 +62,13 @@ export function refreshStep(state: RefreshState, event: RefreshEvent, rules: Ref
 	switch (event.type) {
 		case "code":
 		case "style":
+		case "asset":
 		case "state": {
 			const need: Need = event.type === "style" && state.need !== "refresh" ? "restyle" : "refresh";
-			const version = event.type === "state" ? state.version : event.version;
+			const version = event.type === "state" || event.type === "asset" ? state.version : event.version;
 			// Held already: the refresh that waits will show the newest version, and no timer is needed.
 			if (state.phase === "held") return { state: { phase: "held", need: "refresh", version }, effects: [] };
-			return { state: { phase: "settling", need, version }, effects: [{ type: "wait", ms: rules.settle }] };
+			return { state: { phase: "settling", need, version }, effects: [{ type: "wait", ms: event.type === "asset" ? rules.assets : rules.settle }] };
 		}
 		case "settled": {
 			if (state.phase !== "settling" || !state.need) return { state, effects: [] };

@@ -146,7 +146,7 @@ test("3.9 a broken link says so with its target's name, and is pointed elsewhere
 	await broken.waitFor();
 	assert.match(await broken.textContent(), /Old sheet is missing/);
 	await broken.click();
-	await page.click(".z-link-details button:has-text('Point it elsewhere')");
+	await page.click(".z-link-details button:has-text('Choose new target')");
 	await page.waitForSelector(".z-launcher-link input");
 	await page.keyboard.type("seats");
 	await page.waitForSelector(".z-launcher-row.z-on strong:text-is('Seats')");
@@ -168,7 +168,7 @@ test("3.3 a window goes by its app's icon and colour, stays alive while minimize
 	await chip.click();
 	await page.waitForSelector(".z-window:not(.z-window-minimized)[data-url='#app/settings']");
 	await page.click(".z-window-menu-button");
-	await page.click(".z-window-menu .z-menu-item:has-text('Show on every desktop')");
+	await page.click(".z-window-menu .z-menu-item:has-text('Show on all desktops')");
 	await until(async () => (await me.call("workspace.read")).everywhere.some((window) => window.id === opened.window), 4000, "the window among those shown everywhere");
 	await closeWindows();
 });
@@ -182,7 +182,7 @@ test("3.2 a change made elsewhere to the canvas in front is said, with who made 
 test("3.1 the person's menu renames the canvas, and light and dark switch", async () => {
 	{
 		await page.click(".z-pair .z-icon-button:last-child");
-		await page.click(".z-menu-item:has-text('Rename this canvas')");
+		await page.click(".z-menu-item:has-text('Rename canvas')");
 		await page.waitForFunction(() => document.activeElement?.matches(".z-desktop-name input"));
 		await page.keyboard.type("Launch plan 2");
 		await page.keyboard.press("Enter");

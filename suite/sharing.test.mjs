@@ -125,7 +125,7 @@ test("Check now compares what this machine holds with the cloud (B.7)", async ()
 });
 
 test("the Share sheet says what is sent, then shares the canvas as a link (B.10, 3.24)", async () => {
-	const sheet = await fromMenu(ada, "Share this canvas");
+	const sheet = await fromMenu(ada, "Share canvas");
 	await sheet.locator("text=/3 items, 1 card as a picture/").waitFor({ timeout: 20_000 });
 	await sheet.locator("text=/Left out: scripts, handlers and outward links in cards \\(1\\)/").waitFor();
 	await sheet.locator("button:has-text('Share and copy the link')").click();
@@ -158,7 +158,7 @@ test("the link shows anyone a page that runs nothing, with the canvas's picture 
 });
 
 test("someone else forks it from the link: items as they are, the card a picture, nothing that runs (B.10)", async () => {
-	const sheet = await fromMenu(bo, "Open a shared canvas");
+	const sheet = await fromMenu(bo, "Open shared canvas");
 	await sheet.locator("input[aria-label=\"The share's link, or an exported folder\"]").fill(link);
 	await sheet.locator("button:has-text('Fork')").click();
 	fork = await until(async () => (await bo.me.call("canvas.list")).find((canvas) => canvas.title === "Launch plan"), 20_000, "the fork");
@@ -177,7 +177,7 @@ test("the owner sends the canvas again, and the fork takes the newer version and
 	const owners = ada.page.locator(".z-sheet");
 	await owners.locator("button:has-text('Send the canvas as it is now')").click();
 	await owners.locator("text=/Version 2/").waitFor({ timeout: 30_000 });
-	const sheet = await fromMenu(bo, "Share this canvas");
+	const sheet = await fromMenu(bo, "Share canvas");
 	await sheet.locator("text=/Forked from \"Launch plan\" by Ada, version 1/").waitFor({ timeout: 15_000 });
 	await sheet.locator("button:has-text('Check for a newer version')").click();
 	await sheet.locator("text=Version 2 is there to take").waitFor({ timeout: 15_000 });
@@ -206,7 +206,7 @@ test("with the cards' code sent along, the fork can be trusted: its card runs; t
 	const shown = () => bo.page.evaluate(() => [...document.querySelectorAll(".zimmo-card-host")].map((host) => host.shadowRoot?.getElementById("n")?.textContent ?? ""));
 	await until(async () => (await shown()).includes("42"), 15_000, "the card's own script running in the fork");
 
-	const again = await fromMenu(bo, "Share this canvas");
+	const again = await fromMenu(bo, "Share canvas");
 	await again.locator("button:has-text('Take back trust')").click({ timeout: 15_000 });
 	await again.locator("button:has-text('Trust this canvas')").waitFor({ timeout: 20_000 });
 	assert.equal((await bo.me.call("card.list")).length, 0, "the card is gone again");
@@ -217,7 +217,7 @@ test("with the cards' code sent along, the fork can be trusted: its card runs; t
 test("Settings lists the share, and stopping it makes the link open nothing while the fork stays (B.10, 3.24)", async () => {
 	await closeSheet(ada);
 	await ada.settings.locator(".s-sync-row:has-text('Launch plan') >> text=/Looked at \\d+ times?/").waitFor({ timeout: 15_000 });
-	const sheet = await fromMenu(ada, "Share this canvas");
+	const sheet = await fromMenu(ada, "Share canvas");
 	await sheet.locator("button:has-text('Stop sharing')").click({ timeout: 15_000 });
 	await until(async () => (await fetch(link)).status === 404, 15_000, "the link opening nothing");
 	await sheet.locator("button:has-text('Share and copy the link')").waitFor({ timeout: 15_000 });

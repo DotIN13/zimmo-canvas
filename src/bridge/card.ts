@@ -26,6 +26,7 @@ import { switchTheme } from "../look/theme.ts";
 import tokens from "../look/tokens.css?raw";
 import rules from "../../rules/devices.json";
 import { linkTarget, versioned } from "./card-addresses.ts";
+import { AssetsUsed, freshAddress } from "./card-assets.ts";
 import cardCss from "./card.css?raw";
 import { makeChrome, WORDS } from "./chrome.ts";
 import type { CardManifest, MountCard, Mounted } from "./host-face.ts";
@@ -69,7 +70,17 @@ interface Run {
 export const giveCardStyles = sharedStyles(`@layer zimmo {\n${tokens}\n${cardCss}\n}`);
 
 export function mountCardWith(parts: CardParts): MountCard {
-	return (element, url, deps) => {
+	return (element, url, given) => {
+		/** The assets this start of the card asked for (card-assets.ts). */
+		let used = new AssetsUsed();
+		const deps: typeof given = Object.create(given, {
+			fileUrl: {
+				value: (self: string, name: string) => {
+					used.add(name);
+					return freshAddress(name, given.fileUrl(self, name));
+				},
+			},
+		});
 		const base = new URL(deps.fileUrl(url, "index.html"), document.baseURI).href;
 		const frame = document.createElement("div");
 		frame.className = "zimmo-card";
@@ -134,7 +145,8 @@ export function mountCardWith(parts: CardParts): MountCard {
 				}
 				const html = await parts.fetchText(versioned(base, startVersion, base), fetching.signal);
 				if (stale()) return;
-				const piece = readPiece(html, { base, version: startVersion, fileUrl: (name) => deps.fileUrl(url, name) });
+				used = new AssetsUsed();
+				const piece = readPiece(html, { base, version: startVersion, fileUrl: (name) => deps.fileUrl(url, name), downloadUrl: (name) => given.fileUrl(url, name) });
 				if (piece.skipped) console.warn(`${url}: ${piece.skipped} of its scripts are not modules and were left out. A card's scripts are <script type="module">.`);
 				// Every module is loaded before anything changes on screen: code that will not load leaves the last good start in place.
 				const modules: unknown[] = [];
@@ -149,6 +161,8 @@ export function mountCardWith(parts: CardParts): MountCard {
 				const next = build(piece, state);
 				waitingState = undefined;
 				frame.prepend(next.host);
+				// Parsed in a template, a video or a sound tried to load before it was in the page: Chrome refuses that and does not try again.
+				for (const media of next.root.querySelectorAll<HTMLMediaElement>("video, audio")) media.load();
 				// Its modules measure a styled card, as a page's scripts do.
 				await sheetsLoaded(next.root, parts.sheetCap);
 				if (stale()) {
@@ -166,11 +180,11 @@ export function mountCardWith(parts: CardParts): MountCard {
 				for (const module of modules) {
 					const begin = (module as { default?: unknown } | null)?.default;
 					if (typeof begin !== "function") continue;
-					const done = await capped(begin(next.card), parts.startCap, url);
-					if (typeof done === "function") {
+					await capped(begin(next.card), parts.startCap, url, (done) => {
+						if (typeof done !== "function") return;
 						if (next.down) guarded(done as () => void, url);
 						else next.cleanups.push(done as () => void);
-					}
+					});
 					if (stale()) return;
 				}
 				picture = undefined;
@@ -388,6 +402,10 @@ export function mountCardWith(parts: CardParts): MountCard {
 			},
 			refresh: (codeVersion) => feed({ type: "code", version: codeVersion }),
 			restyle: (styleVersion) => feed({ type: "style", version: styleVersion }),
+			assetChanged(asset) {
+				// one its manifest lists is told as a change of the card itself
+				if (used.has(asset) && !manifest?.files?.includes(asset)) feed({ type: "asset" });
+			},
 			stateChanged(keys, state, caller) {
 				if (run) run.control.stateChanged(keys, state, caller);
 				else waitingState = state;
@@ -467,16 +485,19 @@ function sheetsLoaded(root: ShadowRoot, cap: number): Promise<void> {
 
 const STILL_RUNNING = Symbol("still running");
 
-/** What a module's start answered. One that goes on longer than the cap counts as started; if it fails later, the console says so. */
-async function capped(running: unknown, cap: number, url: Url): Promise<unknown> {
-	if (typeof (running as PromiseLike<unknown> | null)?.then !== "function") return running;
+/**
+ * Waits for a module's start, and hands on what it answered. One that goes on longer than the cap
+ * counts as started; its answer, which is what cleans up after it, is still handed on when it comes,
+ * and if it fails instead, the console says so.
+ */
+async function capped(running: unknown, cap: number, url: Url, answered: (answer: unknown) => void): Promise<void> {
+	if (typeof (running as PromiseLike<unknown> | null)?.then !== "function") return answered(running);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const slow = new Promise<typeof STILL_RUNNING>((resolve) => (timer = setTimeout(() => resolve(STILL_RUNNING), cap)));
 	try {
 		const answer = await Promise.race([running as PromiseLike<unknown>, slow]);
-		if (answer !== STILL_RUNNING) return answer;
-		Promise.resolve(running).catch((error: unknown) => console.error(`${url}: its start failed after it had been counted as started.`, error));
-		return undefined;
+		if (answer !== STILL_RUNNING) return answered(answer);
+		Promise.resolve(running).then(answered, (error: unknown) => console.error(`${url}: its start failed after it had been counted as started.`, error));
 	} finally {
 		clearTimeout(timer);
 	}

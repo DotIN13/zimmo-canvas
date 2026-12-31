@@ -382,6 +382,7 @@ Generated from `api/zimmo.api.json` by `tools/gen-api.mjs`. Every call can be ma
 | `deck.changed` | The list of canvases, cards or apps changed. | everyone |
 | `canvas.changed` | A canvas changed. | everyone |
 | `card.changed` | A card's code changed; the page refreshes or restyles it. | everyone |
+| `asset.changed` | A file in assets/ was written or removed; a card that loads it starts again. | everyone |
 | `state.changed` | A card's or app's state changed; the card hears it. | everyone |
 | `exposure.changed` | What a card or app exposes changed. | everyone |
 | `control.request` | The core asks the page to run a control on a card or app it has open. | the person |

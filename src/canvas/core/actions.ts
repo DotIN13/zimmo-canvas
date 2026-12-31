@@ -45,8 +45,8 @@ export interface AskRequest {
 	answer(agreed: boolean): void;
 }
 
-/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, a sheet to share a canvas or open a shared one (B.10), a picture looked at, or a question asked first. */
-export type Overlay = null | LauncherRequest | AskRequest | { kind: "find" } | { kind: "menu" } | { kind: "share"; canvas: string } | { kind: "fork" } | { kind: "picture"; title: string; address: string };
+/** Which overlay is open over the desktop, if any: the launcher, find, the person's menu, the menu of canvases, a sheet to share a canvas or open a shared one (B.10), a picture looked at, or a question asked first. */
+export type Overlay = null | LauncherRequest | AskRequest | { kind: "find" } | { kind: "menu" } | { kind: "canvases" } | { kind: "share"; canvas: string } | { kind: "fork" } | { kind: "picture"; title: string; address: string };
 export const [overlay, setOverlay] = createSignal<Overlay>(null);
 
 /** Asks before going ahead, over the desktop. Resolves true when the person agrees; Escape, the other button, a press beside it or anything else opening in its place is a no. */

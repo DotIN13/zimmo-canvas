@@ -10,7 +10,7 @@ before(() => startScreens());
 after(stopScreens);
 
 test("3.16 Home shows a tile for each canvas, and its name leads back there", async () => {
-	await page.click(".z-desktop-name");
+	await page.click(".z-home-button");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
 	await page.waitForSelector(".z-home-new");
 });
@@ -81,7 +81,7 @@ test("3.16 Home: each group says how many canvases it holds, and a double press 
 
 test("3.16 Home: links between canvases are drawn from tile to tile, a group sorts, and a canvas pins to its top", async () => {
 	await me.call("canvas.insert", { canvas: "untitled-canvas", item: { type: "text", name: "Pointer", content: "See the plan", x: 80, y: 80, fontFamily: "Inter", fontSize: 16, links: [{ href: "#canvas/launch-plan", show: "chip" }] } });
-	await page.click(".z-desktop-name");
+	await page.click(".z-home-button");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
 	// the whole of Home in view, so every tile's corner can be reached
 	await page.click(".z-zoom .z-icon-button[title^='Zoom to fit']");
@@ -122,6 +122,60 @@ test("3.16 open anything on Home flies to the canvas's tile, then goes in", asyn
 	await page.waitForSelector(".z-desktop-home.z-desktop-asleep", { state: "attached" });
 });
 
+test("3.1 the canvas's name opens the menu of canvases: search, those opened lately, a new one, and what is done to this one", async () => {
+	const menu = page.locator(".z-canvas-menu");
+	const front = (title) => page.waitForFunction((title) => document.querySelector(".z-canvas-name")?.textContent?.trim() === title, title);
+	const rows = () => menu.locator(".z-menu-item").allTextContents();
+	const open = async () => {
+		await page.click(".z-canvas-name");
+		await page.waitForFunction(() => document.activeElement?.matches(".z-canvas-find input"));
+	};
+	await open();
+	assert.deepEqual((await rows()).map((row) => row.trim()), ["Home", "Untitled canvas", "New canvas", "Open in a new browser tab", "Rename", "Share", "History", "Move to trash"]);
+	const box = await menu.boundingBox();
+	assert.ok(box.x >= 0 && box.y > 50 && box.y + box.height <= page.viewportSize().height, "the whole menu on the screen");
+	// found by a part of its title, and gone into with Enter
+	await page.keyboard.type("titled");
+	await menu.locator(".z-menu-item.z-on:has-text('Untitled canvas')").waitFor();
+	await page.keyboard.press("Enter");
+	await front("Untitled canvas");
+	await menu.waitFor({ state: "detached" });
+	// the one left is the first of the recent ones; the arrows reach it
+	await open();
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await menu.locator(".z-menu-item.z-on:has-text('Launch plan')").waitFor();
+	await page.keyboard.press("Enter");
+	await front("Launch plan");
+	// a title no canvas has makes one of that title
+	await open();
+	await page.keyboard.type("Orchard");
+	assert.deepEqual((await rows()).map((row) => row.trim()), ["Create “Orchard”"]);
+	await page.keyboard.press("Enter");
+	await front("Orchard");
+	// renamed and trashed from the same menu
+	await open();
+	await menu.locator(".z-menu-item:has-text('Rename')").click();
+	await page.waitForFunction(() => document.activeElement?.matches(".z-desktop-name input"));
+	await page.keyboard.type("Meadow");
+	await page.keyboard.press("Enter");
+	await front("Meadow");
+	await open();
+	await menu.locator(".z-menu-item:has-text('Move to trash')").click();
+	await front("Home");
+	// Escape and a press elsewhere put it away
+	await open();
+	await page.keyboard.press("Escape");
+	await menu.waitFor({ state: "detached" });
+	await open();
+	await page.mouse.click(700, 600);
+	await menu.waitFor({ state: "detached" });
+	// left as it was found: on the canvas
+	await open();
+	await menu.locator(".z-menu-item:has-text('Launch plan')").click();
+	await front("Launch plan");
+});
+
 test("3.16 a canvas is made and named at once, renamed and trashed from its tile, and Undo brings it back", async () => {
 	const titled = async (title) => (await me.call("canvas.list")).find((canvas) => canvas.title === title);
 	// made from the person's menu, it opens with its title field ready
@@ -135,7 +189,7 @@ test("3.16 a canvas is made and named at once, renamed and trashed from its tile
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Garden"));
 	// trashed from inside it: Home comes forward, and Undo brings it back
 	await page.click(".z-pair .z-icon-button:last-child");
-	await page.click(".z-menu-item:has-text('Move this canvas to the trash')");
+	await page.click(".z-menu-item:has-text('Move canvas to trash')");
 	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.trim() === "Home");
 	await until(async () => !(await titled("Garden")), 4000, "gone to the trash");
 	await page.locator(".z-notice-action:has-text('Undo')").last().click();
@@ -173,7 +227,7 @@ test("3.16 a canvas is made and named at once, renamed and trashed from its tile
 	const moreBox = await page.locator(".z-home-more").boundingBox();
 	const pinBox = (await Promise.all((await page.locator(".z-home-pin").all()).map((pin) => pin.boundingBox()))).find((box) => box && Math.abs(box.y - moreBox.y) < 2 && box.x < moreBox.x && moreBox.x - box.x < 60);
 	assert.ok(pinBox && moreBox && pinBox.x + pinBox.width <= moreBox.x, "both shown, the pin to the left of ⋯");
-	await page.click(".z-home-tile-menu .z-menu-item:has-text('Move to the trash')");
+	await page.click(".z-home-tile-menu .z-menu-item:has-text('Move to trash')");
 	await until(async () => !(await me.call("canvas.list")).some((canvas) => canvas.name === garden), 4000, "trashed from its tile");
 	await page.click(".z-notice:has(.z-notice-action) .z-chip-x");
 });

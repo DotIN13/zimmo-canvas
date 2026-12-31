@@ -38,7 +38,7 @@ export function canOf(platform: NodeJS.Platform = process.platform, has: (progra
 
 /** The models offered before an account is asked; the account's own come in `models` at start. "default" is pi's own choice. */
 const MODELS = [
-	{ id: "default", title: "Default", about: "The model pi on this server picks: its default setting, else the first it can use" },
+	{ id: "default", title: "Default", about: "Pi's default, or the first available model" },
 	{ id: "anthropic/claude-sonnet-5-5", title: "Claude Sonnet 5.5" },
 	{ id: "anthropic/claude-haiku-5-5", title: "Claude Haiku 5.5" },
 	{ id: "openai/gpt-5.5", title: "GPT-5.5" },

@@ -5,6 +5,9 @@
 // have one as sharp as the zoom calls for, and go back to the small one when they are left behind.
 // A card with no picture to show is told to the engine, which keeps that card running instead.
 //
+// Only so many apps run at once, however many a canvas has, and nobody draws a picture of one. The
+// rest show the still picture the app brings with it, where the place says it has one (`still`).
+//
 // A picture is of the card laid out in the box it is placed in: one of another shape would be cut
 // at its foot or leave the foot of its box bare. A box being sized is waited for until it rests,
 // so a drag does not ask for a picture at every size it passes.
@@ -50,6 +53,8 @@ export interface PictureParts {
 	engine: Pick<Engine, "hosts" | "hostInfo" | "setPicture">;
 	/** Where the picture of a card laid out in a box is, at least `width` pixels wide; null when there is none, or none yet. */
 	address(url: string, width: number, box: Box): Promise<string | null>;
+	/** Where an app's own still picture is; left out, apps have none. One that is not there leaves the app's box with its title. */
+	still?(url: string): string | null;
 	/** The window's size in CSS pixels, and the screen's pixel ratio. */
 	screen(): { width: number; height: number; ratio: number };
 	fetch(address: string): Promise<ImageBitmap>;
@@ -79,6 +84,8 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 	/** What is to be fetched, the first wanted first. */
 	let queue = new Map<string, { width: number; box: Box }>();
 	const fetching = new Set<string>();
+	/** The urls that are an app's. */
+	const apps = new Set<string>();
 	let stopped = false;
 	let looking: ReturnType<typeof setTimeout> | undefined;
 	/** The look to come once a box that is being sized has rested. */
@@ -88,7 +95,7 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 		newer.delete(url);
 		keptIn.set(url, boxWords(box));
 		try {
-			const address = await parts.address(url, Math.max(width, LEAST_ASKED), box);
+			const address = apps.has(url) ? (parts.still?.(url) ?? null) : await parts.address(url, Math.max(width, LEAST_ASKED), box);
 			if (stopped) return;
 			if (!address) {
 				// the small one it has still says more than nothing
@@ -124,7 +131,9 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 		looking = undefined;
 		clearTimeout(again);
 		if (stopped) return;
-		const urls = new Map(parts.engine.hostInfo().filter((host) => host.kind === "card").map((host) => [host.host, host.url]));
+		const pictured = parts.engine.hostInfo().filter((host) => host.kind === "card" || (host.kind === "app" && parts.still));
+		const urls = new Map(pictured.map((host) => [host.host, host.url]));
+		for (const host of pictured) if (host.kind === "app") apps.add(host.url);
 		const { width: across, height: down, ratio } = parts.screen();
 		const table = parts.engine.hosts();
 		/** For each card, the widest any of its places calls for, the box of that place, and whether one of them shows the picture on the screen. */

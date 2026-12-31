@@ -1,7 +1,7 @@
 // Layers (spec D.16): an app's see-through page in front of the canvas and its windows, behind the
 // page's own top row and menus. Each app whose layer is on (the person's switches in Settings, else
 // ZimmoCanvas's own apps only) gets one page as large as the screen. The app says where it is solid
-// (`zimmo.layer.solid(boxes)`) and the page cuts it to that shape: outside it nothing is drawn and
+// (`zimmo.layer.solid(boxes)`) and the page keeps it to that shape (layer-cut.ts): outside it nothing is drawn and
 // no press is taken, so the canvas and the windows under it are worked on as if it were not there.
 //
 // A layer is the app's second page, not its window: it shares the app's state, and what it exposes
@@ -13,10 +13,11 @@ import { createEffect, createMemo, For, onSettled } from "solid-js";
 import { mountApp } from "../../bridge/app-host.ts";
 import type { SolidBox } from "../../bridge/face.ts";
 import type { Mounted } from "../../bridge/host-face.ts";
-import { clipOf, layersShown, solidBoxes } from "../../bridge/layers.ts";
+import { layersShown, solidBoxes } from "../../bridge/layers.ts";
 import { hostDeps } from "../core/actions.ts";
 import { deck, socket } from "../core/deck.ts";
 import { layerOf, setLayer } from "../core/layers.ts";
+import { cutLayer, type LayerCut } from "./layer-cut.ts";
 
 /** The keys a layer hands on to the page when it took none of them itself: the ones that work from anywhere. */
 function reachesPage(event: KeyboardEvent): boolean {
@@ -29,23 +30,24 @@ function reachesPage(event: KeyboardEvent): boolean {
 
 export function Layers() {
 	// each layer by its app and its page, as words held still: a list read again that says the same keeps every page as it is
-	const shown = createMemo(() => layersShown(deck.apps, deck.settings.layers).map((app) => `${app.name}\n${app.layer}`));
+	const shown = createMemo(() => layersShown(deck.apps, deck.settings.layers).map((app) => `${app.name}\n${app.layer}\n${app.builtin === true}`));
 	return (
 		<div class="z-layers">
-			<For each={shown()}>{(words) => <AppLayer name={words.split("\n")[0]!} page={words.split("\n")[1]!} />}</For>
+			<For each={shown()}>{(words) => <AppLayer name={words.split("\n")[0]!} page={words.split("\n")[1]!} own={words.split("\n")[2] === "true"} />}</For>
 		</div>
 	);
 }
 
-function AppLayer(props: { name: string; page: string }) {
+function AppLayer(props: { name: string; page: string; own: boolean }) {
 	let host!: HTMLDivElement;
 	let mounted: Mounted | undefined;
 	onSettled(() => {
-		const { name, page } = props;
+		const { name, page, own } = props;
 		const url = `#app/${name}`;
 		let boxes: SolidBox[] = [];
+		let taking: LayerCut | undefined;
 		const cut = () => {
-			host.style.clipPath = clipOf(boxes);
+			taking?.to(boxes);
 			host.dataset.solid = String(boxes.length);
 		};
 		cut();
@@ -60,6 +62,8 @@ function AppLayer(props: { name: string; page: string }) {
 		mounted = made;
 		// each page the layer shows hands on the keys it did not take
 		const frame = host.querySelector("iframe");
+		taking = cutLayer(host, frame, own);
+		cut();
 		const handOn = (event: KeyboardEvent) => {
 			if (!reachesPage(event)) return;
 			const { key, code, metaKey, ctrlKey, shiftKey, altKey } = event;
@@ -94,6 +98,7 @@ function AppLayer(props: { name: string; page: string }) {
 		return () => {
 			stops.forEach((stop) => stop());
 			sized.disconnect();
+			taking?.stop();
 			frame?.removeEventListener("load", listen);
 			if (layerOf(name) === made) setLayer(name, null);
 			made.dispose();

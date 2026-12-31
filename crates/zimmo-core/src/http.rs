@@ -192,7 +192,7 @@ async fn ws(State(core): Shared, headers: HeaderMap, Query(query): Query<HashMap
 
 /// A card's part: as it is on disk, or as it was at `?version=` from the card's history (D.8).
 /// `index.html.m<n>.js` is the nth inline module script of its index.html, and a `.ts`, `.tsx` or `.jsx` part is
-/// served as the JavaScript it turns into (D.9).
+/// served as the JavaScript it turns into (D.9). Asked for at a version, a module imports the card's other parts at that version.
 async fn card_part(
 	State(core): Shared,
 	Path((name, path)): Path<(String, String)>,
@@ -223,18 +223,22 @@ async fn card_part(
 			.flatten()
 	});
 	let Some(found) = inside(&folder, &path) else { return not_found("That part") };
+	let version = query.get("version").filter(|v| !v.is_empty());
+	let javascript = |js: String| bytes(version.map_or(js.clone(), |version| compile::with_version(&js, &path, version)).into_bytes(), "text/javascript; charset=utf-8", &headers);
+	let is_js = path.ends_with(".js") || path.ends_with(".mjs");
 	let text = match from_history {
 		Some(text) => Some(text),
-		None if module.is_some() || compile::compiles(&path) => tokio::fs::read_to_string(&found).await.ok(),
+		None if module.is_some() || compile::compiles(&path) || (is_js && version.is_some()) => tokio::fs::read_to_string(&found).await.ok(),
 		None => None,
 	};
 	match (text, module) {
 		(Some(html), Some(nth)) => match zimmo_logic::cards::module_scripts(&html).into_iter().nth(nth) {
-			Some(script) => bytes(script.into_bytes(), "text/javascript; charset=utf-8", &headers),
+			Some(script) => javascript(script),
 			None => not_found("That script"),
 		},
 		// a part that will not compile fails where the card loads it, with why
-		(Some(source), None) if compile::compiles(&path) => bytes(core.compile.module(&source, &path).into_bytes(), "text/javascript; charset=utf-8", &headers),
+		(Some(source), None) if compile::compiles(&path) => javascript(core.compile.module(&source, &path)),
+		(Some(source), None) if is_js => javascript(source),
 		(Some(text), None) => bytes(text.into_bytes(), &content_type(&found), &headers),
 		(None, _) => file(&found, &headers).await,
 	}

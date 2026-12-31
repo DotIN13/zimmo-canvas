@@ -98,8 +98,8 @@ const drawEmpty = part(empty, (shown: { places: { url: string; title: string }[]
 			"The changes of a canvas or a card show here, newest first, each with who made it. Open History from a canvas or a card, or choose one.",
 			h(
 				"select",
-				{ class: "z-select", "aria-label": "Choose a canvas or a card", onchange: (event: Event) => void zimmo.state.set("subject", (event.target as HTMLSelectElement).value).then(() => reading.now()) },
-				h("option", { value: "" }, shown.places.length ? "Choose a canvas or a card" : "Nothing in this deck yet"),
+				{ class: "z-select", "aria-label": "Choose a canvas or card", onchange: (event: Event) => void zimmo.state.set("subject", (event.target as HTMLSelectElement).value).then(() => reading.now()) },
+				h("option", { value: "" }, shown.places.length ? "Choose a canvas or card" : "No canvases or cards"),
 				shown.places.map((place) => h("option", { value: place.url }, place.title)),
 			),
 		);

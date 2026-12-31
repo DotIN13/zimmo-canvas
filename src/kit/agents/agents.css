@@ -37,6 +37,13 @@
 .z-composer-queue-held { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 4px 8px; font-size: 12.5px; color: var(--z-muted); }
 .z-composer-queued { display: flex; align-items: center; gap: 2px; min-height: 30px; padding-left: 8px; border-radius: 8px; font-size: 13px; }
 .z-composer-queued:hover { background: color-mix(in srgb, var(--z-ink) 5%, transparent); }
+.z-composer-queued.z-movable { padding-left: 0; cursor: grab; user-select: none; -webkit-user-select: none; }
+.z-composer-grip { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; align-self: stretch; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--z-faint); cursor: inherit; touch-action: none; }
+.z-composer-queued:hover .z-composer-grip { color: var(--z-muted); }
+/* one is dragged: the others make room, and it goes over them */
+.z-composer-queue.z-moving, .z-moving .z-composer-queued, .z-moving .z-icon-button { cursor: grabbing; }
+.z-moving .z-composer-queued:not(.z-pulled) { background: none; transition: transform var(--z-fast) var(--z-ease); }
+.z-moving .z-composer-queued.z-pulled { position: relative; z-index: 1; background: var(--z-paper); box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); }
 .z-composer-queued-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .z-composer-queued .z-icon-button { color: var(--z-muted); }
 .z-composer-queued .z-icon-button:hover { color: var(--z-ink); }
@@ -292,21 +299,25 @@
 .z-conversation-empty { margin: auto; padding: 24px; max-width: 280px; text-align: center; color: var(--z-muted); font-size: 13px; line-height: 1.5; }
 .z-said-menu-host { display: contents; }
 
-/* ---- an agent's face (3.6, face.ts), always in its own colour: smaller at rest, a slow breath at
+/* ---- an agent's face (3.6, face.ts), always in its own colour: smaller at rest, whole at
    work, with a hairline for how far its task is. A dot says it has something for the person, and
    each differs in more than its colour: one that asks ripples, a finished one is full and still, a
-   failed one is open in the middle. The face is cut away round the dot, by as much as it shows. */
+   failed one is open in the middle. The face is cut away round the dot, by as much as it shows.
+   Each move draws the layer over the whole screen again, so only two things never end: the line of
+   a task with no plan yet, and the ripple. A face with no dot has no mask, which would be worked
+   out again at every draw. */
 @property --z-notch { syntax: "<number>"; inherits: true; initial-value: 0; }
 :root { --z-spring: linear(0, 0.043, 0.146, 0.279, 0.421, 0.556, 0.677, 0.778, 0.86, 0.923, 0.969, 1, 1.02, 1.031, 1.035, 1.035, 1.032, 1.028, 1.023, 1.018, 1.014, 1.01, 1.006, 1.004, 1.002, 1); }
 .z-agent-face { position: relative; display: inline-block; flex: none; border-radius: 50%; --z-notch: 0; --z-mark: var(--z-green); transition: --z-notch 500ms var(--z-spring); }
 .z-agent-face:is([data-state="asking"], [data-state="finished"], [data-state="failed"]) { --z-notch: 1; }
-.z-agent-body { position: absolute; inset: 0; display: grid; place-items: center; transition: scale 500ms var(--z-spring); --z-cut: calc(var(--z-notch) * 6.8 * var(--z-unit)); -webkit-mask: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); mask: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); }
+.z-agent-body { position: absolute; inset: 0; display: grid; place-items: center; transition: scale 500ms var(--z-spring); --z-cut: calc(var(--z-notch) * 6.8 * var(--z-unit)); }
+/* only a face with a dot is masked: the cut opens with the dot, and is whole again as soon as the dot leaves */
+.z-agent-face:is([data-state="asking"], [data-state="finished"], [data-state="failed"]) .z-agent-body { mask-image: radial-gradient(circle at 75.7% 24.3%, #0000 calc(var(--z-cut) - 0.5px), #000 var(--z-cut)); }
 .z-agent-ring { position: absolute; inset: 0; overflow: visible; }
 .z-agent-ring-arc { stroke: var(--z-agent); transition: stroke-dasharray 500ms var(--z-ease), opacity 300ms, stroke 300ms; }
 .z-agent-face .z-face { position: relative; background: radial-gradient(circle at 32% 22%, color-mix(in oklab, var(--z-agent), white 13%), var(--z-agent) 70%); }
 .z-agent-face[data-state="none"] .z-agent-body { scale: 0.82; }
 .z-agent-face:is([data-state="none"], [data-state="finished"], [data-state="failed"]) .z-agent-ring-arc { opacity: 0; }
-.z-agent-face:is([data-state="working"], [data-state="planning"]) .z-face { animation: z-agent-breathe 3.2s ease-in-out var(--z-late, 0s) infinite; }
 /* before its steps are known: a short line that goes round, and promises no number */
 .z-agent-face[data-state="planning"] .z-agent-ring { animation: z-spin 1.8s linear infinite; }
 /* stopped, its line stays where it got to, faint */
@@ -316,7 +327,6 @@
 .z-agent-mark { position: absolute; left: 75.7%; top: 24.3%; width: calc(8 * var(--z-unit)); height: calc(8 * var(--z-unit)); margin: calc(-4 * var(--z-unit)) 0 0 calc(-4 * var(--z-unit)); box-sizing: border-box; border-radius: 50%; background: var(--z-mark); transform: scale(var(--z-notch)); }
 .z-agent-face[data-state="failed"] .z-agent-mark { border: calc(2.25 * var(--z-unit)) solid var(--z-mark); background: none; }
 .z-agent-face[data-state="asking"] .z-agent-mark::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--z-mark); border-radius: 50%; animation: z-agent-ripple 3.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
-@keyframes z-agent-breathe { 50% { transform: scale(1.045); } }
 @keyframes z-agent-ripple { from { transform: scale(1); opacity: 0.9; } 45%, to { transform: scale(3); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
 	.z-agent-face *, .z-agent-face *::after { animation: none !important; }
@@ -394,7 +404,7 @@ p.z-peek-task { font-weight: 400; font-size: 12.5px; }
 .z-chat-head .z-icon-button:hover { color: var(--z-ink); }
 .z-chat-head .a-menu-holder { position: relative; display: inline-flex; }
 /* it opens inward: the chat ends where its edge is, wherever the chat stands */
-:root .z-chat-head .a-menu-holder .z-menu { left: auto; right: 0; white-space: nowrap; }
+:root .z-chat-head .a-menu-holder .z-menu { left: auto; right: 0; white-space: nowrap; max-width: min(320px, var(--z-chat-wide, 100vw) - 24px); max-height: calc(var(--z-chat-tall, 100vh) - 64px); overflow: auto; }
 .z-chat-tabs { container-type: inline-size; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--z-line); flex: none; }
 .z-chat-tablist { display: flex; gap: 2px; }
 .z-chat-tab { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--z-muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: color var(--z-fast), border-color var(--z-fast); }

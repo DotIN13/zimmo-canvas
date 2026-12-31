@@ -50,7 +50,7 @@ export function HostBar(props: { stage: StageHandle }) {
 			{(now) => (
 				<div class={["z-glass z-bar z-host-bar", { "z-leaving": shown.leaving() }]} ref={bar} style={place(now())}>
 					<button class="z-icon-button" title="State and controls" onClick={() => void openApp("inspector", { subject: now().url })}><Icon icon={SlidersHorizontal} /></button>
-					<button class="z-icon-button" title="Open in a window" onClick={() => void openWindow(now().url)}><Icon icon={Maximize2} /></button>
+					<button class="z-icon-button" title="Open in window" onClick={() => void openWindow(now().url)}><Icon icon={Maximize2} /></button>
 				</div>
 			)}
 		</Show>

@@ -154,7 +154,7 @@ export function failureOf(error: unknown): string {
  *  (the MCP extension's /mcp, which needs pi's terminal) are left out. */
 export function commandsOf(templates: Json[], skills: Json[], extension: Json[], ours: string = SKILLS): Json[] {
 	const listed = [
-		{ name: "compact", args: "[instructions]", about: "Shorten the conversation now", from: "runtime" },
+		{ name: "compact", args: "[instructions]", about: "Compact the conversation into a summary", from: "runtime" },
 		...extension
 			.filter((command) => !String(command?.sourceInfo?.path ?? "").startsWith("<inline:zimmocanvas"))
 			.map((command) => ({ name: String(command.invocationName ?? command.name ?? ""), args: "", about: String(command.description ?? ""), from: "user" })),

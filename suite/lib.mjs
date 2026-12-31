@@ -210,8 +210,40 @@ export async function openPage(address, { width = 1280, height = 800, dark = fal
 	const errors = [];
 	page.on("pageerror", (error) => errors.push(String(error)));
 	page.on("console", (message) => { if (message.type() === "error" && !/favicon|404/.test(message.text())) errors.push(message.text()); });
+	comesOverFirst(page);
 	await page.goto(address);
 	return { page, errors, close: () => browser.close() };
+}
+
+/**
+ * A layer takes the mouse once it comes over a solid box, and lets it go once it leaves them
+ * (src/canvas/desk/layer-cut.ts). Playwright looks at what is under a point before it moves there, and
+ * would find what the mouse has not yet changed for ever: so the mouse is moved onto what is pressed
+ * first, as a person's is.
+ */
+function comesOverFirst(page) {
+	const kind = Object.getPrototypeOf(page.locator("body"));
+	if (kind.comesOver) return;
+	kind.comesOver = true;
+	for (const name of ["click", "dblclick", "hover"]) {
+		const does = kind[name];
+		kind[name] = async function (options = {}) {
+			const until = Date.now() + (options.timeout ?? 30_000);
+			for (;;) {
+				const left = Math.max(1, until - Date.now());
+				try {
+					await this.scrollIntoViewIfNeeded({ timeout: left });
+					const box = await this.boundingBox({ timeout: left });
+					if (box) await this.page().mouse.move(box.x + (options.position?.x ?? box.width / 2), box.y + (options.position?.y ?? box.height / 2));
+					return await does.call(this, { ...options, timeout: Math.min(left, 1500) });
+				} catch (error) {
+					// what moved away or was drawn anew meanwhile is gone after again
+					if ((error.name !== "TimeoutError" && !/not attached/.test(error.message)) || Date.now() >= until) throw error;
+				}
+			}
+		};
+		Object.getPrototypeOf(page)[name] = function (selector, options) { return this.locator(selector).first()[name](options); };
+	}
 }
 
 /** How many items a page's own engine finds for some words: its find bar is asked, and answers "1 of 3". */

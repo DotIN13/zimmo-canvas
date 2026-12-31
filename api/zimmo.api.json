@@ -8942,6 +8942,19 @@
       },
       "audience": "everyone"
     },
+    "asset.changed": {
+      "description": "A file in assets/ was written or removed; a card that loads it starts again.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "$ref": "#/types/Url"
+          }
+        },
+        "required": []
+      },
+      "audience": "everyone"
+    },
     "state.changed": {
       "description": "A card's or app's state changed; the card hears it.",
       "data": {

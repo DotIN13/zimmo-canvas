@@ -164,7 +164,10 @@ const chats = chatWindows(zimmo, agents, {
 		listing = false;
 	},
 	changed: () => draw(),
-	moving: () => solid.again(),
+	moving() {
+		solid.again();
+		giveWay();
+	},
 	face: (id) => faces.get(id)?.button.focus({ preventScroll: true }),
 });
 const listHost = h("div", { class: "l-beside l-list", "data-solid": "16", hidden: true });
@@ -249,6 +252,8 @@ function faceOf(id: string): HTMLButtonElement {
 	let rest = 0;
 	let dragged = false;
 	button.addEventListener("pointerdown", (event) => {
+		// pressed, it opens its chat: a rest begun before that asks for nothing more
+		clearTimeout(rest);
 		dragged = false;
 		if (event.button !== 0) return;
 		const from = { x: event.clientX, y: event.clientY };
@@ -293,10 +298,10 @@ function faceOf(id: string): HTMLButtonElement {
 	});
 	// its line shows at once, the whole peek after a rest on the face, and either leaves a moment after the pointer does
 	button.addEventListener("pointerenter", (event) => {
-		if (event.pointerType !== "mouse" || dragging || chats.showing().includes(id)) return;
+		if (event.pointerType !== "mouse" || dragging) return;
 		clearTimeout(rest);
-		// where a panel is, the words would lie over it: only a rest on the face asks for them
-		if (!covered(faces.get(id)?.spot)) showPeek(id, false);
+		// asked for by the pointer it shows over whatever is there, its own chat too
+		showPeek(id, false);
 		rest = window.setTimeout(() => showPeek(id, true), rules.peek.rest);
 	});
 	button.addEventListener("pointerleave", () => {
@@ -313,7 +318,7 @@ function faceOf(id: string): HTMLButtonElement {
 	return button;
 }
 
-/** Whether a chat or the list lies where the words beside a slot would be. */
+/** Whether a chat or the list lies where the words beside a slot would be: what a face says unasked does not lie over them. */
 function covered(spot: Spot | undefined): boolean {
 	if (listing) return true;
 	if (!spot) return false;
@@ -323,7 +328,7 @@ function covered(spot: Spot | undefined): boolean {
 
 let parting = 0;
 function showPeek(id: string, whole: boolean) {
-	if (dragging || menu || adding || chats.showing().includes(id)) return;
+	if (dragging || menu || adding) return;
 	clearTimeout(parting);
 	// a question is shown with its answers at once, and a peek that is whole stays so
 	const full = whole || agents.get(id)?.status === "asking" || (peeked?.id === id && peeked.whole);
@@ -348,7 +353,7 @@ words.element.addEventListener("pointerenter", () => {
 words.element.addEventListener("pointerleave", leaveSoon);
 const count = (on: boolean) => {
 	if (!on) return leaveSoon();
-	if (covered(beads)) return;
+	if (listing) return;
 	clearTimeout(parting);
 	counting = true;
 	peeked = null;
@@ -360,11 +365,14 @@ more.addEventListener("focus", () => more.matches(":focus-visible") && count(tru
 more.addEventListener("blur", () => count(false));
 
 // the row swells round the pointer; on the bubble it stays as it was, so what is reached for stands still
-document.addEventListener("pointermove", (event) => {
+const swells = (event: PointerEvent) => {
 	if (event.pointerType !== "mouse" || words.element.contains(event.target as Node)) return;
 	point = { x: event.clientX, y: event.clientY };
 	moves.wake();
-});
+};
+document.addEventListener("pointermove", swells);
+// the move that brings the pointer onto the layer is the page's, not the layer's: here it is only over something
+document.addEventListener("pointerover", swells);
 document.documentElement.addEventListener("pointerleave", () => {
 	point = null;
 	moves.wake();
@@ -522,10 +530,19 @@ function tuck(away: boolean) {
 	draw();
 }
 
+/** Looks again whether what a face says by itself has a chat in its place, once the chats stand where they go. */
+function giveWay() {
+	if (peeked || counting || !saying.length) return;
+	drawWords();
+	moves.wake();
+}
+
 /** What the bubble holds now: the peek or the line of the face looked at, how many have no seat, or what a face says by itself. */
 function drawWords() {
 	const id = peeked?.id ?? (counting ? MORE : saying[0]?.id);
 	if (id === undefined || menu || adding) return words.hold(null);
+	// what nobody asked for goes from under a chat that comes to lie there
+	if (!peeked && !counting && covered(faces.get(id)?.spot)) return words.hold(null);
 	const agent = id === MORE ? undefined : agents.get(id);
 	const line = (name: string, rest: string, press: () => void): Child => h("button", { class: "l-say", type: "button", tabindex: "-1", onclick: press }, h("b", null, name), rest);
 	if (id === MORE) return words.hold({ key: `more ${standing.rest.length} ${restWords()}`, draw: () => line(`${standing.rest.length} more`, restWords(), () => showList(true)) });
@@ -564,9 +581,9 @@ function drawMenu() {
 function runtimeMenu(): Child {
 	return h(
 		"div",
-		{ class: "z-menu z-panel z-pop l-runtimes", role: "menu", "aria-label": "Which runtime?", "data-solid": "10" },
-		h("div", { class: "z-menu-head" }, "Which runtime?"),
-		runtimes ? runtimeRows(runtimes, (runtime) => void attempt(addAgent(runtime))) : h("div", { class: "l-looking z-muted" }, "Looking for runtimes"),
+		{ class: "z-menu z-panel z-pop l-runtimes", role: "menu", "aria-label": "Choose a runtime", "data-solid": "10" },
+		h("div", { class: "z-menu-head" }, "Choose a runtime"),
+		runtimes ? runtimeRows(runtimes, (runtime) => void attempt(addAgent(runtime))) : h("div", { class: "l-looking z-muted" }, "Loading runtimes"),
 	);
 }
 
@@ -578,13 +595,13 @@ function faceMenu(agent: Agent): Child {
 		"div",
 		{ class: "z-menu z-panel z-pop", role: "menu", "aria-label": agent.name, "data-solid": "10" },
 		item("Chat", MessageSquare, () => chats.open(id)),
-		item("Its task, step by step", ListChecks, () => chats.open(id, { tab: "progress" })),
+		item("Task progress", ListChecks, () => chats.open(id, { tab: "progress" })),
 		item("Open in Progress", ListChecks, () => progress(id)),
 		item("Agent settings", Settings2, () => settings(id)),
 		// with a seat for everyone there is nothing to keep it from
-		!places[id] && (pins[id] || standing.rest.length > 0) && item(pins[id] ? "No longer keep on screen" : "Keep on screen", pins[id] ? PinOff : Pin, () => pin(id, !pins[id])),
+		!places[id] && (pins[id] || standing.rest.length > 0) && item(pins[id] ? "Unpin from screen" : "Pin to screen", pins[id] ? PinOff : Pin, () => pin(id, !pins[id])),
 		places[id] &&
-			item("Put back in the row", Undo2, () => {
+			item("Reset position", Undo2, () => {
 				const { [id]: _gone, ...rest } = places;
 				places = rest;
 				keep("places", places as unknown as Json);
@@ -641,6 +658,7 @@ function place() {
 
 	const sheets = [chats.place(), listing && stand(listHost, narrow.matches ? null : beside(standing.rest.length ? end : rowSpot(0, size, ROW, gap), rules.list, size, rules.list.gap))];
 	zimmo.layer?.cover(sheets.includes(true));
+	giveWay();
 	// the question hangs under the plus, where the styles put it
 	menuHost.toggleAttribute("data-adding", adding);
 	if (adding) menuHost.style.cssText = "";
@@ -700,7 +718,19 @@ function step(seconds: number): boolean {
 	more.style.transform = `translate(${beads.x}px, ${beadsAt.value.toFixed(2)}px)`;
 	standWords();
 	// each is stepped, whatever the others do
-	return [words.step(seconds), over.step(seconds), moving].includes(true);
+	const moves = [words.step(seconds), over.step(seconds), moving].includes(true);
+	lively(moves);
+	return moves;
+}
+
+/** How long all of it is still before the faces are drawn sharp again, in milliseconds: a pointer going down the row stops for a moment often. */
+const STILL = 250;
+let resting = 0;
+/** Says on the page that something moves, and that it no longer does once it has been still a while. */
+function lively(moves: boolean): void {
+	clearTimeout(resting);
+	if (moves) document.body.toggleAttribute("data-lively", true);
+	else resting = window.setTimeout(() => document.body.removeAttribute("data-lively"), STILL);
 }
 
 /** Moves one face on, and leans it into its own speed: a little longer the way it goes. */

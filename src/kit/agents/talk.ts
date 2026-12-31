@@ -58,6 +58,8 @@ export interface Talk {
 	answer(ask: string, value: string): Promise<void>;
 	/** One waiting message taken out, sent now, or (no turn) the queue Stop held let go. */
 	queued(action: "remove" | "now" | "release", turn?: string): Promise<void>;
+	/** One waiting message moved to another place in the queue, counted from 0. */
+	move(turn: string, to: number): Promise<void>;
 	/** Takes back words added to its turn that it has not read: answers them, for the field they go back to. */
 	recall(steer: string): Promise<string | undefined>;
 	/** Back to before a message: answers its words; with `undo`, what its turns changed is taken back too. */
@@ -175,6 +177,7 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 		stop: async () => void (await zimmo.call("agent.stop", { agent })),
 		answer: async (ask, value) => void (await zimmo.call("agent.answer", { agent, ask, value })),
 		queued: async (action, turn) => void (await zimmo.call("agent.queue", { agent, action, ...(turn ? { turn } : {}) })),
+		move: async (turn, to) => void (await zimmo.call("agent.queue", { agent, action: "move", turn, to })),
 		async recall(steer) {
 			const back = (await zimmo.call("agent.recall", { agent, steer })) as { message?: string } | null;
 			return back?.message;

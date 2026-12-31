@@ -93,9 +93,11 @@ export function bubble(wake: () => void): Bubble {
 			}
 			const [w, t] = [Math.max(DOT, wide.value), Math.max(DOT, tall.value)];
 			const left = where?.side === "right" ? x.value : x.value - w;
+			// read before anything is written, or the page would be laid out twice
+			const words = Math.max(1, inner.offsetWidth);
 			element.style.cssText = `width:${w.toFixed(1)}px;height:${t.toFixed(1)}px;border-radius:${Math.min(t / 2, ROUND).toFixed(1)}px;opacity:${Math.max(0, Math.min(1, seen.value)).toFixed(2)};transform:translate(${left.toFixed(1)}px,${(y.value - t / 2).toFixed(1)}px)`;
 			// the words come in as there is room for them, and go first as it folds
-			inner.style.opacity = Math.max(0, Math.min(1, (w / Math.max(1, inner.offsetWidth) - (held ? 0.45 : 0.6)) / 0.4)).toFixed(2);
+			inner.style.opacity = Math.max(0, Math.min(1, (w / words - (held ? 0.45 : 0.6)) / 0.4)).toFixed(2);
 			return still.some(Boolean) || !held;
 		},
 	};

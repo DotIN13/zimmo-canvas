@@ -10,6 +10,6 @@
 	"press": { "slop": { "mouse": 3, "touch": 10 }, "doublePress": 350, "longPress": 480 },
 	"windows": { "phone": "one-full", "tablet": "free", "computer": "free", "snap": 24, "minWidth": 280, "minHeight": 180, "reach": 80, "margin": 8, "top": 62 },
 	"fit": { "shortest": 40, "tallest": 4000, "narrowest": 0.6, "settle": 150, "tries": 5 },
-	"refresh": { "settle": 150, "typingHold": true },
+	"refresh": { "settle": 150, "assets": 600, "typingHold": true },
 	"text": { "hoverWait": 60, "keep": 2000, "maxLines": 400, "minPixels": 6 }
 }

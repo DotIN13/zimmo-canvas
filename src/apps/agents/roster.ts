@@ -91,7 +91,7 @@ export function roster(agents: Agents, options: RosterOptions): Roster {
 					),
 					h(
 						"button",
-						{ class: `z-icon-button l-roster-pin${kept ? " l-roster-pinned" : ""}`, type: "button", title: kept ? "Kept on screen. Press to let it go" : "Keep on screen", "aria-label": `Keep ${agent.name} on screen`, "aria-pressed": String(kept), onclick: () => options.pin(agent.id, !kept) },
+						{ class: `z-icon-button l-roster-pin${kept ? " l-roster-pinned" : ""}`, type: "button", title: kept ? "Unpin from screen" : "Pin to screen", "aria-label": `Keep ${agent.name} on screen`, "aria-pressed": String(kept), onclick: () => options.pin(agent.id, !kept) },
 						icon(kept ? PinOff : Pin, ICON.small),
 					),
 				),

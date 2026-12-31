@@ -147,6 +147,10 @@ button.a-item:active { background: color-mix(in srgb, var(--z-ink) 10%, transpar
 /* a menu that pops open under its button */
 .a-menu-holder { position: relative; display: inline-flex; }
 :root .a-menu-holder .z-menu { top: calc(100% + 4px); left: 0; min-width: 200px; }
+.a-menu-heading { margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--z-line); font-size: 12px; color: var(--z-muted); }
+.a-menu-check { display: inline-flex; flex: none; width: 16px; justify-content: center; color: var(--z-accent); }
+.a-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.a-menu-tag { flex: none; height: 20px; min-height: 0; margin-left: auto; padding: 0 7px; font-size: 11px; color: var(--z-muted); }
 :root .z-menu-item { min-height: var(--a-hit); cursor: pointer; color: inherit; font-size: 14px; }
 
 [hidden] { display: none !important; }

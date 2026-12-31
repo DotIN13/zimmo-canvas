@@ -223,13 +223,15 @@ fn move_to_assets(core: &Arc<Core>, name: &str, file: &str) {
 	eprintln!("zimmod: {file} is not a card's own part, so it was moved from cards/{name}/ to assets/{name}/ and the card now names it as {url}");
 }
 
-/// A file in assets/ changed: the cards that list it refresh.
+/// A file in assets/ changed: every page is told, for the cards that load it, and the cards that list it refresh (D.9).
 fn asset_changed(core: &Arc<Core>, path: &str) {
 	// the project's files are looked at again, to sync what changed (B.7)
 	if let Some(project) = path.trim_start_matches("assets/").split('/').next() {
 		core.sync.files.touched(project);
 	}
 	let url = crate::urls::Url::Asset(path.trim_start_matches("assets/").to_string()).to_string();
+	// first, so a card that starts again asks for the new file
+	core.emit("asset.changed", json!({ "url": url }), None);
 	for name in core.cards.names(core) {
 		if cards::listed(&cards::manifest(core, &name)).contains(&url) {
 			core.cards.asset_changed(core, &name, &url);

@@ -342,10 +342,10 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 				"div",
 				{ class: "z-glass z-menu z-pop z-said-menu", role: "menu", style: place, onkeydown: (event: KeyboardEvent) => event.key === "Escape" && closeMenu() },
 				can().rewind && [
-					h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void rewind(turn, false) }, icon(Undo2, 15), h("span", { class: "z-menu-words" }, "Rewind to here", h("span", { class: "z-muted" }, "Restore until this message"))),
-					h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void rewind(turn, true) }, icon(Undo2, 15), h("span", { class: "z-menu-words" }, "Rewind and undo changes", h("span", { class: "z-muted" }, can().rewindFiles ? "Also revert canvas changes and files" : "Also revert canvas changes"))),
+					h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void rewind(turn, false) }, icon(Undo2, 15), h("span", { class: "z-menu-words" }, "Rewind to here", h("span", { class: "z-muted" }, "Discard this message and later ones"))),
+					h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void rewind(turn, true) }, icon(Undo2, 15), h("span", { class: "z-menu-words" }, "Rewind and undo changes", h("span", { class: "z-muted" }, can().rewindFiles ? "Also undo canvas and file changes" : "Also undo canvas changes"))),
 				],
-				forksFrom(turn, rows) && h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void fork(turn) }, icon(GitFork, 15), h("span", { class: "z-menu-words" }, "Fork from here", h("span", { class: "z-muted" }, "Create a new agent from this point"))),
+				forksFrom(turn, rows) && h("button", { class: "z-menu-item", type: "button", role: "menuitem", onclick: () => void fork(turn) }, icon(GitFork, 15), h("span", { class: "z-menu-words" }, "Fork from here", h("span", { class: "z-muted" }, "Continue with a new agent"))),
 			),
 		);
 	}

@@ -172,3 +172,34 @@ test("every picture is asked for again in the other theme, and none after it has
 	pictures.ready("#card/a");
 	expect((await after()).asked).toEqual([]);
 });
+
+test("an app shows the still picture it brings, never one asked of the core; one with none keeps its title", async () => {
+	vi.stubGlobal("createImageBitmap", async (_: ImageBitmap, how: ImageBitmapOptions) => ({ width: how.resizeWidth, height: how.resizeHeight, close() {} }));
+	const [asked, shown]: [string[], string[]] = [[], []];
+	const urls = ["#app/game", "#app/bare"];
+	const parts = {
+		engine: {
+			hostInfo: () => urls.map((url, index) => ({ host: index + 1, id: url, kind: "app", url }) as HostInfo),
+			hosts: () => new Float32Array(urls.flatMap((_, index) => [index + 1, HostState.Far, 0.15, 0, 0, 0.15, 0, 0, 800, 400, index, 0])),
+			setPicture: (url: string, bitmap: ImageBitmap | null) => void shown.push(`${url} ${bitmap ? bitmap.width : "none"}`),
+		},
+		address: async (url: string) => (asked.push(url), "/drawn"),
+		screen: () => ({ width: 1000, height: 800, ratio: 1 }),
+		fetch: async (address: string) => {
+			if (address !== "/app/game/still.jpg") throw new Error(`No picture at ${address}`);
+			return { width: 600, height: 300, close() {} } as ImageBitmap;
+		},
+	};
+	const pictures = createCardPictures({ ...parts, still: (url) => `/app/${url.slice(5)}/still.jpg` });
+	pictures.look();
+	await vi.advanceTimersByTimeAsync(200);
+	pictures.look();
+	await vi.advanceTimersByTimeAsync(200);
+	expect(asked).toEqual([]);
+	expect(shown.sort(), "each asked for once").toEqual(["#app/bare none", "#app/game 128"]);
+
+	shown.length = 0;
+	createCardPictures(parts).look();
+	await vi.advanceTimersByTimeAsync(200);
+	expect(shown, "a place that has no stills leaves apps alone").toEqual([]);
+});

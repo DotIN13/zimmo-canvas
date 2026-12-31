@@ -5,7 +5,7 @@
 // runtime (the queue, ZimmoCanvas's own commands) shows for every agent. Every one is drawn from
 // what the composer holds, so drawing again changes only what differs.
 
-import { Check, ChevronDown, Mic, Pencil, SendHorizontal, Sparkles, Trash2, X } from "lucide";
+import { Check, ChevronDown, GripVertical, Mic, Pencil, SendHorizontal, Sparkles, Trash2, X } from "lucide";
 import type { Agent, Command, ModelChoice, Queued } from "../../api/gen/api.ts";
 import { DEFAULT, effortWord, tokensWords } from "../../api/words.ts";
 import { h, icon, type Child } from "../../apps/shared/dom.ts";
@@ -15,20 +15,119 @@ import { canSteer } from "./talk.ts";
 
 // ---- the queue
 
-/** Messages waiting for the agent's turn to end: each one edited, removed or sent now; a queue Stop held is let go from here. */
-export function queueCard(agent: Agent, does: { act(action: "remove" | "now" | "release", turn?: string): void; edit(one: Queued): void }): Child {
-	const queue = agent.queue ?? [];
+/** What the queue holds while its messages are put in another order. */
+export interface QueueHeld {
+	/** The message being dragged: where it was in the queue, where the pointer took it and is now, and how far apart two messages are. */
+	drag: { turn: string; from: number; startY: number; y: number; step: number; going: boolean } | null;
+	/** A message let go at its new place, shown there until the core's queue, in this order when it was let go, says so too. */
+	moved: { turn: string; to: number; was: string } | null;
+}
+export const newQueueHeld = (): QueueHeld => ({ drag: null, moved: null });
+
+export interface QueueDoes {
+	act(action: "remove" | "now" | "release", turn?: string): void;
+	edit(one: Queued): void;
+	/** Moves a message to a place in the queue, counted from 0. */
+	move(turn: string, to: number): void;
+	/** What is held changed: draw again. */
+	changed(): void;
+}
+
+/** A press moves no message until it has gone this far, in pixels. */
+const SLACK = 4;
+const orderOf = (queue: Queued[]) => queue.map((one) => one.turn).join(" ");
+/** The queue with one message moved to another place. */
+function withMoved(queue: Queued[], turn: string, to: number): Queued[] {
+	const one = queue.find((each) => each.turn === turn);
+	if (!one) return queue;
+	const others = queue.filter((each) => each !== one);
+	return [...others.slice(0, to), one, ...others.slice(to)];
+}
+
+/** Messages waiting for the agent's turn to end: each one edited, removed, sent now, or dragged to another place (its grip also takes the up and down keys); a queue Stop held is let go from here. */
+export function queueCard(agent: Agent, held: QueueHeld, does: QueueDoes): Child {
+	const kept = agent.queue ?? [];
+	const order = orderOf(kept);
+	if (held.moved && held.moved.was !== order) held.moved = null;
+	const queue = held.moved ? withMoved(kept, held.moved.turn, held.moved.to) : kept;
+	const { drag } = held;
+	if (drag) {
+		const at = queue.findIndex((one) => one.turn === drag.turn);
+		// it started, or was taken out elsewhere, under the pointer
+		if (at < 0) held.drag = null;
+		else {
+			// one before it started: its place moved up, and it stays under the pointer
+			drag.startY += (at - drag.from) * drag.step;
+			drag.from = at;
+		}
+	}
 	if (!queue.length) return null;
+	const pulled = held.drag?.going ? held.drag : null;
+	/** How far the dragged one is from its place, never past the ends of the queue. */
+	const by = pulled ? Math.max(-pulled.from * pulled.step, Math.min((queue.length - 1 - pulled.from) * pulled.step, pulled.y - pulled.startY)) : 0;
+	const to = pulled ? pulled.from + Math.round(by / pulled.step) : 0;
+	const move = (turn: string, place: number) => {
+		held.moved = { turn, to: place, was: order };
+		does.move(turn, place);
+		does.changed();
+	};
+	const shift = (at: number): string | null => {
+		if (!pulled) return null;
+		if (at === pulled.from) return `transform:translateY(${by}px)`;
+		const past = at > pulled.from && at <= to ? -1 : at < pulled.from && at >= to ? 1 : 0;
+		return `transform:translateY(${past * pulled.step}px)`;
+	};
+	const press = (event: PointerEvent, one: Queued, at: number) => {
+		const target = event.target as Element;
+		// a finger drags by the grip only: elsewhere it scrolls
+		if (event.button !== 0 || queue.length < 2 || (!target.closest(".z-composer-grip") && (event.pointerType === "touch" || target.closest("button")))) return;
+		const row = event.currentTarget as HTMLElement;
+		const beside = (at ? row.previousElementSibling : row.nextElementSibling)!;
+		held.drag = { turn: one.turn, from: at, startY: event.clientY, y: event.clientY, step: Math.abs(beside.getBoundingClientRect().top - row.getBoundingClientRect().top) || 32, going: false };
+		// the queue keeps the pointer, not the message: drawn again, a row may hold another message
+		(row.parentElement as HTMLElement).setPointerCapture(event.pointerId);
+	};
+	const keys = (event: KeyboardEvent, one: Queued, at: number) => {
+		const place = at + (event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
+		if (place === at) return;
+		event.preventDefault();
+		if (place < 0 || place >= queue.length) return;
+		const list = (event.currentTarget as Element).closest(".z-composer-queue");
+		move(one.turn, place);
+		list?.querySelectorAll<HTMLElement>(".z-composer-grip")[place]?.focus();
+	};
 	const nowTitle = canSteer(agent) && agent.status === "working" ? "Add it to the turn now" : "Send it next";
 	const small = (drawing: typeof Pencil, title: string, press: () => void) => h("button", { class: "z-icon-button z-composer-small", type: "button", title, "aria-label": title, onclick: press }, icon(drawing, 14));
 	return h(
 		"div",
-		{ class: "z-composer-queue", role: "list", "aria-label": "Waiting messages" },
+		{
+			class: `z-composer-queue${pulled ? " z-moving" : ""}`,
+			role: "list",
+			"aria-label": "Waiting messages",
+			onpointermove: (event: PointerEvent) => {
+				const now = held.drag;
+				if (!now) return;
+				now.y = event.clientY;
+				now.going ||= Math.abs(now.y - now.startY) >= SLACK;
+				if (now.going) does.changed();
+			},
+			onpointerup: () => {
+				held.drag = null;
+				if (pulled && to !== pulled.from) move(pulled.turn, to);
+				else does.changed();
+			},
+			onpointercancel: () => {
+				held.drag = null;
+				does.changed();
+			},
+		},
 		agent.held && h("div", { class: "z-composer-queue-held" }, h("span", null, "Held after Stop"), h("button", { class: "z-button z-button-small z-button-primary", type: "button", onclick: () => does.act("release") }, queue.length === 1 ? "Let it go" : "Let them go")),
-		queue.map((one) =>
+		queue.map((one, at) =>
 			h(
 				"div",
-				{ class: "z-composer-queued", role: "listitem" },
+				{ class: `z-composer-queued${queue.length > 1 ? " z-movable" : ""}${pulled?.from === at ? " z-pulled" : ""}`, role: "listitem", style: shift(at), onpointerdown: (event: PointerEvent) => press(event, one, at) },
+				queue.length > 1 &&
+					h("button", { class: "z-composer-grip", type: "button", title: "Drag to move, or use the up and down keys", "aria-label": `Move ${one.message.slice(0, 60)}, ${at + 1} of ${queue.length}`, onkeydown: (event: KeyboardEvent) => keys(event, one, at) }, icon(GripVertical, 13)),
 				h("span", { class: "z-composer-queued-words", title: one.message }, one.message),
 				small(Pencil, "Edit: back into the field", () => does.edit(one)),
 				small(SendHorizontal, nowTitle, () => does.act("now", one.turn)),
@@ -52,7 +151,7 @@ export function matchingCommands(all: Command[], text: string): Command[] {
 	return typed === null ? [] : all.filter((one) => one.name.toLowerCase().startsWith(typed)).slice(0, 8);
 }
 
-const FROM: Record<string, string> = { zimmo: "ZimmoCanvas", runtime: "Built in", skill: "Skill", user: "Yours" };
+const FROM: Record<string, string> = { zimmo: "ZimmoCanvas", runtime: "Built-in", skill: "Skill", user: "Custom" };
 
 export function commandMenu(commands: Command[], chosen: number, pick: (command: Command) => void): Child {
 	if (!commands.length) return null;

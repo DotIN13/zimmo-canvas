@@ -3,13 +3,13 @@
 // The Agents app opens it beside an agent's face; any app can hold one. It talks to one agent; an
 // app that lets the person change the agent (`choose`) makes another chat for the one chosen.
 
-import { ArrowUpRight, Ellipsis, ListChecks, Minus, Settings2, X } from "lucide";
+import { ArrowUpRight, Ellipsis, KeyRound, ListChecks, Minus, Settings2, X } from "lucide";
 import type { ModelChoice } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 import { ICON } from "../../apps/shared/controls.ts";
 import { h, icon, morph } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
-import { withMenu, type MenuItem } from "../../apps/shared/menu.ts";
+import { withMenu, type MenuHeading, type MenuItem } from "../../apps/shared/menu.ts";
 import { composer, type About } from "./composer.ts";
 import { modelWords } from "./composer-parts.ts";
 import { conversation } from "./conversation.ts";
@@ -44,7 +44,7 @@ export interface ChatOptions {
 	settings(): void;
 	/** Opens Settings on what agents used. */
 	usage(): void;
-	/** Opens Settings on the accounts that pay for agents; with none, the model's menu has no way there. */
+	/** Opens Settings on the accounts that pay for agents; with none, neither its menu nor the model's has a way there. */
 	accounts?(): void;
 	/** Puts the chat away; with none, it has no way to close. */
 	close?(): void;
@@ -90,16 +90,28 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		sent: () => show("chat"),
 	});
 
+	/** Who pays for the agent, to choose in its menu: as the model's menu has it. */
+	const paidBy = (again: () => void): (MenuItem | MenuHeading)[] => {
+		const { list, now, pay } = write.payers(again);
+		if (!list.length && !options.accounts) return [];
+		return [
+			{ heading: "Account" },
+			...list.map((one) => ({ label: one.title, chosen: one.id === now, ...(one.tag ? { tag: one.tag } : {}), press: () => pay(one.id) })),
+			...(options.accounts ? [{ label: "Manage accounts", icon: KeyRound, press: options.accounts }] : []),
+		];
+	};
+
 	const things = thingLists(zimmo, agents, { open: options.open, changed: () => draw() });
 	const who = h("div", { class: "z-chat-id" });
 	const tabs = h("div", { class: "z-chat-tabs" });
 	const story = h("div", { class: "z-chat-story", role: "tabpanel", "aria-label": "Progress" });
 	const more = withMenu(
 		h("button", { class: "z-icon-button z-chat-more", type: "button", title: "More", "aria-label": "More" }, icon(Ellipsis, ICON.button)),
-		() => [
+		(again) => [
 			{ label: "Open in Progress", icon: ListChecks, press: options.progress },
 			{ label: "Agent settings", icon: Settings2, press: options.settings },
 			...(options.menu?.() ?? []),
+			...paidBy(again),
 		],
 		"More",
 	);

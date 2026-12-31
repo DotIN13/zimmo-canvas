@@ -22,6 +22,7 @@ import { createText, type Text } from "./text.ts";
 import { createWorld, createWorldOf, hostEntries, type World } from "./world.ts";
 import { OPEN_HERE } from "../bridge/app-host.ts";
 import { instanceSelf, instanceUrl } from "../bridge/bridge.ts";
+import { assetIsNew } from "../bridge/card-assets.ts";
 
 /** What the shell may ask of the canvas in front. */
 export interface StageHandle {
@@ -421,6 +422,7 @@ export function Stage(props: StageProps) {
 	onSettled(() => {
 		const stops = [
 			holder.on("card.changed", (data) => { const { url, files, version } = data as { url: string; files: string[]; version: string }; world?.cardChanged(url, files, version); }),
+			holder.on("asset.changed", (data) => { const { url } = data as { url: string }; assetIsNew(url); world?.assetChanged(url); }),
 			holder.on("state.changed", (data) => { const { url, keys, state, caller } = data as { url: string; keys: string[]; state: Record<string, never>; caller: never }; world?.stateChanged(url, keys, state, caller); }),
 			holder.on("open.changed", (data) => { const { url, version, caller } = data as { url: string; version: string; caller: never }; world?.openChanged(url, version, caller); }),
 			holder.on("control.request", (data) => {

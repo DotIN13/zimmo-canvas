@@ -61,7 +61,7 @@ const drawValues = part(values, (shown: { subject: string; state: [string, Json]
 			h(
 				"select",
 				{ class: "z-select i-pick", "aria-label": "Choose a card", onchange: (event: Event) => void zimmo.state.set("subject", (event.target as HTMLSelectElement).value).then(() => reading.now()) },
-				h("option", { value: "" }, shown.cards.length ? "Choose a card" : "No cards in this deck yet"),
+				h("option", { value: "" }, shown.cards.length ? "Choose a card" : "No cards"),
 				shown.cards.map((card) => h("option", { value: card.url }, card.title)),
 			),
 		);
@@ -158,7 +158,7 @@ const drawActions = part(actions, (shown: { subject: string; any: boolean; path:
 		button("Export", null, { icon: Download, small: true }),
 		() => [
 			{ label: "Copy as JSON", icon: Copy, press: () => exposure && copied(exportJson(exposure), "State") },
-			...(shown.path ? [{ label: "Save beside the card", icon: Save, press: () => exposure && void attempt(zimmo.call("file.write", { url: shown.path!, content: exportJson(exposure) }), `Saved as ${shown.path}`) }] : []),
+			...(shown.path ? [{ label: "Save to card folder", icon: Save, press: () => exposure && void attempt(zimmo.call("file.write", { url: shown.path!, content: exportJson(exposure) }), `Saved as ${shown.path}`) }] : []),
 		],
 		"Export the state",
 	);

@@ -96,9 +96,76 @@ fn compile(source: &str, path: &str) -> Result<String, String> {
 	Ok(if brings_its_own || !kind.is_jsx() || !code.contains("h(") { code } else { format!("import {{ h{} }} from \"{KIT}\";\n{code}", if fragment { ", Fragment" } else { "" }) })
 }
 
+/// A card's module with `version` in the address of every part of the card it imports (spec D.9). A
+/// page keeps each module it loaded for as long as it is open, by its address: imported as written,
+/// `./physics.js` would stay the one first loaded, under a card.js that has moved on. `path` is the
+/// module's own place in the card's folder; what lies outside the folder is left as it is, and so is
+/// a module that does not parse, which says why where it loads.
+pub fn with_version(js: &str, path: &str, version: &str) -> String {
+	let allocator = Allocator::default();
+	let parsed = Parser::new(&allocator, js, SourceType::mjs()).parse();
+	if !parsed.diagnostics.is_empty() {
+		return js.to_string();
+	}
+	let record = &parsed.module_record;
+	let mut named: Vec<(usize, usize)> = record.requested_modules.values().flatten().map(|one| (one.span.start as usize, one.span.end as usize)).collect();
+	named.extend(record.dynamic_imports.iter().map(|one| (one.module_request.start as usize, one.module_request.end as usize)));
+	named.sort_unstable();
+	named.dedup();
+	let mut out = String::with_capacity(js.len() + named.len() * 48);
+	let mut from = 0;
+	for (start, end) in named {
+		let Some(written) = js.get(start..end) else { continue };
+		// a plain string only: what is worked out as it runs is not known here
+		let Some(quote) = written.chars().next().filter(|q| matches!(q, '"' | '\'' | '`')) else { continue };
+		let Some(name) = written.strip_prefix(quote).and_then(|rest| rest.strip_suffix(quote)) else { continue };
+		if name.contains(['\\', '$', '#', quote]) || !in_folder(path, name) {
+			continue;
+		}
+		out.push_str(&js[from..end - 1]);
+		out.push(if name.contains('?') { '&' } else { '?' });
+		out.push_str("version=");
+		out.push_str(&version.replace('%', "%25").replace('&', "%26").replace('+', "%2B").replace('#', "%23").replace(['"', '\'', '`', '\\', '\n'], ""));
+		from = end - 1;
+	}
+	out.push_str(&js[from..]);
+	out
+}
+
+/// Whether a relative import written in the module at `path` names something in the card's own folder.
+fn in_folder(path: &str, name: &str) -> bool {
+	if !name.starts_with("./") && !name.starts_with("../") {
+		return false;
+	}
+	let mut depth = path.matches('/').count();
+	for step in name.split('?').next().unwrap_or_default().split('/') {
+		match step {
+			"." | "" => {}
+			".." if depth == 0 => return false,
+			".." => depth -= 1,
+			_ => depth += 1,
+		}
+	}
+	true
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_card_s_own_imports_carry_its_version() {
+		let js = "import a from \"./a.js\";\nimport './b.js?x=1';\nexport { c } from \"../c.js\";\nconst d = await import(`./d.js`);\nimport * as THREE from \"three\";\nimport e from \"../../other/e.js\";\nconst f = \"./f.js\"; import(f); // from \"./g.js\"\n";
+		assert_eq!(
+			with_version(js, "parts/card.js", "3@7"),
+			"import a from \"./a.js?version=3@7\";\nimport './b.js?x=1&version=3@7';\nexport { c } from \"../c.js?version=3@7\";\nconst d = await import(`./d.js?version=3@7`);\nimport * as THREE from \"three\";\nimport e from \"../../other/e.js\";\nconst f = \"./f.js\"; import(f); // from \"./g.js\"\n"
+		);
+	}
+
+	#[test]
+	fn a_module_that_does_not_parse_is_served_as_written() {
+		assert_eq!(with_version("import a from \"./a.js\"; const = ;", "card.js", "1"), "import a from \"./a.js\"; const = ;");
+	}
 
 	#[test]
 	fn jsx_becomes_calls_and_gets_the_kit_when_it_brings_none() {

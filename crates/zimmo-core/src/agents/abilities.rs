@@ -63,12 +63,12 @@ fn can(core: &Core, agent: &str) -> Value {
 
 /// ZimmoCanvas's own commands, answered by the core without a turn (3.22).
 const OWN_COMMANDS: &[(&str, &str, &str)] = &[
-	("status", "What the agent is doing, its model, account and how full its conversation is", ""),
-	("usage", "What the agent used today and its account's plan limits", ""),
-	("model", "Show the agent's model, or change it", "<model>"),
-	("rewind", "Go back to before the last turn; your words come back to send again", ""),
-	("context", "What fills the agent's context window, part by part", ""),
-	("help", "The commands this agent takes", ""),
+	("status", "Show status, model and account", ""),
+	("usage", "Show today's usage and plan limits", ""),
+	("model", "Show or change the model", "<model>"),
+	("rewind", "Rewind to before the last turn", ""),
+	("context", "Show context usage by category", ""),
+	("help", "List available commands", ""),
 ];
 
 /// How long a runtime has to say what fills its context window.

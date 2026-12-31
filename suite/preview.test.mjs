@@ -255,7 +255,7 @@ test("3.19 a PDF's window: pages in a column, the page being read in the top row
 	await page.mouse.move(third.x, third.y);
 	await until(async () => (await page.textContent(".p-pageno")) === "page 3 of 3", 3000, "the page being read");
 	await page.click(".p-zoom");
-	await page.click(".z-menu-item:has-text('Fit a page')");
+	await page.click(".z-menu-item:has-text('Fit page')");
 	await until(async () => (await me.call("state.read", { url: instance(CONTRACT) })).zoom === "page", 3000, "fit a page is the instance's own");
 	await page.mouse.move(400, 400);
 	await page.keyboard.down("Control");

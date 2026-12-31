@@ -169,7 +169,7 @@ function Shared(props: { share: Share }) {
 									<span class="zc-sheet-mark"><Icon icon={GitFork} size={18} /></span>
 									<h2 id="zc-sheet-title">Make it your own</h2>
 									<ol class="zc-steps">
-										<li>In ZimmoCanvas on your machine, open your menu and choose <b>Open a shared canvas</b>.</li>
+										<li>In ZimmoCanvas on your machine, open your menu and choose <b>Open shared canvas</b>.</li>
 										<li>Paste this link and press <b>Fork</b>.</li>
 									</ol>
 									<div class="zc-link"><input class="z-input" readonly value={address} aria-label="This canvas's link" onFocus={(event) => event.currentTarget.select()} /><button class="z-button" onClick={() => void copyLink(address)}><Icon icon={Copy} size={14} /> Copy</button></div>

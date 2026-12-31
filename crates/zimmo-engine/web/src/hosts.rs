@@ -16,7 +16,9 @@
 //! seen on screen longest ago go first. A card drawn too small to read is not mounted either: its
 //! picture says as much, and costs a small part of what the card does. It is mounted from
 //! `live_scale` up and goes under `still_scale`, so a zoom that rests between the two changes
-//! nothing. One with no picture stays live, and so does an app, which has none. These figures are
+//! nothing. While the camera moves no card is mounted or unmounted: starting a dozen cards in the
+//! middle of a zoom is what makes it stutter, so the ones not running show their pictures until it
+//! rests. One with no picture stays live, and so does an app, which has none. These figures are
 //! the rules' (`rules/devices.json`, under "hosts"). A portal is never mounted: the engine draws it,
 //! as its canvas's boxes.
 
@@ -101,6 +103,8 @@ pub struct Hosts {
 	pub limits: Limits,
 	/// The hosts with no picture to show in their place, by url.
 	pub unpictured: HashSet<String>,
+	/// The camera is moving: the cards that are mounted stay so, and no other is, until it rests.
+	pub moving: bool,
 	table: Vec<f32>,
 	info: Vec<HostInfo>,
 	known: HashMap<String, Known>,
@@ -192,8 +196,10 @@ impl Hosts {
 			let readable =
 				m[0].hypot(m[1]) * zoom >= least || kind != HostKind::Card || entered == Some(item.id.as_str()) || self.unpictured.contains(&known.url);
 			// mounted when it comes near the screen; kept until it is further away
-			known.mounted =
-				kind != HostKind::Portal && placed.visible && readable && (is_active || bounds.meets(&reach) || (known.mounted && bounds.meets(&hold)));
+			let wanted = kind != HostKind::Portal && placed.visible && readable && (is_active || bounds.meets(&reach) || (known.mounted && bounds.meets(&hold)));
+			// a card with a picture waits for the camera to rest; one selected or entered does not
+			let waits = self.moving && kind == HostKind::Card && placed.visible && !is_active && !self.unpictured.contains(&known.url);
+			known.mounted = if waits { known.mounted } else { wanted };
 			self.table.extend_from_slice(&[
 				known.number as f32,
 				FAR,
@@ -401,6 +407,26 @@ mod tests {
 		assert_eq!(at(0.29, &[], None)[0], FAR);
 		assert_eq!(at(0.1, &["c"], None)[0], FAR, "selecting everything on a canvas does not start it all");
 		assert_eq!(at(0.1, &["c"], Some("c"))[0], ACTIVE, "one let in is live at any size");
+	}
+
+	#[test]
+	fn while_the_camera_moves_no_card_is_mounted_or_unmounted() {
+		let s = scene(json!([card("c", 100.0, 100.0), card("bare", 400.0, 100.0), card("away", 3500.0, 100.0)]));
+		let mut hosts = Hosts::new();
+		hosts.read(&s);
+		hosts.unpictured.insert("#card/bare".into());
+		let mut at = |moving: bool, x: f64, zoom: f64, active: &[&str]| {
+			hosts.moving = moving;
+			hosts.place(&s, Camera { x, zoom, ..HOME }, SCREEN.0, SCREEN.1, &active.iter().map(|id| id.to_string()).collect(), None);
+			["c", "bare", "away"].map(|id| hosts.state_of(id).unwrap())
+		};
+		assert_eq!(at(true, 0.0, 1.0, &[]), [FAR, SHOWN, FAR], "not started mid-way; one with no picture is");
+		assert_eq!(at(false, 0.0, 1.0, &[]), [SHOWN, SHOWN, FAR], "started once it rests");
+		assert_eq!(at(true, 0.0, 0.2, &[])[0], SHOWN, "too small to read, it is kept while the zoom goes on");
+		assert_eq!(at(true, 0.0, 1.0, &[])[0], SHOWN, "and has not been started again on the way back");
+		assert_eq!(at(true, 3300.0, 1.0, &[]), [NEAR, FAR, FAR], "far off the screen it sleeps, and what comes on is its picture");
+		assert_eq!(at(true, 3300.0, 1.0, &["away"])[2], ACTIVE, "a selected one does not wait");
+		assert_eq!(at(false, 0.0, 0.2, &[])[0], FAR, "at rest and too small, it goes");
 	}
 
 	#[test]

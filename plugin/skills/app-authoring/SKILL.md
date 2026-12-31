@@ -153,6 +153,12 @@ For an app with its own toolchain (npm packages, a bundler, a framework), app.js
   edited fails.
 - Most apps need none of this: TypeScript and JSX are compiled as they are served.
 
+## A still picture
+
+Only 6 apps run at once on a canvas. Put a `still.jpg` beside the app's index.html, in the shape of
+its box: the canvas shows it while the app is not running. Without one the box is white with the
+app's title.
+
 ## A server app
 
 For an app that needs a process of its own: a database, files outside the deck, a long job, an

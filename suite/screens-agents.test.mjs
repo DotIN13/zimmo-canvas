@@ -98,7 +98,7 @@ test("3.6 many agents: the row keeps its few seats, the rest are behind one butt
 	await page.keyboard.press("Escape");
 	await chat.waitFor({ state: "hidden" });
 	await faceOf(made[30].id).click({ button: "right" });
-	await layer().locator(".l-menu .z-menu-item:has-text('No longer keep on screen')").click();
+	await layer().locator(".l-menu .z-menu-item:has-text('Unpin from screen')").click();
 	await until(async () => Object.keys((await me.call("state.read", { url: "#app/agents" })).pins ?? {}).length === 0, 3000, "let go");
 	// Escape takes back what was typed, then closes the list
 	await more.click();
@@ -114,15 +114,110 @@ test("3.6 many agents: the row keeps its few seats, the rest are behind one butt
 	await faceOf(bo.id).waitFor();
 });
 
+test("3.6 going over a face shows its line and then its peek in front of an open chat, its own too, and a press that opens a chat leaves none over it", async () => {
+	await closeWindows();
+	await closeChat();
+	const [ada, bo] = [await agentNamed("Ada"), await agentNamed("Bo")];
+	const peek = layer().locator(".l-peek");
+	await page.mouse.move(400, 700);
+	await peek.waitFor({ state: "hidden" });
+	await faceOf(bo.id).click();
+	await chatOf(bo.id).waitFor();
+	// longer than a rest on the face takes to open its peek
+	await page.waitForTimeout(900);
+	assert.ok(await peek.isHidden(), "nothing over the chat just opened");
+	for (const agent of [bo, ada]) {
+		await page.mouse.move(400, 700);
+		await peek.waitFor({ state: "hidden" });
+		await faceOf(agent.id).hover();
+		await peek.locator(".z-peek").waitFor({ timeout: 3000 });
+		assert.ok((await peek.textContent()).includes(agent.name));
+		const inFront = () => peek.evaluate((element) => { const box = element.getBoundingClientRect(); return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); });
+		await until(inFront, 2000, "the peek in front of the chat");
+		assert.ok(await chatOf(bo.id).isVisible(), "the chat stays open");
+	}
+	await page.mouse.move(400, 700);
+	await peek.waitFor({ state: "hidden" });
+	await closeChat();
+});
+
+test("3.6 what a face says by itself never lies over a chat: not one open there, nor one that opens there while it speaks", async () => {
+	await closeWindows();
+	await closeChat();
+	const [ada, bo] = [await agentNamed("Ada"), await agentNamed("Bo")];
+	const said = layer().locator(".l-peek .l-say");
+	const ask = () => me.call("agent.send", { agent: bo.id, message: "ask me about the hero" });
+	const answered = async () => {
+		await me.call("agent.stop", { agent: bo.id });
+		await until(async () => !["working", "asking"].includes((await agentNamed("Bo")).status), 8000, "Bo at rest");
+	};
+	// said with no chat there, it goes when one opens in its place, well before its few seconds are over
+	await page.mouse.move(400, 700);
+	await ask();
+	await said.waitFor({ timeout: 8000 });
+	await faceOf(ada.id).click();
+	await chatOf(ada.id).waitFor();
+	await page.mouse.move(400, 700);
+	await said.waitFor({ state: "detached", timeout: 2500 });
+	await answered();
+	// with the chat there already, it is not said at all
+	await ask();
+	await until(async () => (await agentNamed("Bo")).status === "asking", 8000, "Bo asking");
+	for (let look = 0; look < 10; look++) {
+		assert.equal(await said.count(), 0, "nothing said over the chat");
+		await page.waitForTimeout(100);
+	}
+	await answered();
+	await closeChat();
+});
+
 test("D.16 the layer over the canvas: pressed through where it is not solid, the keys that work from anywhere still do, and its switch in Settings takes it away", async () => {
 	await closeWindows();
 	await closeChat();
 	const bo = await agentNamed("Bo");
 	await editOn();
-	// the layer is cut to its solid boxes: a press beside them reaches the canvas, here selecting the heading
-	assert.match(await page.locator(".z-layer[data-app='agents']").evaluate((host) => host.style.clipPath), /^path\(/);
+	// a cut is drawn again at every move of a face: with a mouse the layer is not cut, but handed the mouse over a solid box until it leaves them
+	const host = page.locator(".z-layer[data-app='agents']");
+	await page.mouse.move(600, 600);
+	assert.equal(await host.evaluate((element) => element.style.clipPath), "none");
+	const face = await faceOf(bo.id).boundingBox();
+	const under = () => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".z-layer iframe, .z-layer-catcher")?.localName ?? "canvas", [face.x + face.width / 2, face.y + face.height / 2]);
+	// beside the row, past the peek that opens where the mouse rests on a face
+	const clear = { x: face.x - 420, y: face.y + 200 };
+	const beside = () => page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest(".z-layer")), [clear.x, clear.y]);
+	for (let again = 0; again < 3; again++) {
+		await page.mouse.move(face.x + face.width / 2, face.y + face.height / 2);
+		assert.equal(await under(), "iframe", "the face has the mouse as soon as it comes");
+		await until(async () => (await faceOf(bo.id).boundingBox()).width > face.width * 1.2, 2000, "the face swelling under a mouse that came and stopped");
+		await page.mouse.move(clear.x, clear.y);
+		assert.equal(await beside(), false, "and the canvas as soon as it leaves");
+		await until(async () => (await faceOf(bo.id).boundingBox()).width < face.width * 1.05, 2000, "the face at rest again");
+	}
+	// drawn from the canvas across a face, a press stays the canvas's
+	await page.mouse.move(600, 600);
+	await page.mouse.down();
+	await page.mouse.move(face.x + face.width / 2, face.y + face.height / 2, { steps: 4 });
+	assert.equal(await under(), "div", "the face did not take a press begun on the canvas");
+	await page.mouse.move(600, 600, { steps: 4 });
+	await page.mouse.up();
+	await page.keyboard.press("Escape");
+	// a finger comes over nothing before it presses: there the layer is cut to its solid boxes, and a tap on a face opens its chat
+	const touch = await (await page.context().browser().newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, isMobile: true })).newPage();
+	try {
+		await touch.goto(core.address);
+		const there = touch.frameLocator(".z-layer[data-app='agents'] iframe").locator(`.l-face[data-agent='${bo.id}']`);
+		await there.waitFor({ timeout: 15_000 });
+		assert.match(await touch.locator(".z-layer[data-app='agents']").evaluate((element) => element.style.clipPath), /^path\(/);
+		await there.tap();
+		await touch.frameLocator(".z-layer[data-app='agents'] iframe").locator(".l-chat").waitFor();
+	} finally {
+		await touch.context().close();
+	}
+	await closeChat();
+	// a press beside the solid boxes reaches the canvas, here selecting the heading
 	await openChat(bo);
 	const card = await page.locator(".z-stage-hosts .zimmo-host").first().boundingBox();
+	await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
 	assert.equal(await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest(".z-layer"), [card.x + card.width / 2, card.y + card.height / 2]), true, "the card is not under a solid part of the layer");
 	await page.mouse.click(card.x + card.width / 2, card.y + card.height / 2);
 	await chat.locator(".z-about:has-text('The selected item')").waitFor();
@@ -188,6 +283,28 @@ test("3.22 while an agent works: words queue for a runtime that cannot be steere
 	await field.fill("second");
 	await field.press("Enter");
 	await chat.locator(".z-composer-queued:has-text('second')").waitFor();
+	// a message is dragged to another place, and the core's queue follows; the keys of its grip move it too
+	for (const words of ["third", "fourth"]) {
+		await field.fill(words);
+		await field.press("Enter");
+		await chat.locator(`.z-composer-queued:has-text('${words}')`).waitFor();
+	}
+	const queued = async () => (await me.call("agent.queue", { agent: dee.id })).map((one) => one.message);
+	const drawn = () => chat.locator(".z-composer-queued-words").allTextContents();
+	const [from, onto] = [await chat.locator(".z-composer-queued:has-text('fourth') .z-composer-queued-words").boundingBox(), await chat.locator(".z-composer-queued:has-text('second')").boundingBox()];
+	await page.mouse.move(from.x + 20, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 24, onto.y + onto.height / 2 + 12, { steps: 4 });
+	await page.mouse.move(from.x + 24, onto.y + onto.height / 2, { steps: 4 });
+	await chat.locator(".z-composer-queued.z-pulled:has-text('fourth')").waitFor();
+	await page.mouse.up();
+	await until(async () => (await queued()).join() === "fourth,second,third", 4000, "the core's queue in the new order");
+	assert.deepEqual(await drawn(), ["fourth", "second", "third"]);
+	assert.equal(await chat.locator(".z-moving").count(), 0);
+	await chat.locator(".z-composer-queued:has-text('second') .z-composer-grip").press("ArrowUp");
+	await until(async () => (await queued()).join() === "second,fourth,third", 4000, "moved by the keys");
+	for (const words of ["fourth", "third"]) await chat.locator(`.z-composer-queued:has-text('${words}') [aria-label='Remove']`).click();
+	await until(async () => (await queued()).join() === "second", 4000, "one left");
 	// / lists ZimmoCanvas's own commands; Tab takes one, Enter sends it, and its answer shows over the field
 	await field.fill("/st");
 	await chat.locator(".z-commands .z-menu-item:has-text('/status')").waitFor();
@@ -424,13 +541,13 @@ test("3.6 faces: dragged to another place and kept there, put back in the row fr
 	// its menu, on the right button: the ways into its chat, its task and its settings, and back to the row
 	await face.click({ button: "right" });
 	const menu = layer().locator(".l-menu .z-menu");
-	assert.deepEqual(await menu.locator(".z-menu-item").allTextContents(), ["Chat", "Its task, step by step", "Open in Progress", "Agent settings", "Put back in the row"]);
-	await menu.locator(".z-menu-item:has-text('Put back in the row')").click();
+	assert.deepEqual(await menu.locator(".z-menu-item").allTextContents(), ["Chat", "Task progress", "Open in Progress", "Agent settings", "Reset position"]);
+	await menu.locator(".z-menu-item:has-text('Reset position')").click();
 	await until(async () => (await placed()) === undefined, 4000, "the place forgotten");
 	await until(async () => Math.abs((await face.boundingBox()).x - dot.x) < 2, 3000, "the face back in the row");
 	// the menu's second way opens the chat on its task
 	await face.click({ button: "right" });
-	await menu.locator(".z-menu-item:has-text('Its task, step by step')").click();
+	await menu.locator(".z-menu-item:has-text('Task progress')").click();
 	await chat.locator(".z-chat-tab[aria-selected='true']:has-text('Progress')").waitFor();
 	await chat.locator(".z-chat-close").click();
 	await chat.waitFor({ state: "hidden" });
@@ -514,7 +631,7 @@ test("3.5 the chat is moved by its top, sized by its edges, and minimized to the
 	assert.equal(await page.locator(".z-minimized-one").count(), 0);
 	// back beside its face, at its first size
 	await chat.locator(".z-chat-more").click();
-	await chat.locator(".z-chat-head .z-menu-item:has-text('Put back beside its face')").click();
+	await chat.locator(".z-chat-head .z-menu-item:has-text('Reset position')").click();
 	await until(async () => (await left())[ada.id] === undefined, 3000, "nothing kept of its place or size");
 	const face = await faceOf(ada.id).boundingBox();
 	await until(async () => { const now = await chat.boundingBox(); return now?.width === 420 && now.x + now.width < face.x && face.x - now.x - now.width < 30; }, 3000, "the chat beside its face");
@@ -529,7 +646,7 @@ test("3.5 several agents' chats are open at once, each a window of its own besid
 	// Bo's was moved by the check before
 	await openChat(bo);
 	await chat.locator(".z-chat-more").click();
-	await chat.locator(".z-chat-head .z-menu-item:has-text('Put back beside its face')").click();
+	await chat.locator(".z-chat-head .z-menu-item:has-text('Reset position')").click();
 	await closeChat();
 	await faceOf(ada.id).click();
 	await chatOf(ada.id).locator(".z-composer-field").fill("a word for Ada");
@@ -664,6 +781,18 @@ test("3.10 a new agent needs only its runtime: the plus asks, makes it and opens
 	await accounts.locator('.z-menu-item:has-text("Work key")').click();
 	await until(async () => (await me.call("agent.list")).find((one) => one.id === made.id).account === key.id, 4000, "the other account pays");
 	await accounts.locator('[aria-checked="true"]:has-text("Work key")').waitFor();
+	// the chat's own menu has the accounts too
+	await page.keyboard.press("Escape");
+	const headMenu = chat.locator(".z-chat-head .z-menu");
+	const choose = async (name) => {
+		await chat.locator(".z-chat-more").click();
+		await headMenu.locator(`[role="menuitemradio"]:has-text("${name}")`).waitFor();
+		await headMenu.locator(`[role="menuitemradio"]:has-text("${name}")`).click();
+	};
+	await choose("Server's Echo login");
+	await until(async () => !(await me.call("agent.list")).find((one) => one.id === made.id).account, 4000, "the server's login pays");
+	await choose("Work key");
+	await until(async () => (await me.call("agent.list")).find((one) => one.id === made.id).account === key.id, 4000, "the other account pays again");
 	await closeChat();
 
 	// the launcher asks the same question in the same place; the next one is paid as the last, and

@@ -17,6 +17,7 @@ import { mountCard } from "../../bridge/card.ts";
 import { layersShown } from "../../bridge/layers.ts";
 import type { Mounted } from "../../bridge/host-face.ts";
 import { needOf } from "../../bridge/refresh.ts";
+import { assetIsNew } from "../../bridge/card-assets.ts";
 import rules from "../../../rules/devices.json";
 import { hostDeps, openApp, setOverlay, showDesktop, talkTo } from "../core/actions.ts";
 import { Face } from "../agents/Face.tsx";
@@ -207,6 +208,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 				const changed = data as { url: string; files: string[]; version: string };
 				if (changed.url === url) needOf(changed.files) === "restyle" ? made.restyle(changed.version) : made.refresh(changed.version);
 			}),
+			socket.on("asset.changed", (data) => { const { url: asset } = data as { url: string }; assetIsNew(asset); made.assetChanged?.(asset); }),
 			socket.on("state.changed", (data) => {
 				const changed = data as { url: string; keys: string[]; state: Record<string, never>; caller: never };
 				if (changed.url === url || changed.url === instanceSelf(url)) made.stateChanged(changed.keys, changed.state, changed.caller, changed.url);
@@ -360,7 +362,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	const moveToDesktop = () =>
 		setOverlay({
 			kind: "launcher",
-			hint: `Move ${titleOf(props.window.url)} to which desktop?`,
+			hint: `Choose a desktop for ${titleOf(props.window.url)}`,
 			kinds: ["canvas"],
 			pick: (url) => void attempt(call("window.move", { window: props.window.id, desktop: canvasName(url) })),
 		});
@@ -404,7 +406,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 						<PlacedOn url={props.window.url} />
 					</Show>
 					<Show when={!phone()}>
-						<button class={["z-icon-button z-window-menu-button", { "z-on-soft": everywhere() || menu() }]} title="Which desktops show this window" aria-haspopup="menu" onClick={() => setMenu(!menu())}><Icon icon={Pin} /></button>
+						<button class={["z-icon-button z-window-menu-button", { "z-on-soft": everywhere() || menu() }]} title="Desktop options" aria-haspopup="menu" onClick={() => setMenu(!menu())}><Icon icon={Pin} /></button>
 					</Show>
 					<button class="z-icon-button" title="State and controls" onClick={() => void openApp("inspector", { subject: props.window.url })}><Icon icon={SlidersHorizontal} /></button>
 					<button class="z-icon-button" title={app()?.kind === "server" ? "Restart its server" : "Load again"} onClick={reload}><Icon icon={RotateCw} /></button>
@@ -414,9 +416,9 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 					<Show when={menu()}>
 						<div class="z-glass z-menu z-pop z-window-menu" role="menu">
 							<button class="z-menu-item" role="menuitemcheckbox" aria-checked={everywhere() ? "true" : "false"} onClick={() => { setMenu(false); void attempt(call("window.move", { window: props.window.id, everywhere: !everywhere() })); }}>
-								<Icon icon={everywhere() ? Check : Pin} class="z-muted" /> Show on every desktop
+								<Icon icon={everywhere() ? Check : Pin} class="z-muted" /> Show on all desktops
 							</button>
-							<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(false); moveToDesktop(); }}><Icon icon={SquareArrowOutUpRight} class="z-muted" /> Move to another desktop</button>
+							<button class="z-menu-item" role="menuitem" onClick={() => { setMenu(false); moveToDesktop(); }}><Icon icon={SquareArrowOutUpRight} class="z-muted" /> Move to desktop</button>
 						</div>
 					</Show>
 				</div>

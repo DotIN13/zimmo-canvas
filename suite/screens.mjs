@@ -87,6 +87,8 @@ export const openChat = async (agent) => {
 export const closeChat = async () => {
 	for (let left = await layer().locator(".l-chat").count(); left > 0; left--) {
 		const front = await chat.locator(".z-chat-close").elementHandle();
+		const box = await front.boundingBox();
+		if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 		await front.click();
 		await front.waitForElementState("hidden");
 	}

@@ -45,6 +45,17 @@ export function solidBoxes(named: unknown): SolidBox[] {
 	return boxes;
 }
 
+/** Whether a point of the layer is in one of its boxes, the corners rounded off left out. */
+export function inBoxes(boxes: readonly SolidBox[], x: number, y: number): boolean {
+	return boxes.some((box) => {
+		if (x < box.x || y < box.y || x >= box.x + box.width || y >= box.y + box.height) return false;
+		const radius = box.radius ?? 0;
+		const across = Math.max(box.x + radius - x, x - (box.x + box.width - radius), 0);
+		const down = Math.max(box.y + radius - y, y - (box.y + box.height - radius), 0);
+		return across === 0 || down === 0 || Math.hypot(across, down) <= radius;
+	});
+}
+
 /** The CSS clip-path that keeps only the boxes, each with its rounded corners; with none, nothing is kept. */
 export function clipOf(boxes: readonly SolidBox[]): string {
 	if (boxes.length === 0) return "inset(50%)";

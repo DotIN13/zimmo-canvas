@@ -220,7 +220,7 @@
 			does.push(sure("Stop sharing " + (share.title || "this canvas"), "Stop sharing", () => ask("DELETE", "/api/shares/" + share.id)));
 			return row("share", share.title || "A canvas with no title", shareWords(share), ...does);
 		}));
-		if (!shares.length) $("shares").replaceChildren(none("None yet. In ZimmoCanvas, open your menu and choose Share this canvas."));
+		if (!shares.length) $("shares").replaceChildren(none("None yet. In ZimmoCanvas, open your menu and choose Share canvas."));
 	}
 
 	$("switch").onclick = () => {

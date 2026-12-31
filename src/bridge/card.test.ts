@@ -200,6 +200,24 @@ describe("mounting", () => {
 		expect(result).toEqual({ ok: true });
 	});
 
+	test("a start that outlasts the cap is still cleaned up after, whether it ends before the card is taken down or later", async () => {
+		for (const endsFirst of [true, false]) {
+			const given = deck();
+			let finish!: (done: () => void) => void;
+			const cleaned = vi.fn();
+			given.modules.v1 = () => ({ default: () => new Promise((resolve) => (finish = resolve)) });
+			await vi.advanceTimersByTimeAsync(600);
+			expect(await given.mounted.started).toEqual({ ok: true });
+			if (endsFirst) finish(cleaned);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(cleaned).not.toHaveBeenCalled();
+			given.mounted.dispose();
+			if (!endsFirst) finish(cleaned);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(cleaned).toHaveBeenCalledTimes(1);
+		}
+	});
+
 	test("taking it down aborts its signal, calls what its module answered and empties the element", async () => {
 		const page = deck();
 		await page.mounted.started;
@@ -413,4 +431,19 @@ describe("inside a card", () => {
 		page.root().querySelector("#form")!.dispatchEvent(event);
 		expect(event.defaultPrevented).toBe(true);
 	});
+});
+
+test("an asset the card loads starts it again; one it does not load, or its manifest lists, does not", async () => {
+	const page = deck({ html: { v1: `<title>Pricing</title><img src="#asset/m/look.png"><img src="#asset/m/listed.png"><script type="module">export default 1</script>` } });
+	page.info.manifest.files.push("#asset/m/listed.png");
+	await page.mounted.started;
+	page.mounted.assetChanged!("#asset/m/other.png");
+	page.mounted.assetChanged!("#asset/m/listed.png");
+	await vi.advanceTimersByTimeAsync(700);
+	expect(page.starts.length).toBe(1);
+	page.mounted.assetChanged!("#asset/m/look.png");
+	await vi.advanceTimersByTimeAsync(500);
+	expect(page.starts.length).toBe(1);
+	await vi.advanceTimersByTimeAsync(200);
+	expect(page.starts.length).toBe(2);
 });
