@@ -31,6 +31,8 @@ pub struct Screen {
 	scales: Option<((u32, u32), Vec<u32>)>,
 	/// The level shown, as its scale's bits.
 	shown: Option<u32>,
+	/// The part of the canvas whose tiles are behind: the page paints it itself, and none is laid there.
+	pub masked: Option<Rect>,
 	frame: u64,
 	budget: usize,
 	next_texture: u32,
@@ -196,6 +198,9 @@ impl Screen {
 		};
 		for key in places {
 			let place = key.area();
+			if self.masked.is_some_and(|masked| place.meets(&masked)) {
+				continue;
+			}
 			if self.draw_at(&place, shown, true, &snap, ops) || scales.iter().any(|&level| self.draw_at(&place, level, true, &snap, ops)) {
 				continue;
 			}

@@ -89,8 +89,18 @@ fn bytes(body: Vec<u8>, kind: &str, headers: &HeaderMap) -> Response {
 	([(header::CONTENT_TYPE, kind.to_string()), (header::CACHE_CONTROL, "no-cache".to_string()), (header::ETAG, tag)], body).into_response()
 }
 
-/// A file from disk. A large one (a video) is sent in the ranges the browser asks for.
+/// A file from disk, with when it last changed.
 async fn file(path: &FilePath, headers: &HeaderMap) -> Response {
+	let mut response = whole_or_part(path, headers).await;
+	let changed = tokio::fs::metadata(path).await.ok().and_then(|meta| meta.modified().ok()).and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+	if let Some(value) = changed.and_then(|at| HeaderValue::from_str(&at.as_millis().to_string()).ok()) {
+		response.headers_mut().insert("x-changed", value);
+	}
+	response
+}
+
+/// A file's bytes. A large one (a video) is sent in the ranges the browser asks for.
+async fn whole_or_part(path: &FilePath, headers: &HeaderMap) -> Response {
 	const WHOLE_UP_TO: u64 = 4 * 1024 * 1024;
 	let Ok(meta) = tokio::fs::metadata(path).await else { return not_found("That file") };
 	if !meta.is_file() {
@@ -224,7 +234,9 @@ async fn card_part(
 	});
 	let Some(found) = inside(&folder, &path) else { return not_found("That part") };
 	let version = query.get("version").filter(|v| !v.is_empty());
-	let javascript = |js: String| bytes(version.map_or(js.clone(), |version| compile::with_version(&js, &path, version)).into_bytes(), "text/javascript; charset=utf-8", &headers);
+	let javascript = |js: String| {
+		bytes(version.map_or(js.clone(), |version| compile::with_version(&js, &path, version)).into_bytes(), "text/javascript; charset=utf-8", &headers)
+	};
 	let is_js = path.ends_with(".js") || path.ends_with(".mjs");
 	let text = match from_history {
 		Some(text) => Some(text),
@@ -252,16 +264,30 @@ async fn asset(State(core): Shared, Path(path): Path<String>, headers: HeaderMap
 }
 
 /// A file outside the deck, too big to keep in it (D.3). Only one that some card's manifest lists
-/// is served: the core is not a way to read the whole disk.
+/// is served, or a picture, a video or a sound that an agent's record names in the event the request
+/// points at (the Feed, 3.5): the core is not a way to read the whole disk.
 async fn outside(State(core): Shared, Query(query): Query<HashMap<String, String>>, headers: HeaderMap) -> Response {
 	let Some(path) = query.get("path") else { return not_found("That file") };
 	let listed = core.cards.names(&core).iter().any(|name| {
 		cards::listed(&cards::manifest(&core, name)).iter().any(|entry| entry.strip_prefix("file://").is_some_and(|written| decode(written) == *path))
 	});
-	if !listed {
+	let named = || {
+		let (agent, seq) = (query.get("agent")?, query.get("seq")?.parse::<u64>().ok()?);
+		Some(shows(path) && crate::agents::conversations::names_file(&core, agent, seq, path))
+	};
+	if !listed && named() != Some(true) {
 		return (StatusCode::FORBIDDEN, "No card lists that file").into_response();
 	}
 	file(&crate::files::local_path(path), &headers).await
+}
+
+/// Whether a file is one that is looked at or listened to; an SVG can hold a script, so it is not one.
+fn shows(path: &str) -> bool {
+	crate::files::picture_type(path).is_some()
+		|| matches!(
+			path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str(),
+			"mp4" | "webm" | "mov" | "m4v" | "mp3" | "wav" | "m4a" | "ogg" | "flac"
+		)
 }
 
 /// The PDF as it came, kept for a file opened in Preview (D.13): the page reads it from here,
@@ -479,7 +505,8 @@ mod tests {
 
 	#[test]
 	fn an_app_page_gets_the_import_map_first_in_its_head() {
-		let page = with_import_map("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><script src=\"/zimmo.js\"></script></head><body></body></html>");
+		let page =
+			with_import_map("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><script src=\"/zimmo.js\"></script></head><body></body></html>");
 		let map = page.find("type=\"importmap\"").expect("a map");
 		assert!(map < page.find("/zimmo.js").unwrap() && map > page.find("<head>").unwrap(), "{page}");
 		assert!(page.contains("\"zimmo/kit\":\"/zimmo/kit.js\""));

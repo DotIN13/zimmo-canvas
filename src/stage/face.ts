@@ -210,6 +210,10 @@ export interface Engine {
 	hostInfo(): HostInfo[];
 	/** A picture to draw in a host's box while its page element is not shown; it is copied, and is the caller's to close. Null takes it away and says the host has none, so it is shown live however small it is drawn. A portal shows no picture: one given for a #canvas/ URL is not kept. */
 	setPicture(url: string, picture: ImageBitmap | null): void;
+	/** A card or an app is on the canvas no more: its picture's memory is given back, and nothing is said of the host. */
+	releasePicture(url: string): void;
+	/** Out of sight for a while (true): no frame is drawn, and what is kept for the next one is let go of, the canvas elements' own pictures with it. False brings it all back and draws a frame at once. */
+	sleep(asleep: boolean): void;
 	/** Words the engine draws with a host, by its URL: a portal's title and when its canvas changed. null takes them away. */
 	setCaption(url: string, caption: { title?: string; detail?: string } | null): void;
 	/** The outline of the canvas a portal (#canvas/<name>) points at: the portal is drawn as its boxes, the window laid whole in the middle of the tile above its foot. null takes it away. */

@@ -134,7 +134,8 @@ A host is mounted when its box comes within half a screen of the view on any sid
 until it is more than one screen away. At most 40 cards and 6 apps are mounted: past that, the
 ones seen on screen longest ago go first, and an active one never does. A card is mounted when it
 is drawn at 0.4 of its own size or more and let go under 0.3, unless the person went into it or
-the page said it has no picture. The six figures are read from `rules/devices.json`, under
+the page said it has no picture. An app is not started under 0.4 either, unless it is selected or has
+no picture, and one that runs is never let go for its size. The six figures are read from `rules/devices.json`, under
 "hosts". The engine draws the
 picture of every host that has one, whatever its state, under the page's own element, so a host
 the shell has not woken yet is never an empty box.

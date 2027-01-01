@@ -412,3 +412,55 @@ Not built, or not measured:
     since when, and on which canvas. Not in localStorage: it reaches other tabs after the event does.
   - A claim and its desktop.show are two calls; `front` lets a tab turned to in between know the
     late one for what it is, and `at` settles two claims that cross.
+- 2026-12-31: Chats are windows (3.5), not part of the agents' layer: `#app/agents?open=%23agent/<id>`. The
+  person: "the chat panels should be just like normal apps, shouldn't live in a separate layer, also follow
+  workspace open states". This undoes the layer's own window handling of 2026-12-15 (chats.ts, grips.ts).
+  - src/canvas/core/chats.ts opens them; the layer only follows the windows (open-chats.ts). Escape no
+    longer closes a chat, as it closes no other window; ⌘J and the face do.
+  - `frontWindow` (what a message is about) is never a chat: else every message would be about its own chat.
+  - A press inside an app's page now raises its window; before, only its title bar did.
+  - `composer.open` is a request, taken back once the window is open. Chats left in the old lists
+    (`shown`) become windows on the canvas in front, once.
+- 2026-12-31: The feed (3.5), Pictures (3.25) and Code (3.26). feed.ts and shell.ts read the events and touch no
+  page; feed-view.ts draws them. The narrator is not needed: the headline is the agent's own words.
+  - Agents change files through the shell far more than through an edit tool (some 11,600 shell
+    calls to 47 edits in one deck), so shell.ts reads commands: heredocs, sed -i, and the pairs of
+    strings a Python or Node script hands to replace(). A script that works its texts out is not read.
+  - `/outside` served only what a card's manifest lists. A picture an agent looked at in a temporary
+    folder is served when the request names the event that names the file. SVG is not: opened by
+    itself it could run a script of the deck's origin.
+  - Files are served with `x-changed`, when the file last changed in milliseconds: Last-Modified
+    has whole seconds, and browsers then guess how long to keep a file.
+  - A chat keeps the newest 200 events; the feed reads earlier ones itself, 1,500 at a time.
+  - `#agent/<id>?attach=<url>` puts a file with the message being written, as `?at=` shows a message.
+  - Codex's own edits now carry their patch, cut as other results are; older ones show names only.
+  - Pictures show at once and files are folded to one line, as asked: with lines of code open in every
+    entry the feed was hard to read.
+  - Pictures and Code are each one window. The feed puts what was pressed in the app's state as
+    `ask` and opens its window (src/apps/shared/asked.ts); `?open=` still opens either on one file.
+  - Code colours with CodeMirror's own parsers where there is one and @codemirror/legacy-modes for
+    the rest. The lines marked are found by their words, not their numbers: the file may have moved on.
+- 2027-01-01: Nothing dragged jumps or flickers (the person: "the drag and drop of canvas and drag and
+  drop of windows are buggy, sometimes they snap and flicker in position").
+  - Windows: bringing one to the front made the page read the workspace again, and the old place came
+    back over the drag. What this page changes of a window is held (src/canvas/core/held.ts) until a
+    workspace read after the core took it, and laid over every one that comes before.
+  - Items in a row or a column are drawn under the pointer, not as a faint box, and glide to their
+    place at the release (Canvas.shifts, Canvas.settle). The document still changes only then.
+  - Tiles are painted a few frames after a change, while cards move at once. The page paints the part
+    its own change reached until the worker says its tiles have caught up (notes `mark`, `caughtUp`).
+  - Another's value for a field the person is dragging waits for the release (mirror.rs).
+- 2027-01-01: Less memory (from a report on a tab of 2.8 GB beside a GPU process of 2.2 GB). Measured on a
+  window of 1720 by 900 at two pixels to the pixel.
+  - Chrome keeps some 95 MB of pictures for each full-size canvas element, two a stage, for as long as it
+    has a context: hidden, made smaller or taken off the page, until its garbage is collected.
+    `Engine.sleep` and `free` unconfigure them. Home's stage, always there, was one of these.
+  - The cleaning after 4 still seconds is counted in frames, and a stage left mid-gesture draws none, so it
+    kept everything: it cleans as it goes to sleep.
+  - A picture of a card taken off the canvas was never let go of, nor one still on its way:
+    `Engine.releasePicture`. The worker lets go of an image no item names.
+  - The texture for coloured glyphs (16 MB, in every page device and worker) is made with the first emoji.
+  - A chat keeps at most 600 events and goes back to 250, not while its older ones are being read.
+  - Left as they were: the tile budget (it is only reached in a gesture, and given back after), the
+    page's own copy of each image (a drag would begin without it), and minimized windows, which
+    stay on the page since closing them would lose what is going on in them.

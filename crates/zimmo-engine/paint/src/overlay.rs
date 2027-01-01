@@ -197,7 +197,6 @@ pub fn paint_overlay(o: &Overlay, cam_x: f64, cam_y: f64, s: f64, dpr: f64, ops:
 				ops.push(outline(1.0, 1.0));
 			}
 			"selection" | "selection-box" => ops.push(outline(1.5, 1.0)),
-			"kin" => ops.push(outline(1.0, 0.45)),
 			"kin-child" => dashed_box(ops, w, h, 0.0, at, 1.0 * k, &[4.0 * dpr, 3.0 * dpr], accent(0.55)),
 			"join" => {
 				ops.push(Op::Shape { shape: square, transform: at, paint: Paint::Solid(accent(0.1)), stroke: None });

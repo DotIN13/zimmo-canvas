@@ -217,15 +217,14 @@ test("3.15 on a phone the same screen fits: agents tucked, words folded to icons
 	const ada = await agentNamed("Ada");
 	await tucked.click();
 	await faceOf(ada.id).click();
-	await layer().locator(".l-chat[data-sheet] .z-composer-field").waitFor();
-	await page.waitForSelector(".z-layer[data-app='agents'][data-cover]");
+	await chat.locator(".z-composer-field").waitFor();
+	assert.ok(await page.locator(".z-window-chat.z-window-sheet").isVisible());
 	await until(async () => {
 		const box = await chat.boundingBox();
 		return Math.abs(box.y + box.height - 800) < 2 && box.width > 380;
 	}, 3000, "the chat risen as a sheet as wide as the screen, at its bottom edge");
-	await chat.locator(".z-chat-close").click();
+	await chat.close();
 	await chat.waitFor({ state: "hidden" });
-	await page.waitForSelector(".z-layer[data-app='agents']:not([data-cover])");
 	await page.click(".z-top .z-pair .z-icon-button:first-child");
 	const tools = await (await page.waitForSelector(".z-tool-row")).boundingBox();
 	assert.ok(tools.y > 600, "the tools sit low, in reach of the thumb");
@@ -261,6 +260,41 @@ test("3.14 first run: four named steps, each skippable, the last a personal assi
 	await page.waitForSelector(".z-first", { state: "detached" });
 	assert.equal((await me.call("settings.read")).firstRun.done, true);
 	assert.equal((await me.call("agent.list")).filter((agent) => agent.assistant).length, assistantsBefore, "Skip makes no assistant");
+});
+
+test("3.3 a window being dragged goes only where the pointer takes it, whatever the core sends meanwhile", async () => {
+	await closeWindows();
+	for (const [url, x] of [["#app/settings", 620], ["#app/inspector", 120]]) await me.call("window.open", { url, x, y: 120, width: 420, height: 320 });
+	const dragged = page.locator(".z-window[data-url='#app/inspector']");
+	await dragged.waitFor();
+	await page.locator(".z-window[data-url='#app/settings']").waitFor();
+	await page.waitForTimeout(300);
+	const other = (await me.call("window.list")).find((one) => one.url === "#app/settings").window;
+	const box = await dragged.boundingBox();
+	const at = { x: box.x + box.width / 2, y: box.y + 12 };
+	await page.evaluate(() => {
+		const seen = (window.__seen = []);
+		const look = () => { if (window.__seen !== seen) return; seen.push(document.querySelector(".z-window[data-url='#app/inspector']").getBoundingClientRect().x); requestAnimationFrame(look); };
+		look();
+	});
+	await page.mouse.move(at.x, at.y);
+	await page.mouse.down();
+	for (let step = 1; step <= 30; step++) {
+		await page.mouse.move(at.x + step * 6, at.y + step * 2);
+		// the other window moves by itself: the page reads every window again, this one where the core last had it
+		if (step % 5 === 0) await me.call("window.move", { window: other, x: 620 + step, y: 120 });
+		await page.waitForTimeout(15);
+	}
+	await page.waitForTimeout(150);
+	await page.mouse.up();
+	await page.waitForTimeout(400);
+	const seen = await page.evaluate(() => { const all = window.__seen; window.__seen = null; return all; });
+	const back = seen.filter((x, index) => index > 0 && x < seen[index - 1] - 0.5);
+	assert.deepEqual(back, [], `it never jumps back: ${seen.map(Math.round).join(" ")}`);
+	assert.equal(Math.round(seen.at(-1)), Math.round(box.x) + 180);
+	const kept = (await me.call("window.list")).find((one) => one.url === "#app/inspector");
+	assert.equal(Math.round(kept.x), Math.round(box.x) + 180, "the core has where it was let go");
+	await closeWindows();
 });
 
 test("nothing went wrong in the page's console", () => {

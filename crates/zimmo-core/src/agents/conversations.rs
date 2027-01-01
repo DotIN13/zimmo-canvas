@@ -94,6 +94,23 @@ pub fn events(core: &Core, agent: &str, range: Option<(u64, u64)>, briefly: bool
 	if briefly { chosen.iter().map(brief).collect() } else { chosen }
 }
 
+/// Whether one event of an agent's current conversation names a file, by the last part of its path.
+pub fn names_file(core: &Core, agent: &str, seq: u64, path: &str) -> bool {
+	let name = path.rsplit('/').next().unwrap_or_default();
+	if name.is_empty() || !agent.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+		return false;
+	}
+	let state = runtime_state(core, agent);
+	let Ok(whole) = fs::read_to_string(file(core, agent, state["conversation"].as_str().unwrap_or("c1"))) else { return false };
+	// only the lines that may be that event are read as events: a conversation runs to tens of megabytes
+	let written = format!("\"seq\":{seq},");
+	whole
+		.lines()
+		.filter(|line| line.contains(&written))
+		.filter_map(|line| serde_json::from_str::<Value>(line).ok())
+		.any(|event| event["seq"] == seq && event["data"].to_string().contains(name))
+}
+
 /// True when the agent's current conversation has nothing in it yet.
 pub fn is_empty(core: &Core, agent: &str) -> bool {
 	let state = runtime_state(core, agent);

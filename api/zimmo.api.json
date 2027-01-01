@@ -3604,7 +3604,7 @@
         "properties": {
           "set": {
             "type": "object",
-            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open, shown, minimized } } (open true opens the chat with that agent beside the others that are open, as a link to it does; false closes it; shown lists every agent whose chat is open, the one in front last; minimized lists the agents whose chats are in the tray)."
+            "description": "{ camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open } } (agent is the one spoken to last; open true asks for the chat with that agent, a window on the canvas in front, as a link to it does; the page sets it back to false once the window is open)."
           }
         },
         "required": [

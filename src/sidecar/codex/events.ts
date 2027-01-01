@@ -21,7 +21,7 @@ export function callOf(item: Json): { id: string; name: string; title: string; i
 		case "commandExecution":
 			return { id: item.id, name: "Bash", title: `Running ${short(commandOf(item.command))}`, input: { command: commandOf(item.command), cwd: item.cwd } };
 		case "fileChange": {
-			const changes = (item.changes ?? []).map((one: Json) => ({ path: one.path, kind: one.kind?.type ?? "update" }));
+			const changes = (item.changes ?? []).map((one: Json) => ({ path: one.path, kind: one.kind?.type ?? "update", ...(one.diff ? { diff: cut(String(one.diff)) } : {}) }));
 			const adds = changes.length > 0 && changes.every((one: Json) => one.kind === "add");
 			const title = changes.length === 1 ? `${adds ? "Writing" : "Editing"} ${fileName(changes[0].path)}` : `Editing ${changes.length} files`;
 			return { id: item.id, name: adds ? "Write" : "Edit", title, input: { changes } };

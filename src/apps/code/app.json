@@ -1,0 +1,10 @@
+{
+	"title": "Code",
+	"kind": "static",
+	"icon": "code",
+	"color": "#2f6fd0",
+	"window": {
+		"width": 980,
+		"height": 660
+	}
+}

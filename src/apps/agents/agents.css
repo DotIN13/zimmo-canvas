@@ -80,6 +80,14 @@
 /* the way to Settings' accounts, beside Paid by: a link's look on a button, as it opens a window */
 .g-manage { border: 0; background: none; padding: 0; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 
-/* ---- an agent's chat in the window, where the faces do not show on the canvas: the kit's chat, filling the page */
+/* ---- an agent's chat in this page, where no window can open: the kit's chat, filling the page */
 .g-chat { display: flex; flex: 1; min-height: 0; padding: 12px; }
 .g-chat .z-chat { flex: 1; max-width: 760px; margin: 0 auto; box-shadow: none; }
+
+/* ---- opened on an agent: its chat fills the window (3.5) */
+.g-window { height: 100vh; }
+/* a chat is narrow by its nature, on a large screen too: only a finger asks for the larger sizes a narrow window has (shared.css) */
+@media (pointer: fine) { :root:has(.g-window) { --a-hit: 36px; --a-hit-small: 32px; } }
+.g-window .z-chat { border: 0; border-radius: 0; box-shadow: none; }
+/* its corners follow the window's (16 px) at an even distance */
+.g-window .z-chat .z-composer { margin: 0 8px 8px; border-radius: 9px; }

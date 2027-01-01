@@ -2,7 +2,7 @@
 // small face that says by its colour, a hairline and a dot how its one task stands. One bubble of
 // words serves them all (bubble.ts): it says once what is new, names the face under the pointer and
 // what it does, and grows into the whole peek when the pointer rests. Pressing a face opens its
-// agent's chat, a window of its own beside it, however many others are open (chats.ts). Over the
+// agent's chat, a window like any other, which the page opens (open-chats.ts follows them). Over the
 // row is a plus that opens into the way to the Progress app, the list and tucking every face away
 // (bar.ts).
 //
@@ -25,20 +25,21 @@ import { ListChecks, MessageSquare, Pin, PinOff, Settings2, Undo2 } from "lucide
 import type { IconNode } from "lucide";
 import type { Agent, Json } from "../../api/gen/api.ts";
 import rules from "../../../rules/agents.json";
-import { aboutDesk, agentFace, agentsOf, chat, idOf, peek, ringOf, urlOf, waitingAsk, type OpenAsk, type Ring } from "../../kit/agents/index.ts";
+import { agentFace, agentsOf, idOf, peek, ringOf, urlOf, waitingAsk, type OpenAsk, type Ring, type ChatTab } from "../../kit/agents/index.ts";
 import { readRuntimes } from "../../kit/agents/paying.ts";
 import { workOf } from "../../kit/agents/ring.ts";
 import { useAccent } from "../shared/accent.ts";
-import { openApp, openUrl, startApp } from "../shared/app.ts";
+import { openApp, startApp } from "../shared/app.ts";
 import { ICON } from "../shared/controls.ts";
 import { fill, h, icon, morph, type Child } from "../shared/dom.ts";
 import { attempt } from "../shared/panels.ts";
 import { keepSolid } from "../shared/solid.ts";
 import { bar } from "./bar.ts";
 import { bubble } from "./bubble.ts";
-import { chatWindows, stand, type ChatSaid } from "./chats.ts";
 import { endOf, lineOf, seated, unseen } from "./crowd.ts";
 import type { Runtime } from "./model.ts";
+import { openChats } from "./open-chats.ts";
+import type { Box } from "./panel.ts";
 import { makeAgent, runtimeRows } from "./new-agent.ts";
 import { pushes } from "./press.ts";
 import { roster } from "./roster.ts";
@@ -53,7 +54,7 @@ const root = document.getElementById("layer")!;
 
 // ---- what the person left, kept as the app's own state: where faces were dragged to, whether they
 // are tucked away, whose faces always have a seat, and the finished task of each agent whose chat
-// was opened since it ended; how the chats were left is chats.ts's
+// was opened since it ended
 
 const kept = <T,>(key: string, otherwise: T): T => {
 	const value = zimmo.state.get(key);
@@ -138,43 +139,24 @@ const over = bar(moves.wake, {
 	ring: (agent) => ringFor(agent),
 });
 const words = bubble(moves.wake);
-const chats = chatWindows(zimmo, agents, {
-	make: (id, does) =>
-		chat(zimmo, agents, {
-			agent: id,
-			...does,
-			about: () => aboutDesk(zimmo, agents),
-			selection: () => (zimmo.desk.window ? [] : zimmo.desk.selection),
-			project: () => zimmo.desk.canvas,
-			open: (url) => void attempt(openUrl(zimmo, url)),
-			progress: () => progress(id),
-			settings: () => settings(id),
-			usage: () => void attempt(openApp(zimmo, "settings", { view: "usage" })),
-			accounts: () => void attempt(openApp(zimmo, "settings", { view: "accounts" })),
-		}),
-	spot: (id) => faces.get(id)?.spot,
-	start: () => plusSpot(),
-	row: () => ({ x: plusSpot().x, y: TOP, width: SLOT, height: screen().height - TOP }),
-	narrow: () => narrow.matches,
-	opening() {
-		peeked = null;
-		counting = false;
-		menu = null;
-		adding = false;
-		listing = false;
-	},
-	changed: () => draw(),
-	moving() {
-		solid.again();
-		giveWay();
-	},
-	face: (id) => faces.get(id)?.button.focus({ preventScroll: true }),
-});
+const chats = openChats(zimmo, () => draw());
+/** Opens an agent's chat; what was only passing goes. */
+function talk(id: string, how?: { tab?: ChatTab }) {
+	peeked = null;
+	counting = false;
+	menu = null;
+	adding = false;
+	listing = false;
+	// on a phone the chat is a sheet over the screen, and the faces would lie across it
+	openedOnPhone = false;
+	chats.open(id, how);
+	draw();
+}
 const listHost = h("div", { class: "l-beside l-list", "data-solid": "16", hidden: true });
 /** The beads at the row's end, to every agent. */
 const more = h("button", { class: "l-more", type: "button", "data-solid": "8", hidden: true, onclick: () => showList(!listing) });
 const menuHost = h("div", { class: "l-menu", hidden: true });
-root.append(faceRow, more, over.element, chats.element, listHost, words.element, menuHost);
+root.append(faceRow, more, over.element, listHost, words.element, menuHost);
 // the whole page, not only what is drawn here: a question or a notice the kit puts over it is solid too
 const solid = keepSolid(zimmo, document.body);
 pushes(root);
@@ -213,7 +195,7 @@ async function addAgent(runtime: Runtime) {
 	// the core's word of it comes by another way, and may be behind its answer
 	if (!agents.get(id)) await agents.read();
 	draw();
-	chats.open(id);
+	talk(id);
 }
 
 // ---- every agent, in a list at the row's end
@@ -225,13 +207,11 @@ function pin(id: string, on: boolean) {
 	keep("pins", pins);
 	draw();
 }
-const everyone = roster(agents, { ring: ringFor, pinned: (id) => Boolean(pins[id]), pin, choose: (id) => chats.open(id), close: () => showList(false) });
+const everyone = roster(agents, { ring: ringFor, pinned: (id) => Boolean(pins[id]), pin, choose: (id) => talk(id), close: () => showList(false) });
 listHost.append(everyone.element);
 
 function showList(on: boolean) {
 	if (on) {
-		// one sheet at a time on a phone; elsewhere the list stands over the chats
-		chats.lower();
 		peeked = null;
 		counting = false;
 		menu = null;
@@ -286,8 +266,8 @@ function faceOf(id: string): HTMLButtonElement {
 		// the press that ends a drag opens nothing
 		if (dragged) return void (dragged = false);
 		// the one in front is put away; one behind the others comes to the front
-		if (chats.front() === id) chats.close(id);
-		else chats.open(id);
+		if (chats.front() === id) chats.closeFront();
+		else talk(id);
 	});
 	button.addEventListener("contextmenu", (event) => {
 		event.preventDefault();
@@ -416,9 +396,10 @@ function atCanvas(): string[] {
 function choose(): typeof standing {
 	if (hidden()) return { row: [], visiting: [], rest: [] };
 	const all = agents.all();
+	const open = new Set(chats.showing());
 	const unplaced = all.filter((agent) => !places[agent.id]);
 	const seats = seated(
-		unplaced.map((agent) => ({ id: agent.id, state: ringFor(agent).state, open: chats.isOpen(agent.id), kept: Boolean(pins[agent.id]) || chats.last() === agent.id })),
+		unplaced.map((agent) => ({ id: agent.id, state: ringFor(agent).state, open: open.has(agent.id), kept: Boolean(pins[agent.id]) || chats.last() === agent.id })),
 		rowSeats(unplaced.length, screen(), ROW, gap),
 		new Set(faces.keys()),
 	);
@@ -432,7 +413,6 @@ function choose(): typeof standing {
 // ---- drawing: what each part shows, then where each stands
 
 function draw() {
-	chats.sweep();
 	standing = choose();
 	const shown = hidden() ? [] : agents.all().filter((agent) => !standing.rest.includes(agent));
 	if (listing && (hidden() || !agents.all().length)) listing = false;
@@ -549,10 +529,10 @@ function drawWords() {
 	if (!agent) return words.hold(null);
 	const story = agents.story(id);
 	const ring = ringFor(agent);
-	if (!peeked) return words.hold({ key: `said ${id} ${saying[0]!.words}`, draw: () => line(agent.name, saying[0]!.words, () => chats.open(id)) });
+	if (!peeked) return words.hold({ key: `said ${id} ${saying[0]!.words}`, draw: () => line(agent.name, saying[0]!.words, () => talk(id)) });
 	if (!peeked.whole) {
 		const doing = [lineOf(agent, story, ring), ring.state === "working" ? endOf(agent, story, ring) : ""].filter(Boolean).join(", ");
-		return words.hold({ key: `line ${id} ${doing}`, draw: () => line(agent.name, doing, () => chats.open(id)) });
+		return words.hold({ key: `line ${id} ${doing}`, draw: () => line(agent.name, doing, () => talk(id)) });
 	}
 	const drawn = () =>
 		peek(agent, story, ring, asks.get(id), {
@@ -594,8 +574,8 @@ function faceMenu(agent: Agent): Child {
 	return h(
 		"div",
 		{ class: "z-menu z-panel z-pop", role: "menu", "aria-label": agent.name, "data-solid": "10" },
-		item("Chat", MessageSquare, () => chats.open(id)),
-		item("Task progress", ListChecks, () => chats.open(id, { tab: "progress" })),
+		item("Chat", MessageSquare, () => talk(id)),
+		item("Task progress", ListChecks, () => talk(id, { tab: "progress" })),
 		item("Open in Progress", ListChecks, () => progress(id)),
 		item("Agent settings", Settings2, () => settings(id)),
 		// with a seat for everyone there is nothing to keep it from
@@ -608,6 +588,14 @@ function faceMenu(agent: Agent): Child {
 				draw();
 			}),
 	);
+}
+
+/** Stands the list in its place. With none it is a sheet that rises from the bottom, and the answer is true. */
+function stand(host: HTMLElement, at: (Box & { side?: string }) | null): boolean {
+	host.toggleAttribute("data-sheet", !at);
+	host.dataset.side = at?.side ?? "";
+	host.style.cssText = at ? `left:${at.x}px;top:${at.y}px;width:${at.width}px;height:${at.height}px` : "";
+	return !at;
 }
 
 /** Stands every face in its slot, and the peek, the chat, the list and the menu beside theirs. */
@@ -656,8 +644,8 @@ function place() {
 	visitors = following;
 	moves.wake();
 
-	const sheets = [chats.place(), listing && stand(listHost, narrow.matches ? null : beside(standing.rest.length ? end : rowSpot(0, size, ROW, gap), rules.list, size, rules.list.gap))];
-	zimmo.layer?.cover(sheets.includes(true));
+	const sheet = listing && stand(listHost, narrow.matches ? null : beside(standing.rest.length ? end : rowSpot(0, size, ROW, gap), rules.list, size, rules.list.gap));
+	zimmo.layer?.cover(sheet);
 	giveWay();
 	// the question hangs under the plus, where the styles put it
 	menuHost.toggleAttribute("data-adding", adding);
@@ -810,17 +798,14 @@ zimmo.hear(["agent.presence"], (_name, data) => {
 	}, Math.max(0, mark.expires - Date.now()) + 60);
 });
 
-// the canvas moved under a face that follows an item; or what a message would be about changed
-let aboutWas = "";
+// the canvas moved under a face that follows an item, or another canvas came in front, with its own chats
+let canvasWas = zimmo.desk.canvas;
 zimmo.on("desk", (desk) => {
 	if (marks.size > 0) place();
-	const words = `${desk.canvas}\n${desk.camera ? "drawn" : ""}\n${desk.selection.join(" ")}\n${desk.window ?? ""}`;
-	if (words === aboutWas) return;
-	aboutWas = words;
-	chats.again();
+	if (desk.canvas === canvasWas) return;
+	canvasWas = desk.canvas;
+	chats.read();
 });
-
-zimmo.hear(["workspace.changed"], (_name, data) => chats.hear((data as { workspace?: { composer?: ChatSaid } }).workspace?.composer));
 
 // another screen of the person's moved a face or tucked them away
 zimmo.on("state", () => {
@@ -828,7 +813,6 @@ zimmo.on("state", () => {
 	tucked = kept("tucked", false);
 	pins = kept<Record<string, boolean>>("pins", {});
 	read = kept<Record<string, string>>("read", {});
-	chats.reread();
 	draw();
 });
 
@@ -861,14 +845,12 @@ document.addEventListener("keydown", (event) => {
 	const typing = (event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]");
 	if (event.defaultPrevented) return;
 	if (event.key === "Escape") {
-		const front = chats.front();
 		if (adding) askRuntime(false);
 		else if (menu || peeked) {
 			menu = null;
 			peeked = null;
 			draw();
 		} else if (listing) showList(false);
-		else if (front) chats.close(front);
 		else return;
 		event.preventDefault();
 		return;
@@ -892,29 +874,15 @@ document.addEventListener("keydown", (event) => {
 	}
 });
 
-// ---- what the page that holds the layer can ask of it: the keys that open the chat, a link to an
-// agent, a message found by search, a new agent
+// ---- what the page that holds the layer can ask of it: where a chat opens, a new agent, a word said
 
 zimmo.expose({
 	title: "Agents",
 	controls: {
-		talk: {
-			label: "Open an agent's chat",
-			args: {
-				agent: { type: "text", label: "The agent; left out, the one spoken to last", required: false },
-				at: { type: "number", label: "A message to show, by its place in the conversation", required: false },
-				toggle: { type: "switch", label: "Close the chat when it is open", required: false },
-			},
-			run(args) {
-				const asked = typeof args.agent === "string" && args.agent ? idOf(args.agent) : null;
-				const front = chats.front();
-				if (args.toggle === true && front && (!asked || asked === front)) return void chats.close(front);
-				const last = chats.last();
-				const id = asked ?? front ?? (last && agents.get(last) ? last : agents.all()[0]?.id);
-				if (!id || !agents.get(id)) return false;
-				chats.open(id, typeof args.at === "number" ? { at: args.at } : {});
-				return true;
-			},
+		spot: {
+			label: "Where an agent's face stands",
+			args: { agent: { type: "text", label: "The agent" } },
+			run: (args) => (faces.get(idOf(String(args.agent)))?.spot as Json | undefined) ?? null,
 		},
 		add: {
 			label: "Make an agent: asks which runtime",
@@ -928,9 +896,8 @@ zimmo.expose({
 	},
 });
 
-// ---- starting: the agents, then the chats the workspace says were left open
+// ---- starting
 
 await agents.ready;
 draw();
 readAsks();
-void zimmo.call("workspace.read", {}).then((workspace) => chats.follow((workspace as { composer?: ChatSaid }).composer, false)).catch(() => undefined);

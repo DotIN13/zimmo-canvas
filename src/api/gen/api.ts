@@ -1152,7 +1152,7 @@ export interface Calls {
 	"workspace.read": { args: Record<string, unknown>; answer: Json };
 	/** Change part of the workspace: a camera, or which agent's chat is open. */
 	"workspace.update": { args: {
-		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open, shown, minimized } } (open true opens the chat with that agent beside the others that are open, as a link to it does; false closes it; shown lists every agent whose chat is open, the one in front last; minimized lists the agents whose chats are in the tray). */
+		/** { camera: { canvas, x, y, zoom } }, { home: Camera }, { composer: { agent, open } } (agent is the one spoken to last; open true asks for the chat with that agent, a window on the canvas in front, as a link to it does; the page sets it back to false once the window is open). */
 		set: Record<string, unknown>;
 	}; answer: void };
 	/** Switch to a canvas's desktop, or to Home. */

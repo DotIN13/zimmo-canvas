@@ -30,7 +30,7 @@ import { apply, boundsOf, COLORS, idle, inverse, marksOf, SIZES, summary, WIDTHS
 import { makePageEdits, type PageStep } from "./pages.ts";
 import { askPages } from "./adding.ts";
 import { makeSide, type Tab } from "./side.ts";
-import { currentPos, drawNear, goTo, layout, makeColumn, refit, setShown, setZoom, type Ctx, type Tool } from "./view.ts";
+import { currentPos, drawNear, drawSoon, goTo, layout, makeColumn, refit, setShown, setZoom, type Ctx, type Tool } from "./view.ts";
 
 const accent = useAccent("preview");
 const zimmo = await startApp();
@@ -374,7 +374,10 @@ async function openFile(url: string): Promise<void> {
 	side.show();
 	// drawn as large as it is shown: on a canvas zoomed in the pages are drawn finer, so they stay sharp
 	setShown(ctx, zimmo.view.scale);
-	zimmo.on("view", (view, changed) => void (changed.includes("scale") && setShown(ctx, view.scale)));
+	zimmo.on("view", (view, changed) => {
+		if (changed.includes("scale")) setShown(ctx, view.scale);
+		if (changed.includes("awake")) drawSoon(ctx);
+	});
 	layout(ctx);
 	await drawNear(ctx);
 	// links, fields, the PDF's own marks and its outline come a moment after the first page

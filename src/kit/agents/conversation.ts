@@ -40,6 +40,29 @@ export interface Conversation {
 
 /** How near its foot the conversation must be to follow new lines, and how tall the message menu may be. */
 const NEAR_FOOT = 200;
+
+const prints = new WeakMap<Row, string>();
+/**
+ * A row in a few characters, to tell whether it changed: a hash of all it holds (cyrb53), since a
+ * step's row has its whole result in it, and keeping that as words would keep it twice. Worked
+ * out once for each row, which is made anew when an event comes and never while words stream in.
+ */
+export function printOf(row: Row): string {
+	let print = prints.get(row);
+	if (print === undefined) {
+		const words = JSON.stringify(row);
+		let [a, b] = [0xdeadbeef, 0x41c6ce57];
+		for (let at = 0; at < words.length; at++) {
+			const code = words.charCodeAt(at);
+			a = Math.imul(a ^ code, 2654435761);
+			b = Math.imul(b ^ code, 1597334677);
+		}
+		a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+		b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+		prints.set(row, (print = `${words.length}.${(b >>> 0).toString(36)}.${(a >>> 0).toString(36)}`));
+	}
+	return print;
+}
 const MENU_HEIGHT = 168;
 
 export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options: ConversationOptions): Conversation {
@@ -249,7 +272,7 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 	/** What else a row is drawn from, beside itself: what is open, who the agent is, and whether it can still be answered. */
 	const drawnFrom = (row: Row, waiting: AskRow | undefined, shared: string, running: Set<number>): string => {
 		const own = row.kind === "did" ? row.calls.map((did) => [did.seq === opened, running.has(did.seq)]).join() : row.kind === "helper" ? opened === row.seq : row.kind === "ask" ? row === waiting : row.kind === "mine" ? menu?.seq === row.seq : row.kind === "plan" ? JSON.stringify(plans.get(row.plan.id) ?? null) : row.kind === "made" ? things.drawnFrom(String(row.seq), row.things) : "";
-		return `${JSON.stringify(row)}|${String(own)}|${shared}`;
+		return `${printOf(row)}|${String(own)}|${shared}`;
 	};
 
 	const nearFoot = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_FOOT;
@@ -375,6 +398,8 @@ export function conversation(zimmo: Bridge, agents: Agents, talk: Talk, options:
 		if (scroller.clientHeight > 0) scroller.scrollTop = atFoot ? scroller.scrollHeight : readAt;
 	});
 	sized?.observe(scroller);
+	// its rows go from the top: not while the person is up there reading them
+	talk.mayForget(() => atFoot);
 	const stop = talk.on(draw);
 	draw();
 

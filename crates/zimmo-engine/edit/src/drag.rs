@@ -2,8 +2,8 @@
 //!
 //! An item with a place of its own (x and y) moves in the document as the pointer goes, snapping
 //! to its siblings' edges and centres, so every screen sees it travel. An item its parent places
-//! (a child of a row or a column) stays where it is until the release: a faint box follows the
-//! pointer and a line shows the place it would take. Dropped over another frame, the items become
+//! (a child of a row or a column) keeps its place in the document until the release: it is drawn
+//! under the pointer (`carried`), and a line shows the place it would take. Dropped over another frame, the items become
 //! that frame's children, staying where they were dropped. Option carries copies and leaves the
 //! originals; Shift keeps to one axis; Command or Control moves without snapping.
 
@@ -27,7 +27,6 @@ struct MovedItem {
 	into_parent: Mat,
 	/// Its parent places it: it has no x and y to change.
 	flow: bool,
-	bounds: Rect,
 	/// An arrow's metadata as the move began: it moves as far as its ends allow, a free end going
 	/// along and a joined end staying with its item (C.8).
 	arrow: Option<serde_json::Map<String, serde_json::Value>>,
@@ -77,9 +76,10 @@ impl MoveDrag {
 		self.items.iter().filter(|item| item.arrow.is_none()).map(|item| item.id.clone()).collect()
 	}
 
-	/// The boxes that follow the pointer for the items that do not move until the release.
-	pub fn ghosts(&self) -> Vec<Rect> {
-		self.items.iter().filter(|item| item.flow).map(|item| shifted(&item.bounds, self.step)).collect()
+	/// The items that do not move in the document until the release, and how far from their places
+	/// they are drawn meanwhile.
+	pub fn carried(&self) -> Vec<(String, Point)> {
+		self.items.iter().filter(|item| item.flow).map(|item| (item.id.clone(), self.step)).collect()
 	}
 }
 
@@ -101,7 +101,6 @@ impl Editor {
 				y: found.number("y"),
 				into_parent: found.parent().map_or(Mat::IDENTITY, |parent| inverse(&parent.world())),
 				flow: found.in_flow(),
-				bounds: found.bounds(),
 				arrow: crate::handles::is_arrow(found)
 					.then(|| view.document.get(found.id()).and_then(|node| node.get("metadata")).and_then(|m| m.as_object()).cloned())
 					.flatten(),

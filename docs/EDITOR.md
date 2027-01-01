@@ -208,9 +208,10 @@ under the select tool only, and hidden while something is dragged or a text is t
 - Dropped over another frame that is big enough to take them, the items become its children,
   staying where they were dropped and keeping the turn they show. Dragged out of their frame, they
   go to the top level. The frame that would take them is marked while they are over it.
-- An item its parent places (a child of a row or a column) does not move until the release: a
-  faint box follows the pointer and a line shows the place it would take. Dropped, it takes that
-  place, or leaves the row for wherever it was dropped.
+- An item its parent places (a child of a row or a column) keeps its place in the document until the
+  release, and is drawn under the pointer meanwhile, over everything else; a line shows the place it
+  would take. Dropped, it takes that place, or leaves the row for wherever it was dropped, and glides
+  there in 140 ms. Escape glides it back.
 
 ## Resizing and turning
 

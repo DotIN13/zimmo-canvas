@@ -127,8 +127,9 @@ pub struct Atlas {
 	overflowed: bool,
 	/// The draw list being built (`begin`), to know which bands it uses.
 	now: u64,
-	/// Whether the textures exist on the card yet.
+	/// Whether the texture of ordinary glyphs exists on the card yet, and that of coloured ones.
 	pub made: bool,
+	pub made_color: bool,
 }
 
 impl Default for Atlas {
@@ -148,6 +149,7 @@ impl Atlas {
 			overflowed: false,
 			now: 1,
 			made: false,
+			made_color: false,
 		}
 	}
 

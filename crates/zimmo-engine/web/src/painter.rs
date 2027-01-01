@@ -85,6 +85,8 @@ pub struct TilePainter {
 	lifted: HashSet<String>,
 	/// Items put down, with the areas they are painted on: the page hears when those are painted.
 	landing: Vec<(Vec<String>, Vec<Rect>)>,
+	/// The page's last mark, and whether it was answered: once the window is painted with all that came before it.
+	marked: Option<u64>,
 	/// Items whose words are not drawn (a text field is open over them), and hrefs drawn as broken.
 	mute: HashSet<String>,
 	broken: HashSet<String>,
@@ -96,6 +98,8 @@ pub struct TilePainter {
 	/// A font arrived since the last paint: everything is laid out and painted again, once for
 	/// however many came.
 	relayout: bool,
+	/// The document changed since the last paint at rest: a picture may have lost the last item that named it.
+	edited: bool,
 }
 
 impl TilePainter {
@@ -120,12 +124,14 @@ impl TilePainter {
 			next_texture: 0x4000_0000,
 			lifted: HashSet::new(),
 			landing: Vec::new(),
+			marked: None,
 			mute: HashSet::new(),
 			broken: HashSet::new(),
 			scale: 1.0,
 			discarded: Vec::new(),
 			version: 0,
 			relayout: false,
+			edited: false,
 		})
 	}
 
@@ -163,6 +169,7 @@ impl TilePainter {
 				let applied = self.document.apply(&changes).map_err(|e| e.0)?;
 				let updated = self.scene.update(&self.document, Some(&applied), &self.text);
 				self.invalidate(&updated);
+				self.edited = true;
 				Ok(())
 			}
 			"camera" => {
@@ -183,6 +190,10 @@ impl TilePainter {
 			}
 			"lifted" => {
 				self.lift(ids("ids"));
+				Ok(())
+			}
+			"mark" => {
+				self.marked = note.get("mark").and_then(Value::as_u64);
 				Ok(())
 			}
 			"marks" => {
@@ -248,6 +259,7 @@ impl TilePainter {
 		self.grid.invalidate_all();
 		self.missing.clear();
 		self.relayout = false;
+		self.edited = true;
 		Ok(())
 	}
 
@@ -319,30 +331,8 @@ impl TilePainter {
 	/// tiles, not the frame's. What is lifted changes nothing: it is not in the tiles.
 	fn invalidate(&mut self, updated: &Updated) {
 		self.version += 1;
-		let lifted = &self.lifted;
-		for (handle, before) in &updated.roots {
-			let root = self.scene.root(*handle);
-			let was = updated.old.iter().find(|old| old.handle == *handle);
-			if let (Some(root), Some(was)) = (root, was)
-				&& let Some(areas) = root.changed_ink_but(was, &|id| lifted.contains(id))
-			{
-				for area in &areas {
-					self.grid.invalidate(area);
-				}
-				continue;
-			}
-			if let Some(before) = before {
-				self.grid.invalidate(before);
-			}
-			if let Some(root) = root {
-				self.grid.invalidate(&root.extent);
-			}
-		}
-		for (_, extent) in &updated.removed {
-			self.grid.invalidate(extent);
-		}
-		for ink in updated.links.iter().filter(|ink| !lifted.contains(&ink.from) && !ink.to.as_ref().is_some_and(|to| lifted.contains(to))) {
-			self.grid.invalidate(&ink.area);
+		for area in reached(&self.scene, updated, &self.lifted) {
+			self.grid.invalidate(&area);
 		}
 		self.discard_stale();
 	}
@@ -365,14 +355,6 @@ impl TilePainter {
 		std::mem::take(&mut self.discarded)
 	}
 
-	/// What an item and the links joined to it paint on.
-	fn ink_of(&self, id: &str) -> Vec<Rect> {
-		let mut areas: Vec<Rect> = self.scene.extent_of(id).into_iter().collect();
-		areas.extend(self.scene.links.arrows.iter().filter(|arrow| arrow.from == id || arrow.to == id).map(|arrow| arrow.ink));
-		areas.extend(self.scene.links.chips.iter().filter(|chip| chip.item == id).map(|chip| chip.rect));
-		areas
-	}
-
 	/// The page lifted these items and no others. The newly lifted leave the tiles; the ones put
 	/// down come back into them, and are named by `take_landed` once they have.
 	fn lift(&mut self, ids: HashSet<String>) {
@@ -380,12 +362,12 @@ impl TilePainter {
 		let put_down: Vec<String> = self.lifted.difference(&ids).cloned().collect();
 		self.lifted = ids;
 		for id in &taken {
-			for area in self.ink_of(id) {
+			for area in ink_of(&self.scene, id) {
 				self.grid.invalidate(&area);
 			}
 		}
 		if !put_down.is_empty() {
-			let areas: Vec<Rect> = put_down.iter().flat_map(|id| self.ink_of(id)).collect();
+			let areas: Vec<Rect> = put_down.iter().flat_map(|id| ink_of(&self.scene, id)).collect();
 			for area in &areas {
 				self.grid.invalidate(area);
 			}
@@ -415,6 +397,11 @@ impl TilePainter {
 			false
 		});
 		landed
+	}
+
+	/// The page's last mark, once every tile in the window has been painted with what came before it.
+	pub fn take_caught_up(&mut self) -> Option<u64> {
+		if self.marked.is_some() && self.window_left() == 0 { self.marked.take() } else { None }
 	}
 
 	// ---- painting
@@ -479,6 +466,9 @@ impl TilePainter {
 		// them from its own copies, and none goes.
 		if count < limit && !holding {
 			let near = Rect { x: window.x - window.w, y: window.y - window.h, w: window.w * 3.0, h: window.h * 3.0 };
+			if std::mem::take(&mut self.edited) {
+				self.fills.keep_named(&self.scene);
+			}
 			self.fills.trim(&self.scene, &near, f64::from(scale));
 		}
 		for (url, key) in missing {
@@ -546,6 +536,34 @@ impl TilePainter {
 			}
 		}
 	}
+}
+
+/// What a change to the scene paints on, before and after it, but for what is lifted.
+pub fn reached(scene: &Scene, updated: &Updated, lifted: &HashSet<String>) -> Vec<Rect> {
+	let mut areas = Vec::new();
+	for (handle, before) in &updated.roots {
+		let root = scene.root(*handle);
+		let was = updated.old.iter().find(|old| old.handle == *handle);
+		if let (Some(root), Some(was)) = (root, was)
+			&& let Some(changed) = root.changed_ink_but(was, &|id| lifted.contains(id))
+		{
+			areas.extend(changed);
+			continue;
+		}
+		areas.extend(*before);
+		areas.extend(root.map(|root| root.extent));
+	}
+	areas.extend(updated.removed.iter().map(|(_, extent)| *extent));
+	areas.extend(updated.links.iter().filter(|ink| !lifted.contains(&ink.from) && !ink.to.as_ref().is_some_and(|to| lifted.contains(to))).map(|ink| ink.area));
+	areas
+}
+
+/// What an item and the links joined to it paint on.
+pub fn ink_of(scene: &Scene, id: &str) -> Vec<Rect> {
+	let mut areas: Vec<Rect> = scene.extent_of(id).into_iter().collect();
+	areas.extend(scene.links.arrows.iter().filter(|arrow| arrow.from == id || arrow.to == id).map(|arrow| arrow.ink));
+	areas.extend(scene.links.chips.iter().filter(|chip| chip.item == id).map(|chip| chip.rect));
+	areas
 }
 
 /// A draw list built with the glyph texture, built again if the texture had to push out glyphs the

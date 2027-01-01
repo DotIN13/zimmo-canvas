@@ -18,7 +18,9 @@
 //! `live_scale` up and goes under `still_scale`, so a zoom that rests between the two changes
 //! nothing. While the camera moves no card is mounted or unmounted: starting a dozen cards in the
 //! middle of a zoom is what makes it stutter, so the ones not running show their pictures until it
-//! rests. One with no picture stays live, and so does an app, which has none. These figures are
+//! rests. One with no picture stays live. An app is not started while it is drawn too small to use,
+//! unless it has no still picture to show or is selected; one that runs is never stopped for being
+//! small, as what is going on in it would be lost. These figures are
 //! the rules' (`rules/devices.json`, under "hosts"). A portal is never mounted: the engine draws it,
 //! as its canvas's boxes.
 
@@ -36,6 +38,22 @@ pub const FAR: f32 = 0.0;
 pub const NEAR: f32 = 1.0;
 pub const SHOWN: f32 = 2.0;
 pub const ACTIVE: f32 = 3.0;
+
+/// How far up the pile a carried host goes: over every other.
+const CARRIED_OVER: usize = 100_000;
+
+/// How far from its place an item of a root is drawn, when it or something it is in is one of `shifts`.
+pub(crate) fn shift_of(shifts: &[(String, (f64, f64))], root: &engine_scene::Root, index: u32) -> Option<(f64, f64)> {
+	let mut next = (!shifts.is_empty()).then_some(index);
+	while let Some(at) = next {
+		let item = &root.tree.items[at as usize];
+		if let Some((_, shift)) = shifts.iter().find(|(id, _)| *id == item.id) {
+			return Some(*shift);
+		}
+		next = item.parent;
+	}
+	None
+}
 
 /// When hosts are mounted and how many may be: the rules' figures (`rules/devices.json`, under
 /// "hosts"), which are the spec's.
@@ -105,6 +123,8 @@ pub struct Hosts {
 	pub unpictured: HashSet<String>,
 	/// The camera is moving: the cards that are mounted stay so, and no other is, until it rests.
 	pub moving: bool,
+	/// Items drawn away from their places, and how far: the hosts that are one of them, or in one, go along.
+	pub shifts: Vec<(String, (f64, f64))>,
 	table: Vec<f32>,
 	info: Vec<HostInfo>,
 	known: HashMap<String, Known>,
@@ -184,7 +204,10 @@ impl Hosts {
 			let item = &root.tree.items[index as usize];
 			let Some(known) = self.known.get_mut(&item.id) else { continue };
 			let Some(kind) = self.info.iter().find(|host| host.host == known.number).map(|host| host.kind) else { continue };
-			let (bounds, placed) = (root.bounds[index as usize], &root.placed[index as usize]);
+			let shift = shift_of(&self.shifts, root, index);
+			let (dx, dy) = shift.unwrap_or((0.0, 0.0));
+			let (mut bounds, placed) = (root.bounds[index as usize], &root.placed[index as usize]);
+			(bounds.x, bounds.y) = (bounds.x + dx, bounds.y + dy);
 			let on_screen = placed.visible && bounds.meets(&screen);
 			if on_screen {
 				known.seen = seen_now;
@@ -192,11 +215,18 @@ impl Hosts {
 			let is_active = active.contains(&item.id);
 			let m = root.world[index as usize].0;
 			let zoom = camera.zoom;
-			let least = if known.mounted { self.limits.still_scale } else { self.limits.live_scale };
-			let readable =
-				m[0].hypot(m[1]) * zoom >= least || kind != HostKind::Card || entered == Some(item.id.as_str()) || self.unpictured.contains(&known.url);
+			let least = match (known.mounted, kind) {
+				(true, HostKind::Card) => self.limits.still_scale,
+				(true, _) => 0.0,
+				(false, _) => self.limits.live_scale,
+			};
+			let readable = m[0].hypot(m[1]) * zoom >= least
+				|| (kind != HostKind::Card && is_active)
+				|| entered == Some(item.id.as_str())
+				|| self.unpictured.contains(&known.url);
 			// mounted when it comes near the screen; kept until it is further away
-			let wanted = kind != HostKind::Portal && placed.visible && readable && (is_active || bounds.meets(&reach) || (known.mounted && bounds.meets(&hold)));
+			let wanted =
+				kind != HostKind::Portal && placed.visible && readable && (is_active || bounds.meets(&reach) || (known.mounted && bounds.meets(&hold)));
 			// a card with a picture waits for the camera to rest; one selected or entered does not
 			let waits = self.moving && kind == HostKind::Card && placed.visible && !is_active && !self.unpictured.contains(&known.url);
 			known.mounted = if waits { known.mounted } else { wanted };
@@ -207,11 +237,12 @@ impl Hosts {
 				(m[1] * zoom) as f32,
 				(m[2] * zoom) as f32,
 				(m[3] * zoom) as f32,
-				((m[4] - camera.x) * zoom) as f32,
-				((m[5] - camera.y) * zoom) as f32,
+				((m[4] + dx - camera.x) * zoom) as f32,
+				((m[5] + dy - camera.y) * zoom) as f32,
 				placed.rect.w as f32,
 				placed.rect.h as f32,
-				order as f32,
+				// what is carried goes over the others
+				if shift.is_some() { (order + CARRIED_OVER) as f32 } else { order as f32 },
 				0.0,
 			]);
 			rows.push((item.id.clone(), kind, on_screen));
@@ -400,7 +431,7 @@ mod tests {
 			hosts.place(&s, Camera { zoom, ..HOME }, SCREEN.0, SCREEN.1, &active.iter().map(|id| id.to_string()).collect(), entered);
 			[hosts.state_of("c").unwrap(), hosts.state_of("bare").unwrap(), hosts.state_of("app").unwrap()]
 		};
-		assert_eq!(at(0.1, &[], None), [FAR, SHOWN, SHOWN], "one with no picture stays live, and so does an app");
+		assert_eq!(at(0.1, &[], None), [FAR, SHOWN, FAR], "one with no picture stays live, and an app that was not running waits");
 		assert_eq!(at(0.35, &[], None)[0], FAR, "zooming in, it is not live yet");
 		assert_eq!(at(0.4, &[], None)[0], SHOWN);
 		assert_eq!(at(0.35, &[], None)[0], SHOWN, "zooming out, it still is");
@@ -427,6 +458,26 @@ mod tests {
 		assert_eq!(at(true, 3300.0, 1.0, &[]), [NEAR, FAR, FAR], "far off the screen it sleeps, and what comes on is its picture");
 		assert_eq!(at(true, 3300.0, 1.0, &["away"])[2], ACTIVE, "a selected one does not wait");
 		assert_eq!(at(false, 0.0, 0.2, &[])[0], FAR, "at rest and too small, it goes");
+	}
+
+	#[test]
+	fn an_app_drawn_small_is_not_started_but_one_that_runs_is_not_stopped() {
+		let s = scene(json!([
+			{ "type": "browser", "id": "game", "url": "#app/game", "x": 0, "y": 0, "width": 100, "height": 100 },
+			{ "type": "browser", "id": "bare", "url": "#app/bare", "x": 200, "y": 0, "width": 100, "height": 100 },
+		]));
+		let mut hosts = Hosts::new();
+		hosts.read(&s);
+		hosts.unpictured.insert("#app/bare".into());
+		let mut at = |zoom: f64, active: &[&str]| {
+			hosts.place(&s, Camera { zoom, ..HOME }, SCREEN.0, SCREEN.1, &active.iter().map(|id| id.to_string()).collect(), None);
+			["game", "bare"].map(|id| hosts.state_of(id).unwrap())
+		};
+		assert_eq!(at(0.1, &[]), [FAR, SHOWN], "its picture shows; one with none runs however small");
+		assert_eq!(at(0.1, &["game"])[0], ACTIVE, "selected, it starts");
+		assert_eq!(at(0.1, &[])[0], SHOWN, "and goes on");
+		assert_eq!(at(1.0, &[])[0], SHOWN);
+		assert_eq!(at(0.05, &[])[0], SHOWN, "zoomed out, it is not stopped");
 	}
 
 	#[test]

@@ -23,6 +23,7 @@ function canvas(cards: Card[]) {
 			hostInfo: () => world.cards.map(({ url }, index) => ({ host: index + 1, id: url, kind: "card", url }) as HostInfo),
 			hosts: () => new Float32Array(world.cards.flatMap(({ x = 0, y = 0, scale = 0.15, state = HostState.Far, height = 400 }, index) => [index + 1, state, scale, 0, 0, scale, x, y, 800, height, index, 0])),
 			setPicture: (url, bitmap) => void shown.push(`${url} ${bitmap ? bitmap.width : "none"}`),
+			releasePicture: (url) => void shown.push(`${url} released`),
 		},
 		address: async (url, width, box) => {
 			asked.push(`${url} ${width}`);
@@ -84,6 +85,30 @@ test("a picture grows as the card comes closer, and is small again once left beh
 	world.cards = [{ url: "#card/a", x: 9000 }];
 	pictures.look();
 	expect((await after()).shown).toEqual(["#card/a 128"]);
+});
+
+test("a card taken off the canvas gives its picture back, and one still on its way is not kept", async () => {
+	const { pictures, world, after, letGo } = canvas([{ url: "#card/a" }, { url: "#card/b" }]);
+	pictures.look();
+	await after();
+	world.cards = [{ url: "#card/a" }];
+	pictures.look();
+	expect(await after()).toEqual({ asked: [], shown: ["#card/b released"] });
+	// fetched while its card goes
+	world.hold = true;
+	world.cards = [{ url: "#card/a" }, { url: "#card/c" }];
+	pictures.look();
+	expect((await after()).asked).toEqual(["#card/c 512"]);
+	world.cards = [{ url: "#card/a" }];
+	pictures.look();
+	await after();
+	letGo();
+	expect((await after()).shown).toEqual([]);
+	// back again (an undo), it is asked for again
+	world.hold = false;
+	world.cards = [{ url: "#card/a" }, { url: "#card/c" }];
+	pictures.look();
+	expect((await after()).shown).toEqual(["#card/c 128"]);
 });
 
 test("a card with no picture yet is said to have none, and gets one of the right size when it is drawn", async () => {
@@ -182,6 +207,7 @@ test("an app shows the still picture it brings, never one asked of the core; one
 			hostInfo: () => urls.map((url, index) => ({ host: index + 1, id: url, kind: "app", url }) as HostInfo),
 			hosts: () => new Float32Array(urls.flatMap((_, index) => [index + 1, HostState.Far, 0.15, 0, 0, 0.15, 0, 0, 800, 400, index, 0])),
 			setPicture: (url: string, bitmap: ImageBitmap | null) => void shown.push(`${url} ${bitmap ? bitmap.width : "none"}`),
+			releasePicture: () => {},
 		},
 		address: async (url: string) => (asked.push(url), "/drawn"),
 		screen: () => ({ width: 1000, height: 800, ratio: 1 }),
@@ -201,5 +227,5 @@ test("an app shows the still picture it brings, never one asked of the core; one
 	shown.length = 0;
 	createCardPictures(parts).look();
 	await vi.advanceTimersByTimeAsync(200);
-	expect(shown, "a place that has no stills leaves apps alone").toEqual([]);
+	expect(shown.sort(), "where there are no stills every app is said to have none, so it runs").toEqual(["#app/bare none", "#app/game none"]);
 });

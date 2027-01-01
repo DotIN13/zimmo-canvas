@@ -153,7 +153,7 @@ npm run check                              the suite: real programs and a real b
 | `GET /cards/<name>/index.html.m<n>.js` | the nth module script of a card's index.html |
 | `GET /assets/<project>/<path>` | a file in the deck's assets |
 | `GET /app/<name>/…` | an app: its folder, or its server through the core (D.5) |
-| `GET /outside?path=…` | a file outside the deck that a card's manifest lists |
+| `GET /outside?path=…` | a file outside the deck that a card's manifest lists; with `&agent=…&seq=…`, a picture, video or sound that this event of the agent's conversation names |
 | `GET /pictures/<hash>.webp` | a picture the core keeps (C.3) |
 | `GET /zimmo.js` | the bridge for an app's page (D.2) |
 | `POST /mcp` | the tools an agent is given, generated from the schema (E.2) |
@@ -367,7 +367,9 @@ src/kit/            kit.ts (zimmo/kit: what the built-in apps share, D.14)
                     status in one line and what turns while it works), ring.ts, made.ts (what a turn made), context.ts. What is
                     drawn: face.ts, things.ts (what was made, as a list to open),
                     peek.ts, composer.ts with composer-parts.ts, picker.ts and paying.ts, conversation.ts with
-                    plan-card.ts and words.ts, story.ts, chat.ts (the whole chat). index.ts is what
+                    plan-card.ts and words.ts, feed-view.ts (the feed, from feed.ts, which gathers the
+                    events into entries, and shell.ts, which reads what a command changed), story.ts,
+                    chat.ts (the whole chat). index.ts is what
                     an app imports; testing.ts is a deck in memory for the tests
 suite/              lib.mjs (starting a core, a cloud and a browser; what the checks share),
                     screens.mjs (the deck and the steps the screens' checks share), core.test.mjs (the

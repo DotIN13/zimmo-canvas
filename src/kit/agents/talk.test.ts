@@ -56,6 +56,23 @@ describe("one agent's conversation, kept live (D.17)", () => {
 		expect(made.core.named("agent.queue")[0]!.args).toEqual({ agent: "ada", action: "remove", turn: "t9" });
 	});
 
+	it("keeps no more than the newest events of a long conversation, but not while the older ones are read", async () => {
+		const made = deck({ agents: [agent("ada")] });
+		const talk = talkWith(made.zimmo, "ada");
+		await settled();
+		let reading = true;
+		talk.mayForget(() => !reading);
+		const say = (count: number) => { for (let n = 0; n < count; n++) made.hears("ada", said("message", { text: `line ${n}` })); };
+		say(650);
+		expect(talk.events()).toHaveLength(650);
+		reading = false;
+		say(1);
+		expect(talk.events()).toHaveLength(250);
+		expect(talk.events().at(-1)!.data).toMatchObject({ text: "line 0" });
+		say(100);
+		expect(talk.events()).toHaveLength(350);
+	});
+
 	it("hears nothing more once it is closed", async () => {
 		const made = deck({ agents: [agent("ada")] });
 		const talk = talkWith(made.zimmo, "ada");

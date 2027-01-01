@@ -7,7 +7,7 @@
 
 import type { Bridge } from "./app.ts";
 
-/** The six built-in apps as the core lists them; used until app.list has answered, and if it names no colour. */
+/** The built-in apps as the core lists them; used until app.list has answered, and if it names no colour. */
 export const APPS: Record<string, { icon: string; color: string }> = {
 	progress: { icon: "activity", color: "#17a673" },
 	inspector: { icon: "sliders-horizontal", color: "#7c5cf5" },
@@ -16,6 +16,8 @@ export const APPS: Record<string, { icon: string; color: string }> = {
 	settings: { icon: "settings", color: "#64748b" },
 	documents: { icon: "notebook-pen", color: "#0891b2" },
 	preview: { icon: "file-text", color: "#e0483e" },
+	pictures: { icon: "image", color: "#0f8f7f" },
+	code: { icon: "code", color: "#2f6fd0" },
 };
 
 type Rgb = [number, number, number];

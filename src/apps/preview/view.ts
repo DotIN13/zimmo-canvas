@@ -183,7 +183,7 @@ function sharpness(ctx: Ctx, sh: Sheet): number {
 }
 
 const timers = new WeakMap<Ctx, ReturnType<typeof setTimeout>>();
-function drawSoon(ctx: Ctx): void {
+export function drawSoon(ctx: Ctx): void {
 	clearTimeout(timers.get(ctx));
 	timers.set(ctx, setTimeout(() => void drawNear(ctx), 80));
 }
@@ -193,9 +193,11 @@ export async function drawNear(ctx: Ctx): Promise<void> {
 	const top = ctx.scroller.scrollTop - ctx.scroller.clientHeight;
 	const bottom = ctx.scroller.scrollTop + ctx.scroller.clientHeight * 2;
 	const jobs: Promise<void>[] = [];
-	// pages far from the window give their drawing back, so a PDF of hundreds of pages stays light (D.13)
-	const farTop = ctx.scroller.scrollTop - ctx.scroller.clientHeight * 4;
-	const farBottom = ctx.scroller.scrollTop + ctx.scroller.clientHeight * 5;
+	// pages far from the window give their drawing back, so a PDF of hundreds of pages stays light (D.13);
+	// asleep (its window minimized, or off the screen), every page but the ones in the window does
+	const reach = ctx.zimmo.view.awake ? 2 : 0;
+	const farTop = ctx.scroller.scrollTop - ctx.scroller.clientHeight * reach;
+	const farBottom = ctx.scroller.scrollTop + ctx.scroller.clientHeight * (1 + reach);
 	for (const sh of ctx.sheets.values()) {
 		const near = sh.el.offsetTop + sh.el.offsetHeight >= top && sh.el.offsetTop <= bottom;
 		const far = sh.el.offsetTop + sh.el.offsetHeight < farTop || sh.el.offsetTop > farBottom;
@@ -208,7 +210,7 @@ export async function drawNear(ctx: Ctx): Promise<void> {
 			sh.canvas = blank;
 			sh.drawn = 0;
 		}
-		if (!near || sh.drawn === sharpness(ctx, sh)) continue;
+		if (!near || (far && !ctx.zimmo.view.awake) || sh.drawn === sharpness(ctx, sh)) continue;
 		jobs.push(draw(ctx, sh));
 	}
 	await Promise.all(jobs);

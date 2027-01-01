@@ -35,6 +35,9 @@ export interface Talk {
 	who(): Agent | undefined;
 	/** Its one task now, as the narrator reports it. */
 	story(): Story | undefined;
+	/** The newest events of the conversation as they came, and the deck's folder, which names their files. */
+	events(): readonly Said[];
+	folder(): string;
 	/** The conversation as rows, with the reply being written on the end. */
 	rows(): Row[];
 	/** What is happening now, in one line. */
@@ -66,9 +69,15 @@ export interface Talk {
 	rewind(turn: string, undo: boolean): Promise<string | undefined>;
 	/** A second agent started from a message; answers its name. */
 	fork(turn: string): Promise<string | undefined>;
+	/** Says whether the older events may go now: not while they are being read. Every one that was asked must agree. */
+	mayForget(fn: () => boolean): void;
 	/** Stops listening: the conversation is no longer kept current. */
 	close(): void;
 }
+
+/** A chat open for days keeps no more events than this; past it, it goes back to about as many as one just opened has. */
+const MOST_EVENTS = 600;
+const KEPT_EVENTS = 250;
 
 /** Whether an agent's runtime takes words during a running turn. */
 export const canSteer = (agent: Pick<Agent, "can"> | undefined): boolean => agent?.can?.steer === "next-step";
@@ -83,6 +92,7 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 	let closed = false;
 	/** The rows of the events, made again only when an event came. */
 	let made: Row[] | undefined;
+	const allow: (() => boolean)[] = [];
 	const listeners = new Set<() => void>();
 	let telling = false;
 	const tell = () => {
@@ -98,6 +108,7 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 		const fresh = more.filter((one) => !events.some((had) => had.seq === one.seq));
 		if (!fresh.length) return;
 		events = [...events, ...fresh].sort((a, b) => a.seq - b.seq);
+		if (events.length > MOST_EVENTS && allow.every((may) => may())) events = events.slice(-KEPT_EVENTS);
 		made = undefined;
 		tell();
 	};
@@ -149,6 +160,8 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 		agent,
 		who,
 		story,
+		events: () => events,
+		folder: () => folder,
 		rows,
 		status: () => statusOf(rows(), who(), (url) => known.title(url, story()?.made)),
 		asking: () => openAsk(threadRows(), who()?.status),
@@ -190,6 +203,7 @@ export function talkWith(zimmo: Bridge, agent: string, known: Agents = agentsOf(
 			const forked = (await zimmo.call("agent.fork", { agent, turn })) as { id?: string; name?: string } | null;
 			return forked?.id ? forked.name : undefined;
 		},
+		mayForget: (fn) => void allow.push(fn),
 		close() {
 			closed = true;
 			stopHearing();

@@ -1,0 +1,10 @@
+{
+	"title": "Pictures",
+	"kind": "static",
+	"icon": "image",
+	"color": "#0f8f7f",
+	"window": {
+		"width": 720,
+		"height": 640
+	}
+}

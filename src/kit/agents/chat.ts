@@ -1,18 +1,20 @@
-// The chat with one agent (spec 3.5, 3.6): its name and model, two tabs (the conversation, and its
-// one task told as a story), and the composer, whose one button sends and stops.
-// The Agents app opens it beside an agent's face; any app can hold one. It talks to one agent; an
+// The chat with one agent (spec 3.5, 3.6): its name and model, three tabs (the conversation, its
+// work as a feed, and its one task told as a story), and the composer, whose one button sends and stops.
+// The Agents app opens each in a window of its own (`framed`); any app can hold one. It talks to one agent; an
 // app that lets the person change the agent (`choose`) makes another chat for the one chosen.
 
 import { ArrowUpRight, Ellipsis, KeyRound, ListChecks, Minus, Settings2, X } from "lucide";
 import type { ModelChoice } from "../../api/gen/api.ts";
 import type { Bridge } from "../../bridge/face.ts";
 import { ICON } from "../../apps/shared/controls.ts";
+import { fileName } from "../../look/kinds.ts";
 import { h, icon, morph } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
 import { withMenu, type MenuHeading, type MenuItem } from "../../apps/shared/menu.ts";
 import { composer, type About } from "./composer.ts";
 import { modelWords } from "./composer-parts.ts";
 import { conversation } from "./conversation.ts";
+import { feedView } from "./feed-view.ts";
 import type { Agents } from "./live.ts";
 import { ringOf } from "./ring.ts";
 import { drawPicture } from "../../apps/progress/pictures.ts";
@@ -20,7 +22,7 @@ import { taskStory } from "./story.ts";
 import { talkWith } from "./talk.ts";
 import { thingLists } from "./things.ts";
 
-export type ChatTab = "chat" | "progress";
+export type ChatTab = "chat" | "feed" | "progress";
 
 export interface ChatOptions {
 	agent: string;
@@ -50,6 +52,8 @@ export interface ChatOptions {
 	close?(): void;
 	/** Puts the chat away to come back to, as it is: the app keeps it. With none, it has no button for it. */
 	minimize?(): void;
+	/** In a window of its own, which has the agent's face and name and the ways to put it away: the chat has no head, and its menu stands by the tabs. */
+	framed?: boolean;
 	/** More for its menu, after its own: asked each time the menu opens. */
 	menu?(): MenuItem[];
 	/** The person changed the tab. */
@@ -63,6 +67,8 @@ export interface Chat {
 	show(tab: ChatTab): void;
 	/** Brings a message into view by its place in the conversation (one found by search). */
 	reveal(seq: number): void;
+	/** Puts a file with the message being written, by its URL. */
+	attach(url: string, name?: string): void;
 	/** Draws it again: what a message is about changed outside it. */
 	draw(): void;
 	dispose(): void;
@@ -101,6 +107,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 		];
 	};
 
+	const feed = feedView(zimmo, agents, talk, { open: options.open, attach: (url, name) => attach(url, name) });
 	const things = thingLists(zimmo, agents, { open: options.open, changed: () => draw() });
 	const who = h("div", { class: "z-chat-id" });
 	const tabs = h("div", { class: "z-chat-tabs" });
@@ -117,9 +124,14 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 	);
 	const closeButton = options.close && h("button", { class: "z-icon-button z-chat-close", type: "button", title: "Close (Escape)", "aria-label": "Close", onclick: () => options.close?.() }, icon(X, ICON.button));
 	const minimizeButton = options.minimize && h("button", { class: "z-icon-button z-chat-minimize", type: "button", title: "Minimize", "aria-label": "Minimize", onclick: () => options.minimize?.() }, icon(Minus, ICON.button));
-	const head = h("header", { class: "z-chat-head" }, who, more, minimizeButton, closeButton);
-	const element = h("section", { class: "z-panel z-chat", "data-tab": tab, "aria-label": "Chat" }, head, tabs, h("div", { class: "z-chat-body" }, thread.element, story), write.element);
+	const head = options.framed ? h("header", { class: "z-chat-head z-chat-framed" }, tabs, more) : h("header", { class: "z-chat-head" }, who, more, minimizeButton, closeButton);
+	const element = h("section", { class: "z-panel z-chat", "data-tab": tab, "aria-label": "Chat" }, head, !options.framed && tabs, h("div", { class: "z-chat-body" }, thread.element, feed.element, story), write.element);
 	thread.element.setAttribute("role", "tabpanel");
+
+	function attach(url: string, name = fileName(url)): void {
+		write.attach(url, name);
+		write.focus();
+	}
 
 	function show(next: ChatTab): void {
 		if (next === tab) return;
@@ -143,11 +155,13 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 				"div",
 				{ class: "z-chat-tablist", role: "tablist" },
 				h("button", { class: "z-chat-tab", type: "button", role: "tab", "aria-selected": String(tab === "chat"), onclick: () => show("chat") }, "Chat"),
+				h("button", { class: "z-chat-tab", type: "button", role: "tab", "aria-selected": String(tab === "feed"), onclick: () => show("feed") }, "Feed"),
 				h("button", { class: "z-chat-tab", type: "button", role: "tab", "aria-selected": String(tab === "progress"), onclick: () => show("progress") }, "Progress", counted && h("span", { class: "z-chat-count" }, counted)),
 			),
 			h("span", { class: "z-space" }),
 			h("button", { class: "z-button z-button-small z-chat-progress", type: "button", title: told ? "Open this task in the Progress app" : "Open the Progress app", onclick: options.progress }, icon(ListChecks, 13), h("span", null, "Open in Progress"), icon(ArrowUpRight, 12)),
 		);
+		feed.show(tab === "feed");
 		if (tab === "progress") morph(story, taskStory(agent, told, (url) => agents.title(url, told?.made), options.open, (picture) => drawPicture(zimmo, picture), (made) => things.list(told?.id ?? "", [...made].reverse())));
 	}
 
@@ -173,6 +187,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 			show("chat");
 			thread.reveal(seq);
 		},
+		attach,
 		draw() {
 			write.draw();
 			draw();
@@ -181,6 +196,7 @@ export function chat(zimmo: Bridge, agents: Agents, options: ChatOptions): Chat 
 			disposed = true;
 			stopTalk();
 			thread.dispose();
+			feed.dispose();
 			write.dispose();
 			talk.close();
 		},

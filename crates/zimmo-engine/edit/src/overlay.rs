@@ -52,7 +52,24 @@ fn outline(overlay: &mut Overlay, corners: &[Point; 4], upright: bool, kind: &st
 }
 
 fn square_of(overlay: &mut Overlay, found: &Found, kind: &str) {
-	outline(overlay, &found.corners(), found.world().is_translation(), kind);
+	square_at(overlay, found, (0.0, 0.0), kind);
+}
+
+/// An item's outline where it is drawn, `shift` from where the document has it.
+fn square_at(overlay: &mut Overlay, found: &Found, shift: Point, kind: &str) {
+	outline(overlay, &found.corners().map(|corner| (corner.0 + shift.0, corner.1 + shift.1)), found.world().is_translation(), kind);
+}
+
+/// How far from its place an item is drawn: as far as the one of `shifts` it is, or is inside.
+fn shift_of(shifts: &[(String, Point)], found: &Found) -> Point {
+	let mut at = (!shifts.is_empty()).then_some(*found);
+	while let Some(one) = at {
+		if let Some((_, shift)) = shifts.iter().find(|(id, _)| id == one.id()) {
+			return *shift;
+		}
+		at = one.parent();
+	}
+	(0.0, 0.0)
 }
 
 /// An item's own outline (round on a round item, along the line of an arrow), as a path.
@@ -73,6 +90,12 @@ fn guides(overlay: &mut Overlay, guides: &[Guide]) {
 }
 
 impl Editor {
+	/// What is drawn away from its place now: carried by a drag, or on its way after one.
+	fn shifts(&self) -> Vec<(String, Point)> {
+		let carried = self.carried();
+		if carried.is_empty() { self.gliding.clone() } else { carried }
+	}
+
 	pub(crate) fn overlay_now(&self, view: &View) -> Overlay {
 		let look = Look::of(view.scene.dark);
 		let mut overlay = Overlay { accent: rgb(look.accent), guide: rgb(look.red), panel: rgb(look.paper), ..Overlay::default() };
@@ -132,24 +155,36 @@ impl Editor {
 	/// The outline of each selected item, the box round several, and the handles on it.
 	fn selection_overlay(&self, view: &View, overlay: &mut Overlay) {
 		let selected: Vec<Found> = self.selection.iter().filter_map(|id| find(view.scene, id)).filter(|found| found.visible()).collect();
-		let Some(selection_box) = self.selection_box(view) else { return };
+		let Some(mut selection_box) = self.selection_box(view) else { return };
+		let shifts = self.shifts();
+		if let (false, Some(first)) = (shifts.is_empty(), selected.first()) {
+			// where they are drawn: one item's own corners, or the box round them all
+			let boxes = selected.iter().map(|found| crate::geometry::shifted(&found.bounds(), shift_of(&shifts, found)));
+			if let (2.., Some(all)) = (selected.len(), boxes.reduce(|all, one| all.union(&one))) {
+				selection_box.corners = [(all.x, all.y), (all.right(), all.y), (all.right(), all.bottom()), (all.x, all.bottom())];
+			} else {
+				let shift = shift_of(&shifts, first);
+				selection_box.corners = selection_box.corners.map(|corner| (corner.0 + shift.0, corner.1 + shift.1));
+			}
+		}
 		if let [one] = selected.as_slice() {
 			if is_arrow(one) {
 				shape_of(view, overlay, one, "selection-line");
 			} else {
-				square_of(overlay, one, "selection");
+				square_at(overlay, one, shift_of(&shifts, one), "selection");
 			}
 		} else {
 			for found in &selected {
 				if is_arrow(found) {
 					shape_of(view, overlay, found, "selection-thin-line");
 				} else {
-					square_of(overlay, found, "selection-thin");
+					square_at(overlay, found, shift_of(&shifts, found), "selection-thin");
 				}
 			}
 			outline(overlay, &selection_box.corners, true, "selection-box");
 		}
-		if !self.shows_handles() {
+		// what is still on its way to its place has no handles to take yet
+		if !self.shows_handles() || !shifts.is_empty() {
 			return;
 		}
 		// while a box is resized or turned its corners stay, unfilled
@@ -234,6 +269,7 @@ impl Editor {
 			Some(Target::Host(id) | Target::Tab(id) | Target::Card(id)) if !self.gesture.is_active() => Some(id.as_str()),
 			_ => None,
 		};
+		let shifts = self.shifts();
 		for (r, i) in view.scene.hosts() {
 			let found = Found { scene: view.scene, root: &view.scene.roots[r as usize], index: i };
 			if !found.visible() || !found.in_document() || !is_host(&found) {
@@ -244,7 +280,8 @@ impl Editor {
 				continue;
 			}
 			let Some((name, _)) = tab_box(view, &found) else { continue };
-			let corner = found.corners()[0];
+			let (corner, shift) = (found.corners()[0], shift_of(&shifts, &found));
+			let corner = (corner.0 + shift.0, corner.1 + shift.1);
 			let on = selected || matches!(&self.hover, Some(Target::Tab(id)) if id == found.id());
 			overlay.labels.push(OverlayLabel { x: corner.0, y: corner.1, text: name, kind: if on { "tab-on" } else { "tab" }.into() });
 		}
@@ -280,11 +317,9 @@ fn tidy(length: f64) -> String {
 	if (length - whole).abs() < 0.005 { format!("{whole}") } else { format!("{length:.1}") }
 }
 
-/// A move's marks: its snap guides, a faint box for each item that waits for the release to move,
-/// the frame that would take the drop, and the line at the place it would take.
+/// A move's marks: its snap guides, the frame that would take the drop, and the line at the place it would take.
 fn move_overlay(overlay: &mut Overlay, drag: &MoveDrag) {
 	guides(overlay, &drag.guides);
-	overlay.boxes.extend(drag.ghosts().iter().map(|ghost| boxed(ghost, "kin")));
 	let Some(drop) = &drag.drop else { return };
 	if let Some(corners) = &drop.frame {
 		overlay.boxes.push(boxed(&rect_around(corners), "slot-frame"));

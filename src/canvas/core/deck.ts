@@ -10,11 +10,12 @@ import type { Agent, Answer, App, Args, CallName, Canvas, Card, Notification, Wi
 import { BridgeError, retryWaitingState } from "../../bridge/bridge.ts";
 import { openSocket } from "../../bridge/socket.ts";
 import { accentFor } from "../../apps/shared/accent.ts";
+import { createHeld } from "./held.ts";
 import { canvasIn, createTab } from "./tab.ts";
 
 export const socket = openSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
 
-/** What is this browser tab's own: the canvas in front and the open chats (core/tab.ts). */
+/** What is this browser tab's own: the canvas in front, and the agent spoken to last in it (core/tab.ts). */
 export const tab = createTab(socket, (what) => {
 	if (what === "desktop") return setDeck((d) => void (d.workspace.desktop = tab.desktop()!));
 	const [was, now] = [deck.workspace.composer, tab.composer()!];
@@ -53,7 +54,7 @@ export interface Workspace {
 	desktops: Record<string, { camera?: { x: number; y: number; zoom: number }; windows?: StoredWindow[]; focus?: string | null; /** edit or browse, as it was left (C.4) */ mode?: "edit" | "browse" }>;
 	everywhere: StoredWindow[];
 	home: { camera?: { x: number; y: number; zoom: number }; mode?: "edit" | "browse" };
-	/** The chats (3.5, 3.6): the agent spoken to last and whether its chat is open, in front; every open chat, the front one last; and the agents whose chats are minimized. The Agents app's layer shows them; the tray shows the minimized ones. */
+	/** The agent spoken to last (3.5); `open` asks for its chat, which the page opens as a window (core/chats.ts). `shown` and `minimized` are of chats left open before they were windows. */
 	composer: { open: boolean; agent: string | null; shown?: string[]; minimized?: string[] };
 }
 
@@ -200,16 +201,41 @@ function applyAccent(color: string | null | undefined) {
 
 // ---- reading, and staying current
 
+/** What this page changes of the windows and the core has not taken yet: laid over every workspace read. */
+const held = createHeld<StoredWindow>(() => readSoon("workspace"));
+/** How many workspaces came, so an older one answered late is known. */
+let came = 0;
+/** Shows a workspace the core sent, as this tab has it and with what the person is moving where they have it. */
+function takeWorkspace(workspace: Workspace, read?: number) {
+	held.lay([...Object.values(workspace.desktops ?? {}).flatMap((desktop) => desktop.windows ?? []), ...(workspace.everywhere ?? [])], read);
+	setDeck((d) => void reconcile(tab.own(workspace), "id")(d.workspace));
+}
+const windowIn = (d: Deck, id: string) => [...Object.values(d.workspace.desktops).flatMap((desktop) => desktop.windows ?? []), ...d.workspace.everywhere].find((window) => window.id === id);
+/**
+ * Changes a window on this page at once, and keeps it so until the core has it too: the answer lets
+ * it go, to be called once the core took the change or refused it. `more` changes what is already held.
+ */
+export function holdWindow(id: string, fields: Partial<StoredWindow>): () => void {
+	const letGo = held.hold(id, fields);
+	setDeck((d) => { const found = windowIn(d, id); if (found) Object.assign(found, fields); });
+	return letGo;
+}
+export function moveHeldWindow(id: string, fields: Partial<StoredWindow>): void {
+	held.more(id, fields);
+	setDeck((d) => { const found = windowIn(d, id); if (found) Object.assign(found, fields); });
+}
+
 async function readAll() {
+	const read = held.begin();
 	const [canvases, cards, apps, agents, workspace, settings, notifications] = await Promise.all([call("canvas.list", {}), call("card.list", {}), call("app.list", {}), call("agent.list", {}), call("workspace.read", {}), call("settings.read", {}), call("notify.list", {}).catch(() => [] as Notification[])]);
 	tab.start(workspace as unknown as Workspace, (url) => canvasName(url) === HOME || canvases.some((canvas) => canvas.name === canvasName(url)));
+	takeWorkspace(workspace as unknown as Workspace, read);
 	setDeck((d) => {
 		d.canvases = canvases;
 		d.cards = cards;
 		d.apps = apps;
 		d.agents = agents;
 		d.notifications = notifications;
-		reconcile(tab.own(workspace as unknown as Workspace), "id")(d.workspace);
 		d.settings = settings as unknown as Settings;
 		d.person = String((settings as { person?: string }).person ?? "");
 		d.ready = true;
@@ -237,7 +263,13 @@ function readSoon(what: "canvases" | "cards" | "apps" | "workspace") {
 			}
 			else if (what === "cards") { const list = await call("card.list", {}); setDeck((d) => void (d.cards = list)); }
 			else if (what === "apps") { const list = await call("app.list", {}); setDeck((d) => void (d.apps = list)); }
-			else { const workspace = await call("workspace.read", {}); setDeck((d) => void reconcile(tab.own(workspace as unknown as Workspace), "id")(d.workspace)); }
+			else {
+				const [read, before] = [held.begin(), came];
+				const workspace = await call("workspace.read", {});
+				// another came by itself meanwhile, and may be the newer one
+				if (came !== before) return readSoon("workspace");
+				takeWorkspace(workspace as unknown as Workspace, read);
+			}
 		} catch {
 			// the socket dropped: everything is read again when it is back
 		}
@@ -296,15 +328,15 @@ window.addEventListener("hashchange", () => {
 });
 /**
  * Told when a chat was asked for from outside this page's own doing (an app's link to an agent,
- * another screen), with the agent's URL. The Agents layer follows the workspace itself; where it
- * is switched off, core/actions.ts opens the chat in the Agents app's window.
+ * another screen), with the agent's URL: core/actions.ts opens it.
  */
 export const chatAsked = new Set<(agent: string) => void>();
 socket.on("workspace.changed", (data) => {
 	const { workspace, page } = data as { workspace: Workspace; page?: number | null };
 	// this page made the change and already shows it
 	if (page === socket.page()) return;
-	setDeck((d) => void reconcile(tab.own(workspace), "id")(d.workspace));
+	came++;
+	takeWorkspace(workspace);
 });
 socket.on("settings.changed", (data) => {
 	const settings = (data as { settings: Settings }).settings;

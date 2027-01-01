@@ -33,6 +33,18 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 		}
 		return changed;
 	};
+	/**
+	 * Gives back the pictures the browser keeps of both canvas elements: some 190 MB on a large
+	 * screen. Made smaller or hidden, a canvas still keeps them until it is next drawn, and one taken
+	 * off the page until its garbage is collected; letting go of its context gives them back at once.
+	 * The engine sets the context up again when it next sizes the canvas.
+	 */
+	const dropPictures = () => {
+		for (const element of [parts.drawing, parts.overlays]) {
+			(element.getContext("webgpu") as { unconfigure(): void } | null)?.unconfigure();
+			element.width = element.height = 1;
+		}
+	};
 	const first = { width: parts.drawing.clientWidth || 1, height: parts.drawing.clientHeight || 1, pixelRatio: globalThis.devicePixelRatio || 1 };
 	sizeCanvases(first.width, first.height, first.pixelRatio);
 
@@ -96,11 +108,21 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 
 	/** One frame of the engine's own, for what arrived while the shell was at rest. */
 	let waking = 0;
+	/** Out of sight: nothing is drawn, and the canvas elements are one pixel large. */
+	let asleep = false;
+	/** The window's size, which the canvas elements have again when it wakes. */
+	let size = first;
+	/** When the shell last asked for a frame. */
+	let framed = -Infinity;
+	/** What the last of those frames said. */
+	let drawn: FrameOut = { drew: false, moving: false, hosts: 0, whole: false };
 	const wake = () => {
-		if (waking || freed) return;
+		if (waking || freed || asleep) return;
 		waking = requestAnimationFrame((now) => {
 			waking = 0;
-			if (freed) return;
+			// the shell is drawing its own frames: what came is in its next one. Two in one would move an
+			// edge pan twice, the second time after the cards were placed
+			if (freed || asleep || now - framed < 100) return;
 			inner.frame(now);
 			tell();
 		});
@@ -158,7 +180,13 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 
 	// In idle time before the first gesture: what a zoom or a drag would otherwise make when it needs it.
 	const idle = globalThis.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
-	idle(() => !freed && inner.warm());
+	let warmed = false;
+	const warm = () => {
+		if (freed || asleep || warmed) return;
+		warmed = true;
+		inner.warm();
+	};
+	idle(warm);
 
 	// The space bar makes the pointer a hand while it is held. A window that loses focus never hears
 	// the key let go, so the engine is told it was: otherwise the pointer stays a hand.
@@ -185,9 +213,11 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 			return taken;
 		},
 		frame(now) {
-			const out = inner.frame(now) as FrameOut;
+			if (asleep) return drawn;
+			framed = now;
+			drawn = inner.frame(now) as FrameOut;
 			tell();
-			return out;
+			return drawn;
 		},
 		events() {
 			const events = inner.events() as EngineEvent[];
@@ -227,7 +257,8 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 			});
 		},
 		resize(width, height, pixelRatio) {
-			sizeCanvases(width, height, pixelRatio);
+			size = { width, height, pixelRatio };
+			if (!asleep) sizeCanvases(width, height, pixelRatio);
 			inner.resize(width, height, pixelRatio);
 		},
 		setTheme(next) {
@@ -248,6 +279,23 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 		hostInfo: () => inner.hostInfo() as HostInfo[],
 		setPicture(url, picture) {
 			inner.setPicture(url, picture ?? undefined);
+		},
+		releasePicture(url) {
+			inner.releasePicture(url);
+		},
+		sleep(next) {
+			if (next === asleep) return;
+			asleep = next;
+			if (next) {
+				inner.sleep();
+				dropPictures();
+				tell();
+				return;
+			}
+			sizeCanvases(size.width, size.height, size.pixelRatio);
+			inner.wake();
+			live.frame(performance.now());
+			idle(warm);
 		},
 		setCaption(url, caption) {
 			inner.setCaption(url, caption);
@@ -286,6 +334,7 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 			for (const asked of pictures.values()) asked.reject(new Error("The engine was freed"));
 			pictures.clear();
 			inner.free();
+			dropPictures();
 		},
 	};
 	// A page taking a canvas down may still have a call on its way (a picture that just arrived, a
@@ -315,6 +364,8 @@ export const createEngine: CreateEngine = async (canvas, fonts, theme, snapshot,
 		command: () => "null",
 		hostInfo: () => [],
 		setPicture() {},
+		releasePicture() {},
+		sleep() {},
 		setCaption() {},
 		setOutline() {},
 		outlineOf: () => ({ window: { x: -800, y: -500, width: 1600, height: 1000 }, boxes: [] }),

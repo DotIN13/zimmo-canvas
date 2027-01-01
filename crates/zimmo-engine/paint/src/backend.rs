@@ -102,13 +102,17 @@ impl Recording {
 	}
 }
 
-/// Hand the glyph texture's new glyphs to the card, making its two textures the first time.
+/// Hand the glyph texture's new glyphs to the card, making each of its two textures the
+/// first time it is needed: the coloured one takes 16 MB, and many a canvas has no emoji.
 pub fn flush_glyphs(atlas: &mut engine_text::atlas::Atlas, backend: &mut dyn Backend) {
 	use engine_text::atlas::{COLOR_TEXTURE, MASK_TEXTURE, SIZE};
 	if !atlas.made {
 		backend.texture(MASK_TEXTURE, TextureKind::Mask, SIZE, SIZE, None);
-		backend.texture(COLOR_TEXTURE, TextureKind::Color, SIZE, SIZE, None);
 		atlas.made = true;
+	}
+	if !atlas.made_color && atlas.uploads.iter().any(|upload| upload.0 == COLOR_TEXTURE) {
+		backend.texture(COLOR_TEXTURE, TextureKind::Color, SIZE, SIZE, None);
+		atlas.made_color = true;
 	}
 	for (texture, x, y, w, h, pixels) in atlas.uploads.drain(..) {
 		backend.write(texture, x, y, w, h, &pixels);

@@ -293,6 +293,8 @@ pub struct Editor {
 	ids: Ids,
 	uncommitted: uncommitted::Uncommitted,
 	told: Told,
+	/// The items on their way to the place they were let go for, and how far from it each is drawn now.
+	gliding: Vec<(String, geometry::Point)>,
 	/// The least and the greatest zoom a pinch or a zoom command may come to.
 	zoom_range: (f64, f64),
 }
@@ -326,6 +328,7 @@ impl Default for Editor {
 			ids: Ids::new("item"),
 			uncommitted: uncommitted::Uncommitted::default(),
 			told: Told { cursor: "default".into(), ..Told::default() },
+			gliding: Vec::new(),
 			zoom_range: (camera::MIN_ZOOM, camera::MAX_ZOOM),
 		}
 	}
@@ -374,6 +377,20 @@ impl Editor {
 	/// so a drag near the screen's edge pans the canvas along.
 	pub fn gesture_active(&self) -> bool {
 		self.gesture.is_active()
+	}
+
+	/// The items drawn somewhere else than the document has them, and how far off: what a drag
+	/// carries out of a row or a column, which takes its new place at the release.
+	pub fn carried(&self) -> Vec<(String, (f64, f64))> {
+		match &self.gesture {
+			gesture::Gesture::Move(drag) => drag.carried(),
+			_ => Vec::new(),
+		}
+	}
+
+	/// The face draws these on their way to their places: the outlines round them go with them.
+	pub fn set_gliding(&mut self, gliding: Vec<(String, (f64, f64))>) {
+		self.gliding = gliding;
 	}
 
 	/// The ids of the selected items.

@@ -1,0 +1,32 @@
+/* Pictures: a picture as large as the window allows, its name and what can be done with it above it,
+   and the others of the same step under it. */
+.v-app { background: var(--z-paper); }
+.v-top { container-type: inline-size; flex: none; }
+.v-name { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; }
+.v-name > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-name strong { font-size: 14px; font-weight: 600; }
+.v-name span { flex: 0 100 auto; font-size: 12.5px; }
+.v-strip { display: flex; gap: 6px; flex: none; padding: 8px 12px; overflow-x: auto; border-top: 1px solid var(--z-line); background: var(--z-paper); }
+.v-strip[hidden] { display: none; }
+.v-small { position: relative; flex: none; width: 72px; height: 50px; padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: var(--z-raised); cursor: pointer; }
+.v-small img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.v-small::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--z-ink) 14%, transparent); }
+.v-small:hover::after { box-shadow: inset 0 0 0 1px var(--z-muted); }
+.v-small[aria-current]::after { box-shadow: inset 0 0 0 2.5px var(--a-ink); }
+.v-body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* a picture lies on the desk, so its own edges show */
+.v-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--z-desk); outline: none; }
+.v-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.v-canvas:active { cursor: grabbing; }
+.v-stage[data-editing] .v-canvas { cursor: crosshair; }
+.v-tools { position: absolute; z-index: 2; left: 50%; bottom: 14px; translate: -50% 0; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 5px 8px; border: 1px solid var(--z-line); border-radius: 12px; background: var(--z-paper); box-shadow: var(--z-shadow); overflow-x: auto; }
+.v-tools[hidden] { display: none; }
+.v-tools .z-icon-button[aria-pressed="true"] { background: var(--a-soft); color: var(--a-ink); }
+.v-gap { flex: none; width: 1px; height: 20px; margin: 0 5px; background: var(--z-line); }
+.v-color { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
+.v-color::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--v-color); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18), 0 0 0 1px rgb(255 255 255 / 0.12); }
+.v-color[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--a-ink); }
+.v-words { position: absolute; z-index: 1; min-width: 120px; padding: 0; border: 0; border-bottom: 2px dashed currentColor; background: none; font: 600 16px ui-sans-serif, system-ui, sans-serif; line-height: 1.2; outline: none; }
+.v-player { display: grid; place-items: center; flex: 1; min-height: 0; padding: 16px; background: var(--z-desk); }
+.v-player video { max-width: 100%; max-height: 100%; border-radius: 8px; }
+@media (max-width: 520px) { .v-top .z-button span { display: none; } .v-top .z-button { padding: 0 9px; } }

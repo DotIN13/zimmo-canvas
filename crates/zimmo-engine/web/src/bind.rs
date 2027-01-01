@@ -156,6 +156,36 @@ impl Engine {
 		devices.drawing.make_spares(TextureKind::Color, TILE, TILE, (width.div_ceil(TILE) as usize + 1) * (height.div_ceil(TILE) as usize + 1));
 	}
 
+	/// The canvas is out of sight: what is kept for the next frame is let go of. The page lets go of
+	/// the two canvas elements' own pictures after this. `wake` and the next `frame` bring it all back.
+	pub fn sleep(&mut self) {
+		self.canvas.sleep();
+		self.let_go();
+		if let Some(devices) = &mut self.devices {
+			devices.drawing.resize(1, 1);
+			if let Some(overlays) = &mut devices.overlays {
+				overlays.resize(1, 1);
+			}
+		}
+		self.pixels = (0, 0);
+	}
+
+	pub fn wake(&mut self) {
+		self.canvas.wake();
+	}
+
+	/// Lets go of the textures no longer used, and of those kept only for a next draw.
+	fn let_go(&mut self) {
+		let Some(devices) = &mut self.devices else { return };
+		for texture in self.canvas.screen.freed.drain(..) {
+			devices.drawing.forget(texture);
+		}
+		devices.drawing.rest();
+		if let Some(overlays) = &mut devices.overlays {
+			overlays.rest();
+		}
+	}
+
 	// ---- spec C.1
 
 	pub fn apply(&mut self, update: &[u8]) {
@@ -202,14 +232,8 @@ impl Engine {
 				}
 			}
 		}
-		if let (true, Some(devices)) = (frame.rests, &mut self.devices) {
-			for texture in self.canvas.screen.freed.drain(..) {
-				devices.drawing.forget(texture);
-			}
-			devices.drawing.rest();
-			if let Some(overlays) = &mut devices.overlays {
-				overlays.rest();
-			}
+		if frame.rests {
+			self.let_go();
 		}
 		for warning in self.canvas.warnings.drain(..) {
 			warn(&warning);
@@ -373,6 +397,12 @@ impl Engine {
 		};
 		let Some(texture) = self.canvas.put_picture(url, width, height) else { return };
 		copy_in(&mut devices.drawing, texture, &picture, width, height, false, true);
+	}
+
+	/// A card or an app is on the canvas no more: its picture is let go of.
+	#[wasm_bindgen(js_name = releasePicture)]
+	pub fn release_picture(&mut self, url: &str) {
+		self.canvas.release_picture(url);
 	}
 
 	/// The outline of the canvas a portal points at, by the portal's url (`{ window: { x, y, width,
@@ -633,6 +663,9 @@ impl TilePainter {
 		let landed = self.painter.take_landed();
 		if !landed.is_empty() {
 			notes.push(json!({ "type": "landed", "ids": landed }));
+		}
+		if let Some(mark) = self.painter.take_caught_up() {
+			notes.push(json!({ "type": "caughtUp", "mark": mark }));
 		}
 		let discarded = self.painter.take_discarded();
 		if !discarded.is_empty() {

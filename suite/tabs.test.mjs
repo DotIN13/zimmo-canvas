@@ -1,5 +1,5 @@
-// Several browser tabs on one deck (spec 3.1, C.4): each keeps its own canvas in front and its own
-// open chats, and what an agent shows lands in the tab used last.
+// Several browser tabs on one deck (spec 3.1, C.4): each keeps its own canvas in front, with its
+// windows and chats, and what an agent shows lands in the tab used last.
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -8,7 +8,7 @@ import { connect, openPage, startCore } from "./lib.mjs";
 let core, me, browser, one, two, ada, bob;
 const title = (page, words) => page.waitForFunction((words) => document.querySelector(".z-desktop-front .z-desktop-name")?.textContent?.includes(words), words, { timeout: 10_000 });
 const shows = (page) => page.evaluate(() => document.querySelector(".z-desktop-front .z-desktop-name")?.textContent);
-const chats = (page) => page.frameLocator(".z-layer[data-app='agents'] iframe").locator(".l-chat").evaluateAll((all) => all.map((chat) => chat.dataset.agent).sort());
+const chats = (page) => page.locator(".z-window-chat").evaluateAll((all) => all.map((chat) => chat.dataset.url.split("/").at(-1)).sort());
 const face = (page, agent) => page.frameLocator(".z-layer[data-app='agents'] iframe").locator(`.l-face[data-agent='${agent.id}']`);
 /** Turns to a tab, as a person does: headless pages all think they have the focus, so it is said. */
 const turnTo = async (page) => {
@@ -86,7 +86,7 @@ test("a window opens on the canvas of the tab in use, and shows only there", asy
 	assert.deepEqual((await me.call("window.list", { desktop: "#canvas/game" })).map((w) => w.url), ["#card/right"]);
 });
 
-test("each tab has its own open chats, which a reload brings back", async () => {
+test("each tab shows the chats of its own canvas, which a reload brings back", async () => {
 	await turnTo(one);
 	await face(one, ada).click();
 	await until(() => chats(one), [ada.id]);
@@ -100,7 +100,7 @@ test("each tab has its own open chats, which a reload brings back", async () => 
 	await turnTo(one);
 	await one.waitForTimeout(600);
 	assert.deepEqual([await chats(one), await chats(two)], [[ada.id], [bob.id]]);
-	assert.deepEqual((await me.call("workspace.read")).composer.shown, [`#agent/${ada.id}`]);
+	await until(async () => (await me.call("workspace.read")).composer.agent, `#agent/${ada.id}`);
 	await one.reload();
 	await title(one, "Interviews");
 	await until(() => chats(one), [ada.id]);

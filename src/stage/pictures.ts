@@ -50,10 +50,10 @@ export interface CardPictures {
 }
 
 export interface PictureParts {
-	engine: Pick<Engine, "hosts" | "hostInfo" | "setPicture">;
+	engine: Pick<Engine, "hosts" | "hostInfo" | "setPicture" | "releasePicture">;
 	/** Where the picture of a card laid out in a box is, at least `width` pixels wide; null when there is none, or none yet. */
 	address(url: string, width: number, box: Box): Promise<string | null>;
-	/** Where an app's own still picture is; left out, apps have none. One that is not there leaves the app's box with its title. */
+	/** Where an app's own still picture is; left out, apps have none. One with none runs however small it is drawn. */
 	still?(url: string): string | null;
 	/** The window's size in CSS pixels, and the screen's pixel ratio. */
 	screen(): { width: number; height: number; ratio: number };
@@ -86,6 +86,8 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 	const fetching = new Set<string>();
 	/** The urls that are an app's. */
 	const apps = new Set<string>();
+	/** The cards and apps on the canvas when it was last looked over. */
+	let here = new Set<string>();
 	let stopped = false;
 	let looking: ReturnType<typeof setTimeout> | undefined;
 	/** The look to come once a box that is being sized has rested. */
@@ -96,7 +98,7 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 		keptIn.set(url, boxWords(box));
 		try {
 			const address = apps.has(url) ? (parts.still?.(url) ?? null) : await parts.address(url, Math.max(width, LEAST_ASKED), box);
-			if (stopped) return;
+			if (stopped || !here.has(url)) return;
 			if (!address) {
 				// the small one it has still says more than nothing
 				if (!kept.get(url)) (kept.set(url, 0), parts.engine.setPicture(url, null));
@@ -104,13 +106,14 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 			}
 			const whole = await parts.fetch(address);
 			const bitmap = await smaller(whole, Math.round(width * Math.max(1, whole.height / whole.width)));
-			if (!stopped) {
+			// one taken off the canvas meanwhile has no use for it, and nothing would let go of it again
+			if (!stopped && here.has(url)) {
 				parts.engine.setPicture(url, bitmap);
 				kept.set(url, width);
 			}
 			bitmap.close();
 		} catch {
-			if (!stopped && !kept.get(url)) (kept.set(url, 0), parts.engine.setPicture(url, null));
+			if (!stopped && here.has(url) && !kept.get(url)) (kept.set(url, 0), parts.engine.setPicture(url, null));
 		}
 	};
 
@@ -131,7 +134,7 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 		looking = undefined;
 		clearTimeout(again);
 		if (stopped) return;
-		const pictured = parts.engine.hostInfo().filter((host) => host.kind === "card" || (host.kind === "app" && parts.still));
+		const pictured = parts.engine.hostInfo().filter((host) => host.kind === "card" || host.kind === "app");
 		const urls = new Map(pictured.map((host) => [host.host, host.url]));
 		for (const host of pictured) if (host.kind === "app") apps.add(host.url);
 		const { width: across, height: down, ratio } = parts.screen();
@@ -154,7 +157,9 @@ export function createCardPictures(parts: PictureParts): CardPictures {
 				box: before && before.width >= calls ? before.box : { width, height },
 			});
 		}
-		for (const url of kept.keys()) if (!wanted.has(url)) (kept.delete(url), keptIn.delete(url));
+		here = new Set(wanted.keys());
+		// what is on the canvas no more gives its picture back
+		for (const url of kept.keys()) if (!wanted.has(url)) (kept.delete(url), keptIn.delete(url), parts.engine.releasePicture(url));
 		for (const url of seenIn.keys()) if (!wanted.has(url)) seenIn.delete(url);
 		for (const url of newer) if (!wanted.has(url)) newer.delete(url);
 		queue = new Map();

@@ -1,8 +1,8 @@
-// What is this browser tab's own (spec 3.1, C.4): the canvas in front and which chats are open. Two
-// tabs of one deck show two canvases, each with its windows and its chats, and neither moves the
-// other. The rest of the workspace (each canvas's camera and windows) is the core's, shared.
+// What is this browser tab's own (spec 3.1, C.4): the canvas in front, and the agent spoken to last in
+// it. Two tabs of one deck show two canvases, each with its windows, the chats among them, and
+// neither moves the other. The rest of the workspace (each canvas's camera and windows) is the core's, shared.
 //
-// The core still keeps one canvas in front and one set of chats: those of the tab used last. That
+// The core still keeps one canvas in front and one agent spoken to: those of the tab used last. That
 // is where an agent's `desktop.show`, or a window it opens, lands. So a tab that is turned to tells
 // the core what it shows, and only the tab used last follows what others ask for. Which tab that is
 // stands in the workspace itself (`composer.tab`), so it reaches every tab before what follows it,
@@ -15,7 +15,7 @@ export interface Composer {
 	agent: string | null;
 	shown?: string[];
 	minimized?: string[];
-	/** The tab used last, whose chats these are. */
+	/** The tab used last, whose words these are. */
 	tab?: string;
 	/** When it was turned to: of two tabs whose words cross on the way, the one turned to later stands. */
 	at?: number;
@@ -94,7 +94,7 @@ export function createTab(socket: Pick<Socket, "call" | "on">, changed: (what: "
 		try {
 			sessionStorage.setItem(CHATS, JSON.stringify(next));
 		} catch {
-			// no storage in this browser: a reload opens the chats of the tab used last
+			// no storage in this browser: a reload knows the agent spoken to in the tab used last
 		}
 	};
 
@@ -201,7 +201,7 @@ export function createTab(socket: Pick<Socket, "call" | "on">, changed: (what: "
 			if (desktop && given.desktop === undefined && (name === "window.open" || name === "window.list" || (name === "window.move" && given.everywhere === false))) return socket.call(name, { ...given, desktop }, caller);
 			const set = given.set as { composer?: Partial<Composer> } | undefined;
 			if (name === "workspace.update" && set?.composer && composer) {
-				// only what changes is named: it is laid over this tab's chats, not over another's
+				// only what changes is named: it is laid over this tab's, not over another's
 				chats({ ...composer, ...set.composer });
 				changed("composer");
 				const { composer: _, ...rest } = set;

@@ -21,6 +21,7 @@ import { h, icon, morph, type Child } from "../../apps/shared/dom.ts";
 import { face } from "../../apps/shared/face.ts";
 import { askFirst, notice } from "../../apps/shared/panels.ts";
 import { filesToSend, putFile } from "../../apps/shared/upload.ts";
+import { kindOf } from "../../look/kinds.ts";
 import { quoteOf } from "./words.ts";
 import { commandAnswer, commandMenu, dictation, dictationButton, matchingCommands, modelChip, newModelHeld, newQueueHeld, queueCard, typedCommand, usageRing } from "./composer-parts.ts";
 import { newContextHeld, saysContext, type Breakdown } from "./context.ts";
@@ -102,6 +103,8 @@ export interface Composer {
 	focus(): void;
 	/** Puts words in the field, in place of what it held. */
 	write(words: string): void;
+	/** Puts a file with the message, by its #asset/ or file:/// URL; one that is with it already stays once. */
+	attach(url: string, name: string): void;
 	/** Who can pay for the agent, which of them does, and the way to change it; they are read again, and `again` is called when that is done. */
 	payers(again?: () => void): { list: Payer[]; now: string; pay(account: string): void };
 	/** Draws it again: what it is about, or who it talks to, changed outside it. */
@@ -153,7 +156,14 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 
 	const agent = () => current?.who();
 	const text = () => field.value;
-	const about = (): About[] => [...(options.about?.() ?? []).filter((one) => !dropped.includes(one.url + one.label)), ...added];
+	const about = (): About[] => [
+		...(options.about?.() ?? []).filter((one) => {
+			// the file open in the window in front is with the message already once it is attached
+			const open = /[?&]open=([^&]*)/.exec(one.url)?.[1];
+			return !dropped.includes(one.url + one.label) && !(open && attachments.some((file) => decodeURIComponent(file.url) === decodeURIComponent(decodeURIComponent(open))));
+		}),
+		...added,
+	];
 	/** The marked words that go with the next message: none once they went with one, or were left out, until other words are marked. */
 	const marked = (): string => {
 		const words = options.marked?.().trim() ?? "";
@@ -314,6 +324,13 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		draw();
 	};
 
+	/** A picture from outside the deck's assets, or a deck picture that is only kept for a while, copied into them. */
+	const keptPicture = async (url: string, name: string): Promise<string | undefined> => {
+		const project = options.project?.() ?? "attachments";
+		if (/^file:/i.test(url)) return ((await zimmo.call("asset.put", { from: url, project })) as { url: string }).url;
+		const picture = await (await fetch(url)).blob();
+		return putFile((call, args) => zimmo.call(call, args as never), new File([picture], /\.\w+$/.test(name) ? name : `${name}.${picture.type.split("/")[1] ?? "webp"}`, { type: picture.type }), project);
+	};
 	const attach = async (list: FileList | File[] | null | undefined) => {
 		// one too large for the deck is not sent, and a large one only when the person says so
 		const files = await filesToSend(Array.from(list ?? []), askFirst, (words) => notice(words, true));
@@ -610,6 +627,15 @@ export function composer(zimmo: Bridge, agents: Agents, options: ComposerOptions
 		element,
 		focus: () => field.focus(),
 		write,
+		attach(url, name) {
+			const add = (kept: string) => {
+				if (!disposed && !attachments.some((one) => one.url === kept)) attachments = [...attachments, { url: kept, name }];
+				draw();
+			};
+			// an agent is shown the pictures of the deck's assets: any other is copied there first
+			if (url.startsWith("#asset/") || kindOf(url) !== "picture") return add(url);
+			void tried(keptPicture(url, name)).then((kept) => kept && add(kept));
+		},
 		payers(again) {
 			readPayers(again);
 			const who = agent();

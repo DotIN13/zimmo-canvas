@@ -32,7 +32,7 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 
 /* ---- the top row: the desktop's name, browse or edit, open anything, theme and the person */
 /* What draws over what, bottom to top: the canvas (its stage, and the bars on its selection), apps (.z-windows, 10),
-   the apps' layers (.z-layer, 30: the agents' faces and their chat), then the floating controls and their menus
+   the apps' layers (.z-layer, 30: the agents' faces), then the floating controls and their menus
    (40; a layer showing a sheet on a phone asks to cover them, 43); the launcher, find, the item menu and notices
    come above them all (50 to 60). */
 .z-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 14px 16px; pointer-events: none; z-index: 40; }
@@ -231,6 +231,10 @@ html, body, #root { height: 100%; overflow: hidden; overscroll-behavior: none; t
 .z-minimized-one:active { transform: scale(0.97); }
 /* a sheet from the bottom, for the inspector and the progress panel on a phone (3.15) */
 .z-window-sheet { left: 0; right: 0; bottom: 0; height: min(66vh, 580px); border-radius: 24px 24px 0 0; border-bottom: 0; box-shadow: 0 -8px 30px rgb(0 0 0 / 0.14); animation: z-sheet-up var(--z-calm) var(--z-ease) both; transition: transform var(--z-quick) var(--z-ease); }
+.z-window-sheet.z-window-chat { height: min(86dvh, 700px); }
+/* a chat is written in at the foot of the screen, where the page's own controls are: they go while it is up */
+.z-window-sheet.z-window-chat .z-window-body { margin-bottom: 0; }
+:root:has(.z-window-sheet.z-window-chat:not(.z-window-minimized)) :is(.z-tools, .z-corner) { visibility: hidden; }
 .z-window-sheet.z-window-closing { animation: z-sheet-down var(--z-quick) ease-in both; }
 @keyframes z-sheet-up { from { transform: translateY(100%); } }
 @keyframes z-sheet-down { to { transform: translateY(100%); } }

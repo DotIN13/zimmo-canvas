@@ -1,5 +1,5 @@
 // The layers on the page (spec D.16), by their app's name: what the shell asks of one from anywhere
-// (a link to an agent opens its chat in the Agents app's layer). desk/Layers.tsx puts them here as
+// (a new agent is made under the plus of the Agents app's layer). desk/Layers.tsx puts them here as
 // it mounts them.
 
 import type { Json } from "../../api/gen/api.ts";

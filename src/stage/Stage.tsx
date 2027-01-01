@@ -81,6 +81,10 @@ interface Editing {
 	text: string;
 }
 
+/** How long after a stage was left it sleeps, past the fade it leaves with, and how long after its browser tab was, in milliseconds. */
+const SLEEPS_AFTER = 1000;
+const AWAY_AFTER = 20_000;
+
 export function Stage(props: StageProps) {
 	// a stage has one holder for as long as it is on the page
 	const holder = props.holder;
@@ -106,6 +110,13 @@ export function Stage(props: StageProps) {
 	let world: World | undefined;
 	// real text under the pointer, made only when asked for (C.6)
 	let text: Text | undefined;
+	let resting: ReturnType<typeof setTimeout> | undefined;
+	/** A stage out of sight gives back what it keeps to draw its next frame: a moment after it was left, or once its browser tab has been away a while. Back in sight, it is drawn at once. */
+	const restOrWake = () => {
+		clearTimeout(resting);
+		if (!props.asleep && !document.hidden) return engine?.sleep(false);
+		resting = setTimeout(() => engine?.sleep(true), props.asleep ? SLEEPS_AFTER : AWAY_AFTER);
+	};
 	/** Which hosts run here (C.9): cards where the place has them live, apps where it runs them; the rest are drawn as their pictures. */
 	const runs = (kind: string) => { const may = holder.may(props.canvas); return kind === "card" ? may.cards === "live" || !!holder.mounts : kind === "app" ? may.apps === "live" : false; };
 	/** The cards and apps of the canvas in front are on the page; a canvas that is not in front shows their pictures (C.2, C.7). */
@@ -192,6 +203,7 @@ export function Stage(props: StageProps) {
 			else made.command("zoom-fit", "{}");
 			setCamera(made.camera());
 			setState("ready");
+			restOrWake();
 			props.onReady({
 				canvas,
 				holder,
@@ -414,11 +426,16 @@ export function Stage(props: StageProps) {
 	createEffect(() => props.mode, (mode) => { engine?.setMode(mode); world?.setMode(mode); if (mode === "browse") world?.letIn(null); else text?.clear(); });
 	createEffect(() => props.tool, (tool) => { engine?.setTool(tool); world?.setTool(tool); });
 	createEffect(() => props.front, giveHosts);
+	createEffect(() => props.asleep, () => restOrWake());
 	createEffect(() => holder.theme(), (theme) => { engine?.setTheme(theme); world?.setTheme(theme); });
 	createEffect(() => holder.settings().accent, (accent) => world?.setAccent(accent));
 	// agents at work here: their outlines and cursors (E.5)
 	createEffect(() => holder.presence(props.canvas), (marks) => engine?.setPresence(marks));
 	// cards and apps hear what the holder says of them
+	onSettled(() => {
+		document.addEventListener("visibilitychange", restOrWake);
+		return () => { clearTimeout(resting); document.removeEventListener("visibilitychange", restOrWake); };
+	});
 	onSettled(() => {
 		const stops = [
 			holder.on("card.changed", (data) => { const { url, files, version } = data as { url: string; files: string[]; version: string }; world?.cardChanged(url, files, version); }),

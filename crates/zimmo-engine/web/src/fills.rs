@@ -11,7 +11,7 @@
 
 use engine_paint::painter::image_urls;
 use engine_scene::{Rect, Scene};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The sizes a picture is kept at: its longer side, in pixels.
 const LEVELS: [u32; 6] = [256, 512, 1024, 2048, 4096, 8192];
@@ -126,6 +126,21 @@ impl Fills {
 	/// The textures no longer used since the last call.
 	pub fn take_freed(&mut self) -> Vec<u32> {
 		std::mem::take(&mut self.freed)
+	}
+
+	/// Lets go of the pictures nothing on the canvas names any more.
+	pub fn keep_named(&mut self, scene: &Scene) {
+		if self.held.is_empty() {
+			return;
+		}
+		let named: HashSet<&str> = scene.roots.iter().flat_map(|root| root.tree.items.iter()).flat_map(image_urls).collect();
+		let unnamed: Vec<String> = self.held.keys().filter(|url| !named.contains(url.as_str())).cloned().collect();
+		for url in unnamed {
+			if let Some(held) = self.held.remove(&url) {
+				self.freed.push(held.texture);
+				self.gone.push(url);
+			}
+		}
 	}
 
 	/// Lets go of what is past the most that may be kept. `near` is the part of the canvas whose
@@ -268,6 +283,20 @@ mod tests {
 		assert!(fills.take_gone().is_empty());
 		assert_eq!(fetch(&mut fills, &mut texture), 60);
 		assert!(bytes(&fills) < 16 * 1024 * 1024);
+	}
+
+	#[test]
+	fn a_picture_nothing_names_any_more_goes_however_much_room_there_is() {
+		let mut fills = Fills::default();
+		let mut texture = 0;
+		for url in ["#asset/3.png", "#asset/deleted.png"] {
+			fills.drawn(url, 50.0);
+		}
+		fetch(&mut fills, &mut texture);
+		fills.keep_named(&scene());
+		assert_eq!(fills.take_gone(), ["#asset/deleted.png"]);
+		assert_eq!(fills.take_freed().len(), 1);
+		assert!(fills.get("#asset/3.png").is_some());
 	}
 
 	#[test]

@@ -161,11 +161,11 @@ fn every_kind_the_editor_sends_is_one_the_painter_draws() {
 	assert!(dropping.boxes.iter().any(|piece| piece.kind == "slot-frame") && dropping.lines.iter().any(|piece| piece.kind == "insert"));
 	paints(&dropping);
 	desk.key("Escape", NONE);
-	// a child of a row carried along: its faint box
+	// a child of a row carried along: its outline goes with it
 	desk.double_click(150.0, 450.0);
 	desk.down(150.0, 450.0, NONE);
 	desk.move_to(300.0, 450.0, NONE);
-	assert!(desk.overlay().boxes.iter().any(|piece| piece.kind == "kin"));
+	assert!(desk.overlay().boxes.iter().any(|piece| piece.kind == "selection" && piece.x == 260.0), "{:?}", desk.overlay().boxes);
 	paints(&desk.overlay());
 	desk.key("Escape", NONE);
 	// a marquee, each draft, and a link being dragged to a target

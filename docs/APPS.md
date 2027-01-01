@@ -28,11 +28,13 @@ src/apps/
   progress/              main.ts, story.ts (reading a story), card.ts and log.ts (the progress card)
   inspector/             main.ts, controls.ts (controls, arguments, what is exported)
   history/               main.ts, preview.ts (a card as it was), revisions.ts (a change in words)
-  agents/                main.ts, agent-page.ts, fields.ts, face-drawing.ts, model.ts: its window;
+  agents/                main.ts: which page it is; list-page.ts, agent-page.ts, fields.ts,
+                         face-drawing.ts, model.ts: its window; chat-window.ts: opened on an
+                         agent, the chat with it (3.5);
                          new-agent.ts: the one question a new agent needs, here and in its layer.
                          layer.html, layer.ts, layer.css: its layer, the agents' faces over the
-                         canvas (3.6); spots.ts: where each face stands; panel.ts: where the
-                         chat stands, and how large; grips.ts: pulling it
+                         canvas (3.6); spots.ts: where each face stands; open-chats.ts: which
+                         agents' chats are open; panel.ts: where a chat first opens
   settings/              main.ts, accounts.ts and add-account.ts (3.10), usage.ts with limits.ts (a plan's
                          limits and pace in words), plans.ts (a box an account) and activity.ts (the
                          days summed), layers.ts (On the canvas), folders.ts, sync.ts, shortcuts.ts (the list to read)
@@ -40,6 +42,9 @@ src/apps/
                          panel.ts (the sidebar's tabs), find.ts, editor/ (CodeMirror 6)
   preview/               main.ts, library.ts, engine.ts (pdf.js), view.ts, model.ts, marks.ts, links.ts,
                          pages.ts (pdf-lib), find.ts, side.ts, controls.ts (what an agent can ask)
+  pictures/              main.ts, picture.ts (zoom, drawing on a copy)
+  code/                  main.ts (the tabs), tree.ts (the project's files), editor.ts (CodeMirror 6),
+                         language.ts (which parser colours a file), paths.ts
 ```
 
 Every app has an `index.html`, a `main.ts` and a css file of its own. Tests sit beside what has
@@ -216,31 +221,30 @@ Controls and computed values come from a page that has the card or app open.
 
 ## Agents (spec 3.5, 3.6, 3.10)
 
-Two pages of one app, sharing its state: the window, and the layer over the canvas.
+Three pages of one app: its window, the chat with an agent, and the layer over the canvas.
 
 - **The layer** (`layer.html`, `layer.ts`; spec D.16) is the agents' faces, the plus over them
-  (`bar.ts`), the bubble of words (`bubble.ts`) and the chats that are open, all from the agent kit.
+  (`bar.ts`) and the bubble of words (`bubble.ts`), all from the agent kit.
   What moves there moves on springs (`springs.ts`), and what is pressed goes in (`press.ts`). `spots.ts` says where each face stands: its slot in
   the row, the place it was dragged to (kept from the right and top edges), or beside the item its
   agent is changing on the canvas in front, and it keeps faces from lying on one another.
   `crowd.ts` says who has a seat in the row when there are more agents than fit, and how the list
   of them all (`roster.ts`) groups them; both only choose, and are tried without a page.
-  `chats.ts` holds the open chats, each a window of its own, and which is in front; `panel.ts`
-  works out each one's place and size from how the person left it and where the others stand, and
-  `grips.ts` follows the pointer that pulls its top, an edge or a corner.
+  `open-chats.ts` follows the windows of the canvas in front, so a face knows whether its chat is
+  open, in front, or lies where its words would be.
   `keepSolid` tells the page where the layer is solid: every element marked `data-solid`.
 - What it keeps is the app's state, written quietly: `places`, `tucked`, `pins` (kept on screen), `read` (the finished
-  task each agent's chat was last opened on), `chats` (by agent: where its chat was moved to, and
-  its size) and `chat` (the size one was last given, for those never sized). Which chats are open is
-  not its own: it is `composer` in the workspace, with the chats that are minimized, which it writes
-  on a press and follows when anything else changes it, so a link to an agent from any app opens
-  that chat.
-- It exposes three controls: `talk`, which the page runs for ⌘J, "/" and a link to an agent; `say`,
+  task each agent's chat was last opened on).
+- **A chat** (`chat-window.ts`) is the app opened on an agent (D.10), a window as any other. The
+  shell opens it (`openChat` in `src/canvas/core/chats.ts`) for a press on a face, ⌘J, "/" and a
+  link to an agent, places it the first time with `panel.ts`, and runs its one control, `show`: a
+  tab, a message, a file to attach, and the keys to its field.
+- The layer exposes three controls: `spot`, where an agent's face stands, for its chat to open beside; `say`,
   with which it has a face say its agent's news in place of a banner; and `add`, which asks which
   runtime a new agent runs on, under the plus (`newAgent` in the shell's `actions.ts`).
 - **The window** reads `agent.list`, `runtime.list`, `account.list` and `progress.read`. The list
   of agents, the narrator apart, New agent at its foot; Accounts in its top row opens Settings.
-  With the layer switched off, Talk opens the same chat in the window (`view: "chat"`).
+  In a browser tab of its own, with no windows round it, Talk opens the chat in the page (`view: "chat"`).
 - **An agent's page**: its face, name and what it is doing, with Talk and a way to its story in
   Progress; its settings as rows (name; face: a colour, an emoji, a drawing or a photo; its
   runtime, shown; model and account from its runtime's lists; brief; permission: Ask, Edit or

@@ -99,6 +99,13 @@ impl Mirror {
 	pub fn import(&mut self, update: &[u8]) -> Result<Option<Step>, String> {
 		let edits = self.history.import(update).map_err(|e| e.to_string())?;
 		self.crossed |= !self.uncommitted.is_empty();
+		// a field the person is changing right now shows what they make of it: another's value for it
+		// would throw what they drag back and forth under the pointer
+		let held = |edit: &Edit| {
+			matches!(edit, Edit::Set { id, key, .. }
+				if self.uncommitted.iter().any(|mine| matches!(mine, Edit::Set { id: item, key: field, .. } if item == id && field == key)))
+		};
+		let edits: Vec<Edit> = edits.into_iter().filter(|edit| !held(edit)).collect();
 		Ok((!edits.is_empty()).then(|| self.follow(&edits)))
 	}
 
@@ -383,13 +390,17 @@ mod tests {
 		// an agent changes another item, and removes one, while the drag is still open
 		let have = mirror.history.have();
 		core.edit(
-			&[Edit::Set { id: "c".into(), key: "x".into(), value: Some(json!(900)) }, Edit::Remove { id: "t".into() }],
+			&[
+				Edit::Set { id: "c".into(), key: "x".into(), value: Some(json!(900)) },
+				Edit::Set { id: "r".into(), key: "x".into(), value: Some(json!(15)) },
+				Edit::Remove { id: "t".into() },
+			],
 			&Meta { caller: json!({ "kind": "agent", "id": "a1" }), time: 2, kind: "canvas".into(), ..Meta::default() },
 		)
 		.unwrap();
 		mirror.import(&core.updates_since(Some(&have)).unwrap()).unwrap();
 		assert_eq!(mirror.document.get("c").unwrap().get("x"), Some(&json!(900)));
-		assert_eq!(mirror.document.get("r").unwrap().get("x"), Some(&json!(70)), "the drag still shows");
+		assert_eq!(mirror.document.get("r").unwrap().get("x"), Some(&json!(70)), "the drag still shows, though the same field was set elsewhere");
 		// closed: the document is read again from the history, which now holds both
 		let (step, refused) = mirror.commit(&person(), 3);
 		assert!(step.is_some_and(|step| step.changes.is_none()) && refused.is_none());

@@ -223,9 +223,11 @@ fn a_child_of_a_row_waits_for_the_release_and_takes_a_new_place() {
 	let moved = desk.move_to(420.0, 150.0, NONE);
 	assert!(moved.edits.is_empty(), "its parent places it: nothing changes until it is dropped");
 	let overlay = desk.overlay();
-	assert!(overlay.boxes.iter().any(|ghost| ghost.kind == "kin" && ghost.x == 380.0), "a faint box follows the pointer: {:?}", overlay.boxes);
+	assert_eq!(desk.editor.carried(), [("one".to_string(), (270.0, 0.0))], "it is drawn under the pointer");
+	assert!(overlay.boxes.iter().any(|mark| mark.kind == "selection" && mark.x == 380.0), "and its outline is there: {:?}", overlay.boxes);
 	assert!(overlay.lines.iter().any(|slot| slot.kind == "insert"), "and a line shows the place it would take");
 	desk.up(420.0, 150.0, NONE);
+	assert!(desk.editor.carried().is_empty());
 	assert_eq!(desk.ids(Some("row")), ["two", "three", "one"]);
 	assert_eq!(desk.field("one", "x"), Value::Null, "a place in a row is not an x");
 	assert_eq!(desk.changes, 1);

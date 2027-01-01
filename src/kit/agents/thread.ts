@@ -122,7 +122,9 @@ export function rowsOf(events: Said[], folder: string): Row[] {
 	const lastRow = new Map<string, number>();
 	for (const event of events) {
 		const data = event.data ?? {};
-		turns.set(event.turn, [...(turns.get(event.turn) ?? []), event]);
+		const said = turns.get(event.turn);
+		if (said) said.push(event);
+		else turns.set(event.turn, [event]);
 		const before = rows.length;
 		const from = data.from as { kind?: string; id?: string } | undefined;
 		// a helper's own steps go inside its row, not among the agent's

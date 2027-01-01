@@ -23,7 +23,7 @@ use crate::camera::{Camera, Coast, Feel, pan, view};
 use crate::events::of_editor;
 use crate::hosts::Hosts;
 use crate::mirror::{Mirror, Step};
-use crate::painter::{ICON_STROKE, captions_json, key_json, key_of};
+use crate::painter::{ICON_STROKE, captions_json, ink_of, key_json, key_of, reached};
 use crate::portals;
 use crate::press::{Holds, Press};
 use crate::screen::Screen;
@@ -81,6 +81,16 @@ struct Glide {
 	start: f64,
 }
 
+/// What was let go of in a row or a column, on its way from under the pointer to its new place.
+struct Settle {
+	/// The items, and how far from its place each was when it was let go.
+	from: Vec<(String, (f64, f64))>,
+	/// The frame it began in.
+	start: Option<f64>,
+}
+
+/// How long what was let go of takes to its place, in milliseconds.
+const SETTLE_MS: f64 = 140.0;
 /// How long a glide takes, in milliseconds, and how long the page waits for a new level of tiles to
 /// cover the window before it shows what has come of it.
 const GLIDE_MS: f64 = 260.0;
@@ -119,6 +129,17 @@ pub struct Canvas {
 	/// What the editor is dragging, and what it put down whose tiles have not come back yet: both
 	/// are drawn live.
 	lifted: HashSet<String>,
+	/// What the editor itself holds lifted: `lifted` is these and what is still on its way down.
+	held: HashSet<String>,
+	settle: Option<Settle>,
+	/// The parts of the canvas the person's own change reached whose tiles are not painted with it
+	/// yet, each with the mark the worker answers once they are: until then the page paints them
+	/// itself, so the drawing never lags behind the cards, and what was picked up is gone from
+	/// where it was at once.
+	stale: Vec<(u64, Rect)>,
+	mark: u64,
+	/// What is drawn away from its place this frame, and how far.
+	shifts: Vec<(String, (f64, f64))>,
 	landing: HashSet<String>,
 	/// The text a field is open over, and the hrefs known to be broken.
 	muted: Option<String>,
@@ -147,6 +168,8 @@ pub struct Canvas {
 	/// When something last moved, and whether what was kept for that has been let go since.
 	moved_at: f64,
 	rested: bool,
+	/// Frames are drawn again after a sleep: the next one is counted as a move.
+	woken: bool,
 	/// The image fills' pictures asked of the worker that have not come.
 	images_asked: HashSet<String>,
 	/// Icons by key, for what a drag has lifted; and the words the page gave for hosts, by url.
@@ -196,6 +219,11 @@ impl Canvas {
 			selection: HashSet::new(),
 			entered: None,
 			lifted: HashSet::new(),
+			held: HashSet::new(),
+			settle: None,
+			shifts: Vec::new(),
+			stale: Vec::new(),
+			mark: 0,
 			landing: HashSet::new(),
 			muted: None,
 			broken: HashSet::new(),
@@ -218,6 +246,7 @@ impl Canvas {
 			told_camera: None,
 			moved_at: f64::NEG_INFINITY,
 			rested: true,
+			woken: false,
 			images_asked: HashSet::new(),
 			icons: HashMap::new(),
 			captions: HashMap::new(),
@@ -240,7 +269,7 @@ impl Canvas {
 	pub fn apply(&mut self, update: &[u8]) {
 		match self.mirror.import(update) {
 			Ok(Some(step)) => {
-				self.changed(step);
+				self.changed(step, false);
 				self.tell_editor();
 			}
 			Ok(None) => {}
@@ -253,9 +282,11 @@ impl Canvas {
 		self.mirror.take_changes()
 	}
 
-	/// The document changed: lay out what it touched, tell the worker, and read the hosts again.
-	fn changed(&mut self, step: Step) {
-		self.scene.update(&self.mirror.document, step.applied.as_ref(), &self.text);
+	/// The document changed, by the person here (`own`) or elsewhere: lay out what it touched, tell
+	/// the worker, and read the hosts again.
+	fn changed(&mut self, step: Step, own: bool) {
+		let updated = self.scene.update(&self.mirror.document, step.applied.as_ref(), &self.text);
+		let areas = if own { reached(&self.scene, &updated, &self.lifted) } else { Vec::new() };
 		// new words may call for a font the engine does not have yet
 		let words = |change: &engine_doc::Change| match change {
 			engine_doc::Change::Insert { .. } => true,
@@ -269,6 +300,7 @@ impl Canvas {
 			Some(changes) => self.notes.push(json!({ "type": "changes", "generation": self.mirror.document.generation, "changes": wire::write(&changes) })),
 			None => self.note_document(),
 		}
+		self.stale_at(areas);
 		if self.hosts.read(&self.scene) {
 			self.events.push(json!({ "hostsChanged": true }));
 		}
@@ -280,6 +312,16 @@ impl Canvas {
 			self.hover(None);
 		}
 		self.dirty = true;
+	}
+
+	/// The tiles on these parts are behind: the worker is to say when they are not.
+	fn stale_at(&mut self, areas: Vec<Rect>) {
+		if areas.is_empty() {
+			return;
+		}
+		self.mark += 1;
+		self.stale.extend(areas.into_iter().map(|area| (self.mark, area)));
+		self.notes.push(json!({ "type": "mark", "mark": self.mark }));
 	}
 
 	fn note_document(&mut self) {
@@ -330,9 +372,14 @@ impl Canvas {
 		let before = self.camera;
 		let view =
 			View { document: &self.mirror.document, scene: &self.scene, measure: &self.text, camera: self.camera, width: self.size.0, height: self.size.1 };
+		let carried = self.editor.carried();
+		let places = self.places_of(&carried);
 		let outcome = self.editor.input(&view, input);
 		let taken = outcome.taken;
 		self.carry_out(outcome, false);
+		if !places.is_empty() && self.editor.carried().is_empty() {
+			self.settle_from(places);
+		}
 		match input {
 			Input::PointerMove(pointer) => {
 				// a finger's pan is remembered, to coast on when it lets go
@@ -349,6 +396,47 @@ impl Canvas {
 			_ => {}
 		}
 		taken
+	}
+
+	/// Where the items a drag carries are drawn: each one's corner on the canvas.
+	fn places_of(&self, carried: &[(String, (f64, f64))]) -> Vec<(String, (f64, f64))> {
+		let corner = |id: &str| self.scene.find(id).map(|(root, index)| self.scene.roots[root].bounds[index as usize]);
+		carried.iter().filter_map(|(id, step)| corner(id).map(|at| (id.clone(), (at.x + step.0, at.y + step.1)))).collect()
+	}
+
+	/// A drag let go of what it carried at these corners: each goes from there to the place it has
+	/// now, in a moment, and not in one jump.
+	fn settle_from(&mut self, places: Vec<(String, (f64, f64))>) {
+		let now: HashMap<String, (f64, f64)> = self.places_of(&places.iter().map(|(id, _)| (id.clone(), (0.0, 0.0))).collect::<Vec<_>>()).into_iter().collect();
+		let from: Vec<(String, (f64, f64))> = places
+			.into_iter()
+			.filter_map(|(id, was)| now.get(&id).map(|at| (id, (was.0 - at.0, was.1 - at.1))))
+			.filter(|(_, (dx, dy))| dx.hypot(*dy) * self.camera.zoom > 1.0)
+			.collect();
+		if from.is_empty() {
+			return;
+		}
+		self.settle = Some(Settle { from, start: None });
+		self.lift_held();
+		self.dirty = true;
+	}
+
+	/// What is drawn away from its place at `now`: what a drag carries, and what goes to its place.
+	fn shifts_at(&mut self, now: f64) -> Vec<(String, (f64, f64))> {
+		let mut shifts = self.editor.carried();
+		if let Some(settle) = &mut self.settle {
+			let part = ((now - *settle.start.get_or_insert(now)) / SETTLE_MS).clamp(0.0, 1.0);
+			let left = (1.0 - part).powi(3);
+			let going: Vec<_> = settle.from.iter().filter(|(id, _)| !shifts.iter().any(|(carried, _)| carried == id)).cloned().collect();
+			shifts.extend(going.into_iter().map(|(id, (dx, dy))| (id, (dx * left, dy * left))));
+			self.dirty = true;
+			if part >= 1.0 {
+				shifts = self.editor.carried();
+				self.settle = None;
+				self.lift_held();
+			}
+		}
+		shifts
 	}
 
 	/// The word the ids of items made here start with: one of its own for each engine, so two
@@ -403,7 +491,7 @@ impl Canvas {
 	fn carry_out(&mut self, outcome: Outcome, settling: bool) {
 		if !outcome.edits.is_empty() {
 			match self.mirror.edit(&outcome.edits) {
-				Ok(Some(step)) => self.changed(step),
+				Ok(Some(step)) => self.changed(step, true),
 				Ok(None) => {}
 				Err(why) => self.warnings.push(format!("The editor's edit was refused: {why}")),
 			}
@@ -417,19 +505,19 @@ impl Canvas {
 				self.warnings.push(format!("The history refused a change, and the canvas is as it was before it: {why}"));
 			}
 			if let Some(step) = read_again {
-				self.changed(step);
+				self.changed(step, true);
 			}
 		} else if outcome.abandon {
 			// a cancelled gesture: its last edits put the canvas back, and the history never hears of it
 			if let Some(step) = self.mirror.abandon() {
-				self.changed(step);
+				self.changed(step, true);
 			}
 		}
 		let mut stepped = false;
 		if let Some(step) = outcome.step {
 			match self.mirror.step(step == engine_edit::Step::Undo, &self.caller, (self.clock)()) {
 				Ok(Some(step)) => {
-					self.changed(step);
+					self.changed(step, true);
 					stepped = true;
 				}
 				Ok(None) => {}
@@ -456,7 +544,8 @@ impl Canvas {
 			self.dirty = true;
 		}
 		// every outcome names what is being dragged: none means nothing is
-		self.lift(outcome.lifted.into_iter().collect());
+		self.held = outcome.lifted.into_iter().collect();
+		self.lift_held();
 		if outcome.redraw {
 			self.dirty = true;
 		}
@@ -480,10 +569,17 @@ impl Canvas {
 			return;
 		}
 		match self.mirror.edit(&bakes) {
-			Ok(Some(step)) => self.changed(step),
+			Ok(Some(step)) => self.changed(step, true),
 			Ok(None) => {}
 			Err(why) => self.warnings.push(format!("An arrow's line could not be written: {why}")),
 		}
+	}
+
+	/// Lifts what the editor holds, and what is still on its way to its place after it let go.
+	fn lift_held(&mut self) {
+		let settling = self.settle.iter().flat_map(|settle| settle.from.iter().map(|(id, _)| id.clone()));
+		let ids = self.held.iter().cloned().chain(settling).collect();
+		self.lift(ids);
 	}
 
 	/// The editor is dragging these items and no others. What it put down is drawn live until the
@@ -496,8 +592,10 @@ impl Canvas {
 		for id in &ids {
 			self.landing.remove(id);
 		}
+		let taken: Vec<Rect> = ids.difference(&self.lifted).flat_map(|id| ink_of(&self.scene, id)).collect();
 		self.notes.push(json!({ "type": "lifted", "ids": ids.iter().collect::<Vec<_>>() }));
 		self.lifted = ids;
+		self.stale_at(taken);
 		self.dirty = true;
 	}
 
@@ -642,6 +740,27 @@ impl Canvas {
 	pub fn drop_picture(&mut self, url: &str) {
 		self.dirty |= self.hosts.unpictured.insert(url.to_owned());
 		self.dirty |= self.screen.drop_host_picture(url);
+	}
+
+	/// A host that had a picture is on the canvas no more: its texture is let go of, and nothing is
+	/// said of the host. Without this every card ever placed would keep its picture.
+	pub fn release_picture(&mut self, url: &str) {
+		self.hosts.unpictured.remove(url);
+		self.dirty |= self.screen.drop_host_picture(url);
+	}
+
+	/// No frame is drawn for a while: the tiles kept for a gesture go now, since the rest that would
+	/// let go of them is counted in frames.
+	pub fn sleep(&mut self) {
+		self.rested = true;
+		let gone = self.screen.rest(self.camera, self.size.0, self.size.1);
+		self.dropped(&gone);
+	}
+
+	/// Frames are drawn again, the first of them whole.
+	pub fn wake(&mut self) {
+		self.dirty = true;
+		self.woken = true;
 	}
 
 	/// The texture an image fill's picture goes in: the page draws it in what a drag has lifted.
@@ -821,6 +940,10 @@ impl Canvas {
 					self.landing.remove(id);
 				}
 			}
+			"caughtUp" => {
+				let mark = note.get("mark").and_then(Value::as_u64).unwrap_or(0);
+				self.stale.retain(|(after, _)| *after > mark);
+			}
 			"discarded" => {
 				let keys: Vec<Key> = note.get("tiles").and_then(Value::as_array).into_iter().flatten().filter_map(key_of).collect();
 				self.screen.forget_tiles(&keys);
@@ -904,9 +1027,10 @@ impl Canvas {
 		// A canvas with nothing on it needs none.
 		let covered = self.screen.covers(self.camera, self.size.0, self.size.1, want);
 		let whole = covered || self.scene.extent().is_none();
-		let waiting = !covered || !self.landing.is_empty();
+		self.shifts = self.shifts_at(now);
+		let waiting = !covered || !self.landing.is_empty() || self.settle.is_some();
 		let moving = self.coast.is_some() || self.glide.is_some() || zooming || travelling || waiting || self.holds.waiting();
-		if moving {
+		if moving || std::mem::take(&mut self.woken) {
 			(self.moved_at, self.rested) = (now, false);
 		}
 		let rests = !self.rested && now - self.moved_at > REST_MS;
@@ -920,6 +1044,7 @@ impl Canvas {
 		}
 		let mut active = self.selection.clone();
 		active.extend(self.entered.clone());
+		self.hosts.shifts.clone_from(&self.shifts);
 		self.hosts.place(&self.scene, self.camera, self.size.0, self.size.1, &active, self.entered.as_deref());
 		let drawing = self.drawing(want, now - self.wanted.1 > SHOW_AFTER_MS);
 		let gone = self.screen.evict();

@@ -9,7 +9,7 @@ import type { HostDeps } from "../../bridge/host-face.ts";
 import { fileAddress } from "../../bridge/addresses.ts";
 import { hearOn } from "../../bridge/socket.ts";
 import { desk } from "./desk.ts";
-import { layersShown } from "../../bridge/layers.ts";
+import { chatInFront, openChat, type ChatAsk } from "./chats.ts";
 import { runLayer } from "./layers.ts";
 import { OPEN } from "../../bridge/app-host.ts";
 import { fileName, kindOf } from "../../look/kinds.ts";
@@ -98,7 +98,7 @@ export function showDesktop(name: string) {
 	void attempt(putInFront(name));
 }
 
-/** Opens a canvas in another browser tab, which keeps its own canvas in front and its own chats. */
+/** Opens a canvas in another browser tab, which keeps its own canvas in front. */
 export function openInNewTab(name: string) {
 	noteOpened(canvasUrl(name));
 	window.open(`${location.pathname}${location.search}${canvasUrl(name)}`, "_blank", "noopener");
@@ -128,7 +128,7 @@ export async function openApp(name: string, subject?: Record<string, unknown>, p
 /**
  * Opens whatever a URL points at (spec 4): something on this canvas is flown to, a card or app
  * opens its window here or comes forward, another canvas becomes the desktop, an agent's chat
- * opens beside its face, and a web address opens in the browser. A picture is shown over the
+ * opens in its window, and a web address opens in the browser. A picture is shown over the
  * desktop, and any other file opens in the app set for its kind (D.10), or else in the browser.
  */
 export async function openUrl(href: string, from?: Url) {
@@ -148,9 +148,13 @@ export async function openUrl(href: string, from?: Url) {
 		return;
 	}
 	if (url.startsWith("#agent/")) {
-		// "#agent/<id>?at=<n>": a message found in its conversation, shown where it was said (3.22)
-		const [, agent = "", at] = /^#agent\/([^?]+)(?:\?at=(\d+))?/.exec(url) ?? [];
-		return talkTo(decodeURIComponent(agent), at ? { at: Number(at) } : {});
+		// "#agent/<id>?at=<n>": a message found in its conversation, shown where it was said (3.22);
+		// "#agent/<id>?attach=<url>": a file put with the message being written; with no agent named, the one spoken to last;
+		// "#agent/<id>?tab=progress": its chat on that tab
+		const [, agent = "", asked = ""] = /^#agent\/([^?]*)(?:\?(.*))?/.exec(url) ?? [];
+		const wants = new URLSearchParams(asked);
+		const [at, attach, tab] = [wants.get("at"), wants.get("attach"), wants.get("tab")];
+		return talkTo(decodeURIComponent(agent) || undefined, { ...(at && /^\d+$/.test(at) ? { at: Number(at) } : {}), ...(attach ? { attach } : {}), ...(tab ? { tab } : {}) });
 	}
 	// a task's report, in the Progress app (E.4, 3.7)
 	if (url.startsWith("#task/")) return void openApp("progress", { task: decodeURIComponent(url.slice("#task/".length)), agent: null });
@@ -182,20 +186,18 @@ document.addEventListener(OPEN, (event) => {
 });
 
 /**
- * Opens an agent's chat (3.6): beside its face, in the Agents app's layer. With no agent named it
- * is the one spoken to last; `toggle` closes the chat when it is open (the key that opens it), and
- * `at` shows a message found by search. Where the layer is switched off the same chat opens in
- * the Agents app's window instead. With no agent to talk to, a new one is offered.
+ * Opens an agent's chat, a window on the canvas in front (3.5). With no agent named it is the one
+ * whose chat is in front, else the one spoken to last; `toggle` closes the chat when it is in front
+ * (the key that opens it). With no agent to talk to, a new one is offered.
  */
-export function talkTo(agent?: string, how: { at?: number; toggle?: boolean } = {}) {
-	void (async () => {
-		const taken = await runLayer("agents", "talk", { ...(agent ? { agent } : {}), ...how });
-		if (taken === true || taken === null) return;
-		// no layer to open it in: the Agents app, on that agent
-		const known = agent ?? deck.workspace.composer.agent?.replace(/^#agent\//, "") ?? deck.agents.find((one) => one.id !== "narrator")?.id;
-		if (known && taken === undefined) await openApp("agents", { agent: `#agent/${known}`, view: "chat" });
-		else newAgent();
-	})();
+export function talkTo(agent?: string, how: ChatAsk & { toggle?: boolean } = {}) {
+	const { toggle, ...ask } = how;
+	const front = chatInFront();
+	if (toggle && front && (!agent || agent === front.agent)) return void attempt(call("window.close", { window: front.window }));
+	const there = (id: string | undefined) => (id && deck.agents.some((one) => one.id === id) ? id : undefined);
+	const known = agent ?? front?.agent ?? there(deck.workspace.composer.agent?.replace(/^#agent\//, "")) ?? deck.agents.find((one) => one.id !== "narrator")?.id;
+	if (known) void attempt(openChat(known, ask));
+	else newAgent();
 }
 
 /** Asks which runtime a new agent runs on (3.10): under the plus of the agents' layer, or in the Agents app where that layer is switched off. */
@@ -205,14 +207,8 @@ export function newAgent() {
 	})();
 }
 
-// A chat asked for from an app or another screen is the Agents layer's to open. With that layer
-// switched off it opens in the Agents app's window, so a link to an agent always leads somewhere.
-chatAsked.add((agent) => {
-	if (layersShown(deck.apps, deck.settings.layers).some((app) => app.name === "agents")) return;
-	void openApp("agents", { agent, view: "chat" });
-	// no chat is open over the canvas, so the workspace does not say one is: asking again is a change again
-	void call("workspace.update", { set: { composer: { agent, open: false } } }).catch(() => undefined);
-});
+// a chat an app, a card or an agent asked for through the workspace
+chatAsked.add((agent) => talkTo(agent.replace(/^#agent\//, "")));
 
 /** The canvas whose title is being typed over in its top row: Rename starts it, and so does a canvas just made. Only that canvas's row shows the field. */
 export const [renaming, setRenaming] = createSignal<string | null>(null);

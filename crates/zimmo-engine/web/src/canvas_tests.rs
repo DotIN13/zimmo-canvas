@@ -54,7 +54,8 @@ fn wheel(x: f64, y: f64, delta_x: f64, delta_y: f64, zoom: bool) -> Input {
 }
 
 fn kinds(notes: &[Value]) -> Vec<&str> {
-	notes.iter().map(|note| note["type"].as_str().unwrap()).collect()
+	// but for the marks, which only ask when the tiles have caught up
+	notes.iter().map(|note| note["type"].as_str().unwrap()).filter(|kind| *kind != "mark").collect()
 }
 
 /// A worker's half, fed every note the page has for it.
@@ -78,6 +79,9 @@ fn paint(painter: &mut TilePainter, canvas: &mut Canvas) -> usize {
 			canvas.tile_texture(key);
 			count += 1;
 		}
+	}
+	if let Some(mark) = painter.take_caught_up() {
+		canvas.painter_said(&json!({ "type": "caughtUp", "mark": mark }));
 	}
 	let landed = painter.take_landed();
 	if !landed.is_empty() {
@@ -313,6 +317,47 @@ fn a_frame_lays_the_tiles_then_the_hosts_pictures() {
 	canvas.drop_picture("#card/pricing");
 	assert_eq!(pictures(&canvas.frame(64.0).drawing.unwrap()), 4);
 	assert_eq!(canvas.screen.freed, [texture]);
+}
+
+#[test]
+fn a_card_taken_off_the_canvas_gives_its_picture_back() {
+	let mut canvas = open(&core());
+	let texture = canvas.put_picture("#card/pricing", 640, 400).unwrap();
+	canvas.release_picture("#card/pricing");
+	assert_eq!(canvas.screen.freed, [texture]);
+	canvas.release_picture("#card/pricing");
+	assert_eq!(canvas.screen.freed, [texture], "once");
+	// unlike one said to have none, it is not run for the want of a picture
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 0.1 });
+	canvas.frame(0.0);
+	assert_eq!(canvas.hosts()[1], FAR);
+}
+
+#[test]
+fn a_canvas_put_to_sleep_lets_go_of_a_gestures_tiles_and_wakes_whole() {
+	let mut canvas = open(&core());
+	let mut painter = TilePainter::new("plan", &json!({ "children": [] }), false).unwrap();
+	canvas.frame(0.0);
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	let still = canvas.screen.tile_count();
+	// a zoom in the middle of which the canvas is left: no frame is drawn from here on
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 2.0 });
+	canvas.frame(16.0);
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	canvas.set_camera(Camera { x: 0.0, y: 0.0, zoom: 4.0 });
+	canvas.frame(32.0);
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	canvas.frame(48.0);
+	let busy = canvas.screen.tile_count();
+	canvas.sleep();
+	assert!(canvas.screen.tile_count() < busy, "{} of {busy}, {still} at first", canvas.screen.tile_count());
+	assert!(!canvas.screen.freed.is_empty());
+	canvas.wake();
+	let first = canvas.frame(60_000.0);
+	assert!(first.drawing.is_some() && first.out.whole, "the first frame has every tile of the window");
 }
 
 #[test]
@@ -1152,4 +1197,87 @@ fn an_arrow_follows_a_drag_in_the_same_frame_and_its_line_is_written_with_the_ch
 	let arrow = doc["children"].as_array().unwrap().iter().find(|item| item["id"] == "feeds").unwrap();
 	assert_eq!(arrow["geometry"], json!(canvas.scene().arrows["feeds"].shape.geometry));
 	assert!(canvas.scene().unbaked.is_empty());
+}
+
+#[test]
+fn what_a_drag_carries_out_of_a_row_is_drawn_under_the_pointer_and_goes_to_its_place_without_a_jump() {
+	let core = CanvasHistory::create(
+		&json!({ "version": "2.26", "children": [
+			{ "type": "frame", "id": "row", "x": 100, "y": 100, "gap": 20, "padding": 0, "children": [
+				{ "type": "card", "id": "one", "url": "#card/one", "width": 200, "height": 100 },
+				{ "type": "rectangle", "id": "two", "width": 200, "height": 100, "fill": "#dde3ee" }
+			] }
+		] }),
+		&Meta { caller: json!({ "kind": "agent", "id": "a1" }), time: 1, ..Meta::default() },
+	)
+	.unwrap();
+	let mut canvas = open(&core);
+	canvas.set_mode(Mode::Edit);
+	let mouse = |x: f64, y: f64| pointer(x, y, false);
+	// where the card's page is put, across, and how high in the pile
+	let card = |canvas: &mut Canvas, now: f64| {
+		canvas.frame(now);
+		(canvas.hosts()[6], canvas.hosts()[10])
+	};
+	assert_eq!(card(&mut canvas, 0.0), (100.0, 0.0));
+	canvas.input(&Input::PointerDown(mouse(150.0, 150.0)));
+	canvas.input(&Input::PointerMove(mouse(250.0, 150.0)));
+	let (x, pile) = card(&mut canvas, 16.0);
+	assert!(x == 200.0 && pile > 1000.0, "it follows the pointer, over the others: {x} {pile}");
+	canvas.input(&Input::PointerMove(mouse(470.0, 150.0)));
+	assert_eq!(card(&mut canvas, 32.0).0, 420.0);
+	assert!(canvas.take_changes().is_none(), "the document hears of it at the release");
+	canvas.input(&Input::PointerUp(mouse(470.0, 150.0)));
+	assert!(canvas.take_changes().is_some());
+	// its place is at 320 now: it is drawn from where it was let go, and nearer with each frame
+	assert!(canvas.lifted.contains("one"), "still drawn live, and left out of the tiles, on its way");
+	let way: Vec<f32> = [48.0, 90.0, 130.0, 170.0, 200.0].map(|now| card(&mut canvas, now).0).to_vec();
+	assert_eq!((way[0], way[4]), (420.0, 320.0), "{way:?}");
+	assert!(way.windows(2).all(|pair| pair[1] <= pair[0]), "{way:?}");
+	assert!(canvas.lifted.is_empty() && canvas.landing.contains("one"));
+	// let go by Escape, it goes back the same way
+	canvas.input(&Input::PointerDown(mouse(370.0, 150.0)));
+	canvas.input(&Input::PointerMove(mouse(370.0, 400.0)));
+	canvas.input(&Input::KeyDown { key: "Escape".into(), code: "Escape".into(), modifiers: Modifiers::default() });
+	canvas.frame(300.0);
+	assert_eq!(canvas.hosts()[7], 350.0);
+	canvas.frame(500.0);
+	assert_eq!(canvas.hosts()[7], 100.0);
+}
+
+#[test]
+fn until_the_tiles_have_caught_up_with_a_change_the_page_paints_that_part_itself() {
+	let core = core();
+	let mut canvas = open(&core);
+	let mut painter = TilePainter::new("plan", &core.pen().clone(), false).unwrap();
+	for font in fonts() {
+		painter.add_font(font);
+	}
+	canvas.frame(0.0);
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	let tiles = |canvas: &mut Canvas, now: f64| {
+		let list = canvas.frame(now).drawing.expect("drawn");
+		(list.ops.iter().filter(|op| matches!(op, Op::Picture { .. })).count(), list.ops.iter().any(|op| matches!(op, Op::PushClip(_))))
+	};
+	let (whole, own) = tiles(&mut canvas, 1000.0);
+	assert!(whole > 1 && !own, "at rest the tiles are all there is");
+	// the person picks the box up: its tile still has it where it was, so that tile is not laid
+	canvas.carry_out(
+		Outcome {
+			taken: true,
+			edits: vec![Edit::Set { id: "box".into(), key: "x".into(), value: Some(json!(60)) }],
+			lifted: vec!["box".into()],
+			redraw: true,
+			..Outcome::default()
+		},
+		false,
+	);
+	let (laid, own) = tiles(&mut canvas, 1016.0);
+	assert!(laid < whole && own, "{laid} of {whole}");
+	feed(&mut painter, &mut canvas);
+	paint(&mut painter, &mut canvas);
+	assert_eq!(tiles(&mut canvas, 1032.0), (whole, false), "painted without it, the tiles are laid again");
+	// another's change waits for its tiles: nothing of it is shown twice meanwhile
+	assert!(canvas.stale.is_empty());
 }

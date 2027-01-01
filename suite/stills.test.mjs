@@ -3,6 +3,8 @@
 // answers, changes and comes back as it was.
 
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { connect, openPage, startCore, until } from "./lib.mjs";
 
@@ -140,6 +142,57 @@ test("a card's picture has the shape of the box it was asked in, and its own sha
 	assert.deepEqual(await sizeOf(taller.url), [512, 576], "400 by 450, the box it is placed in");
 	// a box of its own size is its own picture, kept once
 	assert.equal((await me.call("picture.get", { url, width: 512, size: { width: 400, height: 300 }, wait: true })).url, own.url);
+});
+
+test("an app drawn too small to use is its still picture, and once it runs a zoom out does not stop it (C.2)", async () => {
+	const still = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==", "base64");
+	for (const [name, pictured] of [["game", true], ["bare", false]]) {
+		const folder = join(core.deck, "apps", name);
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(join(folder, "app.json"), JSON.stringify({ name, title: name, kind: "static" }));
+		writeFileSync(join(folder, "index.html"), `<!doctype html><title>${name}</title><p>${name}</p>`);
+		if (pictured) writeFileSync(join(folder, "still.jpg"), still);
+	}
+	await until(async () => (await me.call("app.list")).filter((app) => ["game", "bare"].includes(app.name)).length === 2, 10_000, "the apps in the deck");
+	await me.call("canvas.create", { title: "Arcade" });
+	for (const [at, name] of ["game", "bare"].entries()) await me.call("canvas.insert", { canvas: "arcade", item: { type: "browser", id: name, url: `#app/${name}`, x: at * 700, y: 0, width: 600, height: 400 } });
+	await me.call("workspace.update", { set: { desktops: { "#canvas/arcade": { camera: { x: -LEFT, y: -TOP, zoom: 0.2 } } } } });
+	await me.call("desktop.show", { canvas: "arcade" });
+	await isLive(["bare"]);
+	await page.waitForTimeout(1500);
+	assert.deepEqual(await live(), ["bare"], "the one with a picture is not started");
+	await zoomTo(0.6);
+	await isLive(["bare", "game"]);
+	await zoomTo(0.2);
+	await page.waitForTimeout(1000);
+	assert.deepEqual(await live(), ["bare", "game"], "what was going on in it is kept");
+});
+
+test("a canvas that was left gives its canvas elements' memory back, and is drawn whole when it is come back to", async () => {
+	const sizes = (canvas) => page.evaluate((canvas) => [...document.querySelectorAll(`.z-desktop${canvas} .z-stage > canvas`)].map((one) => one.width), canvas);
+	assert.ok((await sizes("-front")).every((width) => width === 1200));
+	await until(async () => (await sizes("-asleep")).length >= 2 && (await sizes("-asleep")).every((width) => width === 1), 5000, "the canvases out of sight made small");
+	await me.call("desktop.show", { canvas: "wall" });
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Wall"));
+	await until(async () => (await sizes("-front")).every((width) => width === 1200), 2000, "the canvas come back to at its full size");
+	// a picture of the screen holds the drawing: the note is its own colour, not the empty ground
+	await me.call("canvas.insert", { canvas: "wall", item: { type: "rectangle", id: "mark", x: 0, y: 320, width: 300, height: 100, fill: "#00aa00" } });
+	await me.call("desktop.show", { canvas: "arcade" });
+	await until(async () => (await sizes("-asleep")).every((width) => width === 1), 5000, "asleep again");
+	await me.call("desktop.show", { canvas: "wall" });
+	await page.waitForFunction(() => document.querySelector(".z-desktop-name")?.textContent?.includes("Wall"));
+	await until(async () => {
+		const shot = (await page.screenshot()).toString("base64");
+		return page.evaluate(async (shot) => {
+			const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+			const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
+			context.drawImage(picture, 0, 0);
+			const { data } = context.getImageData(0, 0, picture.width, picture.height);
+			let green = 0;
+			for (let at = 0; at < data.length; at += 4) if (data[at] < 12 && Math.abs(data[at + 1] - 170) < 12 && data[at + 2] < 12) green++;
+			return green > 100;
+		}, shot);
+	}, 5000, "the drawing on the screen");
 });
 
 test("nothing went wrong on the page", () => assert.deepEqual(browser.errors, []));

@@ -1,10 +1,11 @@
 // The windows of the desktop in front (spec 3.3, 3.11, C.5): apps and cards opened whole, each with
 // its place, size and stacking order, dragged by the top row, resized by the edges, tucked into a
-// tray at the bottom edge when minimized, where the agents' minimized chats (3.5) are too. On a phone one window fills the screen, and the inspector
+// tray at the bottom edge when minimized. An agent's chat (3.5) is one of them, by its face and name. On a phone one window fills the screen, and the inspector
 // and the progress panel come up as sheets from the bottom (3.15).
 //
 // Where a window is belongs to the core's workspace. A drag is shown from the page at once and
-// told to the core when it ends, so moving a window never waits on a call. A minimized window
+// told to the core when it ends, so moving a window never waits on a call, and what the core sends
+// meanwhile never moves it (core/held.ts). A minimized window
 // stays on the page, hidden, so what runs in it goes on and it comes back as it was. A window left
 // where this screen does not reach is drawn within the screen (reach.ts); the place it was left at
 // is kept until the person moves it.
@@ -14,16 +15,16 @@ import { Check, Maximize2, Minus, PanelTop, Pin, RotateCw, SlidersHorizontal, Sq
 import { mountApp, OPEN_HERE } from "../../bridge/app-host.ts";
 import { instanceOpen, instanceSelf, instanceUrl } from "../../bridge/bridge.ts";
 import { mountCard } from "../../bridge/card.ts";
-import { layersShown } from "../../bridge/layers.ts";
 import type { Mounted } from "../../bridge/host-face.ts";
 import { needOf } from "../../bridge/refresh.ts";
 import { assetIsNew } from "../../bridge/card-assets.ts";
 import rules from "../../../rules/devices.json";
-import { hostDeps, openApp, setOverlay, showDesktop, talkTo } from "../core/actions.ts";
+import { hostDeps, openApp, setOverlay, showDesktop } from "../core/actions.ts";
+import { chatAgent, keepChatSize, setChatPage, spokenTo, takeOldChats } from "../core/chats.ts";
 import { Face } from "../agents/Face.tsx";
 import { AppIcon, appOf } from "../core/AppIcon.tsx";
 import { frontWindow, setFrontWindow } from "../core/desk.ts";
-import { attempt, call, canvasName, deck, said, setDeck, socket, windowsInFront, type StoredWindow } from "../core/deck.ts";
+import { attempt, call, canvasName, deck, holdWindow, moveHeldWindow, said, socket, windowsInFront, type StoredWindow } from "../core/deck.ts";
 import { Icon } from "../../look/Icon.tsx";
 import { glideFrom, placeOf, shrinkInto } from "../../look/motion.ts";
 import { phone } from "../../look/device.ts";
@@ -35,19 +36,13 @@ export { frontWindow, setFrontWindow };
 
 function titleOf(url: string): string {
 	// an app opened on a file is that file's window (D.10): its name, beside the app's icon
+	const agent = chatAgent(url);
+	if (agent) return deck.agents.find((one) => one.id === agent)?.name ?? "Chat";
 	const open = instanceOpen(url);
 	if (open) return decodeURIComponent(open.split(/[/#]/).filter(Boolean).pop() ?? open);
 	const name = decodeURIComponent(url.replace(/^#(card|app)\//, ""));
 	if (url.startsWith("#app/")) return deck.apps.find((app) => app.name === name)?.title ?? name;
 	return deck.cards.find((card) => card.name === name)?.title ?? name;
-}
-
-/** Changes a window in the page's own copy of the workspace, so it shows before the core answers. */
-function changeLocally(id: string, change: (window: StoredWindow) => void) {
-	setDeck((d) => {
-		const found = [...Object.values(d.workspace.desktops).flatMap((desktop) => desktop.windows ?? []), ...d.workspace.everywhere].find((window) => window.id === id);
-		if (found) change(found);
-	});
 }
 
 /** The size of the screen the windows are drawn on: the browser's window, followed as it is resized. */
@@ -67,8 +62,6 @@ export function Windows() {
 	const windows = createMemo(windowsInFront);
 	const open = () => windows().filter((window) => window.mode !== "minimized");
 	const minimized = () => windows().filter((window) => window.mode === "minimized");
-	// the Agents layer opens them again: with it switched off there is nothing to come back
-	const chats = createMemo(() => (layersShown(deck.apps, deck.settings.layers).some((app) => app.name === "agents") ? (deck.workspace.composer.minimized ?? []).map((url) => url.replace(/^#agent\//, "")).filter((id) => deck.agents.some((agent) => agent.id === id)) : []));
 	// ⌘` goes round the windows of this desktop
 	onSettled(() => {
 		const cycle = (event: KeyboardEvent) => {
@@ -90,18 +83,19 @@ export function Windows() {
 	createEffect(filling, (full) => void document.documentElement.classList.toggle("z-window-filling", full));
 	// a window that opens in front, or was in front when the page loaded, is what the composer is about
 	const focused = createMemo(() => deck.workspace.desktops[deck.workspace.desktop]?.focus ?? null);
-	createEffect(focused, (id) => { if (id) setFrontWindow(id); });
+	createEffect(focused, (id) => { if (id) isAbout(id); });
+	createEffect(() => deck.ready, (ready) => { if (ready) void attempt(takeOldChats()); });
 	const restore = (id: string, chip: HTMLElement) => {
 		comingFrom.set(id, chip.getBoundingClientRect());
-		changeLocally(id, (window) => (window.mode = "open"));
-		void attempt(call("window.mode", { window: id, mode: "open" }));
+		const letGo = holdWindow(id, { mode: "open" });
+		void attempt(call("window.mode", { window: id, mode: "open" })).then(letGo);
 	};
 	return (
 		<div class="z-windows">
 			<For each={windows()} keyed={(window) => window.id}>
 				{(window) => <WindowFrame window={window()} top={open().at(-1)?.id === window().id} />}
 			</For>
-			<Show when={minimized().length + chats().length > 0}>
+			<Show when={minimized().length > 0}>
 				<div class="z-minimized" role="group" aria-label="Minimized">
 					<For each={minimized()} keyed={(window) => window.id}>
 						{(window) => (
@@ -110,41 +104,48 @@ export function Windows() {
 							</button>
 						)}
 					</For>
-					<For each={chats()}>{(id) => <MinimizedChat id={id} />}</For>
 				</div>
 			</Show>
 		</div>
 	);
 }
 
-/** An agent's chat in the tray, by the agent's face and name. */
-function MinimizedChat(props: { id: string }) {
-	const agent = () => deck.agents.find((one) => one.id === props.id);
-	return (
-		<button class="z-glass z-minimized-one z-rise" data-agent={props.id} title={`Bring the chat with ${agent()?.name ?? "the agent"} back`} onClick={() => talkTo(props.id)}>
-			<Face agent={agent()} size={22} /> <span>{agent()?.name}</span>
-		</button>
-	);
-}
-
 /** What a window shows: an app by its own icon on its colour, a card by the quiet card icon. */
 function WindowIcon(props: { url: string; size: number }) {
 	return (
-		<Show when={props.url.startsWith("#app/")} fallback={<Icon icon={PanelTop} size={Math.round(props.size * 0.8)} class="z-muted" />}>
-			<AppIcon app={appOf(props.url)} size={props.size} />
+		<Show when={chatAgent(props.url)} fallback={
+			<Show when={props.url.startsWith("#app/")} fallback={<Icon icon={PanelTop} size={Math.round(props.size * 0.8)} class="z-muted" />}>
+				<AppIcon app={appOf(props.url)} size={props.size} />
+			</Show>
+		}>
+			{(agent) => <Face agent={deck.agents.find((one) => one.id === agent())} size={props.size + 2} />}
 		</Show>
 	);
 }
 
-function focus(id: string) {
-	setFrontWindow(id);
-	const top = Math.max(0, ...windowsInFront().map((window) => window.z));
-	changeLocally(id, (window) => (window.z = top + 1));
-	void call("window.focus", { window: id }).catch(() => undefined);
+/** The window in front is what a message is about, but for a chat: that is where the message is written, and it stays about what was in front before. */
+function isAbout(id: string) {
+	const url = windowsInFront().find((window) => window.id === id)?.url;
+	const agent = url && chatAgent(url);
+	if (agent) spokenTo(agent);
+	else setFrontWindow(id);
 }
 
-/** True for the two apps that come up as a sheet on a phone (3.15). */
-const sheetApp = (url: string) => url === "#app/inspector" || url === "#app/progress";
+function focus(id: string) {
+	isAbout(id);
+	const top = Math.max(0, ...windowsInFront().filter((window) => window.id !== id).map((window) => window.z));
+	const one = windowsInFront().find((window) => window.id === id);
+	// in front already, and the core knows it: a press in it changes nothing
+	if (one && one.z > top && deck.workspace.desktops[deck.workspace.desktop]?.focus === id) return;
+	const letGo = holdWindow(id, { z: top + 1 });
+	void call("window.focus", { window: id }).then(letGo, letGo);
+}
+
+/** True for what comes up as a sheet on a phone (3.15): the inspector, Progress and an agent's chat. */
+const sheetApp = (url: string) => url === "#app/inspector" || url === "#app/progress" || chatAgent(url) !== null;
+
+/** The keys a chat hands on to the page when it took none of them: open anything, the chat's own key and the windows' round. */
+const handsOn = (event: KeyboardEvent) => !event.defaultPrevented && (event.metaKey || event.ctrlKey ? ["k", "j", "`"].includes(event.key.toLowerCase()) : event.key === "/" && !(event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable]"));
 
 function WindowFrame(props: { window: Placed; top: boolean }) {
 	let body!: HTMLDivElement;
@@ -161,7 +162,8 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	const isCard = () => props.window.url.startsWith("#card/");
 	const app = () => appOf(props.window.url);
 	/** A window on something that is gone stays, marked, until it is closed (C.4). */
-	const gone = () => deck.ready && (isCard() ? !deck.cards.some((card) => card.url === props.window.url) : app() === undefined);
+	const chatWith = () => chatAgent(props.window.url);
+	const gone = () => deck.ready && (chatWith() ? !deck.agents.some((one) => one.id === chatWith()) : isCard() ? !deck.cards.some((card) => card.url === props.window.url) : app() === undefined);
 	const serverState = () => appState().status ?? app()?.status ?? "stopped";
 	/** An app that builds (D.14): building, or a build that failed, with why. */
 	const building = () => serverState() === "building";
@@ -191,6 +193,25 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 		const url = props.window.url;
 		const made = (url.startsWith("#card/") ? mountCard : mountApp)(body, url, hostDeps);
 		mounted = made;
+		const agent = chatAgent(url);
+		if (agent) setChatPage(agent, made);
+		// a press or the keys inside an app's page bring its window to the front, as a press on its top row does
+		const page = body.querySelector("iframe");
+		const raise = () => { if (!props.top || (!agent && frontWindow() !== props.window.id)) focus(props.window.id); };
+		const handOn = (event: KeyboardEvent) => {
+			if (!handsOn(event)) return;
+			const { key, code, metaKey, ctrlKey, shiftKey, altKey } = event;
+			if (!window.dispatchEvent(new KeyboardEvent("keydown", { key, code, metaKey, ctrlKey, shiftKey, altKey, bubbles: true, cancelable: true }))) event.preventDefault();
+		};
+		const listen = () => {
+			try {
+				page?.contentWindow?.addEventListener("pointerdown", raise, true);
+				if (agent) page?.contentWindow?.addEventListener("keydown", handOn);
+			} catch {
+				// a page that is not the app's own tells nothing
+			}
+		};
+		page?.addEventListener("load", listen);
 		void made.started.then((started) => setFailed(started.ok ? null : (started.error ?? "It did not start")));
 		const sized = new ResizeObserver(() => made.setView({ width: body.clientWidth, height: body.clientHeight }));
 		sized.observe(body);
@@ -234,6 +255,8 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 			stops.forEach((stop) => stop());
 			body.removeEventListener(OPEN_HERE, openHere);
 			sized.disconnect();
+			page?.removeEventListener("load", listen);
+			if (agent) setChatPage(agent, null, made);
 			made.dispose();
 		};
 	});
@@ -264,18 +287,19 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 	/** Changes the window's mode; the change of size glides, and minimizing plays the window into the row. */
 	const setMode = async (mode: "open" | "minimized" | "full") => {
 		const id = props.window.id;
+		let letGo = () => {};
 		if (mode === "minimized") {
 			const played = await shrinkInto(frame, rowPlace());
-			changeLocally(id, (window) => (window.mode = mode));
+			letGo = holdWindow(id, { mode });
 			flush();
 			played.clear();
 		} else {
 			const first = placeOf(frame);
-			changeLocally(id, (window) => (window.mode = mode));
+			letGo = holdWindow(id, { mode });
 			flush();
 			glideFrom(frame, first);
 		}
-		void attempt(call("window.mode", { window: id, mode }));
+		void attempt(call("window.mode", { window: id, mode })).then(letGo);
 	};
 
 	/** Drags the window by its top row, or one of its edges; the core hears where it ended. */
@@ -294,6 +318,9 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 		let box = { x: start.left, y: start.top, width: start.width, height: start.height };
 		let into: ReturnType<typeof snapBox> = null;
 		let dragged = false;
+		const id = props.window.id;
+		// held from the first move until the core has where it ended
+		let letGo: (() => void) | undefined;
 		const move = (moved: PointerEvent) => {
 			const [dx, dy] = [moved.clientX - start.x, moved.clientY - start.y];
 			dragged = true;
@@ -315,7 +342,8 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 				}
 			}
 			const now = box;
-			changeLocally(props.window.id, (window) => Object.assign(window, now));
+			if (letGo) moveHeldWindow(id, now);
+			else letGo = holdWindow(id, now);
 			// near an edge of the screen: the half or quarter it would fill (3.11)
 			into = edge === "move" ? snapBox(moved.clientX, moved.clientY) : null;
 			setSnap(into);
@@ -329,13 +357,14 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 			if (!dragged) return;
 			const final = into ?? box;
 			const first = placeOf(frame);
-			changeLocally(props.window.id, (window) => Object.assign(window, final));
+			moveHeldWindow(id, final);
 			// let go at an edge, it glides into the half or quarter it fills
 			if (into) {
 				flush();
 				glideFrom(frame, first);
 			}
-			void attempt(call("window.move", { window: props.window.id, ...final }));
+			if (edge !== "move" && chatWith()) keepChatSize(final.width, final.height);
+			void attempt(call("window.move", { window: id, ...final })).then(letGo);
 		};
 		target.addEventListener("pointermove", move);
 		target.addEventListener("pointerup", end, { once: true });
@@ -378,7 +407,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 			<Show when={snap()}>{(box) => <div class="z-window-snap" style={{ left: `${box().x + 6}px`, top: `${box().y + 6}px`, width: `${box().width - 12}px`, height: `${box().height - 12}px`, "z-index": props.window.z }} />}</Show>
 			<div
 				ref={frame}
-				class={["z-window", { "z-window-top": props.top, "z-window-full": full(), "z-window-sheet": sheet(), "z-window-closing": closing(), "z-window-dragging": dragging(), "z-window-minimized": hidden() }]}
+				class={["z-window", { "z-window-top": props.top, "z-window-full": full(), "z-window-sheet": sheet(), "z-window-chat": chatWith() !== null, "z-window-closing": closing(), "z-window-dragging": dragging(), "z-window-minimized": hidden() }]}
 				style={place()}
 				inert={hidden()}
 				data-url={props.window.url}
@@ -443,7 +472,7 @@ function WindowFrame(props: { window: Placed; top: boolean }) {
 					</Show>
 					</Show>
 				}>
-					<div class="z-window-cover"><strong>This is gone</strong><span>{isCard() ? "The card this window showed was removed." : "The app this window showed was removed."}</span><button class="z-button" onClick={close}>Close the window</button></div>
+					<div class="z-window-cover"><strong>This is gone</strong><span>{chatWith() ? "The agent this chat was with was removed." : isCard() ? "The card this window showed was removed." : "The app this window showed was removed."}</span><button class="z-button" onClick={close}>Close the window</button></div>
 				</Show>
 				<Show when={!full() && !sheet()}>
 					<For each={["n", "e", "s", "w", "ne", "se", "sw", "nw"]}>{(edge) => <div class={["z-window-edge", `z-edge-${edge}`]} onPointerDown={drag(edge)} />}</For>

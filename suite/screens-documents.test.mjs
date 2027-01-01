@@ -202,7 +202,7 @@ test("3.18 Documents holds no chat: an agent's own chat is about the document in
 	assert.match(shared.selected, /Twelve seats for now\./, "still marked while the person writes in the chat");
 	assert.deepEqual(shared.outline.map((heading) => heading.text), ["Ask", "Later"]);
 	assert.equal((await me.call("control.run", { url, control: "go_to", args: { heading: "Later" } })).value.heading, "Later");
-	await chat.locator(".z-chat-close").click();
+	await chat.close();
 	await chat.waitFor({ state: "hidden" });
 	await closeWindows();
 });
